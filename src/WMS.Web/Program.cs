@@ -194,6 +194,7 @@ builder.Services.AddScoped<IPackVideoService, PackVideoService>();
 // OMS — off-platform orders (docs/oms). Own layout + Owner context.
 builder.Services.AddScoped<IOmsRepositoryFactory, OmsRepositoryFactory>();
 builder.Services.AddScoped<IChannelOrderService, ChannelOrderService>();
+builder.Services.AddScoped<WMS.BLL.Services.Oms.Drafts.IOrderDraftService, WMS.BLL.Services.Oms.Drafts.OrderDraftService>();
 builder.Services.AddScoped<IOrderImportService, OrderImportService>();
 builder.Services.AddScoped<IOmsOwnerContext, OmsOwnerContext>();
 builder.Services.AddSingleton<OmsBulkFileStore>();

@@ -270,6 +270,25 @@ Not done yet: platform return/refund APIs (waits for keys), receiving a box that
 - **Not built yet:** credit notes for issued invoices, storage by CBM, express / cold-chain surcharges,
   our company name and tax id on the invoice header (comes with item 8 tax invoices).
 
+## Order entry grid + delivery points (built 2026-12-10)
+
+- Create order (`/Oms/Orders/Create` and the slide-over) now saves lines to a server-side draft as they are
+  typed (`oms.OrderDrafts` / `oms.OrderDraftLines`, migration _028). The URL carries `?draft=` so a closed tab
+  resumes; open drafts are offered at the top of an empty form.
+- Grid follows mockup v4: sticky entry row (search product from the in-browser catalogue + server SKU search,
+  qty, unit, price, delivery point ภาค › สาขา, Enter adds), newest-first / in-order toggle, real line numbers,
+  server paging 50 a page with prefetch of the next page, search inside the draft, loading skeleton, empty states.
+- Row hover bar: edit, duplicate, insert above, delete. Double-click a cell (qty, unit, price, discount, point)
+  edits it with the value selected. Keys: Enter edit qty, Space select, Delete, Ctrl+D, Alt+Up/Down move.
+- Bulk bar over the grid header for selected rows: change delivery point / unit / qty, duplicate, delete.
+  Every change shows an undo toast (edits restore the old values, delete is a flag so undo is exact).
+- Delivery points `/Oms/DeliveryPoints` (perm OMS.ORDERS): per Owner, region + branch + address. On confirm the
+  draft becomes one order per delivery point (lines without a point go to the order's own recipient); the
+  point's name is added to the note; a point without a phone uses the order's phone. Problems are checked on
+  every group before anything is created.
+- API: `OmsOrdersController.Drafts.cs`. Service: `OrderDraftService`. Tests: `OrderDraftTests` (SQL),
+  `OrderDraftToRequestTests` (unit).
+
 ## Still to verify outside the code
 
 - Platform terms for third-party apps; multi-parcel support per platform; Lazada and TikTok buyer-invoice APIs in Thailand.

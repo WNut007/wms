@@ -1,0 +1,121 @@
+@model WMS.Web.Controllers.OmsDeliveryPointsController.PageModel
+@{
+    ViewData["Title"] = "จุดส่ง";
+    var e = Model.Editing;
+    var p = Model.Posted;
+    // Form values: what was just posted (on error), else the point being edited, else blank.
+    var form = new
+    {
+        id = p?.Id ?? e?.Id,
+        version = p?.Version ?? e?.Version ?? 0,
+        region = p?.Region ?? e?.Region ?? "",
+        name = p?.Name ?? e?.Name ?? "",
+        code = p?.Code ?? e?.Code ?? "",
+        recipientName = p?.RecipientName ?? e?.RecipientName ?? "",
+        recipientPhone = p?.RecipientPhone ?? e?.RecipientPhone ?? "",
+        postalCode = p?.PostalCode ?? e?.PostalCode ?? "",
+        subDistrictId = (p?.SubDistrictId ?? e?.SubDistrictId)?.ToString() ?? "",
+        addressLine = p?.AddressLine ?? e?.AddressLine ?? "",
+        isActive = p?.IsActive ?? e?.IsActive ?? true,
+        postal = Url.Action("Postal", "OmsOrders", new { code = "__" }),
+    };
+    var regions = Model.Points.Select(x => x.Region).Distinct().OrderBy(x => x).ToList();
+}
+<div class="oms-head">
+    <div style="min-width: 0; flex: 1 1 auto">
+        <p class="oms-eyebrow mono">ออเดอร์ / จุดส่ง · @Model.OwnerName</p>
+        <h1>จุดส่ง (ภาค › สาขา)</h1>
+        <p style="margin: 4px 0 0; color: var(--text-dim); font-size: 13px">บรรทัดในหน้าสร้างออเดอร์เลือกจุดส่งได้ ตอนยืนยันระบบแยกเป็น 1 ออเดอร์ต่อ 1 จุดส่ง ส่งไปที่อยู่ของสาขานั้น บรรทัดที่ไม่เลือกส่งตามที่อยู่ผู้รับของออเดอร์</p>
+    </div>
+</div>
+
+@if (TempData["PointMessage"] is string msg)
+{
+    <div class="alert ok" role="status" style="margin-bottom: 12px">@msg</div>
+}
+
+<div style="display: flex; flex-wrap: wrap; gap: 14px; align-items: flex-start; padding-bottom: 24px">
+    <div class="card" style="flex: 2 1 560px; min-width: 0">
+        @if (Model.Points.Count == 0)
+        {
+            <div class="empty"><i class="ti ti-map-pin-off" aria-hidden="true"></i><h3>ยังไม่มีจุดส่ง</h3><p>เพิ่มสาขาแรกจากแบบฟอร์มด้านขวา</p></div>
+        }
+        else
+        {
+            <div class="gw">
+                <table class="g">
+                    <thead><tr><th style="width: 120px">ภาค</th><th style="width: 26%">สาขา</th><th style="width: 90px">รหัส</th><th>ผู้รับ / ที่อยู่</th><th style="width: 90px">สถานะ</th><th style="width: 60px"><span class="vh">แก้ไข</span></th></tr></thead>
+                    <tbody>
+                    @foreach (var x in Model.Points.OrderBy(x => x.Region).ThenBy(x => x.Name))
+                    {
+                        <tr aria-selected="@(e?.Id == x.Id ? "true" : "false")" style="cursor: default">
+                            <td>@x.Region</td>
+                            <td><b>@x.Name</b></td>
+                            <td class="mono">@(x.Code ?? "—")</td>
+                            <td title="@x.AddressLine @x.SubDistrictName @x.DistrictName @x.ProvinceName @x.PostalCode">@x.RecipientName @(x.RecipientPhone is null ? "" : "· " + x.RecipientPhone) · <span style="color: var(--text-dim)">@x.AddressLine @x.SubDistrictName @x.DistrictName @x.ProvinceName @x.PostalCode</span></td>
+                            <td>@if (x.IsActive) { <span class="chip ok">ใช้งาน</span> } else { <span class="chip mute">ปิดใช้งาน</span> }</td>
+                            <td><a class="ib" href="@Url.Action("Index", new { edit = x.Id })" title="แก้ไข @x.Name" aria-label="แก้ไข @x.Name"><i class="ti ti-pencil" aria-hidden="true"></i></a></td>
+                        </tr>
+                    }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </div>
+
+    <script type="application/json" id="dpForm">@Html.Raw(System.Text.Json.JsonSerializer.Serialize(form))</script>
+    <form class="card" method="post" action="@Url.Action("Save")" style="flex: 1 1 340px; max-width: 460px"
+          x-data="omsPointForm(JSON.parse(document.getElementById('dpForm').textContent))" x-init="init()">
+        @Html.AntiForgeryToken()
+        <div style="display: flex; align-items: center; gap: 8px; padding: 12px 14px; border-bottom: 1px solid var(--border)">
+            <i class="ti ti-map-pin" style="color: var(--accent); font-size: 18px" aria-hidden="true"></i>
+            <b style="flex: 1">@(form.id is null ? "เพิ่มจุดส่ง" : "แก้ไขจุดส่ง")</b>
+            @if (form.id is not null) { <a class="bt" href="@Url.Action("Index")">เพิ่มใหม่แทน</a> }
+        </div>
+        <div style="display: flex; flex-direction: column; gap: 12px; padding: 14px">
+            @if (Model.Error is not null) { <div class="alert error" role="alert">@Model.Error</div> }
+            <input type="hidden" name="Id" :value="f.id || ''" />
+            <input type="hidden" name="Version" :value="f.version" />
+            <label class="fld"><span>ภาค <span class="req">*</span></span>
+                <input class="f" name="Region" x-model="f.region" list="dpRegions" maxlength="60" required placeholder="เช่น ภาคเหนือ" />
+                <datalist id="dpRegions">@foreach (var r in regions) { <option value="@r"></option> }</datalist></label>
+            <label class="fld"><span>ชื่อสาขา <span class="req">*</span></span><input class="f" name="Name" x-model="f.name" maxlength="200" required /></label>
+            <label class="fld"><span>รหัสสาขา <small>ไม่บังคับ</small></span><input class="f mono" name="Code" x-model="f.code" maxlength="30" /></label>
+            <label class="fld"><span>ผู้รับ <span class="req">*</span></span><input class="f" name="RecipientName" x-model="f.recipientName" maxlength="200" required /></label>
+            <label class="fld"><span>โทรศัพท์ <small>ไม่ใส่ = ใช้เบอร์ผู้รับของออเดอร์</small></span><input class="f mono" name="RecipientPhone" x-model="f.recipientPhone" maxlength="20" inputmode="tel" /></label>
+            <label class="fld"><span>รหัสไปรษณีย์ <span class="req">*</span></span><input class="f mono" name="PostalCode" x-model="f.postalCode" @@input="zip()" maxlength="5" inputmode="numeric" required />
+                <small x-text="busy ? 'กำลังค้นหา…' : (subs.length ? 'พบ ' + subs.length + ' ตำบล' : '5 หลัก')"></small></label>
+            <label class="fld"><span>ตำบล / แขวง</span>
+                <select class="f" name="SubDistrictId" x-model="f.subDistrictId" :disabled="!subs.length">
+                    <option value="" x-text="subs.length ? 'เลือกตำบล' : 'คีย์รหัสไปรษณีย์ก่อน'"></option>
+                    <template x-for="s in subs" :key="s.id"><option :value="s.id" x-text="s.sub + ' · ' + s.district + ' · ' + s.province" :selected="s.id === f.subDistrictId"></option></template>
+                </select></label>
+            <label class="fld"><span>บ้านเลขที่ อาคาร ถนน <span class="req">*</span></span><input class="f" name="AddressLine" x-model="f.addressLine" maxlength="500" required /></label>
+            <label class="radio"><input type="checkbox" name="IsActive" value="true" x-model="f.isActive" /> ใช้งาน <small style="color: var(--text-muted)">(ปิดแล้วเลือกในบรรทัดใหม่ไม่ได้)</small></label>
+            <input type="hidden" name="IsActive" value="false" />
+        </div>
+        <div style="display: flex; gap: 8px; padding: 12px 14px; border-top: 1px solid var(--border); background: var(--surface-2)">
+            <button type="submit" class="bt pri"><i class="ti ti-device-floppy" aria-hidden="true"></i>บันทึก</button>
+        </div>
+    </form>
+</div>
+
+<script>
+    function omsPointForm(f) {
+        return {
+            f: f, subs: [], busy: false, looked: '',
+            init: function () { if ((f.postalCode || '').length === 5) this.zip(true); },
+            zip: function (keep) {
+                var self = this, code = (this.f.postalCode || '').replace(/\D/g, '').slice(0, 5);
+                this.f.postalCode = code;
+                if (code.length !== 5) { this.subs = []; this.f.subDistrictId = ''; return; }
+                if (code === this.looked) return;
+                this.busy = true;
+                fetch(f.postal.replace('__', code), { headers: { Accept: 'application/json' } }).then(function (r) { return r.ok ? r.json() : []; }).then(function (l) {
+                    self.busy = false; self.looked = code; self.subs = l;
+                    if (!(keep && l.some(function (s) { return s.id === self.f.subDistrictId; }))) self.f.subDistrictId = l.length === 1 ? l[0].id : '';
+                });
+            },
+        };
+    }
+</script>

@@ -1,0 +1,360 @@
+using System.Text.Json;
+using Microsoft.Extensions.Caching.Memory;
+using WMS.DAL.Repositories.Oms;
+
+namespace WMS.BLL.Services.Oms.Drafts;
+
+// Order entry grid. Every keyed line is saved at once into an order draft, so the grid
+// pages on the server and a closed tab loses nothing. On confirm the draft becomes one
+// manual order per delivery point (lines without a point go to the order's own address).
+public sealed class OrderDraftService : IOrderDraftService
+{
+    public const int MaxLines = 5000;
+    private static readonly TimeSpan ProductTtl = TimeSpan.FromMinutes(2);
+
+    private readonly IOmsRepositoryFactory _repos;
+    private readonly IChannelOrderService _orders;
+    private readonly IMemoryCache _cache;
+
+    public OrderDraftService(IOmsRepositoryFactory repos, IChannelOrderService orders, IMemoryCache cache)
+    {
+        _repos = repos;
+        _orders = orders;
+        _cache = cache;
+    }
+
+    // ── Drafts ──────────────────────────────────────────────────────────
+
+    public Task<Guid> StartAsync(Guid tenantId, Guid ownerId, string? headerJson, Guid? userId, CancellationToken ct = default) =>
+        _repos.OrderDrafts(tenantId).CreateDraftAsync(ownerId, CleanHeader(headerJson), userId, ct);
+
+    public async Task SaveHeaderAsync(Guid tenantId, Guid ownerId, Guid draftId, string? headerJson, Guid? userId, CancellationToken ct = default)
+    {
+        if (!await _repos.OrderDrafts(tenantId).SaveHeaderAsync(ownerId, draftId, CleanHeader(headerJson), userId, ct))
+            throw new DraftClosedException();
+    }
+
+    public async Task DiscardAsync(Guid tenantId, Guid ownerId, Guid draftId, Guid? userId, CancellationToken ct = default)
+    {
+        if (!await _repos.OrderDrafts(tenantId).SetStatusAsync(ownerId, draftId, "Open", "Discarded", null, userId, ct))
+            throw new DraftClosedException();
+    }
+
+    // Only a JSON object, at most 8 KB: the draft header is the form's own state, never trusted on confirm.
+    private static string? CleanHeader(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return null;
+        if (json.Length > 8000) throw new DraftInputException("ข้อมูลหัวออเดอร์ยาวเกินไป");
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object) throw new DraftInputException("ข้อมูลหัวออเดอร์ไม่ถูกต้อง");
+        }
+        catch (JsonException) { throw new DraftInputException("ข้อมูลหัวออเดอร์ไม่ถูกต้อง"); }
+        return json;
+    }
+
+    // ── Lines ───────────────────────────────────────────────────────────
+
+    public Task<OrderDraftLinePage> GetPageAsync(Guid tenantId, Guid ownerId, Guid draftId, string? search, bool newestFirst,
+        int page, int pageSize, CancellationToken ct = default)
+    {
+        var size = Math.Clamp(pageSize, 10, 200);
+        return _repos.OrderDrafts(tenantId).GetLinesPageAsync(ownerId, draftId, search, newestFirst, (Math.Max(1, page) - 1) * size, size, ct);
+    }
+
+    public async Task<DraftChange> AddLineAsync(Guid tenantId, Guid ownerId, Guid draftId, DraftLineInput input, long? beforeLineId,
+        Guid? userId, CancellationToken ct = default)
+    {
+        var repo = _repos.OrderDrafts(tenantId);
+        var totals = await repo.GetTotalsAsync(ownerId, draftId, ct);
+        if (totals.Lines >= MaxLines) throw new DraftInputException($"ออเดอร์หนึ่งใบมีได้ไม่เกิน {MaxLines:#,0} บรรทัด");
+        if (input.Quantity <= 0) throw new DraftInputException("จำนวนต้องมากกว่า 0");
+        CheckMoney(input.UnitPrice, input.LineDiscount);
+        await CheckPointAsync(tenantId, ownerId, input.DeliveryPointId, ct);
+
+        NewOrderDraftLine line;
+        if (input.ProductId is { } productId)
+        {
+            var p = await ProductAsync(tenantId, ownerId, productId, ct) ?? throw new DraftInputException("ไม่พบสินค้านี้ของเจ้าของสินค้า");
+            var uom = input.UomId is { } uomId ? p.Uoms.FirstOrDefault(u => u.UomId == uomId) : p.Uoms.FirstOrDefault(u => u.IsBase) ?? p.Uoms.FirstOrDefault();
+            if (uom is null) throw new DraftInputException("หน่วยนี้ใช้กับสินค้านี้ไม่ได้");
+            line = new NewOrderDraftLine(productId, p.Code, p.Name, uom.UomId, uom.Code, input.Quantity,
+                input.UnitPrice ?? uom.Price, input.LineDiscount, uom.WeightKg, input.DeliveryPointId);
+        }
+        else
+        {
+            // Pack / bundle SKU from the SKU mapping screen: resolved through its mapping on confirm.
+            var code = (input.ProductCode ?? "").Trim();
+            var sku = code.Length == 0 ? null : await _repos.SkuMappings(tenantId).FindSellerSkuAsync(ownerId, code, ct);
+            if (sku is null) throw new DraftInputException("ไม่พบสินค้านี้ของเจ้าของสินค้า");
+            line = new NewOrderDraftLine(null, sku.SellerSku, sku.ItemName, null, sku.MappingType == "Bundle" ? "ชุด" : "แพ็ก",
+                input.Quantity, input.UnitPrice ?? sku.Price, input.LineDiscount, null, input.DeliveryPointId);
+        }
+
+        var id = await repo.AddLineAsync(ownerId, draftId, line, beforeLineId, userId, ct) ?? throw new DraftClosedException();
+        return await ChangeAsync(repo, ownerId, draftId, new[] { id }, ct);
+    }
+
+    // One edit for one or many lines. Fields left null are kept. Unit is matched by code so a bulk
+    // "change unit" works across products; lines whose product has no such unit are skipped.
+    public async Task<DraftEditResult> EditAsync(Guid tenantId, Guid ownerId, Guid draftId, IReadOnlyCollection<long> ids, DraftLinePatch patch,
+        Guid? userId, CancellationToken ct = default)
+    {
+        if (ids.Count == 0) throw new DraftInputException("ยังไม่ได้เลือกบรรทัด");
+        if (patch.Quantity is <= 0) throw new DraftInputException("จำนวนต้องมากกว่า 0");
+        CheckMoney(patch.UnitPrice, patch.LineDiscount ?? 0);
+        if (!patch.ClearDeliveryPoint) await CheckPointAsync(tenantId, ownerId, patch.DeliveryPointId, ct);
+
+        var repo = _repos.OrderDrafts(tenantId);
+        var current = await repo.GetLinesAsync(ownerId, draftId, ids.Distinct().ToArray(), ct);
+        var before = new List<OrderDraftLineValues>();
+        var after = new List<OrderDraftLineValues>();
+        var skipped = 0;
+        foreach (var l in current)
+        {
+            var v = Values(l);
+            var next = v with
+            {
+                Quantity = patch.Quantity ?? v.Quantity,
+                UnitPrice = patch.UnitPrice ?? v.UnitPrice,
+                LineDiscount = patch.LineDiscount ?? v.LineDiscount,
+                DeliveryPointId = patch.ClearDeliveryPoint ? null : patch.DeliveryPointId ?? v.DeliveryPointId,
+            };
+            if ((patch.UomId is not null || patch.UomCode is not null) && l.ProductId is { } pid)
+            {
+                var p = await ProductAsync(tenantId, ownerId, pid, ct);
+                var uom = p?.Uoms.FirstOrDefault(u => patch.UomId is { } id ? u.UomId == id : string.Equals(u.Code, patch.UomCode, StringComparison.OrdinalIgnoreCase));
+                if (uom is null) { skipped++; continue; }
+                if (uom.UomId != v.UomId)
+                    next = next with { UomId = uom.UomId, UomCode = uom.Code, WeightKg = uom.WeightKg, UnitPrice = patch.UnitPrice ?? uom.Price ?? v.UnitPrice };
+            }
+            else if (patch.UomId is not null || patch.UomCode is not null) { skipped++; continue; }
+            if (next == v) continue;
+            before.Add(v);
+            after.Add(next);
+        }
+        await repo.SetValuesAsync(ownerId, draftId, after, userId, ct);
+        var change = await ChangeAsync(repo, ownerId, draftId, after.Select(a => a.Id).ToArray(), ct);
+        return new DraftEditResult(change, before, skipped);
+    }
+
+    // Undo of an edit: writes back values the server handed out, after checking units and points again.
+    public async Task<DraftChange> RestoreValuesAsync(Guid tenantId, Guid ownerId, Guid draftId, IReadOnlyList<OrderDraftLineValues> values,
+        Guid? userId, CancellationToken ct = default)
+    {
+        var repo = _repos.OrderDrafts(tenantId);
+        var current = (await repo.GetLinesAsync(ownerId, draftId, values.Select(v => v.Id).ToArray(), ct)).ToDictionary(l => l.Id);
+        var ok = new List<OrderDraftLineValues>();
+        foreach (var v in values)
+        {
+            if (!current.TryGetValue(v.Id, out var l) || v.Quantity <= 0) continue;
+            CheckMoney(v.UnitPrice, v.LineDiscount);
+            await CheckPointAsync(tenantId, ownerId, v.DeliveryPointId, ct);
+            var fixedValues = v;
+            if (l.ProductId is { } pid)
+            {
+                var uom = (await ProductAsync(tenantId, ownerId, pid, ct))?.Uoms.FirstOrDefault(u => u.UomId == v.UomId);
+                if (uom is null) continue;
+                fixedValues = v with { UomCode = uom.Code, WeightKg = uom.WeightKg };
+            }
+            else fixedValues = v with { UomId = null, UomCode = l.UomCode, WeightKg = null };
+            ok.Add(fixedValues);
+        }
+        await repo.SetValuesAsync(ownerId, draftId, ok, userId, ct);
+        return await ChangeAsync(repo, ownerId, draftId, ok.Select(v => v.Id).ToArray(), ct);
+    }
+
+    public async Task<DraftChange> DuplicateAsync(Guid tenantId, Guid ownerId, Guid draftId, IReadOnlyCollection<long> ids, Guid? userId, CancellationToken ct = default)
+    {
+        var repo = _repos.OrderDrafts(tenantId);
+        var totals = await repo.GetTotalsAsync(ownerId, draftId, ct);
+        if (totals.Lines + ids.Count > MaxLines) throw new DraftInputException($"ออเดอร์หนึ่งใบมีได้ไม่เกิน {MaxLines:#,0} บรรทัด");
+        var added = await repo.DuplicateAsync(ownerId, draftId, ids, userId, ct);
+        return await ChangeAsync(repo, ownerId, draftId, added, ct);
+    }
+
+    public async Task<DraftChange> SetDeletedAsync(Guid tenantId, Guid ownerId, Guid draftId, IReadOnlyCollection<long> ids, bool deleted,
+        Guid? userId, CancellationToken ct = default)
+    {
+        var repo = _repos.OrderDrafts(tenantId);
+        await repo.SetDeletedAsync(ownerId, draftId, ids, deleted, userId, ct);
+        return await ChangeAsync(repo, ownerId, draftId, deleted ? Array.Empty<long>() : ids, ct);
+    }
+
+    public async Task<DraftChange> MoveAsync(Guid tenantId, Guid ownerId, Guid draftId, long lineId, long? beforeLineId, Guid? userId, CancellationToken ct = default)
+    {
+        var repo = _repos.OrderDrafts(tenantId);
+        if (!await repo.MoveAsync(ownerId, draftId, lineId, beforeLineId, userId, ct)) throw new DraftClosedException();
+        return await ChangeAsync(repo, ownerId, draftId, new[] { lineId }, ct);
+    }
+
+    private static async Task<DraftChange> ChangeAsync(IOrderDraftRepository repo, Guid ownerId, Guid draftId, IReadOnlyCollection<long> ids, CancellationToken ct)
+    {
+        var rows = ids.Count == 0 ? Array.Empty<OrderDraftLineRow>() : await repo.GetLinesAsync(ownerId, draftId, ids, ct);
+        return new DraftChange(rows, await repo.GetTotalsAsync(ownerId, draftId, ct));
+    }
+
+    private static OrderDraftLineValues Values(OrderDraftLineRow l) =>
+        new(l.Id, l.UomId, l.UomCode, l.Quantity, l.UnitPrice, l.LineDiscount, l.WeightKg, l.DeliveryPointId);
+
+    private static void CheckMoney(decimal? price, decimal discount)
+    {
+        if (price is < 0) throw new DraftInputException("ราคาต้องไม่ติดลบ");
+        if (discount < 0) throw new DraftInputException("ส่วนลดต้องไม่ติดลบ");
+    }
+
+    private async Task CheckPointAsync(Guid tenantId, Guid ownerId, Guid? pointId, CancellationToken ct)
+    {
+        if (pointId is not { } id) return;
+        var p = await _repos.OrderDrafts(tenantId).GetDeliveryPointAsync(ownerId, id, ct);
+        if (p is null || !p.IsActive) throw new DraftInputException("ไม่พบจุดส่งนี้ หรือปิดใช้งานแล้ว");
+    }
+
+    private sealed record DraftProduct(string Code, string Name, IReadOnlyList<ProductUomOption> Uoms);
+
+    private async Task<DraftProduct?> ProductAsync(Guid tenantId, Guid ownerId, Guid productId, CancellationToken ct)
+    {
+        var key = $"oms:draft-product:{tenantId:N}:{ownerId:N}:{productId:N}";
+        if (_cache.TryGetValue(key, out DraftProduct? hit)) return hit;
+        var uoms = await _repos.Catalog(tenantId).GetProductUomsAsync(ownerId, productId, ct);
+        DraftProduct? p = null;
+        if (uoms.Count > 0)
+        {
+            var info = await _repos.OrderDrafts(tenantId).GetProductInfoAsync(productId, ct);
+            if (info is not null) p = new DraftProduct(info.Code, info.Name, uoms);
+        }
+        _cache.Set(key, p, ProductTtl);
+        return p;
+    }
+
+    // ── Confirm ─────────────────────────────────────────────────────────
+
+    // header carries the form (address, payment...) with no lines. Checks every order first and creates
+    // nothing when any has an error. Each created group's lines are taken out of the draft at once, so
+    // a retry after a failure half-way never creates an order twice.
+    public async Task<DraftSubmitResult> SubmitAsync(Guid tenantId, Guid ownerId, Guid draftId, OffPlatformOrderRequest header,
+        Guid? userId, CancellationToken ct = default)
+    {
+        var repo = _repos.OrderDrafts(tenantId);
+        var draft = await repo.GetDraftAsync(ownerId, draftId, ct);
+        if (draft is null || draft.Status != "Open") throw new DraftClosedException();
+        var lines = await repo.GetLinesAsync(ownerId, draftId, null, ct);
+        if (lines.Count == 0)
+            return DraftSubmitResult.Fail(new[] { new DraftProblem("Lines", "เพิ่มสินค้าอย่างน้อย 1 รายการ", null, null) });
+
+        var points = (await repo.GetDeliveryPointsAsync(ownerId, false, ct)).ToDictionary(p => p.Id);
+        var groups = lines.GroupBy(l => l.DeliveryPointId).OrderBy(g => g.Key is null ? 0 : 1).ThenBy(g => g.Min(l => l.LineNo)).ToList();
+        var requests = new List<(IReadOnlyList<OrderDraftLineRow> Lines, OffPlatformOrderRequest Request, DeliveryPointRow? Point)>();
+        foreach (var g in groups)
+        {
+            DeliveryPointRow? point = null;
+            if (g.Key is { } pid && (!points.TryGetValue(pid, out point) || !point.IsActive))
+                return DraftSubmitResult.Fail(g.Select(l => new DraftProblem("DeliveryPointId", "จุดส่งนี้ถูกปิดใช้งาน เลือกจุดส่งใหม่", l.Id, l.LineNo)).ToList());
+            var groupLines = g.OrderBy(l => l.LineNo).ToList();
+            requests.Add((groupLines, ToRequest(header, groupLines, point), point));
+        }
+
+        var resolver = new OffPlatformOrderResolver(_repos.Catalog(tenantId), _repos.Geo(tenantId), _repos.SkuMappings(tenantId));
+        var problems = new List<DraftProblem>();
+        foreach (var (groupLines, request, point) in requests)
+        {
+            var res = await resolver.ResolveAsync(request, strictAddress: true, ct);
+            foreach (var p in res.Problems.Where(p => !p.IsWarning))
+                problems.Add(MapProblem(p, groupLines, point));
+        }
+        if (problems.Count > 0) return DraftSubmitResult.Fail(problems);
+
+        var created = Results(draft.ResultJson);
+        foreach (var (groupLines, request, point) in requests)
+        {
+            var r = await _orders.CreateManualAsync(tenantId, request, userId, ct);
+            if (!r.Ok)
+            {
+                // Something changed between the check and the create (e.g. a product was closed).
+                problems.AddRange(r.Problems.Where(p => !p.IsWarning).Select(p => MapProblem(p, groupLines, point)));
+                await repo.AppendResultAsync(ownerId, draftId, JsonSerializer.Serialize(created), userId, ct);
+                return DraftSubmitResult.Fail(problems, created);
+            }
+            created.Add(new DraftCreatedOrder(r.OrderId!.Value, r.OrderNumber!, point?.Name, groupLines.Count));
+            await repo.SetDeletedAsync(ownerId, draftId, groupLines.Select(l => l.Id).ToArray(), true, userId, ct);
+            await repo.AppendResultAsync(ownerId, draftId, JsonSerializer.Serialize(created), userId, ct);
+        }
+        await repo.SetStatusAsync(ownerId, draftId, "Open", "Submitted", JsonSerializer.Serialize(created), userId, ct);
+        return new DraftSubmitResult(true, created, Array.Empty<DraftProblem>());
+    }
+
+    private static List<DraftCreatedOrder> Results(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return new();
+        try { return JsonSerializer.Deserialize<List<DraftCreatedOrder>>(json) ?? new(); }
+        catch (JsonException) { return new(); }
+    }
+
+    private static DraftProblem MapProblem(OrderProblem p, IReadOnlyList<OrderDraftLineRow> lines, DeliveryPointRow? point)
+    {
+        if (p.LineIndex is { } i && i >= 0 && i < lines.Count)
+            return new DraftProblem(p.Field, p.Message, lines[i].Id, lines[i].LineNo);
+        // Address problems of a delivery-point order belong to the point, not the form.
+        if (point is not null && p.Field is "RecipientName" or "RecipientPhone" or "PostalCode" or "SubDistrictId" or "AddressLine")
+            return new DraftProblem("DeliveryPointId", $"จุดส่ง {point.Region} · {point.Name}: {p.Message} (แก้ที่หน้าจุดส่ง)", null, null);
+        return new DraftProblem(p.Field, p.Message, null, null);
+    }
+
+    public static OffPlatformOrderRequest ToRequest(OffPlatformOrderRequest header, IReadOnlyList<OrderDraftLineRow> lines, DeliveryPointRow? point)
+    {
+        var r = new OffPlatformOrderRequest
+        {
+            OwnerId = header.OwnerId, ReferenceNo = header.ReferenceNo, OrderedAt = header.OrderedAt, ShipByDeadline = header.ShipByDeadline,
+            RecipientName = header.RecipientName, RecipientPhone = header.RecipientPhone, PostalCode = header.PostalCode,
+            SubDistrictId = header.SubDistrictId, AddressLine = header.AddressLine, DeliveryMethod = header.DeliveryMethod,
+            PaymentMethod = header.PaymentMethod, ShippingFee = header.ShippingFee, OrderDiscount = header.OrderDiscount, Note = header.Note,
+            Lines = lines.Select(l => new OffPlatformOrderLineRequest
+            {
+                ProductId = l.ProductId, ProductCode = l.ProductCode, UomId = l.UomId,
+                UomCode = null,
+                Quantity = l.Quantity, UnitPrice = l.UnitPrice, LineDiscount = l.LineDiscount,
+            }).ToList(),
+        };
+        if (point is not null)
+        {
+            r.RecipientName = point.RecipientName;
+            r.RecipientPhone = string.IsNullOrWhiteSpace(point.RecipientPhone) ? header.RecipientPhone : point.RecipientPhone;   // blank = the order's phone
+            r.PostalCode = point.PostalCode;
+            r.SubDistrictId = point.SubDistrictId;
+            r.AddressLine = point.AddressLine;
+            var drop = $"จุดส่ง: {point.Region} · {point.Name}";
+            r.Note = string.IsNullOrWhiteSpace(header.Note) ? drop : $"{drop} · {header.Note}";
+        }
+        return r;
+    }
+
+    // ── Delivery points ─────────────────────────────────────────────────
+
+    public async Task<Guid> SaveDeliveryPointAsync(Guid tenantId, Guid ownerId, DeliveryPointInput input, Guid? userId, CancellationToken ct = default)
+    {
+        var region = (input.Region ?? "").Trim();
+        var name = (input.Name ?? "").Trim();
+        var recipient = (input.RecipientName ?? "").Trim();
+        var postal = new string((input.PostalCode ?? "").Where(char.IsDigit).ToArray());
+        var address = (input.AddressLine ?? "").Trim();
+        if (region.Length is 0 or > 60) throw new DraftInputException("ใส่ภาค (ไม่เกิน 60 ตัวอักษร)");
+        if (name.Length is 0 or > 200) throw new DraftInputException("ใส่ชื่อสาขา");
+        if (recipient.Length is 0 or > 200) throw new DraftInputException("ใส่ชื่อผู้รับ");
+        if (postal.Length != 5) throw new DraftInputException("รหัสไปรษณีย์ต้องมี 5 หลัก");
+        if (address.Length is 0 or > 500) throw new DraftInputException("ใส่ที่อยู่");
+        if (input.SubDistrictId is { } sub)
+        {
+            if (await _repos.Geo(tenantId).GetBySubDistrictAsync(postal, sub, ct) is null) throw new DraftInputException("ตำบลไม่ตรงกับรหัสไปรษณีย์");
+        }
+        var phone = string.IsNullOrWhiteSpace(input.RecipientPhone) ? null : input.RecipientPhone.Trim();
+        if (phone is { Length: > 20 }) throw new DraftInputException("เบอร์โทรยาวเกินไป");
+        var code = string.IsNullOrWhiteSpace(input.Code) ? null : input.Code.Trim().ToUpperInvariant();
+        if (code is { Length: > 30 }) throw new DraftInputException("รหัสยาวเกินไป");
+
+        return await _repos.OrderDrafts(tenantId).SaveDeliveryPointAsync(ownerId,
+                   input with { Region = region, Name = name, RecipientName = recipient, PostalCode = postal, AddressLine = address, RecipientPhone = phone, Code = code },
+                   userId, ct)
+               ?? throw new DraftInputException("มีจุดส่งชื่อนี้ในภาคนี้แล้ว หรือมีคนแก้ไปก่อน กรุณาโหลดใหม่");
+    }
+}

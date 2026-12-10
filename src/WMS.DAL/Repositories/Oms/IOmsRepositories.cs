@@ -260,6 +260,7 @@ public interface IOmsRepositoryFactory
     IShippingRepository Shipping(Guid tenantId);
     IReturnsRepository Returns(Guid tenantId);
     IBillingRepository Billing(Guid tenantId);
+    IOrderDraftRepository OrderDrafts(Guid tenantId);
     IIntegrationRepository Integration(Guid tenantId);
     ISkuMappingRepository SkuMappings(Guid tenantId);
     IFulfillmentRepository Fulfillment(Guid tenantId);
@@ -351,4 +352,31 @@ public interface IBillingRepository
     Task<bool> SetInvoiceStatusAsync(Guid ownerId, Guid invoiceId, string from, string to, Guid? userId, CancellationToken ct = default);
     Task<bool> VoidInvoiceAsync(Guid ownerId, Guid invoiceId, Guid? userId, CancellationToken ct = default);
     Task<InvoiceDetail?> GetInvoiceAsync(Guid ownerId, Guid invoiceId, CancellationToken ct = default);
+}
+
+// Order entry grid: drafts saved line by line, and the Owner's delivery points.
+public interface IOrderDraftRepository
+{
+    Task<Guid> CreateDraftAsync(Guid ownerId, string? headerJson, Guid? userId, CancellationToken ct = default);
+    Task<OrderDraftRow?> GetDraftAsync(Guid ownerId, Guid draftId, CancellationToken ct = default);
+    Task<IReadOnlyList<OrderDraftSummary>> GetOpenDraftsAsync(Guid ownerId, Guid? userId, int top, CancellationToken ct = default);
+    Task<bool> SaveHeaderAsync(Guid ownerId, Guid draftId, string? headerJson, Guid? userId, CancellationToken ct = default);
+    Task<bool> SetStatusAsync(Guid ownerId, Guid draftId, string from, string to, string? resultJson, Guid? userId, CancellationToken ct = default);
+    Task<bool> AppendResultAsync(Guid ownerId, Guid draftId, string resultJson, Guid? userId, CancellationToken ct = default);
+
+    Task<OrderDraftLinePage> GetLinesPageAsync(Guid ownerId, Guid draftId, string? search, bool newestFirst, int skip, int take, CancellationToken ct = default);
+    // ids null = every line not deleted, in line-number order.
+    Task<IReadOnlyList<OrderDraftLineRow>> GetLinesAsync(Guid ownerId, Guid draftId, IReadOnlyCollection<long>? ids, CancellationToken ct = default);
+    Task<OrderDraftTotals> GetTotalsAsync(Guid ownerId, Guid draftId, CancellationToken ct = default);
+    Task<long?> AddLineAsync(Guid ownerId, Guid draftId, NewOrderDraftLine line, long? beforeLineId, Guid? userId, CancellationToken ct = default);
+    Task<int> SetValuesAsync(Guid ownerId, Guid draftId, IReadOnlyList<OrderDraftLineValues> values, Guid? userId, CancellationToken ct = default);
+    Task<IReadOnlyList<long>> DuplicateAsync(Guid ownerId, Guid draftId, IReadOnlyCollection<long> ids, Guid? userId, CancellationToken ct = default);
+    Task<int> SetDeletedAsync(Guid ownerId, Guid draftId, IReadOnlyCollection<long> ids, bool deleted, Guid? userId, CancellationToken ct = default);
+    Task<bool> MoveAsync(Guid ownerId, Guid draftId, long lineId, long? beforeLineId, Guid? userId, CancellationToken ct = default);
+
+    // Code and name of a product; ownership is checked by the caller through the Owner's unit list.
+    Task<ProductCodeName?> GetProductInfoAsync(Guid productId, CancellationToken ct = default);
+    Task<IReadOnlyList<DeliveryPointRow>> GetDeliveryPointsAsync(Guid ownerId, bool activeOnly, CancellationToken ct = default);
+    Task<DeliveryPointRow?> GetDeliveryPointAsync(Guid ownerId, Guid id, CancellationToken ct = default);
+    Task<Guid?> SaveDeliveryPointAsync(Guid ownerId, DeliveryPointInput point, Guid? userId, CancellationToken ct = default);
 }
