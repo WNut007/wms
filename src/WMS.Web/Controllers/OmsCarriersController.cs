@@ -23,6 +23,8 @@ namespace WMS.Web.Controllers;
 [Authorize]
 [Route("Oms/Carriers")]
 [RequirePermission("OMS.CARRIERS", PermissionAction.View)]
+// Needs both modules: carrier booking from our warehouse.
+[RequireModule(ProductModule.Both)]
 public sealed class OmsCarriersController : Controller
 {
     private static readonly string[] RemitValues = { "None", "Owner", "Operator" };

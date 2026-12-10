@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using WMS.BLL.Services.Oms;
 using WMS.BLL.Services.Outbound;
 using WMS.BLL.Strategies.Allocation;
+using WMS.Common.Multitenancy;
 using WMS.DAL.Repositories.Inventory;
 using WMS.DAL.Repositories.Outbound;
 using Xunit;
@@ -365,5 +366,36 @@ public sealed class DispatchTests
         Assert.Equal("HoldForDecision", Assert.Single(after.Shops).IncompleteStockMode);
         Assert.True(after.Shops[0].AllowSplitShipment);
         Assert.Equal("Received", Status(orderId));
+    }
+
+    private sealed class FixedModules(TenantModules m) : ITenantModuleReader
+    {
+        public Task<TenantModules> GetAsync(Guid tenantId, CancellationToken ct = default) => Task.FromResult(m);
+        public void Invalidate(Guid tenantId) { }
+    }
+
+    [SqlFact]
+    public async Task OmsOnlyTenant_CannotSendToOurWarehouse()
+    {
+        var (owner, _, _) = NewOwner(0, 5);
+        var orderId = await NewOrderAsync(owner, 1);
+        var tc = _db.TenantConnections;
+        var salesOrders = new SalesOrderService(new SalesOrderRepositoryFactory(tc), new NoopAllocation(),
+            new PickTaskRepositoryFactory(tc), NullLogger<SalesOrderService>.Instance);
+        var omsOnly = new OrderReleaseService(_db.Repos, salesOrders, _orders, NullLogger<OrderReleaseService>.Instance,
+            modules: new FixedModules(new TenantModules(Wms: false, Oms: true)));
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => omsOnly.ReleaseAsync(T, owner, orderId, null, null));
+        Assert.Equal(OrderReleaseService.NoWmsMessage, ex.Message);
+        Assert.Equal("Received", Status(orderId));
+        Assert.Empty(await _release.GetFulfillmentAsync(T, owner, orderId));
+    }
+
+    private sealed class NoopAllocation : IAllocationService
+    {
+        public Task<AllocationResult> AllocateAsync(Guid tenantId, Guid salesOrderId, string? strategyName, Guid currentUserId, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+        public Task<int> ReleaseAllForSalesOrderAsync(Guid tenantId, Guid salesOrderId, string reason, Guid currentUserId, CancellationToken ct = default) =>
+            Task.FromResult(0);
     }
 }

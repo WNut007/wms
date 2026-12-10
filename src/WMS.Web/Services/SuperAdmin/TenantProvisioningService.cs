@@ -24,6 +24,7 @@ public sealed class TenantProvisioningService : ITenantProvisioningService
     private const string TenantTemplateKey = "TenantTemplate";
 
     private readonly IMasterConnectionFactory _masterFactory;
+    private readonly ITenantModuleReader _moduleReader;
     private readonly IConfiguration _config;
     private readonly IAuthService _auth;
     private readonly ISystemAuditLogRepository _audit;
@@ -38,8 +39,10 @@ public sealed class TenantProvisioningService : ITenantProvisioningService
         ISystemAuditLogRepository audit,
         IEmailService email,
         EmailTemplateRenderer templates,
-        ILogger<TenantProvisioningService> logger)
+        ILogger<TenantProvisioningService> logger,
+        ITenantModuleReader moduleReader)
     {
+        _moduleReader = moduleReader;
         _masterFactory = masterFactory;
         _config = config;
         _auth = auth;
@@ -57,8 +60,11 @@ public sealed class TenantProvisioningService : ITenantProvisioningService
         Guid actorSuperAdminId,
         string? ipAddress,
         string? userAgent,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        TenantModules? modules = null)
     {
+        modules ??= TenantModules.All;
+        if (!modules.Wms && !modules.Oms) throw new ArgumentException("Choose at least one module (OMS or WMS).", nameof(modules));
         ValidateCode(code);
         ValidateEmail(adminEmail);
         if (string.IsNullOrWhiteSpace(name)) throw new ArgumentException("Name is required.", nameof(name));
@@ -81,7 +87,7 @@ public sealed class TenantProvisioningService : ITenantProvisioningService
         {
             // Step 1 — insert master.Tenants row.
             step = "insert master.Tenants";
-            await InsertTenantRowAsync(tenantId, code, name, dbName, actorSuperAdminId, ct);
+            await InsertTenantRowAsync(tenantId, code, name, dbName, actorSuperAdminId, modules, ct);
 
             // Step 2 — CREATE DATABASE.
             step = "CREATE DATABASE";
@@ -155,6 +161,37 @@ public sealed class TenantProvisioningService : ITenantProvisioningService
             TenantId: tenantId, EntityType: SystemAuditEventTypes.EntityTenant, EntityId: tenantId,
             Details: JsonSerializer.Serialize(new { reason }),
             IpAddress: ipAddress, Timestamp: DateTime.UtcNow), ct);
+    }
+
+    public async Task SetModulesAsync(Guid tenantId, TenantModules modules, Guid actorSuperAdminId,
+        string? ipAddress, string? userAgent, CancellationToken ct = default)
+    {
+        if (!modules.Wms && !modules.Oms)
+            throw new ArgumentException("Choose at least one module (OMS or WMS).", nameof(modules));
+
+        using (var conn = _masterFactory.CreateConnection())
+        {
+            var before = await conn.QuerySingleOrDefaultAsync<(bool Wms, bool Oms)?>(new CommandDefinition(
+                "SELECT ModuleWms, ModuleOms FROM [master].[Tenants] WHERE Id = @tenantId",
+                new { tenantId }, cancellationToken: ct))
+                ?? throw new InvalidOperationException("Tenant not found.");
+            if (before.Wms == modules.Wms && before.Oms == modules.Oms) return;
+
+            await conn.ExecuteAsync(new CommandDefinition(
+                @"UPDATE [master].[Tenants] SET ModuleWms = @wms, ModuleOms = @oms, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @actorSuperAdminId
+                  WHERE Id = @tenantId",
+                new { tenantId, wms = modules.Wms, oms = modules.Oms, actorSuperAdminId }, cancellationToken: ct));
+
+            await _audit.AppendAsync(new SystemAuditLogEntry(
+                Id: Guid.NewGuid(),
+                EventType: SystemAuditEventTypes.TenantModulesChanged,
+                Severity: SystemAuditEventTypes.SeverityInfo,
+                UserId: actorSuperAdminId, UserEmail: null,
+                TenantId: tenantId, EntityType: SystemAuditEventTypes.EntityTenant, EntityId: tenantId,
+                Details: JsonSerializer.Serialize(new { from = new { wms = before.Wms, oms = before.Oms }, to = new { wms = modules.Wms, oms = modules.Oms } }),
+                IpAddress: ipAddress, Timestamp: DateTime.UtcNow), ct);
+        }
+        _moduleReader.Invalidate(tenantId);
     }
 
     public async Task ReactivateAsync(Guid tenantId, Guid actorSuperAdminId,
@@ -372,15 +409,15 @@ WHERE u.Email = @adminEmail AND u.IsActive = 1;",
 
     private async Task InsertTenantRowAsync(
         Guid tenantId, string code, string name, string dbName,
-        Guid actorSuperAdminId, CancellationToken ct)
+        Guid actorSuperAdminId, TenantModules modules, CancellationToken ct)
     {
         using var conn = _masterFactory.CreateConnection();
         await conn.ExecuteAsync(new CommandDefinition(@"
 INSERT INTO [master].[Tenants]
-    (Id, Code, Name, DatabaseName, Status, CreatedAt, CreatedBy)
+    (Id, Code, Name, DatabaseName, Status, ModuleWms, ModuleOms, CreatedAt, CreatedBy)
 VALUES
-    (@tenantId, @code, @name, @dbName, 'Active', SYSUTCDATETIME(), @actorSuperAdminId);",
-            new { tenantId, code, name, dbName, actorSuperAdminId }, cancellationToken: ct));
+    (@tenantId, @code, @name, @dbName, 'Active', @wms, @oms, SYSUTCDATETIME(), @actorSuperAdminId);",
+            new { tenantId, code, name, dbName, actorSuperAdminId, wms = modules.Wms, oms = modules.Oms }, cancellationToken: ct));
     }
 
     private async Task CreateDatabaseAsync(string dbName, CancellationToken ct)

@@ -34,7 +34,7 @@ public sealed class OmsVerifyJob
         List<Guid> tenants;
         await using (var conn = new SqlConnection(master))
             tenants = (await conn.QueryAsync<Guid>(new CommandDefinition(
-                "SELECT Id FROM master.Tenants WHERE Status = 'Active';", cancellationToken: ct))).AsList();
+                "SELECT Id FROM master.Tenants WHERE Status = 'Active' AND ModuleOms = 1;", cancellationToken: ct))).AsList();
 
         foreach (var tenantId in tenants)
         {

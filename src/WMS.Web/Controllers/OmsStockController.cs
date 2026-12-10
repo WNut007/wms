@@ -24,6 +24,8 @@ namespace WMS.Web.Controllers;
 [Authorize]
 [Route("Oms/Stock")]
 [RequirePermission("OMS.STOCK_SYNC", PermissionAction.View)]
+// Needs both modules: pushes our WMS stock to the platforms.
+[RequireModule(ProductModule.Both)]
 public sealed class OmsStockController : Controller
 {
     private readonly IStockSyncService _stock;

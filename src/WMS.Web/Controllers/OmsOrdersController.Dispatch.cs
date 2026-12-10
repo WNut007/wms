@@ -1,3 +1,4 @@
+using WMS.Common.Multitenancy;
 using Microsoft.AspNetCore.Mvc;
 using WMS.BLL.Services.Oms;
 using WMS.Common.Auth;
@@ -14,6 +15,7 @@ namespace WMS.Web.Controllers;
 //   GET/POST /Oms/Orders/Dispatch           per-Owner / per-shop dispatch settings
 public sealed partial class OmsOrdersController
 {
+    [RequireModule(ProductModule.Both)]
     [HttpGet("Routing/{id:guid}")]
     public async Task<IActionResult> Routing(Guid id, CancellationToken ct)
     {
@@ -26,6 +28,7 @@ public sealed partial class OmsOrdersController
         catch (KeyNotFoundException) { return NotFound(); }
     }
 
+    [RequireModule(ProductModule.Both)]
     [HttpPost("SplitNow/{id:guid}")]
     [ValidateAntiForgeryToken]
     [RequirePermission("OMS.ORDERS", PermissionAction.Edit)]
@@ -33,6 +36,7 @@ public sealed partial class OmsOrdersController
         ChangeAsync(id, async owner => ReleaseText(
             await _release.ResolveStockHoldAsync(_tenant.RequireTenantId(), owner, id, version, true, _user.UserId, ct)), ct);
 
+    [RequireModule(ProductModule.Both)]
     [HttpPost("Retry/{id:guid}")]
     [ValidateAntiForgeryToken]
     [RequirePermission("OMS.ORDERS", PermissionAction.Edit)]
@@ -41,6 +45,7 @@ public sealed partial class OmsOrdersController
             await _release.ResolveStockHoldAsync(_tenant.RequireTenantId(), owner, id, version, false, _user.UserId, ct)), ct);
 
     // Putting stock back on its locations is a warehouse decision: Approve.
+    [RequireModule(ProductModule.Both)]
     [HttpPost("CancelReturn/{foId:guid}")]
     [ValidateAntiForgeryToken]
     [RequirePermission("OMS.ORDERS", PermissionAction.Approve)]
@@ -48,6 +53,7 @@ public sealed partial class OmsOrdersController
         ChangeAsync(orderId, async owner =>
             (await _cancel.ReturnToStockAsync(_tenant.RequireTenantId(), owner, foId, _user.UserId, ct)).Message, ct);
 
+    [RequireModule(ProductModule.Both)]
     [HttpPost("CancelRefuse/{foId:guid}")]
     [ValidateAntiForgeryToken]
     [RequirePermission("OMS.ORDERS", PermissionAction.Approve)]
@@ -55,6 +61,7 @@ public sealed partial class OmsOrdersController
         ChangeAsync(orderId, async owner =>
             (await _cancel.RefuseAsync(_tenant.RequireTenantId(), owner, foId, _user.UserId, ct)).Message, ct);
 
+    [RequireModule(ProductModule.Both)]
     [HttpGet("Dispatch")]
     public async Task<IActionResult> Dispatch(CancellationToken ct)
     {
@@ -71,6 +78,7 @@ public sealed partial class OmsOrdersController
         });
     }
 
+    [RequireModule(ProductModule.Both)]
     [HttpPost("Dispatch")]
     [ValidateAntiForgeryToken]
     [RequirePermission("OMS.ORDERS", PermissionAction.Edit)]
@@ -84,6 +92,7 @@ public sealed partial class OmsOrdersController
         return RedirectToAction(nameof(Dispatch));
     }
 
+    [RequireModule(ProductModule.Both)]
     [HttpPost("Dispatch/Shop/{shopId:guid}")]
     [ValidateAntiForgeryToken]
     [RequirePermission("OMS.ORDERS", PermissionAction.Edit)]

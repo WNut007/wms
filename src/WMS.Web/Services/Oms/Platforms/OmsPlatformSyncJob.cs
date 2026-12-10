@@ -43,13 +43,17 @@ public sealed class OmsPlatformSyncJob
 
     [DisableConcurrentExecution(timeoutInSeconds: 300)]
     [AutomaticRetry(Attempts = 0)]
-    public Task SyncAsync(CancellationToken ct) => ForEachTenantAsync("sync", async (t, c) =>
+    public Task SyncAsync(CancellationToken ct) => ForEachTenantAsync("sync", bothModules: false, async (t, wms, c) =>
     {
         var r = await _sync.RunAsync(t, c);
         if (r.TokensRefreshed + r.ShopsPolled + r.MessagesProcessed + r.JobsRun > 0)
             _logger.LogInformation(
                 "OMS platform sync tenant {TenantId}: tokens {Tokens}, shops polled {Shops}, messages {Messages}, jobs {Jobs} ({Failed} failed)",
                 t, r.TokensRefreshed, r.ShopsPolled, r.MessagesProcessed, r.JobsRun, r.JobsFailed);
+
+        // Stock push, carrier booking and restocking returns work on our WMS:
+        // a tenant with OMS only gets those from its own WMS (external API).
+        if (!wms) return;
 
         // Stock after orders: the new orders are already subtracted from what we push.
         var s = await _stock.RunAsync(t, c);
@@ -70,7 +74,7 @@ public sealed class OmsPlatformSyncJob
 
     [DisableConcurrentExecution(timeoutInSeconds: 600)]
     [AutomaticRetry(Attempts = 0)]
-    public Task TrackingAsync(CancellationToken ct) => ForEachTenantAsync("tracking", async (t, c) =>
+    public Task TrackingAsync(CancellationToken ct) => ForEachTenantAsync("tracking", bothModules: false, async (t, _, c) =>
     {
         var n = await _sync.RunTrackingAsync(t, c);
         if (n > 0) _logger.LogInformation("OMS tracking tenant {TenantId}: {Count} parcels checked", t, n);
@@ -78,7 +82,7 @@ public sealed class OmsPlatformSyncJob
 
     [DisableConcurrentExecution(timeoutInSeconds: 900)]
     [AutomaticRetry(Attempts = 0)]
-    public Task BillingAsync(CancellationToken ct) => ForEachTenantAsync("billing", async (t, c) =>
+    public Task BillingAsync(CancellationToken ct) => ForEachTenantAsync("billing", bothModules: true, async (t, _, c) =>
     {
         var r = await _billing.CollectAsync(t, c);
         if (r.Added + r.Updated + r.Dropped > 0)
@@ -86,18 +90,21 @@ public sealed class OmsPlatformSyncJob
                 t, r.Added, r.Updated, r.Dropped);
     }, ct);
 
-    private async Task ForEachTenantAsync(string what, Func<Guid, CancellationToken, Task> run, CancellationToken ct)
+    // Marketplace work runs for tenants with OMS; 3PL billing collects warehouse
+    // activities, so it needs our WMS too.
+    private async Task ForEachTenantAsync(string what, bool bothModules, Func<Guid, bool, CancellationToken, Task> run, CancellationToken ct)
     {
         var master = _config.GetConnectionString("MasterDb")
             ?? throw new InvalidOperationException("MasterDb connection string is required.");
-        List<Guid> tenants;
+        List<(Guid Id, bool Wms)> tenants;
         await using (var conn = new SqlConnection(master))
-            tenants = (await conn.QueryAsync<Guid>(new CommandDefinition(
-                "SELECT Id FROM master.Tenants WHERE Status = 'Active';", cancellationToken: ct))).AsList();
+            tenants = (await conn.QueryAsync<(Guid, bool)>(new CommandDefinition(
+                "SELECT Id, ModuleWms FROM master.Tenants WHERE Status = 'Active' AND ModuleOms = 1"
+                + (bothModules ? " AND ModuleWms = 1;" : ";"), cancellationToken: ct))).AsList();
 
-        foreach (var tenantId in tenants)
+        foreach (var (tenantId, wms) in tenants)
         {
-            try { await run(tenantId, ct); }
+            try { await run(tenantId, wms, ct); }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 _logger.LogWarning(ex, "OMS platform {What} failed for tenant {TenantId}", what, tenantId);

@@ -14,6 +14,8 @@ namespace WMS.Web.Controllers;
 //   POST /Oms/Parcels/{id}         operator keys the tracking number and / or the delivery result
 [Authorize]
 [Route("Oms/Parcels")]
+// Needs both modules: labels and tracking keyed by our packers.
+[RequireModule(ProductModule.Both)]
 public sealed class OmsParcelsController : Controller
 {
     private static readonly string[] Statuses = { "HandedOver", "InTransit", "Delivered", "ReturnedToSender", "Lost" };

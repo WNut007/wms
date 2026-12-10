@@ -91,12 +91,13 @@ public sealed class OmsReturnsController : Controller
             Detail = detail,
             Locations = detail.WarehouseId is { } wh ? await repo.GetLocationsAsync(wh, ct) : Array.Empty<ReturnLocationRow>(),
             CanEdit = canEdit,
-            CanReceive = canEdit && detail.Header.Status is "Requested" or "InTransit" or "Received"
+            CanReceive = canEdit && HttpContext.TenantModules().Both && detail.Header.Status is "Requested" or "InTransit" or "Received"
                          && detail.Lines.Any(l => l.ReceivedQuantity < l.ExpectedQuantity),
             Scanned = scanned,
         });
     }
 
+    [RequireModule(ProductModule.Both)]
     [HttpPost("{id:guid}/Receive")]
     [ValidateAntiForgeryToken]
     [RequirePermission("OMS.RETURNS", PermissionAction.Edit)]

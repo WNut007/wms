@@ -54,7 +54,8 @@ builder.Host.UseSerilog((context, services, configuration) =>
         .Enrich.FromLogContext();
 });
 
-builder.Services.AddControllersWithViews();
+// Product modules per tenant (OMS only / WMS only / both): one global gate.
+builder.Services.AddControllersWithViews(o => o.Filters.Add<WMS.Web.Filters.ModuleGateFilter>());
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddMemoryCache();
 
@@ -319,6 +320,7 @@ else
 // is shared. TenantValidationMiddleware reads through this on every
 // authenticated request.
 builder.Services.AddSingleton<ITenantStatusReader, TenantStatusReader>();
+builder.Services.AddSingleton<ITenantModuleReader, TenantModuleReader>();
 
 // FluentValidation — server-side validators for Phase 7 admin CRUD
 // view-models. DataAnnotations on the view-models drive jQuery

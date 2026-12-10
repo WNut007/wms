@@ -22,6 +22,8 @@ namespace WMS.Web.Controllers;
 [Authorize]
 [Route("Oms/Billing")]
 [RequirePermission("BILLING.INVOICES", PermissionAction.View)]
+// Needs both modules: 3PL billing of our warehouse work.
+[RequireModule(ProductModule.Both)]
 public sealed partial class OmsBillingController : Controller
 {
     private const int PageSize = 100;

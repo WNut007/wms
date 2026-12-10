@@ -8,6 +8,8 @@
     var owners = await OwnerContext.GetOwnersAsync();
     var owner = await OwnerContext.GetCurrentAsync();
     var active = ViewData["OmsNav"] as string ?? "orders";
+    // Plan: links to the OMS ↔ WMS interface only when the tenant has both.
+    var modules = WMS.Web.Filters.TenantModulesHttpExtensions.TenantModules(Context);
     string Cur(string key) => key == active ? "page" : "false";
     var userName = User.FindFirst(ClaimTypes.Name)?.Value ?? User.Identity?.Name ?? "";
     var initials = string.Concat(userName.Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(2).Select(p => p[0]));
@@ -49,22 +51,37 @@
             <a class="oms-link" aria-current="@Cur("hold")" href="@Url.Action("Index", "OmsOrders", new { tab = "hold" })" title="คิวรอตรวจสอบ"><i class="ti ti-alert-triangle" aria-hidden="true"></i><span class="oms-text">คิวรอตรวจสอบ</span></a>
             <a class="oms-link" aria-current="@Cur("create")" href="@Url.Action("Create", "OmsOrders")" title="สร้างออเดอร์"><i class="ti ti-square-plus" aria-hidden="true"></i><span class="oms-text">สร้างออเดอร์</span></a>
             <a class="oms-link" aria-current="@Cur("points")" href="@Url.Action("Index", "OmsDeliveryPoints")" title="จุดส่งของเจ้าของสินค้า (ภาค › สาขา)"><i class="ti ti-map-pin" aria-hidden="true"></i><span class="oms-text">จุดส่ง</span></a>
-            <a class="oms-link" aria-current="@Cur("dispatch")" href="@Url.Action("Dispatch", "OmsOrders")" title="แยกส่งเมื่อคลังเดียวไม่พอ และการจองสต็อก"><i class="ti ti-arrows-split-2" aria-hidden="true"></i><span class="oms-text">ตั้งค่าส่งเข้าคลัง</span></a>
+            @if (modules.Both)
+            {
+                <a class="oms-link" aria-current="@Cur("dispatch")" href="@Url.Action("Dispatch", "OmsOrders")" title="แยกส่งเมื่อคลังเดียวไม่พอ และการจองสต็อก"><i class="ti ti-arrows-split-2" aria-hidden="true"></i><span class="oms-text">ตั้งค่าส่งเข้าคลัง</span></a>
+            }
             <a class="oms-link" aria-current="@Cur("skus")" href="@Url.Action("Index", "OmsSkus")" title="จับคู่ SKU กับสินค้าในคลัง"><i class="ti ti-link" aria-hidden="true"></i><span class="oms-text">จับคู่ SKU</span></a>
             <a class="oms-link" aria-current="@Cur("shops")" href="@Url.Action("Index", "OmsShops")" title="เชื่อมร้าน Shopee / Lazada / TikTok"><i class="ti ti-building-store" aria-hidden="true"></i><span class="oms-text">ร้านค้า</span></a>
-            <a class="oms-link" aria-current="@Cur("stock")" href="@Url.Action("Index", "OmsStock")" title="ส่งยอดสต็อกขึ้นแพลตฟอร์ม"><i class="ti ti-stack-2" aria-hidden="true"></i><span class="oms-text">สต็อกบนแพลตฟอร์ม</span></a>
-            <a class="oms-link" aria-current="@Cur("carriers")" href="@Url.Action("Index", "OmsCarriers")" title="บัญชีขนส่งและกฎเลือกขนส่ง"><i class="ti ti-truck" aria-hidden="true"></i><span class="oms-text">ขนส่ง</span></a>
+            @if (modules.Both)
+            {
+                <a class="oms-link" aria-current="@Cur("stock")" href="@Url.Action("Index", "OmsStock")" title="ส่งยอดสต็อกขึ้นแพลตฟอร์ม"><i class="ti ti-stack-2" aria-hidden="true"></i><span class="oms-text">สต็อกบนแพลตฟอร์ม</span></a>
+            }
+            @if (modules.Both)
+            {
+                <a class="oms-link" aria-current="@Cur("carriers")" href="@Url.Action("Index", "OmsCarriers")" title="บัญชีขนส่งและกฎเลือกขนส่ง"><i class="ti ti-truck" aria-hidden="true"></i><span class="oms-text">ขนส่ง</span></a>
+            }
             <a class="oms-link" aria-current="@Cur("cod")" href="@Url.Action("Index", "OmsCod")" title="ติดตามเงิน COD"><i class="ti ti-cash" aria-hidden="true"></i><span class="oms-text">ติดตาม COD</span></a>
             <a class="oms-link" aria-current="@Cur("returns")" href="@Url.Action("Index", "OmsReturns")" title="รับคืนสินค้า / พัสดุตีกลับ"><i class="ti ti-arrow-back-up" aria-hidden="true"></i><span class="oms-text">รับคืนสินค้า</span></a>
             <a class="oms-link" aria-current="@Cur("verify")" href="@Url.Action("Index", "OmsVerify")" title="ตรวจสลิปโอนเงินและออเดอร์ผิดปกติ"><i class="ti ti-shield-check" aria-hidden="true"></i><span class="oms-text">ตรวจสลิป / ออเดอร์</span></a>
             <a class="oms-link" aria-current="@Cur("taxdocs")" href="@Url.Action("Index", "OmsTaxDocs")" title="ใบเสร็จ / ใบกำกับภาษีให้ผู้ซื้อ"><i class="ti ti-file-invoice" aria-hidden="true"></i><span class="oms-text">ใบกำกับภาษี</span></a>
-            <a class="oms-link" aria-current="@Cur("billing")" href="@Url.Action("Index", "OmsBilling")" title="ค่าบริการคลัง (3PL) และใบแจ้งหนี้"><i class="ti ti-receipt-2" aria-hidden="true"></i><span class="oms-text">ค่าบริการ 3PL</span></a>
+            @if (modules.Both)
+            {
+                <a class="oms-link" aria-current="@Cur("billing")" href="@Url.Action("Index", "OmsBilling")" title="ค่าบริการคลัง (3PL) และใบแจ้งหนี้"><i class="ti ti-receipt-2" aria-hidden="true"></i><span class="oms-text">ค่าบริการ 3PL</span></a>
+            }
             <a class="oms-link" aria-current="@Cur("excel")" href="@Url.Action("Index", "OmsExcel")" title="นำเข้าและอัปเดตด้วย Excel"><i class="ti ti-file-spreadsheet" aria-hidden="true"></i><span class="oms-text">Excel</span></a>
         </div>
+        @if (modules.Wms)
+        {
         <div class="oms-group">
             <span class="oms-glabel">คลังสินค้า</span>
             <a class="oms-link" href="@Url.Action("Index", "Home")" title="กลับไปหน้า WMS"><i class="ti ti-building-warehouse" aria-hidden="true"></i><span class="oms-text">กลับไปหน้า WMS</span></a>
         </div>
+        }
     </nav>
 
     <div class="oms-col">

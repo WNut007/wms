@@ -54,6 +54,15 @@
             <span asp-validation-for="AdminFullName" class="sa-field-error"></span>
         </div>
 
+        <div style="margin-bottom: 14px;">
+            <span class="sa-label" style="display: block;">Modules (plan)</span>
+            <div style="display: flex; gap: 18px;">
+                <label style="display: inline-flex; gap: 6px; align-items: center;"><input asp-for="ModuleWms" /> WMS (warehouse)</label>
+                <label style="display: inline-flex; gap: 6px; align-items: center;"><input asp-for="ModuleOms" /> OMS (orders)</label>
+            </div>
+            <span asp-validation-for="ModuleWms" class="sa-field-error"></span>
+        </div>
+
         <div style="display: flex; gap: 8px;">
             <button type="submit" class="sa-btn">
                 <i class="ti ti-server-cog"></i> Provision tenant

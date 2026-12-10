@@ -67,11 +67,13 @@ public sealed class SidebarMenuViewComponent : ViewComponent
             _currentUser.UserId.Value,
             _currentUser.TenantId.Value);
 
+        var plan = WMS.Web.Filters.TenantModulesHttpExtensions.TenantModules(HttpContext);
         var modules = perms
             .Select(p => ModuleOf(p.FunctionCode))
             .Where(m => m is not null)
             .Cast<string>()
             .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Where(m => InPlan(m, plan))
             .OrderBy(OrderIndex)
             .ThenBy(m => m, StringComparer.OrdinalIgnoreCase)
             .Select(m => new ModuleItem(m, ToTitleCase(m), "#", IconOf(m)))
@@ -79,6 +81,17 @@ public sealed class SidebarMenuViewComponent : ViewComponent
 
         return View(modules);
     }
+
+    // Menu groups by product module: master data / security / config are
+    // shared; OMS needs OMS; 3PL billing needs both; the rest is warehouse work.
+    private static bool InPlan(string moduleCode, WMS.Common.Multitenancy.TenantModules plan) =>
+        moduleCode.ToUpperInvariant() switch
+        {
+            "MASTER" or "SECURITY" or "CONFIG" => true,
+            "OMS" => plan.Oms,
+            "BILLING" => plan.Both,
+            _ => plan.Wms,
+        };
 
     private static string? ModuleOf(string functionCode)
     {

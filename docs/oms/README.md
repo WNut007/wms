@@ -381,3 +381,21 @@ Built 2026-12-10 (migration `_030`, permission `OMS.VERIFY`; MANAGER gets view/a
 
 Not done: reading slips that arrive through platform chat, bank-statement matching, PromptPay QR
 payloads, partial payments across several slips (a person approves the last one).
+
+## Plans: OMS only / WMS only / both (built 2026-12-10, master migration _013)
+
+- `master.Tenants.ModuleWms` / `ModuleOms` (both default 1, at least one on). A plan is just a combination,
+  so a bundle-only offer is configuration. SuperAdmin sets them on create and on the tenant page
+  (`POST /SuperAdmin/Tenants/{id}/Modules`, audited as `TenantModulesChanged`).
+- `ITenantModuleReader` (5-minute cache, invalidated on change) + global `ModuleGateFilter`:
+  `Oms*` controllers need OMS, warehouse controllers need WMS, account / users / roles / audit / master
+  data (products, customers, warehouses) are shared. `[RequireModule(ProductModule.Both)]` marks the
+  OMS ↔ WMS interface: send to warehouse, routing / split / dispatch settings, two-step cancel buttons,
+  returns put back into stock, parcels / labels, carriers, platform stock push, 3PL billing and rate cards.
+  A refused page shows "not in your plan" (403); htmx calls get a 403 text.
+- The rule (Nut007): warehouse work never runs inside OMS. OMS only = order capture, checks, routing and
+  hand-off to the customer's own WMS over an API (next item), otherwise nobody would need our WMS.
+- Also enforced below the UI: `OrderReleaseService` refuses without both modules; jobs pick tenants by
+  module (WMS sync / billing need both; platform sync needs OMS and skips stock push, carrier booking and
+  restocking without WMS; verify needs OMS); marketplace webhooks need OMS.
+- Menus: WMS sidebar groups and OMS nav links follow the plan; an OMS-only tenant lands on `/Oms/Orders`.

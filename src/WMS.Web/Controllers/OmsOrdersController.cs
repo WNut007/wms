@@ -79,6 +79,7 @@ public sealed partial class OmsOrdersController : Controller
 
     // Received → warehouse: routes the order and creates the WMS sales order(s),
     // or holds it with the reason (stock, SKU mapping, split decision).
+    [RequireModule(ProductModule.Both)]
     [HttpPost("Send/{id:guid}")]
     [ValidateAntiForgeryToken]
     [RequirePermission("OMS.ORDERS", PermissionAction.Edit)]

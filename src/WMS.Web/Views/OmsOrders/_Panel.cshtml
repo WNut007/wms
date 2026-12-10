@@ -7,7 +7,9 @@
     var openHolds = Model.Holds.Where(x => x.Status == "Open").ToList();
     var canHold = ChannelOrderStateMachine.CanMove(h.Status, "OnHold");
     var canRelease = h.Status == "OnHold";
-    var canSend = h.Status == "Received";
+    // Sending to our warehouse (and everything after it) needs both modules.
+    var both = WMS.Web.Filters.TenantModulesHttpExtensions.TenantModules(Context).Both;
+    var canSend = h.Status == "Received" && both;
     var fulfillment = ViewData["Fulfillment"] as IReadOnlyList<FulfillmentOrderView> ?? Array.Empty<FulfillmentOrderView>();
     var canReturn = h.Status is "Shipped" or "Delivered" or "PartiallyShipped" or "ReturnRequested" or "Returned";
     var canCancel = ChannelOrderStateMachine.CanMove(h.Status, ChannelOrderStateMachine.CanCancelDirectly(h.Status) ? "Cancelled" : "CancelRequested");
@@ -43,7 +45,7 @@
         {
             <div class="alert error" role="alert"><b>ออเดอร์ค้าง:</b> @OmsText.Hold(hold.ReasonCode)@(hold.Detail is null ? "" : " · " + hold.Detail)</div>
         }
-        @if (h.Status == "OnHold" && openHolds.Count > 0 && openHolds.All(x => StockHoldReasons.Is(x.ReasonCode)))
+        @if (both && h.Status == "OnHold" && openHolds.Count > 0 && openHolds.All(x => StockHoldReasons.Is(x.ReasonCode)))
         {
             <div hx-get="@Url.Action("Routing", new { id = h.Id })" hx-trigger="load" hx-swap="outerHTML" aria-busy="true" style="display: flex; flex-direction: column; gap: 6px">
                 <span style="font-size: 12px; color: var(--text-dim)">กำลังดูสต็อกในแต่ละคลัง…</span>

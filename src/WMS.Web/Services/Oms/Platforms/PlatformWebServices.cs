@@ -126,7 +126,7 @@ public sealed class OmsTenantResolver : IOmsTenantResolver
         if (_cache.TryGetValue<Guid>(key, out var hit)) return hit;
         using var conn = _master.CreateConnection();
         var id = await conn.QuerySingleOrDefaultAsync<Guid?>(new CommandDefinition(
-            "SELECT Id FROM master.Tenants WHERE Code = @code AND Status = 'Active';",
+            "SELECT Id FROM master.Tenants WHERE Code = @code AND Status = 'Active' AND ModuleOms = 1;",
             new { code = tenantCode }, cancellationToken: ct));
         if (id is { } v) _cache.Set(key, v, TimeSpan.FromMinutes(5));
         return id;

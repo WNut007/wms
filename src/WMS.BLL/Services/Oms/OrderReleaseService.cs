@@ -22,6 +22,10 @@ public sealed partial class OrderReleaseService : IOrderReleaseService
     private readonly ILogger<OrderReleaseService> _logger;
     private readonly Verification.IOrderVerifier? _verifier;
     private readonly IAllocationService? _allocation;
+    private readonly WMS.Common.Multitenancy.ITenantModuleReader? _modules;
+
+    // Shown when a tenant without our WMS tries to send an order to our warehouse.
+    public const string NoWmsMessage = "แพ็กเกจนี้ไม่มีคลัง WMS ของเรา ออเดอร์จะส่งต่อให้คลังของลูกค้าผ่าน API";
 
     public OrderReleaseService(
         IOmsRepositoryFactory repos,
@@ -29,9 +33,11 @@ public sealed partial class OrderReleaseService : IOrderReleaseService
         IChannelOrderService orders,
         ILogger<OrderReleaseService> logger,
         Verification.IOrderVerifier? verifier = null,
-        IAllocationService? allocation = null)
+        IAllocationService? allocation = null,
+        WMS.Common.Multitenancy.ITenantModuleReader? modules = null)
     {
         _allocation = allocation;
+        _modules = modules;
         _repos = repos;
         _salesOrders = salesOrders;
         _orders = orders;
@@ -93,6 +99,10 @@ public sealed partial class OrderReleaseService : IOrderReleaseService
         Guid tenantId, Guid ownerId, Guid orderId, int? expectedVersion, Guid? userId, string? modeOverride, CancellationToken ct,
         string fromStatus = S.Received, string? extraNote = null)
     {
+        // Sending to our warehouse is the OMS ↔ WMS interface: both modules.
+        if (_modules is not null && !(await _modules.GetAsync(tenantId, ct)).Both)
+            throw new InvalidOperationException(NoWmsMessage);
+
         // fromStatus OnHold: a stock hold being resolved. The holds were closed by
         // the caller in the same scope; the order goes OnHold → Routed directly so
         // no repository connection is left open between steps (one connection per

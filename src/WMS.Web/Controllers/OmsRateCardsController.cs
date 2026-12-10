@@ -22,6 +22,8 @@ namespace WMS.Web.Controllers;
 [Authorize]
 [Route("Oms/Billing/RateCards")]
 [RequirePermission("BILLING.RATE_CARDS", PermissionAction.View)]
+// Needs both modules: 3PL rate cards.
+[RequireModule(ProductModule.Both)]
 public sealed class OmsRateCardsController : Controller
 {
     private readonly IOmsRepositoryFactory _repos;
