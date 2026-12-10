@@ -233,6 +233,69 @@ public sealed class TikTokAdapter : PlatformAdapterBase, IPlatformAdapter
         return new PlatformTracking(null, null, events);
     }
 
+    // ---- catalogue + stock ----
+
+    // Cursor = page_token of products/search (active products). One row per SKU.
+    public async Task<PlatformItemPage> ListItemsAsync(PlatformCallContext ctx, PlatformShopAuth shop, string? cursor, CancellationToken ct)
+    {
+        var q = new Dictionary<string, string> { ["page_size"] = "50" };
+        if (!string.IsNullOrEmpty(cursor)) q["page_token"] = cursor;
+        var data = await CallAsync(ctx, HttpMethod.Post, "/product/202309/products/search", q,
+            JsonSerializer.Serialize(new { status = "ACTIVATE" }), shop, ct);
+        var items = Arr(Prop(data, "products")).SelectMany(MapProduct).ToList();
+        return new PlatformItemPage(items, Clean(Str(data, "next_page_token")));
+    }
+
+    internal static IEnumerable<PlatformListedItem> MapProduct(JsonElement p)
+    {
+        var itemId = Str(p, "id") ?? "";
+        var name = Str(p, "title") ?? itemId;
+        foreach (var s in Arr(Prop(p, "skus")))
+        {
+            var inv = Arr(Prop(s, "inventory")).ToList();
+            var attrs = Arr(Prop(s, "sales_attributes")).Select(a => Str(a, "value_name")).Where(v => !string.IsNullOrEmpty(v)).ToList();
+            yield return new PlatformListedItem(itemId, Str(s, "id") ?? "", Clean(Str(s, "seller_sku")), name,
+                attrs.Count > 0 ? string.Join(" / ", attrs) : null,
+                Prop(s, "price") is { } pr ? Dec(pr, "sale_price") : null,
+                inv.Count == 0 ? null : inv.Sum(i => Dec(i, "quantity")),
+                inv.Count == 1 ? Clean(Str(inv[0], "warehouse_id")) : null);
+        }
+    }
+
+    // One call per product with all its SKUs. warehouse_id is the seller
+    // warehouse the listing reported; TikTok uses the default one when it is left out.
+    public async Task<IReadOnlyList<PlatformStockResult>> UpdateStockAsync(PlatformCallContext ctx, PlatformShopAuth shop,
+        IReadOnlyList<PlatformStockUpdate> updates, CancellationToken ct)
+    {
+        var results = new List<PlatformStockResult>();
+        foreach (var product in updates.GroupBy(u => u.ItemId))
+        {
+            var body = JsonSerializer.Serialize(new
+            {
+                skus = product.Select(u => new
+                {
+                    id = u.VariationId,
+                    inventory = new[] { InventoryEntry(u) },
+                }).ToArray(),
+            });
+            try
+            {
+                await CallAsync(ctx, HttpMethod.Post, $"/product/202309/products/{Uri.EscapeDataString(product.Key)}/inventory/update",
+                    new Dictionary<string, string>(), body, shop, ct);
+                results.AddRange(product.Select(u => new PlatformStockResult(u.ItemId, u.VariationId, true, null, null)));
+            }
+            catch (PlatformApiException ex) when (ex.Kind == PlatformFailureKind.Permanent)
+            {
+                results.AddRange(product.Select(u => new PlatformStockResult(u.ItemId, u.VariationId, false, ex.ErrorCode, ex.Message)));
+            }
+        }
+        return results;
+    }
+
+    private static object InventoryEntry(PlatformStockUpdate u) => string.IsNullOrEmpty(u.LocationId)
+        ? new { quantity = u.Quantity }
+        : new { warehouse_id = u.LocationId, quantity = u.Quantity };
+
     // ---- transport ----
 
     private static long Unix(DateTime utc) => new DateTimeOffset(DateTime.SpecifyKind(utc, DateTimeKind.Utc)).ToUnixTimeSeconds();

@@ -229,6 +229,7 @@ builder.Services.AddScoped<OmsLabelFileStore>();
 builder.Services.AddScoped<ILabelFileStore>(sp => sp.GetRequiredService<OmsLabelFileStore>());
 builder.Services.AddScoped<IPlatformSyncService, PlatformSyncService>();
 builder.Services.AddScoped<IPlatformConnectService, PlatformConnectService>();
+builder.Services.AddScoped<WMS.BLL.Services.Oms.Stock.IStockSyncService, WMS.BLL.Services.Oms.Stock.StockSyncService>();
 builder.Services.AddSingleton<IOmsTenantResolver, OmsTenantResolver>();
 builder.Services.AddScoped<OmsPlatformSyncJob>();
 

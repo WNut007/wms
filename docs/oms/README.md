@@ -160,6 +160,28 @@ To check with the sandbox when keys arrive (marked "to verify" in the adapters):
 - Shopee `ship_order` pickup vs drop-off parameters and the shipping document polling time.
 - Real payloads for address fields (province / district / sub-district) on all three.
 
+## Stock push to Shopee, Lazada, TikTok Shop (built 2026-12-10, no live keys yet)
+
+Screen `/Oms/Stock` "สต็อกบนแพลตฟอร์ม" (`OMS.STOCK_SYNC`, migration `_024`; MANAGER view/add/edit):
+- Per shop: stock push on/off (**new shops start off**), Shared or Percentage split, pull listings, push now.
+- Owner buffer: fixed qty, %, extra % in the 30 minutes before a platform blackout, minimum shelf life to sell.
+- Grid of every listing: our quantity, what the platform last reported, last push result, per-item on/off, push log.
+
+How the number is worked out (`StockSyncCalculator` / `StockSyncRepository.GetSellableAsync`):
+- free = on hand − allocated in the shop's candidate warehouses (same rule as order routing), only zones allowed by the
+  Owner's sellable stage, never Quarantine / Returns, lots with enough shelf life; minus warehouse demand not yet allocated
+  and channel orders not yet sent to the warehouse.
+- minus the most specific buffer rule (shop+product > product > shop > Owner default), then the shop split
+  (a per-product `ShopStockAllocations` row overrides it). Bundles = the smallest component allowance.
+- Pushed only when the value changed, the last push failed, or 24 hours passed. Failed / blocked items wait 5 minutes.
+  During a platform blackout nothing is pushed; it catches up right after.
+- Runs inside `oms-platform-sync` (every minute). Listings are pulled every 6 hours and auto-mapped by seller SKU.
+
+Not built yet: screens for per-shop / per-product buffer rules and fixed allocations (the tables and engine support them).
+
+To check with the sandbox: Shopee `update_stock` / `get_model_list`, Lazada `product/stock/sellable/update` payload,
+TikTok `products/search` and inventory `warehouse_id` for multi-warehouse sellers.
+
 ## Still to verify outside the code
 
 - Platform terms for third-party apps; multi-parcel support per platform; Lazada and TikTok buyer-invoice APIs in Thailand.

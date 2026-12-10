@@ -4,6 +4,8 @@ using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
 using WMS.BLL.Services.Oms;
 using WMS.BLL.Services.Oms.Platforms;
+using WMS.BLL.Services.Oms.Stock;
+using WMS.DAL.Repositories.Oms;
 using WMS.BLL.Services.Outbound;
 using WMS.DAL.Repositories.Outbound;
 using Xunit;
@@ -23,6 +25,7 @@ public sealed class PlatformSyncTests
     private readonly FakeLabels _labels;
     private readonly PlatformConnectService _connect;
     private readonly PlatformSyncService _sync;
+    private readonly StockSyncService _stock;
     private DateTime _now = DateTime.UtcNow;
 
     public PlatformSyncTests(OmsDbFixture db)
@@ -37,6 +40,7 @@ public sealed class PlatformSyncTests
         var ingestor = new PlatformOrderIngestor(db.Repos, orders, release, NullLogger<PlatformOrderIngestor>.Instance);
         _connect = new PlatformConnectService(db.Repos, contexts);
         _sync = new PlatformSyncService(db.Repos, contexts, ingestor, _labels, NullLogger<PlatformSyncService>.Instance, () => _now);
+        _stock = new StockSyncService(db.Repos, contexts, ingestor, NullLogger<StockSyncService>.Instance, () => _now);
     }
 
     private sealed record World(Guid Owner, string Tag, string P1Code, Guid Shop, string ExternalShop);
@@ -235,6 +239,104 @@ public sealed class PlatformSyncTests
         await Assert.ThrowsAsync<InvalidOperationException>(() => _connect.SetPausedAsync(T, w.Owner, w.Shop, false, null));
     }
 
+    // ---------------- stock push ----------------
+
+    // New shops start with stock push off: the Owner turns it on once mappings are checked.
+    private Task EnableStockAsync(World w) =>
+        _db.Repos.StockSync(T).SaveShopSettingsAsync(w.Owner, new StockShopSettingsSave(w.Shop, true, "Shared", null), null);
+
+    private PlatformStockUpdate? LastSent(World w) =>
+        _fake.StockSent.LastOrDefault(u => u.ItemId == "I-" + w.P1Code);
+
+    [SqlFact]
+    public async Task Stock_ImportAutoMaps_PushesFreeMinusBufferAndOpenOrders_OnlyWhenChanged()
+    {
+        var w = await NewWorldAsync();
+        _fake.Listed.Clear();
+        _fake.Listed.Add(new PlatformListedItem("I-" + w.P1Code, "V-" + w.P1Code, w.P1Code, "แก้ว", null, 50, 7, "LOC-1"));
+        Assert.Equal(1, await _stock.ImportItemsAsync(T, w.Owner, w.Shop));
+        await _db.Repos.StockSync(T).SaveOwnerBufferAsync(w.Owner, new OwnerBufferSave(10, 0, 0, null), null);
+        await EnableStockAsync(w);
+
+        await _stock.RunAsync(T);
+        var sent = LastSent(w);
+        Assert.NotNull(sent);
+        Assert.Equal(90, sent!.Quantity);              // 100 on hand - 10 buffer
+        Assert.Equal("LOC-1", sent.LocationId);
+
+        // Nothing changed: nothing is sent again.
+        var before = _fake.StockSent.Count(u => u.ItemId == "I-" + w.P1Code);
+        await _stock.RunAsync(T);
+        Assert.Equal(before, _fake.StockSent.Count(u => u.ItemId == "I-" + w.P1Code));
+
+        // An order for 2 arrives and goes to WMS (not allocated yet): 88 goes out.
+        Order(w, "SO1-" + w.Tag, PlatformOrderState.ToShip, (w.P1Code, 2));
+        _fake.ListRefs = new[] { "SO1-" + w.Tag };
+        await _sync.RunAsync(T);
+        await _stock.RunAsync(T);
+        Assert.Equal(88, LastSent(w)!.Quantity);
+
+        using var c = _db.Open();
+        var log = c.Query<(decimal QtySent, string TriggerType, string Result)>(
+            @"SELECT g.QtySent, g.TriggerType, g.Result FROM oms.StockSyncLog g
+              JOIN oms.ChannelItems ci ON ci.Id = g.ChannelItemId WHERE ci.ShopId = @s ORDER BY g.Id", new { s = w.Shop }).ToList();
+        Assert.Equal(new[] { 90m, 88m }, log.Select(l => l.QtySent));
+        Assert.All(log, l => Assert.Equal("Ok", l.Result));
+        Assert.Equal(7m, c.ExecuteScalar<decimal>(
+            "SELECT l.PlatformReportedQty FROM oms.ChannelStockLevels l JOIN oms.ChannelItems ci ON ci.Id = l.ChannelItemId WHERE ci.ShopId = @s", new { s = w.Shop }));
+    }
+
+    [SqlFact]
+    public async Task Stock_FailedPush_WaitsBeforeRetry_AndBlackoutHoldsThenPushesAfter()
+    {
+        var w = await NewWorldAsync();
+        _fake.Listed.Clear();
+        _fake.Listed.Add(new PlatformListedItem("I-" + w.P1Code, "V-" + w.P1Code, w.P1Code, "แก้ว", null, 50, null, null));
+        await _stock.ImportItemsAsync(T, w.Owner, w.Shop);
+        await EnableStockAsync(w);
+        var item = "I-" + w.P1Code;
+        int Sent() => _fake.StockSent.Count(u => u.ItemId == item);
+        using var c = _db.Open();
+        string Status() => c.ExecuteScalar<string>(
+            "SELECT l.LastPushStatus FROM oms.ChannelStockLevels l JOIN oms.ChannelItems ci ON ci.Id = l.ChannelItemId WHERE ci.ShopId = @s", new { s = w.Shop });
+
+        _fake.StockAnswer = u => u.ItemId == item ? new PlatformStockResult(u.ItemId, u.VariationId, false, "item_locked", "x") : null!;
+        try
+        {
+            await _stock.RunAsync(T);
+            Assert.Equal(1, Sent());
+            Assert.Equal("BlockedByPlatform", Status());
+            await _stock.RunAsync(T);
+            Assert.Equal(1, Sent());                // refused items wait for the back-off, no retry every minute
+        }
+        finally { _fake.StockAnswer = null; }
+
+        var channel = c.ExecuteScalar<Guid>("SELECT Id FROM master.Channels WHERE Code = 'SHOPEE'");
+        var blackout = Guid.NewGuid();
+        c.Execute(@"INSERT integration.PlatformBlackouts (Id, ChannelId, Region, ApiGroup, StartsAt, EndsAt, Title)
+                    VALUES (@blackout, @channel, 'TH', 'Stock', @from, @to, N'11.11')",
+            new { blackout, channel, from = _now.AddMinutes(-1), to = _now.AddMinutes(30) });
+        try
+        {
+            _now = _now.AddMinutes(6);
+            var during = await _stock.PushShopNowAsync(T, w.Owner, w.Shop);
+            Assert.Equal("11.11", during.Blackout);
+            Assert.Equal("Blackout", Status());
+
+            _now = _now.AddMinutes(40);
+            await _stock.RunAsync(T);
+            Assert.Equal(2, Sent());
+            Assert.Equal("Ok", Status());
+            Assert.Equal("PostBlackout", c.ExecuteScalar<string>(
+                @"SELECT TOP 1 g.TriggerType FROM oms.StockSyncLog g JOIN oms.ChannelItems ci ON ci.Id = g.ChannelItemId
+                  WHERE ci.ShopId = @s ORDER BY g.Id DESC", new { s = w.Shop }));
+        }
+        finally
+        {
+            c.Execute("DELETE FROM integration.PlatformBlackouts WHERE Id = @blackout", new { blackout });
+        }
+    }
+
     // ---------------- fakes ----------------
 
     private sealed class FakeAdapter : IPlatformAdapter
@@ -269,6 +371,18 @@ public sealed class PlatformSyncTests
         public Task ConfirmShipmentAsync(PlatformCallContext ctx, PlatformShopAuth shop, string orderId, string packageId, CancellationToken ct) => Task.CompletedTask;
         public Task<PlatformTracking> GetTrackingAsync(PlatformCallContext ctx, PlatformShopAuth shop, string orderId, string packageId, CancellationToken ct) =>
             Task.FromResult(new PlatformTracking(null, null, Array.Empty<PlatformTrackingEvent>()));
+
+        public readonly List<PlatformListedItem> Listed = new();
+        public readonly List<PlatformStockUpdate> StockSent = new();
+        public Func<PlatformStockUpdate, PlatformStockResult>? StockAnswer;
+        public Task<PlatformItemPage> ListItemsAsync(PlatformCallContext ctx, PlatformShopAuth shop, string? cursor, CancellationToken ct) =>
+            Task.FromResult(new PlatformItemPage(Listed.ToList(), null));
+        public Task<IReadOnlyList<PlatformStockResult>> UpdateStockAsync(PlatformCallContext ctx, PlatformShopAuth shop, IReadOnlyList<PlatformStockUpdate> updates, CancellationToken ct)
+        {
+            lock (StockSent) StockSent.AddRange(updates);
+            return Task.FromResult<IReadOnlyList<PlatformStockResult>>(updates.Select(u => StockAnswer?.Invoke(u)
+                ?? new PlatformStockResult(u.ItemId, u.VariationId, true, null, null)).ToList());
+        }
 
         // Test orders carry their shop in the id suffix (tag == shop external id minus the S prefix).
         private static string Shop(PlatformOrder o) => "S" + o.OrderId[(o.OrderId.IndexOf('-') + 1)..];

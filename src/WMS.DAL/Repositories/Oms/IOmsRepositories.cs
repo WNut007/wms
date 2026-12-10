@@ -222,8 +222,35 @@ public interface IIntegrationRepository
     Task<ParcelRow?> GetParcelForOwnerAsync(Guid ownerId, Guid parcelId, CancellationToken ct = default);
 }
 
+public interface IStockSyncRepository
+{
+    Task<IReadOnlyList<StockSyncShopRow>> GetPlatformShopsAsync(Guid? ownerId, CancellationToken ct = default);
+    Task<IReadOnlyList<StockSyncItemRow>> GetMappedItemsAsync(Guid shopId, CancellationToken ct = default);
+    Task<IReadOnlyList<BundleComponentRow>> GetComponentsAsync(IReadOnlyCollection<Guid> mappingIds, CancellationToken ct = default);
+    Task<StockSyncOwnerSettings> GetOwnerSettingsAsync(Guid ownerId, CancellationToken ct = default);
+    Task<IReadOnlyList<StockBufferRuleRow>> GetBufferRulesAsync(Guid ownerId, CancellationToken ct = default);
+    Task<IReadOnlyList<ShopStockAllocationRow>> GetShopAllocationsAsync(Guid shopId, CancellationToken ct = default);
+    Task<IReadOnlyList<SellableQtyRow>> GetSellableAsync(Guid ownerId, IReadOnlyCollection<Guid> warehouseIds,
+        IReadOnlyCollection<Guid> productIds, DateTime today, CancellationToken ct = default);
+    Task SaveComputedAsync(Guid shopId, IReadOnlyList<ComputedStockLevel> levels, DateTime staleBefore, CancellationToken ct = default);
+    Task<IReadOnlyList<StockPushCandidateRow>> GetPushCandidatesAsync(Guid shopId, DateTime retryBefore, int top, CancellationToken ct = default);
+    Task RecordPushAsync(Guid shopId, Guid channelItemId, decimal qty, string trigger, string result,
+        string? errorCode, string? errorMessage, CancellationToken ct = default);
+    Task MarkBlackoutAsync(Guid shopId, CancellationToken ct = default);
+    Task<PlatformBlackoutRow?> GetBlackoutAsync(Guid channelId, DateTime at, DateTime until, CancellationToken ct = default);
+    Task SetItemPlatformStockAsync(Guid channelItemId, string? locationId, decimal? reportedQty, CancellationToken ct = default);
+
+    Task<IReadOnlyList<StockLevelListRow>> GetLevelsAsync(StockLevelFilter filter, CancellationToken ct = default);
+    Task<IReadOnlyList<StockSyncLogRow>> GetLogAsync(Guid ownerId, Guid channelItemId, int top, CancellationToken ct = default);
+    Task<bool> SetItemSyncEnabledAsync(Guid ownerId, Guid channelItemId, bool enabled, CancellationToken ct = default);
+    Task<bool> SaveShopSettingsAsync(Guid ownerId, StockShopSettingsSave save, Guid? userId, CancellationToken ct = default);
+    Task SaveOwnerBufferAsync(Guid ownerId, OwnerBufferSave save, Guid? userId, CancellationToken ct = default);
+    Task<int> MarkShopForPushAsync(Guid ownerId, Guid shopId, CancellationToken ct = default);
+}
+
 public interface IOmsRepositoryFactory
 {
+    IStockSyncRepository StockSync(Guid tenantId);
     IIntegrationRepository Integration(Guid tenantId);
     ISkuMappingRepository SkuMappings(Guid tenantId);
     IFulfillmentRepository Fulfillment(Guid tenantId);

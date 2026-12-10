@@ -299,6 +299,121 @@ public sealed class ShopeeAdapter : PlatformAdapterBase, IPlatformAdapter
         _ => null,
     };
 
+    // ---- catalogue + stock ----
+
+    // Cursor = offset into get_item_list. Items with variations expand to one
+    // row per model; an item without models is one row with VariationId ''.
+    public async Task<PlatformItemPage> ListItemsAsync(PlatformCallContext ctx, PlatformShopAuth shop, string? cursor, CancellationToken ct)
+    {
+        var list = await ShopGetAsync(ctx, shop, "/api/v2/product/get_item_list", new Dictionary<string, string>
+        {
+            ["offset"] = string.IsNullOrEmpty(cursor) ? "0" : cursor,
+            ["page_size"] = "50",
+            ["item_status"] = "NORMAL",
+        }, ct);
+        var ids = Arr(Prop(list, "item")).Select(i => Str(i, "item_id")).Where(i => !string.IsNullOrEmpty(i)).Cast<string>().ToList();
+        var items = new List<PlatformListedItem>();
+        if (ids.Count > 0)
+        {
+            var info = await ShopGetAsync(ctx, shop, "/api/v2/product/get_item_base_info", new Dictionary<string, string>
+            {
+                ["item_id_list"] = string.Join(",", ids),
+            }, ct);
+            foreach (var it in Arr(Prop(info, "item_list")))
+            {
+                var itemId = Str(it, "item_id") ?? "";
+                var name = Str(it, "item_name") ?? itemId;
+                if (!Bool(it, "has_model"))
+                {
+                    var stock = SellerStock(it);
+                    items.Add(new PlatformListedItem(itemId, "", Clean(Str(it, "item_sku")), name, null,
+                        Arr(Prop(it, "price_info")).Select(p => (decimal?)Dec(p, "current_price")).FirstOrDefault(),
+                        stock.Qty, stock.Location));
+                    continue;
+                }
+                var models = await ShopGetAsync(ctx, shop, "/api/v2/product/get_model_list",
+                    new Dictionary<string, string> { ["item_id"] = itemId }, ct);
+                items.AddRange(MapModels(itemId, name, models));
+            }
+        }
+        var more = Bool(list, "has_next_page");
+        return new PlatformItemPage(items, more ? Str(list, "next_offset") : null);
+    }
+
+    internal static IEnumerable<PlatformListedItem> MapModels(string itemId, string itemName, JsonElement models)
+    {
+        var tiers = Arr(Prop(models, "tier_variation"))
+            .Select(t => Arr(Prop(t, "option_list")).Select(o => Str(o, "option") ?? "").ToList()).ToList();
+        foreach (var m in Arr(Prop(models, "model")))
+        {
+            var names = Arr(Prop(m, "tier_index")).Select((ix, level) =>
+                level < tiers.Count && ix.TryGetInt32(out var i) && i >= 0 && i < tiers[level].Count ? tiers[level][i] : null)
+                .Where(n => !string.IsNullOrEmpty(n)).ToList();
+            var stock = SellerStock(m);
+            yield return new PlatformListedItem(itemId, Str(m, "model_id") ?? "", Clean(Str(m, "model_sku")), itemName,
+                names.Count > 0 ? string.Join(" / ", names) : Clean(Str(m, "model_name")),
+                Arr(Prop(m, "price_info")).Select(p => (decimal?)Dec(p, "current_price")).FirstOrDefault(),
+                stock.Qty, stock.Location);
+        }
+    }
+
+    // stock_info_v2.seller_stock: one entry per seller location (one when the shop has no multi-warehouse).
+    private static (decimal? Qty, string? Location) SellerStock(JsonElement e)
+    {
+        var seller = Arr(Path(e, "stock_info_v2", "seller_stock")).ToList();
+        if (seller.Count == 0) return (null, null);
+        return (seller.Sum(s => Dec(s, "stock")), seller.Count == 1 ? Clean(Str(seller[0], "location_id")) : null);
+    }
+
+    // update_stock takes one item at a time, with all its models in stock_list.
+    public async Task<IReadOnlyList<PlatformStockResult>> UpdateStockAsync(PlatformCallContext ctx, PlatformShopAuth shop,
+        IReadOnlyList<PlatformStockUpdate> updates, CancellationToken ct)
+    {
+        var results = new List<PlatformStockResult>();
+        foreach (var item in updates.GroupBy(u => u.ItemId))
+        {
+            var body = new
+            {
+                item_id = long.Parse(item.Key, CultureInfo.InvariantCulture),
+                stock_list = item.Select(u => new
+                {
+                    model_id = string.IsNullOrEmpty(u.VariationId) ? 0L : long.Parse(u.VariationId, CultureInfo.InvariantCulture),
+                    seller_stock = new[] { StockEntry(u) },
+                }).ToArray(),
+            };
+            JsonElement resp;
+            try
+            {
+                resp = await ShopPostAsync(ctx, shop, "/api/v2/product/update_stock", body, ct);
+            }
+            catch (PlatformApiException ex) when (ex.Kind == PlatformFailureKind.Permanent)
+            {
+                results.AddRange(item.Select(u => new PlatformStockResult(u.ItemId, u.VariationId, false, ex.ErrorCode, ex.Message)));
+                continue;
+            }
+            results.AddRange(MapStockResponse(item.Key, item.ToList(), resp));
+        }
+        return results;
+    }
+
+    private static object StockEntry(PlatformStockUpdate u) => string.IsNullOrEmpty(u.LocationId)
+        ? new { stock = u.Quantity }
+        : new { location_id = u.LocationId, stock = u.Quantity };
+
+    internal static IEnumerable<PlatformStockResult> MapStockResponse(string itemId, IReadOnlyList<PlatformStockUpdate> sent, JsonElement resp)
+    {
+        var failed = Arr(Prop(resp, "failure_list"))
+            .GroupBy(f => Str(f, "model_id") ?? "0")
+            .ToDictionary(g => g.Key, g => Str(g.First(), "failed_reason") ?? "failed");
+        foreach (var u in sent)
+        {
+            var key = string.IsNullOrEmpty(u.VariationId) ? "0" : u.VariationId;
+            yield return failed.TryGetValue(key, out var why)
+                ? new PlatformStockResult(itemId, u.VariationId, false, "update_failed", why)
+                : new PlatformStockResult(itemId, u.VariationId, true, null, null);
+        }
+    }
+
     // ---- transport ----
 
     private static Dictionary<string, string> WithPackage(string orderId, string? packageId)

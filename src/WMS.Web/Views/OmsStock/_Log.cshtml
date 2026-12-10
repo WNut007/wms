@@ -1,0 +1,15 @@
+@model IReadOnlyList<StockSyncLogRow>
+@if (Model.Count == 0)
+{
+    <span>ยังไม่เคยส่ง</span>
+}
+else
+{
+    <ul style="margin: 4px 0 0; padding-left: 16px">
+        @foreach (var g in Model)
+        {
+            <li><span class="mono">@OmsText.Time(g.CreatedAt)</span> · @g.QtySent.ToString("N0") ชิ้น · @OmsText.StockTrigger(g.TriggerType) ·
+                <span style="color: @(g.Result == "Ok" ? "var(--ok)" : "var(--error)")">@(g.Result == "Ok" ? "สำเร็จ" : g.ErrorMessage ?? g.Result)</span></li>
+        }
+    </ul>
+}

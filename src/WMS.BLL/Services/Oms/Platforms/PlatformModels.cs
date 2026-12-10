@@ -122,3 +122,23 @@ public sealed class PlatformApiException : Exception
     public PlatformFailureKind Kind { get; }
     public string? ErrorCode { get; }
 }
+
+// ---- catalogue + stock ----
+
+// One sellable unit (item + variation) as the platform lists it. VariationId is
+// '' for an item without variations, the same key orders use.
+public sealed record PlatformListedItem(
+    string ItemId,
+    string VariationId,
+    string? SellerSku,
+    string ItemName,
+    string? VariationName,
+    decimal? Price,
+    decimal? Stock,
+    string? LocationId);   // platform warehouse / location the stock lives in, when the platform needs it on update
+
+public sealed record PlatformItemPage(IReadOnlyList<PlatformListedItem> Items, string? NextCursor);
+
+public sealed record PlatformStockUpdate(string ItemId, string VariationId, int Quantity, string? LocationId);
+
+public sealed record PlatformStockResult(string ItemId, string VariationId, bool Ok, string? ErrorCode, string? Message);

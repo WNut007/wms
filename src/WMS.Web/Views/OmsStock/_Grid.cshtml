@@ -1,0 +1,92 @@
+@model OmsStockViewModel
+@{
+    string Qty(decimal? q) => q is { } v ? v.ToString("N0") : "—";
+}
+<div id="omsGrid" hx-get="@Url.Action("List", "OmsStock", new { shop = Model.ShopId, q = Model.Search, problems = Model.Problems })" hx-trigger="omsChanged from:body" hx-target="this" hx-swap="outerHTML"
+     data-url="@Url.Action("Index", "OmsStock", new { shop = Model.ShopId, q = Model.Search, problems = Model.Problems })" style="display: flex; flex-direction: column; gap: 14px; flex: 1 1 auto">
+    <section class="card" aria-label="ยอดสต็อกแต่ละสินค้า" style="flex: 1 1 auto">
+        <div class="pbar" aria-hidden="true"></div>
+        <form class="filters" hx-get="@Url.Action("List")" hx-trigger="input changed delay:350ms, change, submit" role="search">
+            <input class="f" type="search" name="q" value="@Model.Search" aria-label="ค้นหา" placeholder="ค้นหา SKU / ชื่อสินค้า / รหัสสินค้าในคลัง" style="flex: 1 1 220px; max-width: 340px" />
+            <select class="f" name="shop" aria-label="ร้าน" style="max-width: 260px">
+                <option value="">ทุกร้าน</option>
+                @foreach (var s in Model.Shops)
+                {
+                    <option value="@s.Id" selected="@(Model.ShopId == s.Id)">@s.ShopName</option>
+                }
+            </select>
+            <label style="display: flex; align-items: center; gap: 6px; font-size: 14px">
+                <input type="checkbox" name="problems" value="true" @(Model.Problems ? "checked" : "") /> เฉพาะที่มีปัญหา
+            </label>
+        </form>
+        @if (Model.Rows.Count == 0)
+        {
+            <div class="empty">
+                <i class="ti ti-stack-2" aria-hidden="true"></i>
+                <h3>ยังไม่มีสินค้าของร้าน</h3>
+                <p>กด "ดึงรายการสินค้า" ที่การ์ดร้านด้านบน ระบบจะดึงสินค้าในร้านมาและจับคู่ SKU ที่ตรงกับรหัสสินค้าในคลังให้เอง</p>
+            </div>
+        }
+        else
+        {
+            <div class="gw">
+                <table class="g" style="min-width: 1360px">
+                    <thead><tr>
+                        <th scope="col" style="width: 260px">สินค้าบนแพลตฟอร์ม</th>
+                        <th scope="col" style="width: 170px">ร้าน</th>
+                        <th scope="col" style="width: 150px">สินค้าในคลัง</th>
+                        <th scope="col" class="num" style="width: 110px">ขายได้ (คำนวณ)</th>
+                        <th scope="col" class="num" style="width: 110px">ส่งล่าสุด</th>
+                        <th scope="col" class="num" style="width: 120px">ยอดบนแพลตฟอร์ม</th>
+                        <th scope="col" style="width: 150px">สถานะ</th>
+                        <th scope="col" style="min-width: 220px">หมายเหตุ</th>
+                        <th scope="col" style="width: 120px">คำสั่ง</th>
+                    </tr></thead>
+                    <tbody>
+                        @foreach (var r in Model.Rows)
+                        {
+                            var (label, kind) = OmsText.StockPush(r.LastPushStatus, r.SyncEnabled, r.MappingStatus);
+                            var drift = r.PlatformReportedQty is { } pq && r.LastPushedQty is { } lq && pq != lq;
+                            <tr>
+                                <th scope="row">
+                                    <span style="font-weight: 600">@r.ItemName</span>@if (r.VariationName is not null) {<span> · @r.VariationName</span>}
+                                    <div class="mono" style="color: var(--text-dim); font-size: 12px">@(r.SellerSku ?? "—")</div>
+                                </th>
+                                <td><i class="ti @OmsShopsViewModel.Icon(r.ChannelCode)" aria-hidden="true"></i> @r.ShopName</td>
+                                <td class="mono">@(r.ProductCode ?? "—")</td>
+                                <td class="num mono">@Qty(r.ComputedQty)@if (r.NeedsPush && r.SyncEnabled) {<span title="รอส่ง" style="color: var(--warn)"> •</span>}</td>
+                                <td class="num mono" title="@(r.LastPushedAt is { } t ? OmsText.Time(t) : "")">@Qty(r.LastPushedQty)</td>
+                                <td class="num mono" style="@(drift ? "color: var(--warn)" : "")" title="@(drift ? "ยอดบนแพลตฟอร์มไม่ตรงกับที่ส่งไป (อาจมีคนแก้ในหลังร้าน หรือแพลตฟอร์มจองไว้)" : "")">@Qty(r.PlatformReportedQty)</td>
+                                <td><span class="chip @kind">@label</span></td>
+                                <td style="font-size: 12px; color: var(--text-dim)">
+                                    @r.LastError
+                                    @if (r.MappingStatus == "Mapped")
+                                    {
+                                        <details hx-get="@Url.Action("Log", new { id = r.ChannelItemId })" hx-trigger="toggle once" hx-target="find .log" hx-swap="innerHTML">
+                                            <summary>ประวัติการส่ง</summary><div class="log">กำลังโหลด…</div>
+                                        </details>
+                                    }
+                                </td>
+                                <td>
+                                    @if (r.MappingStatus != "Mapped")
+                                    {
+                                        <a class="bt" href="@Url.Action("Index", "OmsSkus")"><i class="ti ti-link" aria-hidden="true"></i>จับคู่</a>
+                                    }
+                                    else if (r.SyncEnabled)
+                                    {
+                                        <button type="button" class="bt" hx-post="@Url.Action("Item", new { id = r.ChannelItemId, enabled = false })" hx-swap="none"
+                                                hx-confirm="หยุดส่งยอดของสินค้านี้? ยอดบนแพลตฟอร์มจะค้างตามที่ส่งล่าสุด"><i class="ti ti-player-pause" aria-hidden="true"></i>หยุด</button>
+                                    }
+                                    else
+                                    {
+                                        <button type="button" class="bt" hx-post="@Url.Action("Item", new { id = r.ChannelItemId, enabled = true })" hx-swap="none"><i class="ti ti-player-play" aria-hidden="true"></i>ส่งต่อ</button>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </section>
+</div>

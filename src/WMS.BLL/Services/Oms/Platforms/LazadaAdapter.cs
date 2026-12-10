@@ -233,6 +233,76 @@ public sealed class LazadaAdapter : PlatformAdapterBase, IPlatformAdapter
         return new PlatformTracking(Clean(Str(pkg, "tracking_number")), parcel, events);
     }
 
+    // ---- catalogue + stock ----
+
+    // Cursor = offset into /products/get (live products). One row per SKU.
+    public async Task<PlatformItemPage> ListItemsAsync(PlatformCallContext ctx, PlatformShopAuth shop, string? cursor, CancellationToken ct)
+    {
+        const int pageSize = 50;
+        var offset = int.TryParse(cursor, NumberStyles.Integer, CultureInfo.InvariantCulture, out var o) ? o : 0;
+        var data = await ShopGetAsync(ctx, shop, "/products/get", new Dictionary<string, string>
+        {
+            ["filter"] = "live",
+            ["offset"] = offset.ToString(CultureInfo.InvariantCulture),
+            ["limit"] = pageSize.ToString(CultureInfo.InvariantCulture),
+        }, ct);
+        var products = Arr(Prop(data, "products")).ToList();
+        var items = products.SelectMany(MapProduct).ToList();
+        var total = Long(data, "total_products");
+        var next = offset + products.Count;
+        return new PlatformItemPage(items, products.Count == pageSize && (total == 0 || next < total)
+            ? next.ToString(CultureInfo.InvariantCulture) : null);
+    }
+
+    internal static IEnumerable<PlatformListedItem> MapProduct(JsonElement p)
+    {
+        var itemId = Str(p, "item_id") ?? "";
+        var name = Prop(p, "attributes") is { } a ? Str(a, "name") ?? itemId : itemId;
+        foreach (var s in Arr(Prop(p, "skus")))
+        {
+            var variation = Prop(s, "saleProp") is { ValueKind: JsonValueKind.Object } sp
+                ? string.Join(" / ", sp.EnumerateObject().Select(x => x.Value.ToString()).Where(v => v.Length > 0))
+                : null;
+            var special = Dec(s, "special_price");
+            yield return new PlatformListedItem(itemId, Str(s, "SkuId") ?? Str(s, "sku_id") ?? "", Clean(Str(s, "SellerSku")), name,
+                string.IsNullOrEmpty(variation) ? null : variation,
+                special > 0 ? special : Dec(s, "price"),
+                Prop(s, "quantity") is null ? null : Dec(s, "quantity"), null);
+        }
+    }
+
+    // sellable/update sets what buyers can buy (Lazada keeps its own reserved
+    // count on top). Up to 50 SKUs per call; the payload is XML.
+    public async Task<IReadOnlyList<PlatformStockResult>> UpdateStockAsync(PlatformCallContext ctx, PlatformShopAuth shop,
+        IReadOnlyList<PlatformStockUpdate> updates, CancellationToken ct)
+    {
+        var results = new List<PlatformStockResult>();
+        foreach (var chunk in updates.Chunk(50))
+        {
+            try
+            {
+                await ShopPostAsync(ctx, shop, "/product/stock/sellable/update",
+                    new Dictionary<string, string> { ["payload"] = StockPayload(chunk) }, ct);
+                results.AddRange(chunk.Select(u => new PlatformStockResult(u.ItemId, u.VariationId, true, null, null)));
+            }
+            catch (PlatformApiException ex) when (ex.Kind == PlatformFailureKind.Permanent)
+            {
+                results.AddRange(chunk.Select(u => new PlatformStockResult(u.ItemId, u.VariationId, false, ex.ErrorCode, ex.Message)));
+            }
+        }
+        return results;
+    }
+
+    internal static string StockPayload(IEnumerable<PlatformStockUpdate> updates)
+    {
+        var sb = new System.Text.StringBuilder("<Request><Product><Skus>");
+        foreach (var u in updates)
+            sb.Append("<Sku><ItemId>").Append(System.Security.SecurityElement.Escape(u.ItemId)).Append("</ItemId>")
+              .Append("<SkuId>").Append(System.Security.SecurityElement.Escape(u.VariationId)).Append("</SkuId>")
+              .Append("<SellableQuantity>").Append(u.Quantity.ToString(CultureInfo.InvariantCulture)).Append("</SellableQuantity></Sku>");
+        return sb.Append("</Skus></Product></Request>").ToString();
+    }
+
     // ---- transport ----
 
     private static string Iso(DateTime utc) => DateTime.SpecifyKind(utc, DateTimeKind.Utc).ToString("yyyy-MM-dd'T'HH:mm:ss'+00:00'", CultureInfo.InvariantCulture);

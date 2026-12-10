@@ -37,6 +37,14 @@ public interface IPlatformAdapter
     Task ConfirmShipmentAsync(PlatformCallContext ctx, PlatformShopAuth shop, string orderId, string packageId, CancellationToken ct);
 
     Task<PlatformTracking> GetTrackingAsync(PlatformCallContext ctx, PlatformShopAuth shop, string orderId, string packageId, CancellationToken ct);
+
+    // The shop's live listings, one page at a time (cursor null = first page).
+    Task<PlatformItemPage> ListItemsAsync(PlatformCallContext ctx, PlatformShopAuth shop, string? cursor, CancellationToken ct);
+
+    // Sets the sellable quantity. Returns one result per update; a whole-call
+    // failure throws PlatformApiException instead.
+    Task<IReadOnlyList<PlatformStockResult>> UpdateStockAsync(PlatformCallContext ctx, PlatformShopAuth shop,
+        IReadOnlyList<PlatformStockUpdate> updates, CancellationToken ct);
 }
 
 public sealed class PlatformCallContext

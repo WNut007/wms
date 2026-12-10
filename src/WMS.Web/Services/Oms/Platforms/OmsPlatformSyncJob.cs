@@ -2,11 +2,12 @@ using Dapper;
 using Hangfire;
 using Microsoft.Data.SqlClient;
 using WMS.BLL.Services.Oms.Platforms;
+using WMS.BLL.Services.Oms.Stock;
 
 namespace WMS.Web.Services.Oms.Platforms;
 
 // Recurring workers for the marketplace connectors, run for every active tenant:
-//   oms-platform-sync      every minute  — token refresh, polling, inbox, label / ship jobs
+//   oms-platform-sync      every minute  — token refresh, polling, inbox, label / ship jobs, stock push
 //   oms-platform-tracking  every 30 min  — tracking for parcels on the road
 // A tenant that fails is logged and skipped so the others still run. Tenants
 // with no platform app configured cost one small query each.
@@ -17,12 +18,14 @@ public sealed class OmsPlatformSyncJob
 
     private readonly IConfiguration _config;
     private readonly IPlatformSyncService _sync;
+    private readonly IStockSyncService _stock;
     private readonly ILogger<OmsPlatformSyncJob> _logger;
 
-    public OmsPlatformSyncJob(IConfiguration config, IPlatformSyncService sync, ILogger<OmsPlatformSyncJob> logger)
+    public OmsPlatformSyncJob(IConfiguration config, IPlatformSyncService sync, IStockSyncService stock, ILogger<OmsPlatformSyncJob> logger)
     {
         _config = config;
         _sync = sync;
+        _stock = stock;
         _logger = logger;
     }
 
@@ -35,6 +38,12 @@ public sealed class OmsPlatformSyncJob
             _logger.LogInformation(
                 "OMS platform sync tenant {TenantId}: tokens {Tokens}, shops polled {Shops}, messages {Messages}, jobs {Jobs} ({Failed} failed)",
                 t, r.TokensRefreshed, r.ShopsPolled, r.MessagesProcessed, r.JobsRun, r.JobsFailed);
+
+        // Stock after orders: the new orders are already subtracted from what we push.
+        var s = await _stock.RunAsync(t, c);
+        if (s.ItemsPushed + s.ItemsFailed + s.ItemsImported > 0)
+            _logger.LogInformation("OMS stock sync tenant {TenantId}: pushed {Pushed} ({Failed} failed), listings imported {Imported}",
+                t, s.ItemsPushed, s.ItemsFailed, s.ItemsImported);
     }, ct);
 
     [DisableConcurrentExecution(timeoutInSeconds: 600)]

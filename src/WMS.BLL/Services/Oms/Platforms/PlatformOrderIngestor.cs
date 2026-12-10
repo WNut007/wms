@@ -140,7 +140,7 @@ public sealed class PlatformOrderIngestor
         return new(IngestOutcome.Created, order.Id, holds.Count > 0 ? holds[0].Detail : null);
     }
 
-    private async Task<Guid?> TryAutoMapAsync(Guid tenantId, Guid ownerId, PlatformItemLink link, CancellationToken ct)
+    internal async Task<Guid?> TryAutoMapAsync(Guid tenantId, Guid ownerId, PlatformItemLink link, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(link.SellerSku)) return null;
         var hit = await _repos.Catalog(tenantId).FindOwnerProductAsync(ownerId, link.SellerSku, ct);

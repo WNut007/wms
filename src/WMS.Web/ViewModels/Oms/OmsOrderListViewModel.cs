@@ -125,6 +125,27 @@ public static class OmsText
         _ => (status, ""),
     };
 
+    public static (string Label, string Kind) StockPush(string status, bool syncEnabled, string mapping) => (status, syncEnabled, mapping) switch
+    {
+        (_, _, not "Mapped") => ("ยังไม่จับคู่ SKU", "warn"),
+        (_, false, _) => ("ปิดการส่ง", ""),
+        ("Ok", _, _) => ("ส่งแล้ว", "ok"),
+        ("Failed", _, _) => ("ส่งไม่สำเร็จ", "error"),
+        ("BlockedByPlatform", _, _) => ("แพลตฟอร์มไม่รับ", "error"),
+        ("Blackout", _, _) => ("รอช่วงปิดปรับปรุง", "warn"),
+        _ => ("ยังไม่เคยส่ง", ""),
+    };
+
+    public static string StockTrigger(string trigger) => trigger switch
+    {
+        "Event" => "สต็อกเปลี่ยน",
+        "FullSync" => "ส่งซ้ำรายวัน",
+        "PreBlackout" => "ก่อนช่วงปิดระบบ",
+        "PostBlackout" => "หลังช่วงปิดระบบ",
+        "Manual" => "สั่งส่งเอง",
+        _ => trigger,
+    };
+
     public static (string Label, string Kind) Fulfillment(string status) => status switch
     {
         "Pending" => ("รอส่งเข้าคลัง", "warn"),

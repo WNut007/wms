@@ -43,7 +43,15 @@ public sealed class PlatformContextFactory
     {
         var cred = await _repos.Integration(tenantId).GetCredentialAsync(shop.Id, ct);
         if (cred?.AccessTokenEncrypted is not { Length: > 0 } access || shop.ExternalShopId is null) return null;
-        return new PlatformShopAuth(shop.ExternalShopId, _secrets.Unprotect(access), ReadExtra(cred.ExtraJson, "shopCipher"));
+        try
+        {
+            return new PlatformShopAuth(shop.ExternalShopId, _secrets.Unprotect(access), ReadExtra(cred.ExtraJson, "shopCipher"));
+        }
+        catch (System.Security.Cryptography.CryptographicException)
+        {
+            // Encryption keys changed or were lost: the stored token is unreadable; the shop must be reconnected.
+            return null;
+        }
     }
 
     public ShopTokens Protect(PlatformTokenGrant g) => new(

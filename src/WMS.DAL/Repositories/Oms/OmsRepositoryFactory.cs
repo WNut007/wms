@@ -18,5 +18,6 @@ public sealed class OmsRepositoryFactory : IOmsRepositoryFactory
     public IFulfillmentRepository Fulfillment(Guid tenantId) => new FulfillmentRepository(_connections.CreateConnection(tenantId));
     public ISkuMappingRepository SkuMappings(Guid tenantId) => new SkuMappingRepository(_connections.CreateConnection(tenantId));
     public IIntegrationRepository Integration(Guid tenantId) => new IntegrationRepository(_connections.CreateConnection(tenantId));
+    public IStockSyncRepository StockSync(Guid tenantId) => new StockSyncRepository(_connections.CreateConnection(tenantId));
     public IBulkJobRepository BulkJobs(Guid tenantId) => new BulkJobRepository(_connections.CreateConnection(tenantId));
 }
