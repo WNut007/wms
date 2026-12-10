@@ -195,6 +195,8 @@ builder.Services.AddScoped<IOrderImportService, OrderImportService>();
 builder.Services.AddScoped<IOmsOwnerContext, OmsOwnerContext>();
 builder.Services.AddSingleton<OmsBulkFileStore>();
 builder.Services.AddScoped<OmsBulkJobRunner>();
+builder.Services.AddScoped<IOrderReleaseService, OrderReleaseService>();
+builder.Services.AddScoped<OmsWmsSyncJob>();
 
 // Phase 23 — Reports aggregation surface.
 builder.Services.AddScoped<IReportRepositoryFactory, ReportRepositoryFactory>();
@@ -405,6 +407,13 @@ app.MapHangfireDashboard("/hangfire", new Hangfire.DashboardOptions
         retentionOptions.JobId,
         job => job.ExecuteAsync(CancellationToken.None),
         retentionOptions.CronSchedule,
+        new RecurringJobOptions { TimeZone = TimeZoneInfo.Utc });
+
+    // OMS: follow WMS sales order statuses every minute (until outbox events exist).
+    RecurringJob.AddOrUpdate<OmsWmsSyncJob>(
+        OmsWmsSyncJob.JobId,
+        job => job.ExecuteAsync(CancellationToken.None),
+        Cron.Minutely(),
         new RecurringJobOptions { TimeZone = TimeZoneInfo.Utc });
 }
 

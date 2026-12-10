@@ -7,6 +7,8 @@
     var openHolds = Model.Holds.Where(x => x.Status == "Open").ToList();
     var canHold = ChannelOrderStateMachine.CanMove(h.Status, "OnHold");
     var canRelease = h.Status == "OnHold";
+    var canSend = h.Status == "Received";
+    var fulfillment = ViewData["Fulfillment"] as IReadOnlyList<FulfillmentOrderView> ?? Array.Empty<FulfillmentOrderView>();
     var canCancel = ChannelOrderStateMachine.CanMove(h.Status, ChannelOrderStateMachine.CanCancelDirectly(h.Status) ? "Cancelled" : "CancelRequested");
     var error = ViewData["PanelError"] as string;
     var flow = new[] { ("Received", "รับออเดอร์"), ("Routed", "ส่งเข้าคลัง"), ("InFulfillment", "หยิบ / แพ็ก"), ("Shipped", "จัดส่ง"), ("Delivered", "ถึงผู้รับ") };
@@ -53,6 +55,27 @@
                     <span class="mono" style="flex: none">@l.Quantity.ToString("0.##") @l.UomCode × @l.UnitPrice.ToString("N2")</span></span>
             }
         </div>
+        @if (fulfillment.Count > 0)
+        {
+            <div style="display: flex; flex-direction: column; gap: 6px">
+                <span style="font-size: 12px; font-weight: 600; color: var(--text-dim)">ในคลัง@(fulfillment.Count > 1 ? $" · แยกส่ง {fulfillment.Count} พัสดุ" : "")</span>
+                @foreach (var fo in fulfillment)
+                {
+                    var (foLabel, foKind) = OmsText.Fulfillment(fo.Status);
+                    <span class="item">
+                        <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap">
+                            <span class="mono">@fo.WarehouseCode</span>
+                            @if (fo.SalesOrderId is { } soId)
+                            {
+                                <a class="mono" href="@Url.Action("Detail", "SalesOrders", new { id = soId })" target="_blank" rel="noopener">@fo.SoNumber</a>
+                            }
+                            <span style="color: var(--text-dim)">· @fo.TotalQuantity.ToString("0.##") ชิ้น@(fo.CodAmount > 0 ? $" · COD ฿{fo.CodAmount:N2}" : "")</span>
+                        </span>
+                        <span class="chip @foKind" style="flex: none">@foLabel</span>
+                    </span>
+                }
+            </div>
+        }
         <div class="steps">
             <span style="font-size: 12px; font-weight: 600; color: var(--text-dim)">ความคืบหน้า</span>
             @foreach (var (key, label) in flow)
@@ -87,6 +110,10 @@
         </form>
     </div>
     <div class="flt-foot">
+        @if (canSend)
+        {
+            <form hx-post="@Url.Action("Send", new { id = h.Id })" hx-target="#omsPanelHost" style="margin: 0" hx-disabled-elt="find button"><input type="hidden" name="version" value="@h.Version" /><button type="submit" class="bt pri"><i class="ti ti-building-warehouse" aria-hidden="true"></i>ส่งเข้าคลัง</button></form>
+        }
         @if (canRelease)
         {
             <form hx-post="@Url.Action("Release", new { id = h.Id })" hx-target="#omsPanelHost" style="margin: 0"><input type="hidden" name="version" value="@h.Version" /><button type="submit" class="bt pri"><i class="ti ti-player-play" aria-hidden="true"></i>ปล่อยกลับเข้าคิว</button></form>

@@ -50,7 +50,7 @@
         bulk: function (op) {
             var s = Alpine.store('oms');
             if (!s.sel.length) return;
-            var reason = window.prompt(op === 'cancel'
+            var reason = op === 'send' ? '' : window.prompt(op === 'cancel'
                 ? 'เหตุผลที่ยกเลิก ' + s.sel.length + ' ออเดอร์ (อย่างน้อย 3 ตัวอักษร)'
                 : 'เหตุผลที่พัก ' + s.sel.length + ' ออเดอร์ (ไม่บังคับ)', '');
             if (reason === null) return;

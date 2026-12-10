@@ -18,7 +18,8 @@ namespace WMS.Web.Controllers;
 //   GET  /Oms/Orders/List         grid partial (htmx) + tab counts out-of-band
 //   GET  /Oms/Orders/Panel/{id}   detail panel partial
 //   POST /Oms/Orders/Hold|Release|Cancel/{id}   → refreshed panel + "omsChanged"
-//   POST /Oms/Orders/Bulk         hold / cancel the selected rows
+//   POST /Oms/Orders/Send/{id}    route the order into WMS (sales orders) or hold it
+//   POST /Oms/Orders/Bulk         send / hold / cancel the selected rows
 // Create + lookups live in OmsOrdersController.Create.cs.
 [Authorize]
 [Route("Oms/Orders")]
@@ -26,14 +27,16 @@ namespace WMS.Web.Controllers;
 public sealed partial class OmsOrdersController : Controller
 {
     private readonly IChannelOrderService _orders;
+    private readonly IOrderReleaseService _release;
     private readonly IOmsRepositoryFactory _repos;
     private readonly IOmsOwnerContext _owner;
     private readonly ITenantContext _tenant;
     private readonly ICurrentUser _user;
 
-    public OmsOrdersController(IChannelOrderService orders, IOmsRepositoryFactory repos, IOmsOwnerContext owner, ITenantContext tenant, ICurrentUser user)
+    public OmsOrdersController(IChannelOrderService orders, IOrderReleaseService release, IOmsRepositoryFactory repos, IOmsOwnerContext owner, ITenantContext tenant, ICurrentUser user)
     {
         _orders = orders;
+        _release = release;
         _repos = repos;
         _owner = owner;
         _tenant = tenant;
@@ -63,26 +66,40 @@ public sealed partial class OmsOrdersController : Controller
         var owner = await _owner.GetCurrentAsync(ct);
         if (owner is null) return NotFound();
         var detail = await _orders.GetDetailAsync(_tenant.RequireTenantId(), owner.Id, id, ct);
-        return detail is null ? NotFound() : PartialView("_Panel", detail);
+        return detail is null ? NotFound() : await PanelViewAsync(owner.Id, detail, ct);
     }
+
+    // Received → warehouse: routes the order and creates the WMS sales order(s),
+    // or holds it with the reason (stock, SKU mapping, split decision).
+    [HttpPost("Send/{id:guid}")]
+    [ValidateAntiForgeryToken]
+    [RequirePermission("OMS.ORDERS", PermissionAction.Edit)]
+    public Task<IActionResult> Send(Guid id, int version, CancellationToken ct) =>
+        ChangeAsync(id, async owner =>
+        {
+            var r = await _release.ReleaseAsync(_tenant.RequireTenantId(), owner, id, version, _user.UserId, ct);
+            return r.Released
+                ? $"ส่งเข้าคลังแล้ว · ใบสั่งขาย {string.Join(", ", r.SalesOrderNumbers)}"
+                : $"พักออเดอร์ไว้: {OmsText.Hold(r.HoldReason!)}";
+        }, ct);
 
     [HttpPost("Hold/{id:guid}")]
     [ValidateAntiForgeryToken]
     [RequirePermission("OMS.ORDERS", PermissionAction.Edit)]
     public Task<IActionResult> Hold(Guid id, int version, string? detail, CancellationToken ct) =>
-        ChangeAsync(id, owner => _orders.HoldAsync(_tenant.RequireTenantId(), owner, id, version, detail, _user.UserId, ct), "พักออเดอร์แล้ว", ct);
+        ChangeAsync(id, async owner => { await _orders.HoldAsync(_tenant.RequireTenantId(), owner, id, version, detail, _user.UserId, ct); return "พักออเดอร์แล้ว"; }, ct);
 
     [HttpPost("Release/{id:guid}")]
     [ValidateAntiForgeryToken]
     [RequirePermission("OMS.ORDERS", PermissionAction.Edit)]
     public Task<IActionResult> Release(Guid id, int version, CancellationToken ct) =>
-        ChangeAsync(id, owner => _orders.ReleaseAsync(_tenant.RequireTenantId(), owner, id, version, _user.UserId, ct), "ปล่อยออเดอร์กลับเข้าคิวแล้ว", ct);
+        ChangeAsync(id, async owner => { await _orders.ReleaseAsync(_tenant.RequireTenantId(), owner, id, version, _user.UserId, ct); return "ปล่อยออเดอร์กลับเข้าคิวแล้ว"; }, ct);
 
     [HttpPost("Cancel/{id:guid}")]
     [ValidateAntiForgeryToken]
     [RequirePermission("OMS.ORDERS", PermissionAction.Edit)]
     public Task<IActionResult> Cancel(Guid id, int version, string? reason, CancellationToken ct) =>
-        ChangeAsync(id, owner => _orders.CancelAsync(_tenant.RequireTenantId(), owner, id, version, reason ?? "", _user.UserId, ct), "ยกเลิกออเดอร์แล้ว", ct);
+        ChangeAsync(id, async owner => { await _orders.CancelAsync(_tenant.RequireTenantId(), owner, id, version, reason ?? "", _user.UserId, ct); return "ยกเลิกออเดอร์แล้ว"; }, ct);
 
     [HttpPost("Bulk")]
     [ValidateAntiForgeryToken]
@@ -90,8 +107,17 @@ public sealed partial class OmsOrdersController : Controller
     public async Task<IActionResult> Bulk(string op, [FromForm] Guid[] ids, string? reason, CancellationToken ct)
     {
         var owner = await _owner.GetCurrentAsync(ct);
-        if (owner is null || ids.Length == 0 || ids.Length > 200 || op is not ("hold" or "cancel")) return BadRequest();
+        if (owner is null || ids.Length == 0 || ids.Length > 200 || op is not ("hold" or "cancel" or "send")) return BadRequest();
         var tenantId = _tenant.RequireTenantId();
+        if (op == "send")
+        {
+            var r = await _release.ReleaseManyAsync(tenantId, owner.Id, ids, _user.UserId, ct);
+            var parts = new List<string> { $"ส่งเข้าคลัง {r.Released} ออเดอร์" };
+            if (r.Held > 0) parts.Add($"พักไว้ {r.Held} (ดูแท็บพัก)");
+            if (r.Failed > 0) parts.Add($"ข้าม {r.Failed} ที่ส่งไม่ได้");
+            Toast(string.Join(" · ", parts));
+            return NoContent();
+        }
         int done = 0, skipped = 0;
         foreach (var id in ids.Distinct())
         {
@@ -120,19 +146,25 @@ public sealed partial class OmsOrdersController : Controller
             ? "/Oms/Excel" : Url.Action(nameof(Index))!);
     }
 
-    private async Task<IActionResult> ChangeAsync(Guid id, Func<Guid, Task> change, string done, CancellationToken ct)
+    private async Task<IActionResult> ChangeAsync(Guid id, Func<Guid, Task<string>> change, CancellationToken ct)
     {
         var owner = await _owner.GetCurrentAsync(ct);
         if (owner is null) return NotFound();
-        string? error = null;
-        try { await change(owner.Id); }
+        string? error = null, done = null;
+        try { done = await change(owner.Id); }
         catch (KeyNotFoundException) { return NotFound(); }
         catch (Exception e) when (e is InvalidOperationException or ArgumentException) { error = e.Message; }
 
         var detail = await _orders.GetDetailAsync(_tenant.RequireTenantId(), owner.Id, id, ct);
         if (detail is null) return NotFound();
         ViewData["PanelError"] = error;
-        if (error is null) Toast(done);
+        if (error is null) Toast(done!);
+        return await PanelViewAsync(owner.Id, detail, ct);
+    }
+
+    private async Task<IActionResult> PanelViewAsync(Guid ownerId, ChannelOrderDetail detail, CancellationToken ct)
+    {
+        ViewData["Fulfillment"] = await _release.GetFulfillmentAsync(_tenant.RequireTenantId(), ownerId, detail.Header.Id, ct);
         return PartialView("_Panel", detail);
     }
 

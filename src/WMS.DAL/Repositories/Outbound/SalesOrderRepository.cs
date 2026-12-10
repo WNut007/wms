@@ -36,7 +36,12 @@ internal sealed class SalesOrderRepository : ISalesOrderRepository
         Guid? userId,
         CancellationToken ct = default)
     {
-        if (_connection.State != ConnectionState.Open)
+        // Close what we open: a connection left open inside an ambient
+        // TransactionScope forces the next repository's connection to promote
+        // the transaction to a distributed one (OMS routing creates a sales
+        // order and then writes OMS rows in the same scope).
+        var opened = _connection.State != ConnectionState.Open;
+        if (opened)
             (_connection as SqlConnection)?.Open();
 
         // TD-022 ambient-aware pattern (Phase 10B precedent).
@@ -104,6 +109,10 @@ internal sealed class SalesOrderRepository : ISalesOrderRepository
         {
             tx?.Rollback();
             throw;
+        }
+        finally
+        {
+            if (opened) _connection.Close();
         }
     }
 
@@ -303,7 +312,12 @@ WHERE Id = @Id;";
         Guid? userId,
         CancellationToken ct = default)
     {
-        if (_connection.State != ConnectionState.Open)
+        // Close what we open: a connection left open inside an ambient
+        // TransactionScope forces the next repository's connection to promote
+        // the transaction to a distributed one (OMS routing creates a sales
+        // order and then writes OMS rows in the same scope).
+        var opened = _connection.State != ConnectionState.Open;
+        if (opened)
             (_connection as SqlConnection)?.Open();
 
         var hasAmbient = Transaction.Current is not null;
@@ -350,6 +364,10 @@ WHERE Id = @Id;";
         {
             tx?.Rollback();
             throw;
+        }
+        finally
+        {
+            if (opened) _connection.Close();
         }
     }
 

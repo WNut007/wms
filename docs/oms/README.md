@@ -75,6 +75,25 @@ Also decided 2026-12-10: users with the ADMIN role get every action on every act
 (`PermissionRepository`), as migration 043 already assumed. Before this, functions added after 042
 (`REPORTS.VIEW`, `OMS.*`) were hidden from ADMIN.
 
+## Sending orders to the warehouse (built 2026-12-10)
+
+`IOrderReleaseService` moves a `Received` channel order into WMS ("ส่งเข้าคลัง" in the panel, or bulk on selected rows):
+
+- Lines are resolved through their SKU mapping (bundles exploded). Any unmapped line → hold `UnmappedSku`.
+- Candidate warehouses: `oms.ShopWarehouses` of the shop, else `oms.OwnerWarehouseSettings`, else every active warehouse.
+- Free stock per warehouse = what WMS allocation could take (OnHand − Allocated, same rule as `GetAllocationCandidatesAsync`)
+  minus OMS quantities already sent there and not yet allocated or picked. Routing for one Owner is serialised with an app lock.
+- First warehouse in priority order that has everything → one fulfilment order. Otherwise: `AutoSplit` (shop setting,
+  else `oms.OwnerSettings`, default `HoldForDecision`) splits by priority, COD on the first parcel; split not allowed →
+  `SplitNotAllowed`; short everywhere → `InsufficientStock`; else `AwaitingSplitDecision`. Off-platform shops always accept splits.
+- Each fulfilment order becomes one `Open` sales order through `ISalesOrderService` (header customer = the shop's placeholder,
+  `ShipByDeadline` copied). Order status: `Received → Routed → InFulfillment`, all in one transaction.
+- Back from WMS: recurring Hangfire job `oms-wms-status-sync` (every minute) copies sales order status to fulfilment orders and
+  moves channel orders to `PartiallyShipped` / `Shipped`. It stands in for outbox events (C3e).
+
+Not yet: OMS-side decision screen for split holds (today: change the setting and release again), two-step cancel with WMS,
+allocation started automatically, non-OMS sales orders counted in free stock.
+
 ## Still to verify outside the code
 
 - Platform terms for third-party apps; multi-parcel support per platform; Lazada and TikTok buyer-invoice APIs in Thailand.

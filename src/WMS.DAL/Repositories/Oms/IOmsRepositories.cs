@@ -97,8 +97,32 @@ public interface IBulkJobRepository
     Task FinishAsync(Guid jobId, string status, int appliedRows, CancellationToken ct = default);
 }
 
+// Routing channel orders into WMS (oms.FulfillmentOrders). Writes need an
+// ambient TransactionScope: they run together with the WMS sales order create.
+public interface IFulfillmentRepository
+{
+    Task<RoutingOrderRow?> GetRoutingOrderAsync(Guid ownerId, Guid orderId, CancellationToken ct = default);
+    Task<IReadOnlyList<RoutingLineRow>> GetRoutingLinesAsync(Guid ownerId, Guid orderId, CancellationToken ct = default);
+    // Warehouse ids in routing priority order.
+    Task<IReadOnlyList<Guid>> GetCandidateWarehousesAsync(Guid ownerId, Guid shopId, CancellationToken ct = default);
+    // Free quantity per (warehouse, product, UOM) for this Owner.
+    Task<IReadOnlyList<WarehouseQtyRow>> GetFreeStockAsync(
+        Guid ownerId, IReadOnlyCollection<Guid> warehouseIds, IReadOnlyCollection<Guid> productIds, CancellationToken ct = default);
+    Task AcquireRoutingLockAsync(Guid ownerId, CancellationToken ct = default);
+    Task<(Guid Id, string Number)> CreateAsync(
+        Guid ownerId, Guid channelOrderId, Guid warehouseId, string deliveryMethod, decimal codAmount,
+        string routingStrategy, IReadOnlyList<NewFulfillmentLine> lines, Guid? userId, CancellationToken ct = default);
+    Task<bool> LinkSalesOrderAsync(
+        Guid ownerId, Guid fulfillmentOrderId, Guid salesOrderId, DateTime? shipByDeadline, Guid? userId, CancellationToken ct = default);
+    Task<IReadOnlyList<FulfillmentOrderView>> GetByChannelOrderAsync(Guid ownerId, Guid channelOrderId, CancellationToken ct = default);
+    // Tenant-wide: fulfilment orders follow their sales order, channel orders
+    // follow their fulfilment orders. Returns channel orders moved.
+    Task<int> SyncFromWmsAsync(CancellationToken ct = default);
+}
+
 public interface IOmsRepositoryFactory
 {
+    IFulfillmentRepository Fulfillment(Guid tenantId);
     IOmsLookupRepository Lookups(Guid tenantId);
     IShopRepository Shops(Guid tenantId);
     IChannelOrderRepository Orders(Guid tenantId);

@@ -62,7 +62,7 @@ public static class OmsText
         "Received" => ("ใหม่", "info"),
         "OnHold" => ("ค้างตรวจสอบ", "error"),
         "Routed" => ("ส่งเข้าคลังแล้ว", "warn"),
-        "InFulfillment" => ("กำลังแพ็ก", "warn"),
+        "InFulfillment" => ("อยู่ในคลัง", "warn"),
         "PartiallyShipped" => ("ส่งบางส่วน", "warn"),
         "Shipped" => ("จัดส่งแล้ว", "ok"),
         "Delivered" => ("ถึงผู้รับแล้ว", "ok"),
@@ -89,7 +89,24 @@ public static class OmsText
         "CodLimitExceeded" => "COD เกินวงเงิน",
         "DuplicateSuspect" => "อาจซ้ำ",
         "ManualHold" => "พักโดยผู้ใช้",
+        "SplitNotAllowed" => "ต้องแยกส่ง แต่ร้านไม่รับ",
+        "AwaitingSplitDecision" => "รอตัดสินใจแยกส่ง",
         _ => reason,
+    };
+
+    // oms.FulfillmentOrders.Status → Thai label + chip kind.
+    public static (string Label, string Kind) Fulfillment(string status) => status switch
+    {
+        "Pending" => ("รอส่งเข้าคลัง", "warn"),
+        "SentToWms" => ("คลังรับแล้ว", "info"),
+        "Allocated" => ("จองสต็อกแล้ว", "info"),
+        "Picking" => ("กำลังหยิบ", "info"),
+        "Packed" => ("แพ็กแล้ว", "info"),
+        "ReadyToShip" => ("พร้อมส่ง", "info"),
+        "Shipped" => ("ส่งแล้ว", "ok"),
+        "Delivered" => ("ถึงผู้รับ", "ok"),
+        "Cancelled" => ("ยกเลิกในคลัง", "error"),
+        _ => (status, ""),
     };
 
     // "ภายใน 3 ชม." / "พรุ่งนี้" / "เลยกำหนด" relative to now (UTC in DB, Bangkok on screen).
