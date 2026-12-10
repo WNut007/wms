@@ -40,13 +40,15 @@ public sealed class OmsDbFixture : IDisposable
     public Guid ProductId { get; private set; }
     public Guid SubDistrictId { get; private set; }
     public IOmsRepositoryFactory Repos { get; }
+    public ITenantConnectionFactory TenantConnections { get; }
 
     private readonly string? _server;
 
     public OmsDbFixture()
     {
         _server = Environment.GetEnvironmentVariable(EnvVar);
-        Repos = new OmsRepositoryFactory(new Connections(this));
+        TenantConnections = new Connections(this);
+        Repos = new OmsRepositoryFactory(TenantConnections);
         if (string.IsNullOrWhiteSpace(_server)) return;
 
         using (var c = new SqlConnection(_server))

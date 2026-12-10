@@ -3,9 +3,9 @@ using FluentMigrator;
 namespace WMS.Migrate.Migrations.Tenant;
 
 // OMS module: permission functions for the first slice (off-platform orders).
-// ADMIN gets all five flags (the "BLL bypass" described in migration 043 was never built:
-// PermissionService only reads the matrix, so a function without an ADMIN row is invisible
-// to ADMIN). MANAGER gets view/add/edit on orders and on bulk Excel jobs.
+// ADMIN gets all five flags. Written before PermissionRepository gained the ADMIN bypass;
+// the rows are now redundant but keep the matrix screen honest. MANAGER gets view/add/edit
+// on orders and on bulk Excel jobs.
 [Migration(20261210020L)]
 [Tags("Tenant")]
 public class Migration_20261210_020_SeedOmsFunctions : MigrationBase

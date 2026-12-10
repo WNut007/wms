@@ -2591,7 +2591,8 @@ GO
 
 -- PART C ---------------------------------------------------------------------------------
 -- Changes on existing WMS tables. Each one touches shipped behaviour - decide before migrating.
--- C1 + C2 decided 2026-12-10 and migrated as Migration_20261210_019_AddOmsColumnsToOutbound. C3 still open.
+-- C1 + C2 decided 2026-12-10 and migrated as Migration_20261210_019_AddOmsColumnsToOutbound.
+-- C3 a/c/d decided 2026-12-10 (code, no DDL); b and e deferred. See docs/oms/README.md.
 
 -- C1. outbound.SalesOrders: carry the platform ship-by deadline so pick priority can use it.
 ALTER TABLE [outbound].[SalesOrders] ADD [ShipByDeadline] DATETIME2 NULL;

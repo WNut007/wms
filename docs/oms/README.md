@@ -55,13 +55,25 @@ The SQL was first parse-checked with sqlglot, then run on SQL Server 2022 (see S
 These touch tables that are already shipped, so they are **not** in the migrations:
 
 1. ~~`outbound.SalesOrders.ShipByDeadline` and `outbound.Shipments.CarrierId`~~ decided 2026-12-10: migrated in `Migration_20261210_019` (additive, nullable, nothing reads them yet).
-2. `outbound.SalesOrders.CustomerId` is NOT NULL. Marketplace buyers should not become `master.Customers` rows.
-   Proposal: one placeholder customer per shop (`oms.Shops.DefaultCustomerId`).
-3. `outbound.Cartons` allows one carton per pack task. Multi-parcel orders need many.
-4. Sales orders need a cancel path after `Open`, releasing allocations.
-5. Staging vs storage locations must be distinguishable to compute sellable stock "after received" vs "after putaway".
-6. WMS services must write `integration.OutboxEvents` and `billing.BillableActivities` at receive / pick / pack / ship / return.
-7. `master.Carriers.LogoUrl` for carrier logos in the UI (additive, not scripted).
+2. ~~`outbound.SalesOrders.CustomerId` is NOT NULL~~ decided 2026-12-10: one placeholder B2C customer per shop
+   (`oms.Shops.DefaultCustomerId`, code `OMS-` + 16 hex of the shop id), created on first use by
+   `IShopRepository.EnsureDefaultCustomerAsync`. Real buyers stay on `oms.ChannelOrders`, never in `master.Customers`.
+3. `outbound.Cartons` allows one carton per pack task. Decided 2026-12-10: **later**. Drop `UX_Cartons_PackTask`
+   together with a multi-carton pack screen; dropping it alone would change nothing (pack still writes one carton).
+4. ~~Cancel after `Open`~~ decided 2026-12-10: `SalesOrderService.CancelAsync` now also cancels from `Picking`
+   (cancels the open pick task and releases allocations in one transaction; nothing has moved yet).
+   From `Picked` / `PartiallyPicked` / `Packed` / `Shipped` it refuses with a clear error: that needs a
+   return-to-stock flow, to be built with OMS cancellation handling.
+5. ~~Staging vs storage~~ decided 2026-12-10: no schema change. `master.Zones.Type` already separates them
+   (`Receiving` / `Staging` vs `Storage` / `Picking`), as the mobile putaway queue does. Sellable "after received"
+   counts stock in all zones; "after putaway" excludes `Receiving` and `Staging` zones.
+6. `integration.OutboxEvents` and `billing.BillableActivities` writes at receive / pick / pack / ship / return.
+   Decided 2026-12-10: **later**, with the slice that sends OMS orders into WMS, since nothing reads the events yet.
+7. `master.Carriers.LogoUrl` for carrier logos in the UI (additive, not scripted). Later, with the carrier UI.
+
+Also decided 2026-12-10: users with the ADMIN role get every action on every active function
+(`PermissionRepository`), as migration 043 already assumed. Before this, functions added after 042
+(`REPORTS.VIEW`, `OMS.*`) were hidden from ADMIN.
 
 ## Still to verify outside the code
 

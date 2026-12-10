@@ -12,4 +12,7 @@ public sealed class Shop : BaseEntity
     public string ShopName { get; set; } = "";
     public string? ExternalShopId { get; set; }
     public string Status { get; set; } = "PendingAuth";
+
+    // Placeholder customer used as the sales-order header customer (Part C3a).
+    public Guid? DefaultCustomerId { get; set; }
 }

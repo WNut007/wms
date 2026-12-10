@@ -22,6 +22,10 @@ public interface IShopRepository
     // The Owner's shop on an off-platform channel (MANUAL or IMPORT). Created
     // Active on first use: ShopCode = {MN|IM}-{OwnerCode}.
     Task<Shop> EnsureOffPlatformShopAsync(Guid ownerId, string channelCode, Guid? userId, CancellationToken ct = default);
+
+    // Part C3a: the shop's placeholder customer (header CustomerId for sales orders
+    // created from this shop), created on first call. Returns its id.
+    Task<Guid> EnsureDefaultCustomerAsync(Guid ownerId, Guid shopId, Guid? userId, CancellationToken ct = default);
 }
 
 public interface IChannelOrderRepository
