@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- OMS repository + query-plan tests against a real SQL Server.
+       Set OMS_TEST_SQL to a server connection string (no Database=); each run
+       creates a throw-away tenant DB, applies the Tenant migrations, and drops it.
+       Without OMS_TEST_SQL every test reports as skipped. Plain net8.0 (no
+       WMS.Web reference) so it runs on Linux CI too. -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.12.0" />
+    <PackageReference Include="xunit" Version="2.9.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+    <PackageReference Include="FluentMigrator.Runner" Version="8.0.1" />
+    <PackageReference Include="Microsoft.Extensions.Caching.Memory" Version="8.0.*" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.7" />
+    <PackageReference Include="FluentMigrator.Runner.SqlServer" Version="8.0.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\WMS.BLL\WMS.BLL.csproj" />
+    <ProjectReference Include="..\..\src\WMS.DAL\WMS.DAL.csproj" />
+    <ProjectReference Include="..\..\tools\WMS.Migrate\WMS.Migrate.csproj" />
+  </ItemGroup>
+
+</Project>
