@@ -1,8 +1,19 @@
 # OMS module: foundation branch
 
-Status on 2026-12-10: **schema migrations and design documents only. No application code yet, and nothing in this
-branch has been compiled or run.** It was written in an environment without the .NET SDK and without SQL Server.
-Build it and run the migrations on a scratch tenant database before trusting any of it (steps in `CC_PROMPT.md`).
+Status on 2026-12-10: **schema migrations and design documents only. No application code yet.**
+
+Verified on 2026-12-10 (CC_PROMPT Part 1), with no change needed to any migration or to the SQL:
+
+- `dotnet build WMS.sln` succeeds with .NET SDK 10.0.405. With SDK 8.0.x, `WMS.Web` fails on `@@change` /
+  `@@submit` attributes in existing views (RZ1030); that is the same on `main` and unrelated to OMS.
+- On SQL Server 2022 (container), a scratch tenant DB built from `main` migrations, then all 18 OMS migrations
+  up, all 18 `Down()` in reverse, then up again: clean every time. After the down pass, columns, indexes, FKs and
+  CHECKs match a DB built from `main` only, object for object.
+- `OMS_Schema_v1.2.sql` Part A+B run with `sqlcmd -I` on a `main`-only scratch DB produces exactly the same
+  columns, defaults, indexes (keys, INCLUDEs, filters, compression), FKs, CHECKs and channel seed as the
+  migrations. Part C also runs clean on a scratch DB (not part of the migrations, still needs a decision).
+- Tests: 378 unit tests pass. Integration tests target `net8.0-windows` and need the WindowsDesktop runtime,
+  so they cannot run on Linux; run them on Windows. The branch adds no code they exercise.
 
 ## What is here
 
@@ -15,7 +26,7 @@ Build it and run the migrations on a scratch tenant database before trusting any
 
 The migrations use `Execute.Sql` with the script text instead of the fluent builder. That is deliberate: the script is
 the reviewed artefact, and most of it (CHECKs, filtered and INCLUDE indexes, named defaults) has no fluent form.
-The SQL was parse-checked with sqlglot only.
+The SQL was first parse-checked with sqlglot, then run on SQL Server 2022 (see Status above).
 
 ## Design decisions (agreed)
 
