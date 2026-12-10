@@ -295,3 +295,37 @@ Not done yet: platform return/refund APIs (waits for keys), receiving a box that
 - Field-by-field check of Lazada and TikTok Shop order payloads (only Shopee was checked; `PlatformDataJson` is the net).
 - Which Thai carriers can remit COD directly to the Owner; tax and accounting review of buyer documents and COD holding.
 
+
+## Buyer tax documents (item 8)
+
+Documents are issued **in the Owner's name** (the Owner is the seller). Screens: `/Oms/TaxDocs`
+(list, server-paged; requests tab), `/Oms/TaxDocs/Profile` (seller identity + box document),
+`/Oms/TaxDocs/Order/{orderId}` (also linked from the order panel), `/Oms/TaxDocs/Docs/{id}` (A4 print).
+Permission `OMS.TAX_DOCS`: View, Add = issue / enter buyer data, Edit = profile / reject request,
+Approve = cancel / credit note. Migration `_029`.
+
+- Types and running numbers: Receipt `RE`, abbreviated tax invoice `ABB`, full tax invoice `IV`,
+  credit note `CN`; `{prefix}{yyMM}-{00000}`, one sequence per Owner, type and Bangkok month
+  (`taxdoc.DocumentSequences`, locked with UPDLOCK/HOLDLOCK inside the issue transaction).
+- Money: lines = qty × price − line discount; + buyer shipping − seller discount − seller voucher.
+  VAT 7%: split out of the price (× 7/107) when "price includes VAT" (default, as on platforms),
+  added on top otherwise. A seller not VAT-registered can only issue receipts (VAT 0).
+- One live box document (receipt or abbreviated) per order. A full tax invoice needs a buyer
+  request and **replaces** the live abbreviated one (status `Replaced`). A credit note copies the
+  invoice it credits in full (lines, totals, seller identity) and leaves the original `Issued`;
+  a document with a live credit note cannot be cancelled.
+- Seller identity and lines are copied onto the document when issued; later profile edits do not
+  change issued documents.
+- QR on the box document (VAT-registered + "print QR"): `/tax/{tenantCode}/{token}`, anonymous,
+  random 128-bit token. The buyer can re-send until the invoice is issued; optional rule "only
+  after delivery". Buyer tax ID is checked (13-digit checksum), stored encrypted (Data
+  Protection) with only the last 4 digits in clear; it is decrypted only to print a full
+  invoice / credit note.
+- Not done yet: e-Tax invoice submission, emailing the PDF, platform invoice-request APIs (needs keys),
+  partial credit notes (returns of some lines).
+
+### 3PL company header on billing invoices
+
+`/Oms/Billing/Issuer` (BILLING.INVOICES Approve) holds our company name, tax ID, branch, address,
+phone, email and bank details. Issuing an invoice freezes it into `billing.Invoices.IssuerJson`;
+drafts (and invoices issued before the profile existed) show the current profile.

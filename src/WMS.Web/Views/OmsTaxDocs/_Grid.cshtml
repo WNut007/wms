@@ -1,0 +1,66 @@
+@using WMS.BLL.Services.Oms.TaxDocs
+@model OmsTaxDocGridViewModel
+@{
+    var target = "#taxgrid";
+    string Page(int p) => Url.Action("Grid", new { q = Model.Search, type = Model.DocType, status = Model.Status, page = p })!;
+}
+<div class="gload" aria-hidden="true"></div>
+@if (Model.Total == 0)
+{
+    <div class="empty">
+        @if (Model.Search is not null || Model.DocType is not null || Model.Status is not null)
+        {
+            <i class="ti ti-search-off" aria-hidden="true"></i>
+            <h3>ไม่พบเอกสารที่ค้นหา</h3>
+            <p>ลองค้นด้วยเลขเอกสารหรือเลขออเดอร์ หรือเปลี่ยนตัวกรอง</p>
+        }
+        else
+        {
+            <i class="ti ti-file-invoice" aria-hidden="true"></i>
+            <h3>ยังไม่มีเอกสาร</h3>
+            <p>เปิดออเดอร์แล้วกด "ใบเสร็จ / ใบกำกับภาษี" เพื่อออกเอกสารใบแรก</p>
+        }
+    </div>
+}
+else
+{
+    <div class="gw gbody">
+        <table class="g" style="min-width: 1040px">
+            <thead><tr>
+                <th scope="col" style="width: 170px">เลขที่</th>
+                <th scope="col" style="width: 170px">ชนิด</th>
+                <th scope="col" style="width: 110px">วันที่</th>
+                <th scope="col" style="width: 170px">ออเดอร์</th>
+                <th scope="col">ผู้ซื้อ</th>
+                <th scope="col" class="num" style="width: 130px">ยอดรวม</th>
+                <th scope="col" class="num" style="width: 110px">VAT</th>
+                <th scope="col" style="width: 150px">สถานะ</th>
+            </tr></thead>
+            <tbody>
+                @foreach (var d in Model.Rows)
+                {
+                    var (label, kind) = OmsTaxDocsViewModel.DocStatus(d.Status);
+                    <tr>
+                        <th scope="row"><a class="mono" href="@Url.Action("Doc", new { id = d.Id })">@d.DocNumber</a></th>
+                        <td>@TaxDocCalculator.Label(d.DocType)</td>
+                        <td class="mono">@d.IssueDate.ToString("dd/MM/yyyy")</td>
+                        <td><a class="mono" href="@Url.Action("Order", new { orderId = d.ChannelOrderId })">@d.OrderNumber</a></td>
+                        <td>@(d.BuyerName ?? "—")</td>
+                        <td class="num mono">@d.GrandTotal.ToString("#,0.00")</td>
+                        <td class="num mono">@d.VatAmount.ToString("#,0.00")</td>
+                        <td><span class="chip @kind">@label</span></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+    <nav aria-label="หน้า" style="display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-top: 1px solid var(--border)">
+        <span style="color: var(--text-dim); font-size: 13px">
+            แสดง @(((Model.Page - 1) * Model.PageSize + 1).ToString("#,0"))–@(Math.Min(Model.Page * Model.PageSize, Model.Total).ToString("#,0")) จาก @Model.Total.ToString("#,0")
+        </span>
+        <span style="flex: 1"></span>
+        <button class="bt" type="button" @(Model.Page <= 1 ? "disabled" : "") hx-get="@Page(Model.Page - 1)" hx-target="@target" hx-indicator="@target"><i class="ti ti-chevron-left" aria-hidden="true"></i>ก่อนหน้า</button>
+        <span class="mono" style="font-size: 13px">@Model.Page / @Model.Pages</span>
+        <button class="bt" type="button" @(Model.Page >= Model.Pages ? "disabled" : "") hx-get="@Page(Model.Page + 1)" hx-target="@target" hx-indicator="@target">ถัดไป<i class="ti ti-chevron-right" aria-hidden="true"></i></button>
+    </nav>
+}

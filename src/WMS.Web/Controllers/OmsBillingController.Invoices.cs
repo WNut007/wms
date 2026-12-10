@@ -44,6 +44,7 @@ public sealed partial class OmsBillingController
         ViewData["OmsNav"] = "billing";
         ViewData["CanAuthor"] = await CanAsync("BILLING.INVOICES", PermissionAction.Add, ct);
         ViewData["CanApprove"] = await CanAsync("BILLING.INVOICES", PermissionAction.Approve, ct);
+        ViewData["Issuer"] = await IssuerForAsync(doc.Invoice, ct);
         return View("Invoice", doc);
     }
 

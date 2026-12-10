@@ -223,7 +223,11 @@ internal sealed partial class BillingRepository
 
     public Task<bool> SetInvoiceStatusAsync(Guid ownerId, Guid invoiceId, string from, string to, Guid? userId, CancellationToken ct = default) =>
         InTxAsync(async tx => await _db.ExecuteAsync(new CommandDefinition(
-            @"UPDATE billing.Invoices SET Status = @to, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId, Version = Version + 1
+            // Issuing freezes our company identity (billing.IssuerProfile) onto the invoice.
+            @"UPDATE billing.Invoices SET Status = @to, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId, Version = Version + 1,
+                     IssuerJson = CASE WHEN @to = 'Issued' THEN (SELECT LegalName, TaxId, BranchCode, Address, Phone, Email, BankDetails
+                                                                 FROM billing.IssuerProfile FOR JSON PATH, WITHOUT_ARRAY_WRAPPER)
+                                       ELSE IssuerJson END
               WHERE Id = @invoiceId AND OwnerId = @ownerId AND Status = @from",
             new { ownerId, invoiceId, from, to, userId }, tx, cancellationToken: ct)) == 1, ct);
 
@@ -246,7 +250,8 @@ internal sealed partial class BillingRepository
         using var grid = await _db.QueryMultipleAsync(new CommandDefinition(
             @"SELECT i.Id, i.InvoiceNumber, i.OwnerId, i.BillingRunId, i.InvoiceDate, i.DueDate, i.SubTotal, i.VatRate, i.VatAmount, i.WhtRate,
                      i.WhtAmount, i.GrandTotal, i.NetPayable, i.Status, r.RunNumber, r.PeriodFrom, r.PeriodTo,
-                     o.Code AS OwnerCode, o.Name AS OwnerName, o.LegalName AS OwnerLegalName, o.TaxId AS OwnerTaxId, o.Address AS OwnerAddress
+                     o.Code AS OwnerCode, o.Name AS OwnerName, o.LegalName AS OwnerLegalName, o.TaxId AS OwnerTaxId, o.Address AS OwnerAddress,
+                     i.IssuerJson
               FROM billing.Invoices i
               JOIN billing.BillingRuns r ON r.Id = i.BillingRunId
               JOIN master.Owners o ON o.Id = i.OwnerId

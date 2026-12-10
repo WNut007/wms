@@ -1,0 +1,72 @@
+@model OmsTaxProfileViewModel
+@{
+    ViewData["Title"] = "ข้อมูลผู้ออกเอกสาร";
+    var p = Model.Profile;
+    string Chk(bool b) => b ? "checked" : "";
+}
+<div class="oms-head">
+    <div style="min-width: 0; flex: 1 1 auto">
+        <p class="oms-eyebrow mono"><a href="@Url.Action("Index")">ใบกำกับภาษีผู้ซื้อ</a> · @Model.Owner.Name</p>
+        <h1>ข้อมูลผู้ออกเอกสาร</h1>
+        <p style="margin: 0; color: var(--text-dim); font-size: 13px; max-width: 860px">
+            เอกสารทุกใบออกในนามเจ้าของสินค้า ข้อมูลนี้จะถูกคัดลอกลงเอกสารตอนออก แก้ภายหลังไม่กระทบเอกสารที่ออกไปแล้ว
+        </p>
+    </div>
+</div>
+@if (Model.Error is not null)
+{
+    <div class="card" role="alert" style="padding: 10px 14px; border-color: var(--error); background: var(--error-bg)">@Model.Error</div>
+}
+<form method="post" x-data="{ vat: @(p.IsVatRegistered ? "true" : "false") }" style="display: flex; flex-direction: column; gap: 12px; max-width: 760px">
+    @Html.AntiForgeryToken()
+    <input type="hidden" name="Version" value="@p.Version" />
+    <section class="card" aria-label="ผู้ขาย" style="padding: 16px; display: flex; flex-direction: column; gap: 12px">
+        <h2 style="margin: 0; font-size: 15px">ผู้ขาย</h2>
+        <label style="display: flex; gap: 8px; align-items: center; font-size: 13px">
+            <input type="checkbox" name="IsVatRegistered" value="true" x-model="vat" @Chk(p.IsVatRegistered) /><input type="hidden" name="IsVatRegistered" value="false" />
+            จดทะเบียนภาษีมูลค่าเพิ่ม (ออกใบกำกับภาษีได้)
+        </label>
+        <label class="fld"><span>ชื่อผู้ขายตามที่จดทะเบียน <span class="req">*</span></span>
+            <input class="f" name="SellerLegalName" value="@p.SellerLegalName" required maxlength="200" /></label>
+        <div style="display: grid; grid-template-columns: 1fr 160px; gap: 12px">
+            <label class="fld"><span>เลขประจำตัวผู้เสียภาษี <span class="req" x-show="vat">*</span></span>
+                <input class="f mono" name="SellerTaxId" value="@p.SellerTaxId" inputmode="numeric" maxlength="17" :required="vat" placeholder="13 หลัก" /></label>
+            <label class="fld"><span>สาขา</span>
+                <input class="f mono" name="SellerBranchCode" value="@p.SellerBranchCode" inputmode="numeric" maxlength="5" placeholder="00000" />
+                <small>00000 = สำนักงานใหญ่</small></label>
+        </div>
+        <label class="fld"><span>ที่อยู่ <span class="req">*</span></span>
+            <textarea class="f" name="SellerAddress" rows="3" required maxlength="500">@p.SellerAddress</textarea></label>
+        <label style="display: flex; gap: 8px; align-items: center; font-size: 13px" x-show="vat">
+            <input type="checkbox" name="VatIncludedInPrice" value="true" @Chk(p.VatIncludedInPrice) /><input type="hidden" name="VatIncludedInPrice" value="false" />
+            ราคาขายรวม VAT แล้ว (แยก VAT ออกจากยอด ×7/107) ปกติราคาบนแพลตฟอร์มรวม VAT
+        </label>
+    </section>
+    <section class="card" aria-label="เอกสารในกล่อง" style="padding: 16px; display: flex; flex-direction: column; gap: 12px">
+        <h2 style="margin: 0; font-size: 15px">เอกสารที่ใส่กล่อง</h2>
+        <label class="fld"><span>ชนิดเอกสาร</span>
+            <select class="f" name="BoxDocumentType" style="max-width: 360px">
+                <option value="None" selected="@(p.BoxDocumentType == "None")">ไม่ใส่เอกสาร</option>
+                <option value="PackingSlip" selected="@(p.BoxDocumentType == "PackingSlip")">ใบรายการสินค้า (ไม่ใช่เอกสารภาษี)</option>
+                <option value="Receipt" selected="@(p.BoxDocumentType == "Receipt")">ใบเสร็จรับเงิน</option>
+                <option value="AbbreviatedTaxInvoice" selected="@(p.BoxDocumentType == "AbbreviatedTaxInvoice")" :disabled="!vat">ใบกำกับภาษีอย่างย่อ</option>
+            </select>
+            <small>ใช้เป็นค่าเริ่มของปุ่มออกเอกสารที่หน้าออเดอร์</small></label>
+        <label style="display: flex; gap: 8px; align-items: center; font-size: 13px" x-show="vat">
+            <input type="checkbox" name="PrintRequestQr" value="true" @Chk(p.PrintRequestQr) /><input type="hidden" name="PrintRequestQr" value="false" />
+            พิมพ์ QR บนเอกสาร ให้ผู้ซื้อสแกนขอใบกำกับภาษีเต็มรูปเอง
+        </label>
+        <label style="display: flex; gap: 8px; align-items: center; font-size: 13px" x-show="vat">
+            <input type="checkbox" name="QrRequiresDelivered" value="true" @Chk(p.QrRequiresDelivered) /><input type="hidden" name="QrRequiresDelivered" value="false" />
+            ให้ขอผ่าน QR ได้หลังผู้ซื้อได้รับสินค้าแล้วเท่านั้น
+        </label>
+        <label style="display: flex; gap: 8px; align-items: center; font-size: 13px" x-show="vat">
+            <input type="checkbox" name="AutoIssueFromPlatformRequest" value="true" @Chk(p.AutoIssueFromPlatformRequest) /><input type="hidden" name="AutoIssueFromPlatformRequest" value="false" />
+            ออกใบกำกับเต็มรูปให้อัตโนมัติเมื่อผู้ซื้อขอผ่านแพลตฟอร์ม (ใช้ได้เมื่อเชื่อม API แพลตฟอร์มแล้ว)
+        </label>
+    </section>
+    <div style="display: flex; gap: 8px">
+        <button class="bt pri" type="submit"><i class="ti ti-device-floppy" aria-hidden="true"></i>บันทึก</button>
+        <a class="bt" href="@Url.Action("Index")">ยกเลิก</a>
+    </div>
+</form>

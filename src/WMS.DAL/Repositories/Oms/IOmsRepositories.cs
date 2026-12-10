@@ -261,6 +261,7 @@ public interface IOmsRepositoryFactory
     IReturnsRepository Returns(Guid tenantId);
     IBillingRepository Billing(Guid tenantId);
     IOrderDraftRepository OrderDrafts(Guid tenantId);
+    ITaxDocRepository TaxDocs(Guid tenantId);
     IIntegrationRepository Integration(Guid tenantId);
     ISkuMappingRepository SkuMappings(Guid tenantId);
     IFulfillmentRepository Fulfillment(Guid tenantId);
@@ -379,4 +380,29 @@ public interface IOrderDraftRepository
     Task<IReadOnlyList<DeliveryPointRow>> GetDeliveryPointsAsync(Guid ownerId, bool activeOnly, CancellationToken ct = default);
     Task<DeliveryPointRow?> GetDeliveryPointAsync(Guid ownerId, Guid id, CancellationToken ct = default);
     Task<Guid?> SaveDeliveryPointAsync(Guid ownerId, DeliveryPointInput point, Guid? userId, CancellationToken ct = default);
+}
+
+// Buyer tax documents (taxdoc schema) and our own issuer profile for billing invoices.
+public interface ITaxDocRepository
+{
+    Task<OwnerDocProfileRow?> GetProfileAsync(Guid ownerId, CancellationToken ct = default);
+    Task<bool> SaveProfileAsync(Guid ownerId, OwnerDocProfileInput profile, Guid? userId, CancellationToken ct = default);
+    Task<IssuerProfileRow?> GetIssuerAsync(CancellationToken ct = default);
+    Task<bool> SaveIssuerAsync(IssuerProfileRow profile, Guid? userId, CancellationToken ct = default);
+
+    Task<DocOrder?> GetOrderAsync(Guid ownerId, Guid orderId, CancellationToken ct = default);
+    Task<IReadOnlyList<BuyerDocumentRow>> GetForOrderAsync(Guid ownerId, Guid orderId, CancellationToken ct = default);
+    Task<(IReadOnlyList<BuyerDocumentRow> Rows, int Total)> GetPagedAsync(Guid ownerId, TaxDocFilter filter, CancellationToken ct = default);
+    Task<BuyerDocumentDetail?> GetDocumentAsync(Guid ownerId, Guid documentId, CancellationToken ct = default);
+    Task<(Guid Id, string Number)> IssueAsync(Guid ownerId, NewBuyerDocument doc, Guid? userId, CancellationToken ct = default);
+    Task<bool> CancelAsync(Guid ownerId, Guid documentId, string reason, Guid? userId, CancellationToken ct = default);
+    Task<TaxDocCounts> GetCountsAsync(Guid ownerId, CancellationToken ct = default);
+
+    Task<IReadOnlyList<BuyerInvoiceRequestRow>> GetRequestsAsync(Guid ownerId, string? status, Guid? orderId, CancellationToken ct = default);
+    Task<BuyerInvoiceRequestRow?> GetRequestAsync(Guid ownerId, Guid requestId, CancellationToken ct = default);
+    Task<Guid> SaveRequestAsync(Guid ownerId, BuyerInvoiceRequestInput request, Guid? userId, CancellationToken ct = default);
+    Task<bool> SetRequestStatusAsync(Guid ownerId, Guid requestId, string from, string to, Guid? userId, CancellationToken ct = default);
+    Task<byte[]?> GetRequestTaxIdAsync(Guid ownerId, Guid requestId, CancellationToken ct = default);
+    // Public buyer form: the random token is the only key.
+    Task<TaxQrTarget?> FindQrAsync(string token, CancellationToken ct = default);
 }

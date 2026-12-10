@@ -1,0 +1,49 @@
+@model TaxRequestFormViewModel
+@{
+    Layout = "_Shell";
+    ViewData["Title"] = "ขอใบกำกับภาษีเต็มรูป";
+    var t = Model.Target;
+    var closed = t.HasFullInvoice || t.RequestStatus is "Issued" or "Rejected" or "Cancelled";
+}
+<div class="card">
+    <h1>ขอใบกำกับภาษีเต็มรูป</h1>
+    <div class="dim">@t.SellerLegalName</div>
+    <dl>
+        <dt>ออเดอร์</dt><dd class="mono">@t.OrderNumber</dd>
+        <dt>เอกสารในกล่อง</dt><dd class="mono">@t.DocNumber</dd>
+        <dt>ยอดรวม</dt><dd class="mono">@t.GrandTotal.ToString("#,0.00") บาท</dd>
+    </dl>
+</div>
+@if (Model.Sent)
+{
+    <div class="alert ok" role="status">ส่งข้อมูลแล้ว ร้านค้าจะออกใบกำกับภาษีเต็มรูปและส่งให้ภายหลัง ถ้าพิมพ์ผิด สแกน QR เดิมแล้วส่งใหม่ได้จนกว่าร้านจะออกเอกสาร</div>
+}
+else if (closed)
+{
+    <div class="alert ok" role="status">@(t.HasFullInvoice || t.RequestStatus == "Issued" ? "ออกใบกำกับภาษีเต็มรูปให้แล้ว ติดต่อร้านค้าเพื่อขอรับเอกสาร" : "คำขอนี้ถูกปิดแล้ว ติดต่อร้านค้าหากต้องการแก้ไข")</div>
+}
+else
+{
+    @if (Model.Error is not null) {<div class="alert err" role="alert">@Model.Error</div>}
+    @if (t.RequestStatus == "Pending") {<div class="alert ok" role="status">ได้รับคำขอของคุณแล้ว ส่งใหม่เพื่อแก้ไขข้อมูลได้</div>}
+    <form method="post" class="card">
+        @Html.AntiForgeryToken()
+        <div class="radios" role="radiogroup" aria-label="ประเภทผู้ซื้อ">
+            <label><input type="radio" name="BuyerType" value="Individual" checked="@(Model.BuyerType != "Company")" onchange="co(false)" /> บุคคลธรรมดา</label>
+            <label><input type="radio" name="BuyerType" value="Company" checked="@(Model.BuyerType == "Company")" onchange="co(true)" /> นิติบุคคล</label>
+        </div>
+        <label>ชื่อ-นามสกุล / ชื่อบริษัท<input name="BuyerName" value="@Model.BuyerName" required maxlength="200" autocomplete="name" /></label>
+        <label><span id="taxLabel">@(Model.BuyerType == "Company" ? "เลขประจำตัวผู้เสียภาษี (13 หลัก)" : "เลขบัตรประชาชน (13 หลัก)")</span>
+            <input name="TaxId" value="@Model.TaxId" required inputmode="numeric" maxlength="17" autocomplete="off" /></label>
+        <label id="branch" style="@(Model.BuyerType == "Company" ? "" : "display:none")">สาขา (00000 = สำนักงานใหญ่)
+            <input name="BranchCode" value="@Model.BranchCode" inputmode="numeric" maxlength="5" placeholder="00000" /></label>
+        <label>ที่อยู่สำหรับออกใบกำกับ<textarea name="Address" rows="3" required maxlength="500" autocomplete="street-address">@Model.Address</textarea></label>
+        <label>อีเมลรับเอกสาร (ถ้ามี)<input type="email" name="Email" value="@Model.Email" maxlength="200" autocomplete="email" /></label>
+        <label>เบอร์โทร (ถ้ามี)<input name="Phone" value="@Model.Phone" maxlength="30" inputmode="tel" autocomplete="tel" /></label>
+        <button type="submit">ส่งคำขอ</button>
+        <p class="dim" style="margin: 12px 0 0">ข้อมูลนี้ใช้ออกใบกำกับภาษีเท่านั้น เลขประจำตัวผู้เสียภาษีถูกเก็บแบบเข้ารหัส</p>
+    </form>
+    <script>
+        function co(c){document.getElementById('branch').style.display=c?'':'none';document.getElementById('taxLabel').textContent=c?'เลขประจำตัวผู้เสียภาษี (13 หลัก)':'เลขบัตรประชาชน (13 หลัก)';}
+    </script>
+}

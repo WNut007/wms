@@ -1,0 +1,145 @@
+@using WMS.BLL.Services.Oms.TaxDocs
+@model OmsTaxOrderViewModel
+@{
+    var h = Model.Order.Header;
+    ViewData["Title"] = "เอกสาร " + (h.ExternalOrderNumber ?? h.ExternalOrderId);
+    var p = Model.Profile;
+    var boxType = p?.BoxDocumentType is "Receipt" or "AbbreviatedTaxInvoice" ? p.BoxDocumentType : (p?.IsVatRegistered == true ? "AbbreviatedTaxInvoice" : "Receipt");
+    var otherBox = boxType == "Receipt" ? "AbbreviatedTaxInvoice" : "Receipt";
+    var pending = Model.Requests.Where(r => r.Status == "Pending").ToList();
+    var gross = Model.Order.Lines.Sum(l => l.Quantity * l.UnitPrice - l.LineDiscount) + h.ShippingFeeBuyer - h.SellerDiscount - h.VoucherSeller;
+}
+<div class="oms-head">
+    <div style="min-width: 0; flex: 1 1 auto">
+        <p class="oms-eyebrow mono"><a href="@Url.Action("Index")">ใบกำกับภาษีผู้ซื้อ</a> · @Model.Owner.Name</p>
+        <h1>เอกสารของออเดอร์ <a class="mono" href="@Url.Action("Index", "OmsOrders", new { open = h.Id })">@(h.ExternalOrderNumber ?? h.ExternalOrderId)</a></h1>
+        <p style="margin: 0; color: var(--text-dim); font-size: 13px">
+            @(h.ShopName ?? "ออเดอร์นอกแพลตฟอร์ม") · ผู้รับ @(h.RecipientName ?? "—") · ยอดที่ใช้ออกเอกสาร <b class="mono">@gross.ToString("#,0.00")</b> @h.Currency
+        </p>
+    </div>
+</div>
+<partial name="_Flash" />
+@if (p is null)
+{
+    <div class="card" role="alert" style="padding: 10px 14px; border-color: var(--warn); background: var(--warn-bg)">
+        ยังไม่ได้ตั้งค่าข้อมูลผู้ขายของเจ้าของสินค้านี้ <a href="@Url.Action("Profile")">ตั้งค่าก่อนออกเอกสาร</a>
+    </div>
+}
+
+<section class="card" aria-label="เอกสารของออเดอร์" style="padding: 0">
+    <div style="display: flex; align-items: center; gap: 8px; padding: 14px 16px 8px; flex-wrap: wrap">
+        <h2 style="margin: 0; font-size: 16px; flex: 1">เอกสารที่ออกแล้ว</h2>
+        @if (Model.CanAdd && p is not null && !Model.HasActiveBoxDoc && h.Status != "Cancelled")
+        {
+            <form method="post" action="@Url.Action("Issue", new { orderId = h.Id })">@Html.AntiForgeryToken()
+                <input type="hidden" name="docType" value="@boxType" />
+                <button class="bt pri" type="submit"><i class="ti ti-file-plus" aria-hidden="true"></i>ออก@(TaxDocCalculator.Label(boxType))</button></form>
+            @if (p.IsVatRegistered)
+            {
+                <form method="post" action="@Url.Action("Issue", new { orderId = h.Id })">@Html.AntiForgeryToken()
+                    <input type="hidden" name="docType" value="@otherBox" />
+                    <button class="bt" type="submit">ออก@(TaxDocCalculator.Label(otherBox))แทน</button></form>
+            }
+        }
+    </div>
+    @if (Model.Documents.Count == 0)
+    {
+        <div class="empty">
+            <i class="ti ti-file-off" aria-hidden="true"></i>
+            <h3>ยังไม่มีเอกสาร</h3>
+            <p>กดปุ่มด้านบนเพื่อออกเอกสารใส่กล่อง ถ้าผู้ซื้อต้องการใบกำกับเต็มรูป กรอกข้อมูลผู้ซื้อด้านล่าง</p>
+        </div>
+    }
+    else
+    {
+        <div class="gw">
+            <table class="g" style="min-width: 860px">
+                <thead><tr>
+                    <th scope="col" style="width: 170px">เลขที่</th><th scope="col" style="width: 170px">ชนิด</th><th scope="col" style="width: 110px">วันที่</th>
+                    <th scope="col" class="num" style="width: 130px">ยอดรวม</th><th scope="col" class="num" style="width: 110px">VAT</th>
+                    <th scope="col" style="width: 160px">สถานะ</th><th scope="col">หมายเหตุ</th>
+                </tr></thead>
+                <tbody>
+                    @foreach (var d in Model.Documents)
+                    {
+                        var (label, kind) = OmsTaxDocsViewModel.DocStatus(d.Status);
+                        <tr>
+                            <th scope="row"><a class="mono" href="@Url.Action("Doc", new { id = d.Id })">@d.DocNumber</a></th>
+                            <td>@TaxDocCalculator.Label(d.DocType)</td>
+                            <td class="mono">@d.IssueDate.ToString("dd/MM/yyyy")</td>
+                            <td class="num mono">@d.GrandTotal.ToString("#,0.00")</td>
+                            <td class="num mono">@d.VatAmount.ToString("#,0.00")</td>
+                            <td><span class="chip @kind">@label</span></td>
+                            <td style="font-size: 12px; color: var(--text-dim)">@(d.CancelReason ?? d.Reason)
+                                @if (d.QrToken is { } qt && d.Status == "Issued") {<a href="@(Model.QrBaseUrl + qt)" target="_blank" rel="noopener">ลิงก์ขอใบกำกับ</a>}</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</section>
+
+<section class="card" aria-label="คำขอใบกำกับภาษีเต็มรูป" style="padding: 16px; display: flex; flex-direction: column; gap: 12px">
+    <h2 style="margin: 0; font-size: 16px">ใบกำกับภาษีเต็มรูป</h2>
+    @if (p is { IsVatRegistered: false })
+    {
+        <p style="margin: 0; color: var(--text-dim); font-size: 13px">ผู้ขายไม่ได้จดภาษีมูลค่าเพิ่ม ออกใบกำกับภาษีไม่ได้</p>
+    }
+    else
+    {
+        @foreach (var r in Model.Requests)
+        {
+            var (label, kind) = OmsTaxDocsViewModel.RequestStatus(r.Status);
+            <div style="display: flex; gap: 12px; align-items: flex-start; border: 1px solid var(--border); padding: 10px 12px; flex-wrap: wrap">
+                <div style="flex: 1 1 320px; font-size: 13px">
+                    <b>@r.BuyerName</b> <span class="chip @kind">@label</span>
+                    <div>เลขผู้เสียภาษี <span class="mono">••••@r.BuyerTaxIdLast4</span>@if (r.BuyerBranchCode is { } br) { <span> · สาขา <span class="mono">@br</span></span> }</div>
+                    <div style="white-space: pre-line; color: var(--text-dim)">@r.BuyerAddress</div>
+                    <div style="color: var(--text-muted); font-size: 12px">@OmsTaxDocsViewModel.Source(r.Source) · @OmsText.Time(r.SubmittedAt)</div>
+                </div>
+                @if (r.Status == "Pending")
+                {
+                    @if (Model.CanAdd && !Model.HasFullInvoice)
+                    {
+                        <form method="post" action="@Url.Action("Issue", new { orderId = h.Id })">@Html.AntiForgeryToken()
+                            <input type="hidden" name="docType" value="FullTaxInvoice" /><input type="hidden" name="requestId" value="@r.Id" />
+                            <button class="bt pri" type="submit"><i class="ti ti-file-invoice" aria-hidden="true"></i>ออกใบกำกับเต็มรูป</button></form>
+                    }
+                    @if (Model.CanEdit)
+                    {
+                        <form method="post" action="@Url.Action("Reject", new { id = r.Id, orderId = h.Id })" onsubmit="return confirm('ปฏิเสธคำขอนี้?')">@Html.AntiForgeryToken()
+                            <button class="bt dan" type="submit">ปฏิเสธ</button></form>
+                    }
+                }
+            </div>
+        }
+        @if (Model.CanAdd && !Model.HasFullInvoice && pending.Count == 0 && h.Status != "Cancelled")
+        {
+            <details>
+                <summary style="cursor: pointer; font-size: 13px">กรอกข้อมูลผู้ซื้อแทนลูกค้า</summary>
+                <form method="post" action="@Url.Action("SaveRequest", new { orderId = h.Id })" x-data="{ t: 'Individual' }"
+                      style="display: flex; flex-direction: column; gap: 10px; margin-top: 10px; max-width: 640px">
+                    @Html.AntiForgeryToken()
+                    <div role="radiogroup" aria-label="ประเภทผู้ซื้อ" style="display: flex; gap: 16px; font-size: 13px">
+                        <label><input type="radio" name="BuyerType" value="Individual" x-model="t" checked /> บุคคลธรรมดา</label>
+                        <label><input type="radio" name="BuyerType" value="Company" x-model="t" /> นิติบุคคล</label>
+                    </div>
+                    <label class="fld"><span>ชื่อ / ชื่อบริษัท <span class="req">*</span></span><input class="f" name="BuyerName" required maxlength="200" value="@h.RecipientName" /></label>
+                    <div style="display: grid; grid-template-columns: 1fr 140px; gap: 10px">
+                        <label class="fld"><span x-text="t === 'Company' ? 'เลขประจำตัวผู้เสียภาษี' : 'เลขบัตรประชาชน'">เลขบัตรประชาชน</span>
+                            <input class="f mono" name="TaxId" required inputmode="numeric" maxlength="17" placeholder="13 หลัก" autocomplete="off" /></label>
+                        <label class="fld" x-show="t === 'Company'"><span>สาขา</span><input class="f mono" name="BranchCode" maxlength="5" placeholder="00000" /></label>
+                    </div>
+                    <label class="fld"><span>ที่อยู่ <span class="req">*</span></span>
+                        <textarea class="f" name="Address" rows="3" required maxlength="500">@string.Join(" ", new[] { h.AddressLine, h.SubDistrict, h.District, h.Province, h.PostalCode }.Where(x => !string.IsNullOrWhiteSpace(x)))</textarea></label>
+                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px">
+                        <label class="fld"><span>อีเมล</span><input class="f" type="email" name="Email" maxlength="200" /></label>
+                        <label class="fld"><span>โทร</span><input class="f mono" name="Phone" maxlength="30" value="@h.RecipientPhone" /></label>
+                    </div>
+                    <div><button class="bt pri" type="submit"><i class="ti ti-device-floppy" aria-hidden="true"></i>บันทึกข้อมูลผู้ซื้อ</button></div>
+                </form>
+            </details>
+        }
+    }
+</section>

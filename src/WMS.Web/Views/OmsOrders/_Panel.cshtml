@@ -170,6 +170,7 @@
         {
             <button type="button" class="bt" @@click="act = 'return'"><i class="ti ti-arrow-back-up" aria-hidden="true"></i>รับคืนสินค้า</button>
         }
+        <a class="bt" href="@Url.Action("Order", "OmsTaxDocs", new { orderId = h.Id })"><i class="ti ti-file-invoice" aria-hidden="true"></i>ใบเสร็จ / ใบกำกับภาษี</a>
         <button type="button" class="bt" disabled title="ใบปะหน้าพิมพ์ได้หลังคลังรับออเดอร์">พิมพ์ใบปะหน้า</button>
     </div>
 </div>

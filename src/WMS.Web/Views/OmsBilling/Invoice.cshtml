@@ -4,6 +4,7 @@
     ViewData["Title"] = i.InvoiceNumber;
     var canAuthor = ViewData["CanAuthor"] is true;
     var canApprove = ViewData["CanApprove"] is true;
+    var issuer = ViewData["Issuer"] as IssuerProfileRow;
 }
 <style>
     .inv{max-width:860px;margin:0 auto;padding:32px;background:var(--surface);color:var(--text)}
@@ -43,6 +44,19 @@
 <div class="noprint"><partial name="_Flash" /></div>
 
 <article class="inv card" aria-label="ใบแจ้งหนี้">
+    @if (issuer is not null)
+    {
+        <div style="font-size: 13px; padding-bottom: 14px; margin-bottom: 16px; border-bottom: 1px solid var(--border)">
+            <div style="font-weight: 700; font-size: 15px">@issuer.LegalName</div>
+            @if (!string.IsNullOrWhiteSpace(issuer.Address)) {<div style="white-space: pre-line">@issuer.Address</div>}
+            @if (!string.IsNullOrWhiteSpace(issuer.TaxId)) {<div>เลขประจำตัวผู้เสียภาษี <span class="mono">@issuer.TaxId</span> (@(issuer.BranchCode is null or "00000" ? "สำนักงานใหญ่" : "สาขา " + issuer.BranchCode))</div>}
+            @if (!string.IsNullOrWhiteSpace(issuer.Phone) || !string.IsNullOrWhiteSpace(issuer.Email)) {<div>@issuer.Phone @(string.IsNullOrWhiteSpace(issuer.Phone) || string.IsNullOrWhiteSpace(issuer.Email) ? "" : "·") @issuer.Email</div>}
+        </div>
+    }
+    else if (canApprove)
+    {
+        <p class="noprint" style="font-size: 13px; color: var(--warn)">ยังไม่ได้ตั้งข้อมูลบริษัทผู้ออกใบแจ้งหนี้ <a href="@Url.Action("Issuer")">ตั้งค่า</a></p>
+    }
     <div style="display: flex; justify-content: space-between; gap: 16px; align-items: flex-start">
         <div>
             <h1>ใบแจ้งหนี้ / Invoice</h1>
@@ -90,4 +104,8 @@
             <tr class="grand"><td>ยอดชำระสุทธิ</td><td class="n">@i.NetPayable.ToString("#,0.00")</td></tr>
         }
     </table></div>
+    @if (!string.IsNullOrWhiteSpace(issuer?.BankDetails))
+    {
+        <div style="margin-top: 20px; font-size: 13px"><b>ชำระเงินโดยโอนเข้าบัญชี</b><div style="white-space: pre-line">@issuer.BankDetails</div></div>
+    }
 </article>
