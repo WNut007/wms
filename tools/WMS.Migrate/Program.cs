@@ -13,6 +13,13 @@ if (args.Length == 0)
 }
 
 var command = args[0].ToLowerInvariant();
+
+// Local recovery: list ADMIN users / set a forgotten password (see AdminTools.cs).
+if (WMS.Migrate.AdminTools.Handles(command))
+{
+    return await WMS.Migrate.AdminTools.RunAsync(args);
+}
+
 var db = args.Length >= 2 ? args[1].ToLowerInvariant() : "master";
 
 if (command is not ("up" or "down" or "list" or "version"))
@@ -209,6 +216,12 @@ static void PrintUsage()
           dotnet run -- up tenants        # apply Tenant migrations to EVERY active tenant DB
           dotnet run -- list tenant
           dotnet run -- version
+
+        Forgot a password (local recovery):
+          dotnet run -- list-admins
+          dotnet run -- reset-password you@example.com              # tenant user, every tenant it is in
+          dotnet run -- reset-password you@example.com --tenant=DEMO
+          dotnet run -- reset-password you@example.com --superadmin
 
         Phase 26 deployment-aware:
           The 'tenants' mode reads master.Tenants (Status='Active') and runs
