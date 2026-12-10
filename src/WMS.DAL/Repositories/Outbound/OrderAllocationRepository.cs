@@ -14,7 +14,7 @@ internal sealed class OrderAllocationRepository : IOrderAllocationRepository
         AllocatedAt, AllocatedBy,
         ReleasedAt, ReleasedBy, ReleaseReason,
         PickedAt, PickedBy,
-        CreatedAt, UpdatedAt, CreatedBy, UpdatedBy, Version
+        CreatedAt, UpdatedAt, CreatedBy, UpdatedBy
         FROM outbound.OrderAllocations";
 
     private readonly IDbConnection _connection;
@@ -143,8 +143,7 @@ SET Status        = 'Released',
     ReleasedBy    = @UserId,
     ReleaseReason = @Reason,
     UpdatedAt     = SYSUTCDATETIME(),
-    UpdatedBy     = @UserId,
-    Version       = Version + 1
+    UpdatedBy     = @UserId
 WHERE Id = @Id AND Status = 'Active';";
 
         var rows = await _connection.ExecuteAsync(new CommandDefinition(
@@ -166,8 +165,7 @@ SET Status    = 'Picked',
     PickedAt  = SYSUTCDATETIME(),
     PickedBy  = @UserId,
     UpdatedAt = SYSUTCDATETIME(),
-    UpdatedBy = @UserId,
-    Version   = Version + 1
+    UpdatedBy = @UserId
 WHERE Id = @Id AND Status = 'Active';";
 
         var rows = await _connection.ExecuteAsync(new CommandDefinition(
@@ -190,8 +188,7 @@ SET Status        = 'Released',
     ReleasedBy    = @UserId,
     ReleaseReason = @Reason,
     UpdatedAt     = SYSUTCDATETIME(),
-    UpdatedBy     = @UserId,
-    Version       = Version + 1
+    UpdatedBy     = @UserId
 WHERE Status = 'Active'
   AND SalesOrderLineId IN (
       SELECT Id FROM outbound.SalesOrderLines WHERE SalesOrderId = @soId

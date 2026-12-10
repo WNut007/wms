@@ -91,8 +91,30 @@ Also decided 2026-12-10: users with the ADMIN role get every action on every act
 - Back from WMS: recurring Hangfire job `oms-wms-status-sync` (every minute) copies sales order status to fulfilment orders and
   moves channel orders to `PartiallyShipped` / `Shipped`. It stands in for outbox events (C3e).
 
-Not yet: OMS-side decision screen for split holds (today: change the setting and release again), two-step cancel with WMS,
-allocation started automatically, non-OMS sales orders counted in free stock.
+Not yet: non-OMS sales orders counted in free stock. Split decision, two-step cancel and automatic allocation: see below.
+
+## Stock holds, two-step cancel, automatic allocation (built 2026-12-10, migration _031)
+
+- **Stock holds** (`InsufficientStock`, `AwaitingSplitDecision`, `SplitNotAllowed`): the order panel loads
+  `/Oms/Orders/Routing/{id}`, a matrix of lines × warehouses with free stock, and the split plan when one exists.
+  "แยกส่ง N พัสดุ" resolves the hold as `Split` and releases with AutoSplit; "ลองส่งอีกครั้ง" re-plans. The order
+  goes OnHold → Routed in one step (no stop at Received) inside one transaction scope.
+- **Retry job**: the minutely `oms-wms-status-sync` job re-plans orders whose only open holds are stock holds and
+  that have not been checked for 10 minutes; it releases them when stock is there, otherwise refreshes the hold.
+- **Settings** `/Oms/Orders/Dispatch` (OMS.ORDERS, Edit to change): per Owner the mode when no single warehouse
+  has everything (hold / auto split) and `AutoAllocate` (default on); per shop the mode override and "shop
+  accepts split shipments".
+- **Automatic allocation**: after a release commits, each sales order is allocated (FIFO strategy via
+  `IAllocationService`). Best effort: a failure leaves the SO `Open`/`Allocating` and the job retries.
+- **Two-step cancel**: cancelling an order in the warehouse marks every part `CancelRequested`, then per part:
+  not picked → the SO is cancelled (`Stopped`); shipped → `AlreadyShipped`; picked/packed → waits for a person
+  on the panel: "คืนของเข้าที่แล้วยกเลิก" (`ReturnedToStock`: goods back to the original stock rows with a
+  `Return` movement, reference `SalesOrderCancel`) or "ยกเลิกไม่ทัน ส่งต่อ" (`Refused`). When nothing waits the
+  order becomes `Cancelled` (all stopped) or goes back to `InFulfillment`.
+- WMS fix found by these tests: `outbound.OrderAllocations` has no `Version` column but the repository selected
+  and updated it, so pick generation and SO cancel after allocation failed on a real database.
+- Not yet: picking up shipped-part results into a refund flow; the panel only offers return/refuse to OMS users
+  with OMS.ORDERS Approve.
 
 ## SKU mapping (built 2026-12-10)
 

@@ -164,7 +164,19 @@ public static class OmsText
         "Shipped" => ("ส่งแล้ว", "ok"),
         "Delivered" => ("ถึงผู้รับ", "ok"),
         "Cancelled" => ("ยกเลิกในคลัง", "error"),
+        "CancelRequested" => ("ขอยกเลิก รอคลัง", "warn"),
+        "Returned" => ("ตีกลับ", "mute"),
         _ => (status, ""),
+    };
+
+    // oms.FulfillmentOrders.WmsCancelResult → what the warehouse answered to a cancel request.
+    public static string? CancelResult(string? result) => result switch
+    {
+        "Stopped" => "คลังหยุดงานแล้ว",
+        "ReturnedToStock" => "คืนของเข้าที่แล้ว",
+        "AlreadyShipped" => "ส่งไปก่อนแล้ว ยกเลิกไม่ทัน",
+        "Refused" => "คลังส่งต่อ ไม่ยกเลิก",
+        _ => null,
     };
 
     // "ภายใน 3 ชม." / "พรุ่งนี้" / "เลยกำหนด" relative to now (UTC in DB, Bangkok on screen).

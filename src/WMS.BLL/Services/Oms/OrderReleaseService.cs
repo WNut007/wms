@@ -11,7 +11,7 @@ namespace WMS.BLL.Services.Oms;
 // sales orders and the status changes commit together or not at all. Every
 // repository closes its connection after each call, so the scope stays a local
 // SQL transaction (same connection string, never two connections open at once).
-public sealed class OrderReleaseService : IOrderReleaseService
+public sealed partial class OrderReleaseService : IOrderReleaseService
 {
     public const int MaxBulk = 200;
     private static readonly TimeZoneInfo Bangkok = FindBangkok();
@@ -21,14 +21,17 @@ public sealed class OrderReleaseService : IOrderReleaseService
     private readonly IChannelOrderService _orders;
     private readonly ILogger<OrderReleaseService> _logger;
     private readonly Verification.IOrderVerifier? _verifier;
+    private readonly IAllocationService? _allocation;
 
     public OrderReleaseService(
         IOmsRepositoryFactory repos,
         ISalesOrderService salesOrders,
         IChannelOrderService orders,
         ILogger<OrderReleaseService> logger,
-        Verification.IOrderVerifier? verifier = null)
+        Verification.IOrderVerifier? verifier = null,
+        IAllocationService? allocation = null)
     {
+        _allocation = allocation;
         _repos = repos;
         _salesOrders = salesOrders;
         _orders = orders;
@@ -39,9 +42,9 @@ public sealed class OrderReleaseService : IOrderReleaseService
     public async Task<ReleaseResult> ReleaseAsync(
         Guid tenantId, Guid ownerId, Guid orderId, int? expectedVersion, Guid? userId, CancellationToken ct = default)
     {
-        var result = await ReleaseCoreAsync(tenantId, ownerId, orderId, expectedVersion, userId, ct);
+        var (result, autoAllocate) = await ReleaseCoreAsync(tenantId, ownerId, orderId, expectedVersion, userId, null, ct);
         _orders.InvalidateCounts(tenantId, ownerId);
-        return result;
+        return await AllocateAfterReleaseAsync(tenantId, result, autoAllocate, userId, ct);
     }
 
     public async Task<BulkReleaseResult> ReleaseManyAsync(
@@ -55,7 +58,8 @@ public sealed class OrderReleaseService : IOrderReleaseService
         {
             try
             {
-                results.Add(await ReleaseCoreAsync(tenantId, ownerId, id, null, userId, ct));
+                var (r, autoAllocate) = await ReleaseCoreAsync(tenantId, ownerId, id, null, userId, null, ct);
+                results.Add(await AllocateAfterReleaseAsync(tenantId, r, autoAllocate, userId, ct));
             }
             catch (Exception ex) when (ex is InvalidOperationException or KeyNotFoundException or ArgumentException)
             {
@@ -82,18 +86,26 @@ public sealed class OrderReleaseService : IOrderReleaseService
     public Task<int> SyncFromWmsAsync(Guid tenantId, CancellationToken ct = default) =>
         _repos.Fulfillment(tenantId).SyncFromWmsAsync(ct);
 
-    private async Task<ReleaseResult> ReleaseCoreAsync(
-        Guid tenantId, Guid ownerId, Guid orderId, int? expectedVersion, Guid? userId, CancellationToken ct)
+    // modeOverride: AutoSplit when a person chose to split a held order.
+    // Returns whether the Owner wants allocation started right away; the caller
+    // does it after the release has committed (allocation failing must not undo it).
+    private async Task<(ReleaseResult Result, bool AutoAllocate)> ReleaseCoreAsync(
+        Guid tenantId, Guid ownerId, Guid orderId, int? expectedVersion, Guid? userId, string? modeOverride, CancellationToken ct,
+        string fromStatus = S.Received, string? extraNote = null)
     {
+        // fromStatus OnHold: a stock hold being resolved. The holds were closed by
+        // the caller in the same scope; the order goes OnHold → Routed directly so
+        // no repository connection is left open between steps (one connection per
+        // scope keeps the transaction local, no MSDTC).
         // Order checks (address, value, ...) run first when the minutely job has not reached this order yet.
         if (_verifier is not null
             && await _verifier.CheckIfNeededAsync(tenantId, ownerId, orderId, userId, ct) is { Detail: { } flagged })
-            return ReleaseResult.Held(orderId, "AiFlagged", flagged);
+            return (ReleaseResult.Held(orderId, "AiFlagged", flagged), false);
 
         var fulfillment = _repos.Fulfillment(tenantId);
         var order = await fulfillment.GetRoutingOrderAsync(ownerId, orderId, ct)
             ?? throw new KeyNotFoundException("ไม่พบออเดอร์");
-        if (order.Status != S.Received)
+        if (order.Status != fromStatus)
             throw new InvalidOperationException($"ส่งเข้าคลังได้เฉพาะออเดอร์ใหม่ (ออเดอร์นี้สถานะ {order.Status})");
         if (order.OpenHolds > 0)
             throw new InvalidOperationException("ออเดอร์นี้ยังมีเรื่องค้างอยู่ ปล่อยการพักก่อน");
@@ -108,41 +120,24 @@ public sealed class OrderReleaseService : IOrderReleaseService
             new TransactionOptions { IsolationLevel = IsolationLevel.ReadCommitted, Timeout = TimeSpan.FromSeconds(60) },
             TransactionScopeAsyncFlowOption.Enabled);
 
-        var unmapped = rows.Where(r => r.ProductId is null || r.UomId is null || r.Quantity <= 0).ToList();
-        RoutingPlan plan;
-        if (unmapped.Count > 0)
-        {
-            plan = RoutingPlan.Hold("UnmappedSku", Cut("ยังไม่ได้จับคู่สินค้า: " +
-                string.Join(", ", unmapped.Select(u => u.SellerSku ?? u.ItemName).Distinct())));
-        }
-        else
-        {
-            await fulfillment.AcquireRoutingLockAsync(ownerId, ct);
-            var lines = rows.Select(r => new RoutingLine(
-                r.ChannelOrderLineId, r.ProductId!.Value, r.UomId!.Value, r.ProductCode ?? "", r.Quantity,
-                r.FromBundleSkuMappingId)).ToList();
-            var warehouses = await fulfillment.GetCandidateWarehousesAsync(ownerId, order.ShopId, ct);
-            var free = (await fulfillment.GetFreeStockAsync(
-                    ownerId, warehouses, lines.Select(l => l.ProductId).Distinct().ToList(), ct))
-                .ToDictionary(f => new WarehouseStockKey(f.WarehouseId, f.ProductId, f.UomId), f => f.Quantity);
-            // Off-platform orders ship with our own carrier, so several parcels are fine.
-            var splitAllowed = order.AllowSplitShipment || order.ChannelCode is "MANUAL" or "IMPORT";
-            plan = OrderRoutingPlanner.Plan(lines, warehouses, free, order.IncompleteStockMode, splitAllowed);
-        }
+        var plan = (await PlanAsync(fulfillment, ownerId, order, rows, modeOverride, lockOwner: true, ct)).Plan;
 
         var orders = _repos.Orders(tenantId);
         if (plan.IsHold)
         {
+            if (fromStatus != S.Received)
+                throw new InvalidOperationException(plan.HoldDetail ?? "สต็อกยังไม่พอส่ง");
             await orders.AddHoldAsync(ownerId, orderId, plan.HoldReason!, plan.HoldDetail, userId, ct);
             if (!await orders.ChangeStatusAsync(ownerId, orderId, S.Received, S.OnHold, version, "System", plan.HoldDetail, userId, ct))
                 throw new InvalidOperationException(ChannelOrderService.ConcurrencyMessage);
             scope.Complete();
-            return ReleaseResult.Held(orderId, plan.HoldReason!, plan.HoldDetail);
+            return (ReleaseResult.Held(orderId, plan.HoldReason!, plan.HoldDetail), false);
         }
 
         var customerId = await _repos.Shops(tenantId).EnsureDefaultCustomerAsync(ownerId, order.ShopId, userId, ct);
         var reference = order.ExternalOrderNumber ?? order.ExternalOrderId;
         var soNumbers = new List<string>();
+        var soIds = new List<Guid>();
         var codLeft = order.CodAmount;
 
         foreach (var part in plan.Parts)
@@ -167,17 +162,19 @@ public sealed class OrderReleaseService : IOrderReleaseService
             if (!await fulfillment.LinkSalesOrderAsync(ownerId, foId, so.Header.Id, order.ShipByDeadline, userId, ct))
                 throw new InvalidOperationException($"ผูกใบสั่งขาย {so.Header.SoNumber} กับ {foNumber} ไม่ได้");
             soNumbers.Add(so.Header.SoNumber);
+            soIds.Add(so.Header.Id);
         }
 
         var note = $"ส่งเข้าคลัง: {string.Join(", ", soNumbers)}";
-        if (!await orders.ChangeStatusAsync(ownerId, orderId, S.Received, S.Routed, version, "User", note, userId, ct)
+        if (extraNote is not null) note = $"{extraNote} · {note}";
+        if (!await orders.ChangeStatusAsync(ownerId, orderId, fromStatus, S.Routed, version, userId is null ? "System" : "User", note, userId, ct)
             || !await orders.ChangeStatusAsync(ownerId, orderId, S.Routed, S.InFulfillment, version + 1, "System", null, userId, ct))
             throw new InvalidOperationException(ChannelOrderService.ConcurrencyMessage);
 
         scope.Complete();
         _logger.LogInformation("OMS order {OrderId} released to WMS as {SalesOrders} ({Strategy})",
             orderId, string.Join(",", soNumbers), plan.Strategy);
-        return ReleaseResult.Ok(orderId, soNumbers);
+        return (ReleaseResult.Ok(orderId, soNumbers) with { SalesOrderIds = soIds }, order.AutoAllocate);
     }
 
     private static DateOnly LocalDate(DateTime utc) =>

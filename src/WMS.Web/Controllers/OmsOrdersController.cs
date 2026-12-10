@@ -20,7 +20,8 @@ namespace WMS.Web.Controllers;
 //   POST /Oms/Orders/Hold|Release|Cancel/{id}   → refreshed panel + "omsChanged"
 //   POST /Oms/Orders/Send/{id}    route the order into WMS (sales orders) or hold it
 //   POST /Oms/Orders/Bulk         send / hold / cancel the selected rows
-// Create + lookups live in OmsOrdersController.Create.cs.
+// Create + lookups live in OmsOrdersController.Create.cs; split decision,
+// cancel answers and dispatch settings in OmsOrdersController.Dispatch.cs.
 [Authorize]
 [Route("Oms/Orders")]
 [RequirePermission("OMS.ORDERS", PermissionAction.View)]
@@ -33,10 +34,14 @@ public sealed partial class OmsOrdersController : Controller
     private readonly ITenantContext _tenant;
     private readonly ICurrentUser _user;
     private readonly Microsoft.Extensions.Caching.Memory.IMemoryCache _cache;
+    private readonly IOrderCancelService _cancel;
+    private readonly WMS.BLL.Services.Auth.IPermissionService _perms;
 
     public OmsOrdersController(IChannelOrderService orders, IOrderReleaseService release, IOmsRepositoryFactory repos, IOmsOwnerContext owner, ITenantContext tenant, ICurrentUser user,
-        Microsoft.Extensions.Caching.Memory.IMemoryCache cache)
+        Microsoft.Extensions.Caching.Memory.IMemoryCache cache, IOrderCancelService cancel, WMS.BLL.Services.Auth.IPermissionService perms)
     {
+        _cancel = cancel;
+        _perms = perms;
         _cache = cache;
         _orders = orders;
         _release = release;
@@ -102,7 +107,14 @@ public sealed partial class OmsOrdersController : Controller
     [ValidateAntiForgeryToken]
     [RequirePermission("OMS.ORDERS", PermissionAction.Edit)]
     public Task<IActionResult> Cancel(Guid id, int version, string? reason, CancellationToken ct) =>
-        ChangeAsync(id, async owner => { await _orders.CancelAsync(_tenant.RequireTenantId(), owner, id, version, reason ?? "", _user.UserId, ct); return "ยกเลิกออเดอร์แล้ว"; }, ct);
+        ChangeAsync(id, async owner =>
+        {
+            var tenantId = _tenant.RequireTenantId();
+            var to = await _orders.CancelAsync(tenantId, owner, id, version, reason ?? "", _user.UserId, ct);
+            if (to != "CancelRequested") return "ยกเลิกออเดอร์แล้ว";
+            // Step 2 straight away: stop whatever the warehouse has not picked yet.
+            return (await _cancel.ProcessAsync(tenantId, owner, id, _user.UserId, ct)).Message;
+        }, ct);
 
     [HttpPost("Bulk")]
     [ValidateAntiForgeryToken]
@@ -129,7 +141,8 @@ public sealed partial class OmsOrdersController : Controller
             try
             {
                 if (op == "hold") await _orders.HoldAsync(tenantId, owner.Id, id, d.Header.Version, reason, _user.UserId, ct);
-                else await _orders.CancelAsync(tenantId, owner.Id, id, d.Header.Version, reason ?? "", _user.UserId, ct);
+                else if (await _orders.CancelAsync(tenantId, owner.Id, id, d.Header.Version, reason ?? "", _user.UserId, ct) == "CancelRequested")
+                    await _cancel.ProcessAsync(tenantId, owner.Id, id, _user.UserId, ct);
                 done++;
             }
             catch (Exception e) when (e is InvalidOperationException or ArgumentException) { skipped++; }

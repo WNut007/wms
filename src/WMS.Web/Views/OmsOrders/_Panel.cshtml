@@ -43,6 +43,13 @@
         {
             <div class="alert error" role="alert"><b>ออเดอร์ค้าง:</b> @OmsText.Hold(hold.ReasonCode)@(hold.Detail is null ? "" : " · " + hold.Detail)</div>
         }
+        @if (h.Status == "OnHold" && openHolds.Count > 0 && openHolds.All(x => StockHoldReasons.Is(x.ReasonCode)))
+        {
+            <div hx-get="@Url.Action("Routing", new { id = h.Id })" hx-trigger="load" hx-swap="outerHTML" aria-busy="true" style="display: flex; flex-direction: column; gap: 6px">
+                <span style="font-size: 12px; color: var(--text-dim)">กำลังดูสต็อกในแต่ละคลัง…</span>
+                <span class="skel"></span><span class="skel" style="width: 70%"></span>
+            </div>
+        }
         <dl class="dl">
             <dt>เจ้าของสินค้า</dt><dd>@h.OwnerName</dd>
             <dt>สั่งเมื่อ</dt><dd class="mono">@OmsText.Local(h.OrderedAt).ToString("dd/MM/yyyy HH:mm")</dd>
@@ -110,6 +117,22 @@
                         </span>
                         <span class="chip @foKind" style="flex: none">@foLabel</span>
                     </span>
+                    @if (OmsText.CancelResult(fo.WmsCancelResult) is { } cr)
+                    {
+                        <small style="color: var(--text-dim); margin-top: -2px">@fo.FulfillmentNumber · @cr</small>
+                    }
+                    @if (fo.Status == "CancelRequested" && fo.WmsCancelResult is null && OrderCancelService.IsPicked(fo.SoStatus))
+                    {
+                        <div class="alert warn" role="status" style="display: flex; flex-direction: column; gap: 8px">
+                            <span>คลังหยิบพัสดุ @fo.FulfillmentNumber ไปแล้ว ต้องให้คลังตัดสิน: เอาของคืนเข้าที่เดิมแล้วยกเลิก หรือส่งต่อตามเดิม</span>
+                            <span style="display: flex; gap: 8px; flex-wrap: wrap">
+                                <form hx-post="@Url.Action("CancelReturn", new { foId = fo.Id, orderId = h.Id })" hx-target="#omsPanelHost" hx-disabled-elt="find button" style="margin: 0">
+                                    <button type="submit" class="bt pri"><i class="ti ti-arrow-back-up" aria-hidden="true"></i>คืนของเข้าที่แล้วยกเลิก</button></form>
+                                <form hx-post="@Url.Action("CancelRefuse", new { foId = fo.Id, orderId = h.Id })" hx-target="#omsPanelHost" hx-disabled-elt="find button" style="margin: 0">
+                                    <button type="submit" class="bt"><i class="ti ti-truck" aria-hidden="true"></i>ยกเลิกไม่ทัน ส่งต่อ</button></form>
+                            </span>
+                        </div>
+                    }
                 }
             </div>
         }

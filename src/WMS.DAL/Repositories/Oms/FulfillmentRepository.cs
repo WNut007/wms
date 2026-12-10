@@ -20,6 +20,7 @@ internal sealed class FulfillmentRepository : IFulfillmentRepository
                      o.DeliveryMethod, o.CodAmount, s.AllowSplitShipment,
                      CASE WHEN s.IncompleteStockMode <> 'Inherit' THEN s.IncompleteStockMode
                           ELSE ISNULL(os.IncompleteStockMode, 'HoldForDecision') END AS IncompleteStockMode,
+                     ISNULL(os.AutoAllocate, 1) AS AutoAllocate,
                      (SELECT COUNT(*) FROM oms.ChannelOrderHolds h
                       WHERE h.ChannelOrderId = o.Id AND h.Status = 'Open') AS OpenHolds
               FROM oms.ChannelOrders o
@@ -212,7 +213,7 @@ internal sealed class FulfillmentRepository : IFulfillmentRepository
             @"SELECT fo.Id, fo.FulfillmentNumber, fo.Sequence, fo.Status, fo.WarehouseId,
                      w.Code AS WarehouseCode, w.Name AS WarehouseName,
                      fo.SalesOrderId, so.SoNumber, so.Status AS SoStatus,
-                     fo.RoutingStrategy, fo.RoutedAt, fo.ShippedAt, fo.CodAmount,
+                     fo.RoutingStrategy, fo.RoutedAt, fo.ShippedAt, fo.CodAmount, fo.WmsCancelResult,
                      (SELECT COUNT(*) FROM oms.FulfillmentOrderLines l WHERE l.FulfillmentOrderId = fo.Id) AS LineCount,
                      (SELECT ISNULL(SUM(l.Quantity), 0) FROM oms.FulfillmentOrderLines l WHERE l.FulfillmentOrderId = fo.Id) AS TotalQuantity
               FROM oms.FulfillmentOrders fo

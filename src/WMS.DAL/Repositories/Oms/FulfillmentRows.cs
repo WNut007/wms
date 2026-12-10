@@ -20,6 +20,7 @@ public sealed class RoutingOrderRow
     // Shop override resolved against oms.OwnerSettings; HoldForDecision when neither is set.
     public string IncompleteStockMode { get; set; } = "HoldForDecision";
     public int OpenHolds { get; set; }
+    public bool AutoAllocate { get; set; } = true;
 }
 
 // One channel order line resolved through its SKU mapping. A bundle line yields
@@ -65,6 +66,7 @@ public sealed class FulfillmentOrderView
     public DateTime? RoutedAt { get; set; }
     public DateTime? ShippedAt { get; set; }
     public decimal CodAmount { get; set; }
+    public string? WmsCancelResult { get; set; }
     public int LineCount { get; set; }
     public decimal TotalQuantity { get; set; }
 }

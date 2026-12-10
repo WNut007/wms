@@ -200,6 +200,8 @@ builder.Services.AddScoped<IOmsOwnerContext, OmsOwnerContext>();
 builder.Services.AddSingleton<OmsBulkFileStore>();
 builder.Services.AddScoped<OmsBulkJobRunner>();
 builder.Services.AddScoped<IOrderReleaseService, OrderReleaseService>();
+builder.Services.AddScoped<ISalesOrderReturnToStockService, SalesOrderReturnToStockService>();
+builder.Services.AddScoped<IOrderCancelService, OrderCancelService>();
 builder.Services.AddScoped<ISkuMappingService, SkuMappingService>();
 builder.Services.AddScoped<OmsWmsSyncJob>();
 

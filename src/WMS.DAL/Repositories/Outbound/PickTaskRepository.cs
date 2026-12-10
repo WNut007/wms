@@ -141,6 +141,25 @@ internal sealed class PickTaskRepository : IPickTaskRepository
         return new PickTaskDetail(header, lines);
     }
 
+    public async Task<IReadOnlyList<PickTaskLine>> GetPickedLinesBySalesOrderAsync(
+        Guid salesOrderId, CancellationToken ct = default)
+    {
+        const string sql = @"
+SELECT l.Id, l.PickTaskId, l.LineNumber, l.OrderAllocationId,
+       l.StockId, l.ProductId, l.OwnerId, l.UomId, l.LocationId, l.LotId, l.PalletId,
+       l.ExpectedQuantity, l.PickedQuantity, l.LineStatus, l.ShortPickReason, l.Notes,
+       l.CreatedAt, l.UpdatedAt, l.CreatedBy, l.UpdatedBy
+FROM outbound.PickTaskLines l
+JOIN outbound.PickTasks t ON t.Id = l.PickTaskId
+WHERE t.SalesOrderId = @soId
+  AND t.Status IN ('Picked', 'PartiallyPicked')
+  AND l.PickedQuantity > 0
+ORDER BY t.GeneratedAt, l.LineNumber;";
+        var rows = await _connection.QueryAsync<PickTaskLine>(
+            new CommandDefinition(sql, new { soId = salesOrderId }, cancellationToken: ct));
+        return rows.ToList();
+    }
+
     public async Task<PickTask?> GetActiveBySalesOrderAsync(
         Guid salesOrderId, CancellationToken ct = default)
     {

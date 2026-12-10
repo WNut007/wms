@@ -272,6 +272,7 @@ public interface IOmsRepositoryFactory
     IGeoRepository Geo(Guid tenantId);
     IOmsCatalogRepository Catalog(Guid tenantId);
     IBulkJobRepository BulkJobs(Guid tenantId);
+    IDispatchRepository Dispatch(Guid tenantId);
 }
 
 // Carriers for off-platform orders (accounts, selection rules, booking) and COD money.

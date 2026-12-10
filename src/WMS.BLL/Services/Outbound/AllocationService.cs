@@ -106,14 +106,14 @@ public sealed class AllocationService : IAllocationService
                     AllocatedQuantity = pick.Quantity,
                     Status = "Active",
                 };
-                await allocRepo.CreateAsync(allocation, currentUserId, ct);
+                await allocRepo.CreateAsync(allocation, ActorOrNull(currentUserId), ct);
                 await stockRepo.AdjustQuantityAllocatedAsync(
-                    pick.StockId, pick.Quantity, currentUserId, ct);
+                    pick.StockId, pick.Quantity, ActorOrNull(currentUserId), ct);
                 addedThisLine += pick.Quantity;
             }
 
             await soRepo.AdjustLineAllocatedQuantityAsync(
-                line.Id, addedThisLine, currentUserId, ct);
+                line.Id, addedThisLine, ActorOrNull(currentUserId), ct);
 
             newAllocByLine.Add((line.Id, addedThisLine));
         }
@@ -138,8 +138,8 @@ public sealed class AllocationService : IAllocationService
         // Try Open → target, then Allocating → target. Whichever applies
         // hits; the other is a no-op via WHERE Status=@from filter.
         var changed =
-               await soRepo.SetStatusAsync(salesOrderId, "Open",       targetStatus, currentUserId, ct)
-            || await soRepo.SetStatusAsync(salesOrderId, "Allocating", targetStatus, currentUserId, ct);
+               await soRepo.SetStatusAsync(salesOrderId, "Open",       targetStatus, ActorOrNull(currentUserId), ct)
+            || await soRepo.SetStatusAsync(salesOrderId, "Allocating", targetStatus, ActorOrNull(currentUserId), ct);
 
         if (!changed)
             throw new InvalidOperationException(
@@ -180,7 +180,7 @@ public sealed class AllocationService : IAllocationService
         foreach (var alloc in activeEntities)
         {
             await stockRepo.AdjustQuantityAllocatedAsync(
-                alloc.StockId, -alloc.AllocatedQuantity, currentUserId, ct);
+                alloc.StockId, -alloc.AllocatedQuantity, ActorOrNull(currentUserId), ct);
         }
 
         // Step 2: Decrement SalesOrderLines.AllocatedQuantity per line
@@ -191,12 +191,12 @@ public sealed class AllocationService : IAllocationService
         foreach (var (lineId, total) in freedByLine)
         {
             await soRepo.AdjustLineAllocatedQuantityAsync(
-                lineId, -total, currentUserId, ct);
+                lineId, -total, ActorOrNull(currentUserId), ct);
         }
 
         // Step 3: Bulk-flip Active → Released with audit on every row.
         var released = await allocRepo.ReleaseAllForSalesOrderAsync(
-            salesOrderId, reason.Trim(), currentUserId, ct);
+            salesOrderId, reason.Trim(), ActorOrNull(currentUserId), ct);
 
         _logger.LogInformation(
             "Released {Count} allocation(s) for SO {SoId} — reason: {Reason}",
@@ -229,4 +229,8 @@ public sealed class AllocationService : IAllocationService
             FullyAllocatedLineCount: fullyAllocated,
             ShortfallByLineId: shortfallByLineId);
     }
+
+    // Background callers (OMS auto-allocation job) have no user: Guid.Empty
+    // would break the AllocatedBy / ReleasedBy FKs, so it is stored as NULL.
+    private static Guid? ActorOrNull(Guid userId) => userId == Guid.Empty ? null : userId;
 }
