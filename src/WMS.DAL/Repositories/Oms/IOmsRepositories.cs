@@ -306,6 +306,15 @@ public interface IShippingRepository
     Task<bool> RemittanceExistsAsync(Guid accountId, string remittanceRef, CancellationToken ct = default);
     Task<IReadOnlyList<RemittanceLineResult>> ImportRemittanceAsync(Guid accountId, string remittanceRef, DateTime remittedAt,
         IReadOnlyList<RemittanceLineInput> lines, Guid? userId, CancellationToken ct = default);
+
+    Task<CodPayoutCandidate> GetPayoutCandidateAsync(Guid ownerId, DateTime upTo, CancellationToken ct = default);
+    Task<(Guid Id, string Number)?> CreatePayoutAsync(Guid ownerId, NewCodPayout payout, Guid? userId, CancellationToken ct = default);
+    Task<IReadOnlyList<CodPayoutRow>> GetPayoutsAsync(Guid ownerId, int top, CancellationToken ct = default);
+    Task<CodPayoutRow?> GetPayoutAsync(Guid ownerId, Guid payoutId, CancellationToken ct = default);
+    Task<IReadOnlyList<CodPayoutLine>> GetPayoutLinesAsync(Guid ownerId, Guid payoutId, int page, int pageSize, CancellationToken ct = default);
+    Task<bool> ApprovePayoutAsync(Guid ownerId, Guid payoutId, Guid? userId, CancellationToken ct = default);
+    Task<bool> MarkPayoutPaidAsync(Guid ownerId, Guid payoutId, DateTime paidAt, string paymentRef, Guid? userId, CancellationToken ct = default);
+    Task<bool> VoidPayoutAsync(Guid ownerId, Guid payoutId, string reason, Guid? userId, CancellationToken ct = default);
 }
 
 public interface IReturnsRepository

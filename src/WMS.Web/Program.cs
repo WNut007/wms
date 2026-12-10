@@ -262,6 +262,8 @@ builder.Services.AddScoped<WMS.BLL.Services.Oms.Verification.IOrderVerifier>(sp 
 builder.Services.AddScoped<OmsVerifyJob>();
 builder.Services.AddScoped<WMS.BLL.Services.Oms.Billing.IBillingService>(sp =>
     new WMS.BLL.Services.Oms.Billing.BillingService(sp.GetRequiredService<WMS.DAL.Repositories.Oms.IOmsRepositoryFactory>()));
+builder.Services.AddScoped<WMS.BLL.Services.Oms.Carriers.ICodPayoutService>(sp =>
+    new WMS.BLL.Services.Oms.Carriers.CodPayoutService(sp.GetRequiredService<WMS.DAL.Repositories.Oms.IOmsRepositoryFactory>()));
 builder.Services.AddSingleton<IOmsTenantResolver, OmsTenantResolver>();
 builder.Services.AddScoped<OmsPlatformSyncJob>();
 

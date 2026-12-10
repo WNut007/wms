@@ -169,3 +169,37 @@ public sealed class OmsReturnReceiveLineForm
     public Guid LocationId { get; set; }
     public string? Note { get; set; }
 }
+
+public sealed class OmsCodPayoutsViewModel
+{
+    public LookupItem Owner { get; init; } = default!;
+    public DateTime UpTo { get; init; }
+    public CodPayoutCandidate Candidate { get; init; } = new();
+    public IReadOnlyList<CodPayoutRow> Payouts { get; init; } = Array.Empty<CodPayoutRow>();
+    public bool CanEdit { get; init; }
+
+    public static (string Label, string Kind) Status(string s) => s switch
+    {
+        "Draft" => ("ร่าง", "warn"), "Approved" => ("อนุมัติแล้ว รอโอน", "info"), "Paid" => ("โอนแล้ว", "ok"), "Void" => ("ยกเลิก", "mute"), _ => (s, ""),
+    };
+}
+
+public sealed class OmsCodPayoutViewModel
+{
+    public LookupItem Owner { get; init; } = default!;
+    public CodPayoutRow Payout { get; init; } = default!;
+    public IReadOnlyList<CodPayoutLine> Lines { get; init; } = Array.Empty<CodPayoutLine>();
+    public bool All { get; init; }
+    public IssuerProfileRow? Issuer { get; init; }
+    public bool CanApprove { get; init; }
+}
+
+public sealed class OmsCodPayoutLinesViewModel
+{
+    public Guid PayoutId { get; init; }
+    public IReadOnlyList<CodPayoutLine> Lines { get; init; } = Array.Empty<CodPayoutLine>();
+    public int Page { get; init; }
+    public int Pages { get; init; }
+    public int PageSize { get; init; }
+    public int Total { get; init; }
+}

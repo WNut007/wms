@@ -14,6 +14,7 @@
     </div>
     <div role="toolbar" aria-label="คำสั่งของหน้านี้" class="rbbar">
         <a class="rb" href="@Url.Action("Index", "OmsCarriers")"><i class="ti ti-truck" aria-hidden="true"></i>บัญชีขนส่ง</a>
+        <a class="rb" href="@Url.Action("Payouts")"><i class="ti ti-cash-banknote" aria-hidden="true"></i>จ่ายเงิน COD ให้เจ้าของ</a>
         <span class="div" aria-hidden="true"></span>
         <button type="button" class="rb" onclick="htmx.trigger(document.body, 'omsChanged')"><i class="ti ti-refresh" aria-hidden="true"></i>รีเฟรช</button>
     </div>

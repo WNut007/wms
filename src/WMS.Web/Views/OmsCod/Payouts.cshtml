@@ -1,0 +1,92 @@
+@model OmsCodPayoutsViewModel
+@{
+    ViewData["Title"] = "จ่ายเงิน COD ให้เจ้าของสินค้า";
+    var c = Model.Candidate;
+}
+<div class="oms-head">
+    <div style="min-width: 0; flex: 1 1 100%">
+        <p class="oms-eyebrow mono">OMS · @Model.Owner.Name</p>
+        <h1>จ่ายเงิน COD ให้เจ้าของสินค้า</h1>
+        <p style="margin: 0; color: var(--text-dim); font-size: 13px; max-width: 920px">
+            เงิน COD ที่ขนส่งโอนเข้าบัญชีของเรา (บัญชีขนส่งที่ตั้ง "ขนส่งโอนให้ 3PL") และนำเข้า statement แล้วยอดตรง
+            ต้องส่งต่อให้เจ้าของสินค้า สร้างรายการจ่ายตามวันที่ตัดยอด หักค่าใช้จ่ายได้ถ้าตกลงกันไว้ แล้วอนุมัติและบันทึกการโอน
+        </p>
+    </div>
+    <div role="toolbar" aria-label="คำสั่งของหน้านี้" class="rbbar">
+        <a class="rb" href="@Url.Action("Index")"><i class="ti ti-arrow-left" aria-hidden="true"></i>ติดตาม COD</a>
+    </div>
+</div>
+<partial name="_CodFlash" />
+
+<section class="card" aria-label="ยอดที่รอจ่าย" style="padding: 16px; display: flex; flex-direction: column; gap: 12px">
+    <form method="get" style="display: flex; gap: 8px; align-items: end; flex-wrap: wrap; font-size: 13px">
+        <label>ตัดยอดถึงวันที่ (วันที่ขนส่งโอน)
+            <input class="f" type="date" name="upTo" value="@Model.UpTo.ToString("yyyy-MM-dd")" max="@DateTime.UtcNow.AddHours(7).ToString("yyyy-MM-dd")" /></label>
+        <button class="bt" type="submit"><i class="ti ti-calculator" aria-hidden="true"></i>ดูยอด</button>
+    </form>
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px">
+        <div class="card" style="padding: 12px"><div style="color: var(--text-dim); font-size: 12px">พัสดุที่รอจ่าย</div><div class="mono" style="font-size: 22px; font-weight: 700">@c.Items.ToString("#,0")</div></div>
+        <div class="card" style="padding: 12px"><div style="color: var(--text-dim); font-size: 12px">ยอด COD ที่รอจ่าย</div><div class="mono" style="font-size: 22px; font-weight: 700">@c.Amount.ToString("#,0.00")</div></div>
+        <div class="card" style="padding: 12px"><div style="color: var(--text-dim); font-size: 12px">ขนส่งโอนช่วง</div>
+            <div class="mono" style="font-size: 15px; font-weight: 600">@(c.FirstRemittedAt is { } f ? f.ToString("dd/MM/yyyy") + " – " + c.LastRemittedAt!.Value.ToString("dd/MM/yyyy") : "—")</div></div>
+    </div>
+    @if (c.Disputed > 0)
+    {
+        <p class="card" role="note" style="margin: 0; padding: 8px 12px; border-color: var(--warn); background: var(--warn-bg); font-size: 13px">
+            มี @c.Disputed.ToString("#,0") พัสดุที่ยอดขนส่งโอนไม่ตรง ยังไม่รวมในรายการจ่าย ตรวจที่หน้า <a href="@Url.Action("Index", new { status = "Disputed" })">ติดตาม COD</a>
+        </p>
+    }
+    @if (Model.CanEdit && c.Items > 0)
+    {
+        <form method="post" action="@Url.Action("CreatePayout")" x-data="{ gross: @c.Amount.ToString(System.Globalization.CultureInfo.InvariantCulture), d: 0 }"
+              style="display: grid; grid-template-columns: 160px 1fr 1fr auto; gap: 12px; align-items: end; font-size: 13px">
+            @Html.AntiForgeryToken()
+            <input type="hidden" name="upTo" value="@Model.UpTo.ToString("yyyy-MM-dd")" />
+            <label>หัก (บาท)<input class="f mono" type="number" name="deductions" min="0" step="0.01" value="0" x-model.number="d" /></label>
+            <label>หักค่าอะไร<input class="f" name="deductionNote" maxlength="200" placeholder="เช่น ค่าธรรมเนียมเก็บเงินปลายทาง 3%" :required="d > 0" /></label>
+            <label>หมายเหตุ<input class="f" name="notes" maxlength="500" /></label>
+            <button class="bt pri" type="submit" :disabled="d < 0 || d > gross"><i class="ti ti-cash-banknote" aria-hidden="true"></i>สร้างรายการจ่าย (ร่าง)</button>
+            <p style="grid-column: 1 / -1; margin: 0; color: var(--text-dim)">ยอดโอนสุทธิ <b class="mono" x-text="(gross - (d || 0)).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })"></b> บาท</p>
+        </form>
+    }
+</section>
+
+<section class="card" aria-label="รายการจ่ายที่ผ่านมา" style="padding: 0">
+    <h2 style="margin: 0; padding: 14px 16px 8px; font-size: 16px">รายการจ่าย</h2>
+    @if (Model.Payouts.Count == 0)
+    {
+        <div class="empty">
+            <i class="ti ti-cash-banknote-off" aria-hidden="true"></i>
+            <h3>ยังไม่มีรายการจ่าย</h3>
+            <p>รายการจ่ายจะขึ้นที่นี่หลังสร้างจากยอดที่รอจ่ายด้านบน</p>
+        </div>
+    }
+    else
+    {
+        <div class="gw">
+            <table class="g" style="min-width: 900px">
+                <thead><tr>
+                    <th scope="col" style="width: 170px">เลขที่</th><th scope="col">ช่วงที่ขนส่งโอน</th><th scope="col" class="num">พัสดุ</th>
+                    <th scope="col" class="num">ยอด COD</th><th scope="col" class="num">หัก</th><th scope="col" class="num">โอนสุทธิ</th>
+                    <th scope="col">สถานะ</th><th scope="col">โอนเมื่อ</th>
+                </tr></thead>
+                <tbody>
+                    @foreach (var p in Model.Payouts)
+                    {
+                        var (label, kind) = OmsCodPayoutsViewModel.Status(p.Status);
+                        <tr>
+                            <th scope="row"><a class="mono" href="@Url.Action("Payout", new { id = p.Id })">@p.PayoutNumber</a></th>
+                            <td class="mono">@p.PeriodFrom.ToString("dd/MM/yyyy") – @p.PeriodTo.ToString("dd/MM/yyyy")</td>
+                            <td class="num mono">@p.ItemCount.ToString("#,0")</td>
+                            <td class="num mono">@p.GrossCod.ToString("#,0.00")</td>
+                            <td class="num mono">@(p.Deductions == 0 ? "—" : p.Deductions.ToString("#,0.00"))</td>
+                            <td class="num mono" style="font-weight: 600">@p.NetAmount.ToString("#,0.00")</td>
+                            <td><span class="chip @kind">@label</span></td>
+                            <td class="mono">@p.PaidAt?.ToString("dd/MM/yyyy")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</section>

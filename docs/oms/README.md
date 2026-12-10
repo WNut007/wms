@@ -230,8 +230,15 @@ Marketplace orders are not touched: they use `PlatformLogistics`.
   cancelled. Statements are .xlsx or .csv with a tracking column and an amount column (found by
   header name, else columns A and B); one import per account + statement reference. Lines that
   match nothing are kept as `NotFound` for follow-up.
-- Not done yet: Owner payouts for COD the 3PL collects (`OwnerCodPayouts`), carrier pickup /
-  manifest, shipping cost billing (item 7).
+- **Owner COD payouts** (`/Oms/Cod/Payouts`, migration _034): COD that a carrier paid to the 3PL (account
+  "carrier pays the 3PL", collection Remitted) is passed on to the Owner. Pick a cut-off date (the carrier's
+  transfer date), optional deduction with a note, then a draft payout `CODP-yyyyMM-nnnn` claims those parcels in
+  one transaction (a parcel sits on one live payout only). Draft → Approved → Paid (date + transfer reference);
+  Draft / Approved → Void (reason) puts the parcels back for the next payout. Disputed amounts wait until fixed.
+  Statement page (print with every line, lines paged on the server on screen) and Excel export.
+  Rights: create = OMS.COD Edit; approve / paid / void = OMS.COD Approve (ADMIN by default).
+- Not done yet: carrier pickup / manifest; offsetting a payout against open 3PL invoices automatically
+  (today the deduction is typed by hand).
 
 ## Returns (built 2026-12-10)
 

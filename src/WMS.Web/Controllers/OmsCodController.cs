@@ -20,7 +20,7 @@ namespace WMS.Web.Controllers;
 [Authorize]
 [Route("Oms/Cod")]
 [RequirePermission("OMS.COD", PermissionAction.View)]
-public sealed class OmsCodController : Controller
+public sealed partial class OmsCodController : Controller
 {
     private const long MaxUpload = 10 * 1024 * 1024;
     private static readonly string[] Statuses = { "Pending", "Collected", "Remitted", "Disputed", "NotCollected" };

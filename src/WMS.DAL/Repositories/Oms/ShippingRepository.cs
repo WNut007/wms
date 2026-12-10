@@ -8,7 +8,7 @@ namespace WMS.DAL.Repositories.Oms;
 
 // Carriers for off-platform orders and COD money (shipping.*). Owner-facing reads
 // filter by OwnerId; carrier accounts / rules with OwnerId NULL serve every Owner.
-internal sealed class ShippingRepository : IShippingRepository
+internal sealed partial class ShippingRepository : IShippingRepository
 {
     private readonly IDbConnection _db;
     public ShippingRepository(IDbConnection db) => _db = db;

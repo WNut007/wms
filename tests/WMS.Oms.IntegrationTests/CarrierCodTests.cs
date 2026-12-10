@@ -145,6 +145,65 @@ public sealed class CarrierCodTests
     }
 
     [SqlFact]
+    public async Task OwnerPayout_ClaimsRemittedCod_ApprovePaidVoid()
+    {
+        var w = await NewWorldAsync();
+        var ship = _db.Repos.Shipping(T);
+        var payouts = new CodPayoutService(_db.Repos);
+        var day = DateTime.UtcNow.AddHours(7).Date;
+        var (_, p1) = await ShipCodOrderAsync(w, 300);
+        var (_, p2) = await ShipCodOrderAsync(w, 200);
+        var (_, p3) = await ShipCodOrderAsync(w, 50);
+        foreach (var (p, n) in new[] { (p1, 1), (p2, 2), (p3, 3) })
+            Assert.True(await ship.UpdateCarrierParcelAsync(w.Owner, p.Id, $"P{n}{w.Tag}", "Delivered"));
+        await ship.SyncCarrierParcelsAsync();
+        await ship.ImportRemittanceAsync(w.Account, "PA-" + w.Tag, day.AddDays(-3), new[] { new RemittanceLineInput("P1" + w.Tag, 300) }, null);
+        await ship.ImportRemittanceAsync(w.Account, "PB-" + w.Tag, day, new[]
+        {
+            new RemittanceLineInput("P2" + w.Tag, 200),
+            new RemittanceLineInput("P3" + w.Tag, 40),   // disputed: waits
+        }, null);
+
+        var early = await ship.GetPayoutCandidateAsync(w.Owner, day.AddDays(-1));
+        Assert.Equal((1, 300m, 1), (early.Items, early.Amount, early.Disputed));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            payouts.CreateAsync(T, w.Owner, day.AddDays(-1), 300.01m, "fee", null, null));            // deductions > COD
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            payouts.CreateAsync(T, w.Owner, day.AddDays(-1), 10, null, null, null));                  // deduction needs a note
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            payouts.CreateAsync(T, w.Owner, day.AddDays(2), 0, null, null, null));                    // future cut-off
+        var (first, firstNo) = await payouts.CreateAsync(T, w.Owner, day.AddDays(-1), 9, "ค่าธรรมเนียม 3%", null, null);
+        Assert.StartsWith("CODP-", firstNo);
+        var pay1 = (await ship.GetPayoutAsync(w.Owner, first))!;
+        Assert.Equal((1, 300m, 9m, 291m, "Draft", day.AddDays(-3)), (pay1.ItemCount, pay1.GrossCod, pay1.Deductions, pay1.NetAmount, pay1.Status, pay1.PeriodFrom));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => payouts.CreateAsync(T, w.Owner, day.AddDays(-1), 0, null, null, null)); // already claimed
+        Assert.Null(await ship.GetPayoutAsync(_db.OwnerB, first));
+
+        // Second payout up to today takes only P2; void releases it and a new payout claims it again.
+        var (second, _) = await payouts.CreateAsync(T, w.Owner, day, 0, null, null, null);
+        var line = Assert.Single(await ship.GetPayoutLinesAsync(w.Owner, second, 1, 50));
+        Assert.Equal((200m, "P2" + w.Tag), (line.Amount, line.TrackingNumber));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => payouts.VoidAsync(T, w.Owner, second, "", null));
+        await payouts.VoidAsync(T, w.Owner, second, "wrong cut-off", null);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => payouts.VoidAsync(T, w.Owner, second, "again", null));
+        Assert.Empty(await ship.GetPayoutLinesAsync(w.Owner, second, 1, 0));
+        var (third, _) = await payouts.CreateAsync(T, w.Owner, day, 0, null, null, null);
+        Assert.Equal(200m, (await ship.GetPayoutAsync(w.Owner, third))!.NetAmount);
+
+        // Draft → Approved → Paid; paid needs approval first and a reference; paid can't be voided.
+        await Assert.ThrowsAsync<InvalidOperationException>(() => payouts.MarkPaidAsync(T, w.Owner, first, day, "TX1", null));
+        await payouts.ApproveAsync(T, w.Owner, first, null);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => payouts.ApproveAsync(T, w.Owner, first, null));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => payouts.MarkPaidAsync(T, w.Owner, first, day, " ", null));
+        await payouts.MarkPaidAsync(T, w.Owner, first, day, "TX1", null);
+        Assert.Equal(("Paid", "TX1"), ((await ship.GetPayoutAsync(w.Owner, first))!.Status, (await ship.GetPayoutAsync(w.Owner, first))!.PaymentRef));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => payouts.VoidAsync(T, w.Owner, first, "too late", null));
+        Assert.Equal(3, (await ship.GetPayoutsAsync(w.Owner, 10)).Count);
+        Assert.Equal(0, (await ship.GetPayoutCandidateAsync(w.Owner, day)).Items);
+    }
+
+    [SqlFact]
     public async Task NoCodAccount_OrderWaits_NoParcel()
     {
         var w = await NewWorldAsync();

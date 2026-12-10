@@ -160,3 +160,52 @@ public sealed class RemittanceRow
     public int Matched { get; set; }
     public DateTime CreatedAt { get; set; }
 }
+
+// ---------------- Owner COD payouts ----------------
+
+// COD the 3PL has received from carriers (account CodRemitTo = Operator, status Remitted) not yet on a payout.
+public sealed class CodPayoutCandidate
+{
+    public int Items { get; set; }
+    public decimal Amount { get; set; }
+    public DateTime? FirstRemittedAt { get; set; }
+    public DateTime? LastRemittedAt { get; set; }
+    public int Disputed { get; set; }
+}
+
+public sealed class CodPayoutRow
+{
+    public Guid Id { get; set; }
+    public string PayoutNumber { get; set; } = "";
+    public Guid OwnerId { get; set; }
+    public DateTime PeriodFrom { get; set; }
+    public DateTime PeriodTo { get; set; }
+    public int ItemCount { get; set; }
+    public decimal GrossCod { get; set; }
+    public decimal Deductions { get; set; }
+    public string? DeductionNote { get; set; }
+    public decimal NetAmount { get; set; }
+    public string Status { get; set; } = "";
+    public string? Notes { get; set; }
+    public DateTime? ApprovedAt { get; set; }
+    public DateTime? PaidAt { get; set; }
+    public string? PaymentRef { get; set; }
+    public DateTime? VoidedAt { get; set; }
+    public string? VoidReason { get; set; }
+    public DateTime CreatedAt { get; set; }
+    public string? CreatedByName { get; set; }
+}
+
+public sealed class CodPayoutLine
+{
+    public Guid Id { get; set; }
+    public string OrderNumber { get; set; } = "";
+    public string RecipientName { get; set; } = "";
+    public string? TrackingNumber { get; set; }
+    public string? CarrierName { get; set; }
+    public string? RemittanceRef { get; set; }
+    public DateTime? RemittedAt { get; set; }
+    public decimal Amount { get; set; }
+}
+
+public sealed record NewCodPayout(DateTime UpTo, decimal Deductions, string? DeductionNote, string? Notes);
