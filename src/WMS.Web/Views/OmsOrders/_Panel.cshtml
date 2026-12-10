@@ -1,0 +1,104 @@
+@model ChannelOrderDetail
+@using WMS.BLL.Services.Oms
+@{
+    var h = Model.Header;
+    var (stLabel, stKind) = OmsText.Status(h.Status);
+    var (payLabel, payKind) = OmsText.Payment(h.PaymentMethod, h.PaymentStatus);
+    var openHolds = Model.Holds.Where(x => x.Status == "Open").ToList();
+    var canHold = ChannelOrderStateMachine.CanMove(h.Status, "OnHold");
+    var canRelease = h.Status == "OnHold";
+    var canCancel = ChannelOrderStateMachine.CanMove(h.Status, ChannelOrderStateMachine.CanCancelDirectly(h.Status) ? "Cancelled" : "CancelRequested");
+    var error = ViewData["PanelError"] as string;
+    var flow = new[] { ("Received", "รับออเดอร์"), ("Routed", "ส่งเข้าคลัง"), ("InFulfillment", "หยิบ / แพ็ก"), ("Shipped", "จัดส่ง"), ("Delivered", "ถึงผู้รับ") };
+    var reached = Model.History.GroupBy(x => x.ToStatus).ToDictionary(g => g.Key, g => g.Min(x => x.ChangedAt), StringComparer.Ordinal);
+}
+<div class="flt slide" x-data="{ act: null }" x-init="$store.oms.open = '@h.Id'" @@keydown.escape.window="oms.closePanel()">
+    <div class="flt-head">
+        <span style="display: flex; flex-direction: column; line-height: 1.25; flex: 1; min-width: 0">
+            <span class="mono" style="font-size: 15px; font-weight: 600">@h.ExternalOrderId</span>
+            <span style="font-size: 12px; color: var(--text-dim)">@h.ChannelName@(!h.ShopName.StartsWith(h.ChannelName, StringComparison.Ordinal) ? " · " + h.ShopName : "")@(h.ExternalOrderNumber is { } n && n != h.ExternalOrderId ? " · อ้างอิง " + n : "")</span>
+        </span>
+        <button type="button" class="ib" aria-label="ออเดอร์ก่อนหน้า" @@click="oms.step('@h.Id', -1)"><i class="ti ti-arrow-up" aria-hidden="true"></i></button>
+        <button type="button" class="ib" aria-label="ออเดอร์ถัดไป" @@click="oms.step('@h.Id', 1)"><i class="ti ti-arrow-down" aria-hidden="true"></i></button>
+        <button type="button" class="ib" aria-label="ปิดแผงรายละเอียด" @@click="oms.closePanel()"><i class="ti ti-x" aria-hidden="true"></i></button>
+    </div>
+    <div class="flt-body">
+        <span><span class="chip @stKind">@stLabel</span></span>
+        @if (error is not null)
+        {
+            <div class="alert error" role="alert">@error</div>
+        }
+        @foreach (var hold in openHolds)
+        {
+            <div class="alert error" role="alert"><b>ออเดอร์ค้าง:</b> @OmsText.Hold(hold.ReasonCode)@(hold.Detail is null ? "" : " · " + hold.Detail)</div>
+        }
+        <dl class="dl">
+            <dt>เจ้าของสินค้า</dt><dd>@h.OwnerName</dd>
+            <dt>สั่งเมื่อ</dt><dd class="mono">@OmsText.Local(h.OrderedAt).ToString("dd/MM/yyyy HH:mm")</dd>
+            <dt>ส่งภายใน</dt><dd class="mono">@(h.ShipByDeadline is { } sb ? OmsText.Local(sb).ToString("dd/MM/yyyy HH:mm") : "—")</dd>
+            <dt>ชำระเงิน</dt><dd><span class="chip @payKind">@payLabel</span>@(h.CodAmount > 0 ? $" เก็บ ฿{h.CodAmount:N2}" : "")</dd>
+            <dt>ยอดรวม</dt><dd class="mono">฿@h.TotalAmount.ToString("N2") <span style="color: var(--text-dim); font-weight: 400">(สินค้า @h.ItemsSubtotal.ToString("N2") + ส่ง @h.ShippingFeeBuyer.ToString("N2")@(h.SellerDiscount > 0 ? " − ลด " + h.SellerDiscount.ToString("N2") : ""))</span></dd>
+            <dt>ผู้รับ</dt><dd>@h.RecipientName <span class="mono" style="color: var(--text-dim)">@h.RecipientPhone</span></dd>
+            <dt>ที่อยู่</dt><dd>@h.AddressLine @h.SubDistrict @h.District @h.Province <span class="mono">@h.PostalCode</span>
+                @if (h.AddressQuality != "Structured") { <span class="chip warn">ยังไม่ตรวจที่อยู่</span> }</dd>
+            <dt>จัดส่ง</dt><dd>@(h.DeliveryMethod == "SelfPickup" ? "มารับเอง" : "ขนส่ง (ระบบเลือก)")</dd>
+            @if (h.SellerNote is not null) { <dt>หมายเหตุ</dt><dd>@h.SellerNote</dd> }
+            @if (h.CancelReason is not null) { <dt>เหตุผลยกเลิก</dt><dd>@h.CancelReason</dd> }
+        </dl>
+        <div style="display: flex; flex-direction: column; gap: 6px">
+            <span style="font-size: 12px; font-weight: 600; color: var(--text-dim)">สินค้า @Model.Lines.Sum(l => l.Quantity).ToString("0.##") ชิ้น · @Model.Lines.Count รายการ</span>
+            @foreach (var l in Model.Lines)
+            {
+                <span class="item"><span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap"><span class="mono" style="color: var(--text-dim)">@l.ProductCode</span> @l.ItemName</span>
+                    <span class="mono" style="flex: none">@l.Quantity.ToString("0.##") @l.UomCode × @l.UnitPrice.ToString("N2")</span></span>
+            }
+        </div>
+        <div class="steps">
+            <span style="font-size: 12px; font-weight: 600; color: var(--text-dim)">ความคืบหน้า</span>
+            @foreach (var (key, label) in flow)
+            {
+                var on = reached.TryGetValue(key, out var at);
+                <span class="step @(on ? "on" : "")"><span class="dot"></span><span style="@(on ? "" : "color: var(--text-muted)")">@label</span><span class="at mono">@(on ? OmsText.Time(at) : "")</span></span>
+            }
+        </div>
+        <details>
+            <summary style="cursor: pointer; font-size: 12px; font-weight: 600; color: var(--text-dim)">ประวัติสถานะ (@Model.History.Count)</summary>
+            <div class="steps" style="margin-top: 8px">
+                @foreach (var x in Model.History.OrderByDescending(x => x.ChangedAt))
+                {
+                    <span class="step on"><span class="dot"></span><span>@(x.FromStatus is null ? "" : OmsText.Status(x.FromStatus).Label + " → ")@OmsText.Status(x.ToStatus).Label<span style="color: var(--text-dim)">@(x.Note is null ? "" : " · " + x.Note)@(x.ChangedByName is null ? "" : " · " + x.ChangedByName)</span></span><span class="at mono">@OmsText.Time(x.ChangedAt)</span></span>
+                }
+            </div>
+        </details>
+
+        <form x-show="act === 'hold'" x-cloak hx-post="@Url.Action("Hold", new { id = h.Id })" hx-target="#omsPanelHost" style="display: flex; flex-direction: column; gap: 8px">
+            <input type="hidden" name="version" value="@h.Version" />
+            <label class="fld"><span>เหตุผลที่พัก (ไม่บังคับ)</span><input class="f" name="detail" maxlength="500" placeholder="เช่น รอลูกค้ายืนยันที่อยู่" /></label>
+            <span style="display: flex; gap: 8px"><button type="submit" class="bt pri">ยืนยันพักออเดอร์</button><button type="button" class="bt" @@click="act = null">ไม่ใช่ตอนนี้</button></span>
+        </form>
+        <form x-show="act === 'cancel'" x-cloak hx-post="@Url.Action("Cancel", new { id = h.Id })" hx-target="#omsPanelHost" style="display: flex; flex-direction: column; gap: 8px">
+            <input type="hidden" name="version" value="@h.Version" />
+            <label class="fld"><span>เหตุผลที่ยกเลิก <span class="req">*</span></span><input class="f" name="reason" required minlength="3" maxlength="500" placeholder="เช่น ลูกค้าขอยกเลิก" /></label>
+            @if (!ChannelOrderStateMachine.CanCancelDirectly(h.Status))
+            {
+                <small style="color: var(--warn)">ออเดอร์เข้าคลังแล้ว ระบบจะส่งคำขอยกเลิกให้คลังยืนยันก่อน</small>
+            }
+            <span style="display: flex; gap: 8px"><button type="submit" class="bt pri" style="background: var(--error); border-color: var(--error)">ยืนยันยกเลิก</button><button type="button" class="bt" @@click="act = null">ไม่ใช่ตอนนี้</button></span>
+        </form>
+    </div>
+    <div class="flt-foot">
+        @if (canRelease)
+        {
+            <form hx-post="@Url.Action("Release", new { id = h.Id })" hx-target="#omsPanelHost" style="margin: 0"><input type="hidden" name="version" value="@h.Version" /><button type="submit" class="bt pri"><i class="ti ti-player-play" aria-hidden="true"></i>ปล่อยกลับเข้าคิว</button></form>
+        }
+        @if (canHold)
+        {
+            <button type="button" class="bt" @@click="act = 'hold'"><i class="ti ti-player-pause" aria-hidden="true"></i>พัก</button>
+        }
+        @if (canCancel)
+        {
+            <button type="button" class="bt dan" @@click="act = 'cancel'"><i class="ti ti-ban" aria-hidden="true"></i>ยกเลิก</button>
+        }
+        <button type="button" class="bt" disabled title="ใบปะหน้าพิมพ์ได้หลังคลังรับออเดอร์">พิมพ์ใบปะหน้า</button>
+    </div>
+</div>

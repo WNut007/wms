@@ -1,0 +1,118 @@
+using WMS.DAL.Common;
+using WMS.DAL.Repositories.Oms;
+
+namespace WMS.Web.ViewModels.Oms;
+
+// Query-string state of the order list. Bound from GET; every link the grid
+// renders (tabs, sort, pager) is built from a copy of this with one field changed.
+public sealed class OmsOrderListQuery
+{
+    public string Tab { get; set; } = "all";
+    public string? Q { get; set; }
+    public string? Channel { get; set; }
+    public string? Pay { get; set; }
+    public DateTime? From { get; set; }
+    public DateTime? To { get; set; }
+    public string Sort { get; set; } = "od";       // od = newest, oa = oldest, sb = ship-by
+    public int Size { get; set; } = 25;
+    public string? After { get; set; }
+    public string? Before { get; set; }
+    public int Start { get; set; } = 1;            // 1-based index of the first row on screen
+    public Guid? Open { get; set; }                // order whose panel is open
+
+    public OmsOrderListQuery With(Action<OmsOrderListQuery> change)
+    {
+        var c = (OmsOrderListQuery)MemberwiseClone();
+        change(c);
+        return c;
+    }
+
+    public object Route() => new { tab = Tab, q = Q, channel = Channel, pay = Pay, from = From?.ToString("yyyy-MM-dd"), to = To?.ToString("yyyy-MM-dd"), sort = Sort, size = Size, after = After, before = Before, start = Start };
+
+    public static string Encode(ChannelOrderCursor c) => $"{c.SortValue.Ticks}.{c.Id:N}";
+
+    public static ChannelOrderCursor? Decode(string? s)
+    {
+        if (string.IsNullOrEmpty(s)) return null;
+        var parts = s.Split('.');
+        return parts.Length == 2 && long.TryParse(parts[0], out var ticks) && ticks is >= 0 and <= 3155378975999999999
+            && Guid.TryParse(parts[1], out var id) ? new ChannelOrderCursor(new DateTime(ticks), id) : null;
+    }
+}
+
+public sealed class OmsOrderListViewModel
+{
+    public required LookupItem Owner { get; init; }
+    public required OmsOrderListQuery Query { get; init; }
+    public required ChannelOrderPage Page { get; init; }
+    public required IReadOnlyDictionary<string, int> Counts { get; init; }
+    public IReadOnlyList<LookupItem> Channels { get; init; } = Array.Empty<LookupItem>();
+}
+
+public static class OmsText
+{
+    public static readonly (string Key, string Label)[] Tabs =
+    {
+        ("all", "ทั้งหมด"), ("new", "ใหม่"), ("hold", "ค้างตรวจสอบ"), ("wip", "กำลังดำเนินการ"),
+        ("ship", "จัดส่งแล้ว"), ("cancel", "ยกเลิก"), ("ret", "คืน"),
+    };
+
+    public static (string Label, string Kind) Status(string status) => status switch
+    {
+        "Received" => ("ใหม่", "info"),
+        "OnHold" => ("ค้างตรวจสอบ", "error"),
+        "Routed" => ("ส่งเข้าคลังแล้ว", "warn"),
+        "InFulfillment" => ("กำลังแพ็ก", "warn"),
+        "PartiallyShipped" => ("ส่งบางส่วน", "warn"),
+        "Shipped" => ("จัดส่งแล้ว", "ok"),
+        "Delivered" => ("ถึงผู้รับแล้ว", "ok"),
+        "CancelRequested" => ("ขอยกเลิก", "error"),
+        "Cancelled" => ("ยกเลิกแล้ว", "mute"),
+        "ReturnRequested" => ("ขอคืน", "warn"),
+        "Returned" => ("คืนแล้ว", "mute"),
+        _ => (status, "mute"),
+    };
+
+    public static (string Label, string Kind) Payment(string method, string status) => method switch
+    {
+        "COD" => ("COD", "warn"),
+        "Transfer" => (status == "Verified" ? "โอนแล้ว" : "รอสลิป", status == "Verified" ? "ok" : "info"),
+        _ => ("ชำระแล้ว", "ok"),
+    };
+
+    public static string Hold(string reason) => reason switch
+    {
+        "InvalidAddress" => "ที่อยู่ไม่ครบ",
+        "UnmappedSku" => "SKU ยังไม่จับคู่",
+        "InsufficientStock" => "สต็อกไม่พอ",
+        "PaymentUnverified" => "ยังไม่ยืนยันการชำระ",
+        "CodLimitExceeded" => "COD เกินวงเงิน",
+        "DuplicateSuspect" => "อาจซ้ำ",
+        "ManualHold" => "พักโดยผู้ใช้",
+        _ => reason,
+    };
+
+    // "ภายใน 3 ชม." / "พรุ่งนี้" / "เลยกำหนด" relative to now (UTC in DB, Bangkok on screen).
+    public static (string Text, bool Hot) ShipBy(DateTime? deadlineUtc, DateTime nowUtc)
+    {
+        if (deadlineUtc is null) return ("—", false);
+        var left = deadlineUtc.Value - nowUtc;
+        if (left < TimeSpan.Zero) return ("เลยกำหนด", true);
+        if (left < TimeSpan.FromHours(24)) return ($"{Math.Max(1, (int)Math.Ceiling(left.TotalHours))} ชม.", left < TimeSpan.FromHours(6));
+        var days = (Local(deadlineUtc.Value).Date - Local(nowUtc).Date).Days;
+        return (days == 1 ? "พรุ่งนี้" : $"{days} วัน", false);
+    }
+
+    public static readonly TimeZoneInfo Bangkok = FindBangkok();
+
+    public static DateTime Local(DateTime utc) => TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utc, DateTimeKind.Utc), Bangkok);
+
+    public static string Time(DateTime utc) => Local(utc).ToString("dd/MM HH:mm");
+
+    private static TimeZoneInfo FindBangkok()
+    {
+        foreach (var id in new[] { "Asia/Bangkok", "SE Asia Standard Time" })
+            try { return TimeZoneInfo.FindSystemTimeZoneById(id); } catch (TimeZoneNotFoundException) { }
+        return TimeZoneInfo.CreateCustomTimeZone("ICT", TimeSpan.FromHours(7), "ICT", "ICT");
+    }
+}

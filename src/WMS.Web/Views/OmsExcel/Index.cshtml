@@ -1,0 +1,63 @@
+@model OmsExcelViewModel
+@{
+    ViewData["Title"] = Model.IsUpdate ? "อัปเดตด้วย Excel" : "นำเข้า Excel";
+    var th = new System.Globalization.CultureInfo("th-TH");
+}
+<div class="oms-head">
+    <div style="min-width: 0; flex: 1 1 auto">
+        <p class="oms-eyebrow mono">OMS · Excel</p>
+        <h1>@(Model.IsUpdate ? "อัปเดตออเดอร์ด้วย Excel" : "นำเข้าออเดอร์จาก Excel")</h1>
+    </div>
+    <div role="tablist" aria-label="ประเภทงาน" class="xl-modes">
+        <a role="tab" class="tab" aria-selected="@(!Model.IsUpdate ? "true" : "false")" href="@Url.Action("Index", new { mode = "import" })"><i class="ti ti-file-upload" aria-hidden="true"></i>นำเข้าออเดอร์ใหม่</a>
+        <a role="tab" class="tab" aria-selected="@(Model.IsUpdate ? "true" : "false")" href="@Url.Action("Index", new { mode = "update" })"><i class="ti ti-file-pencil" aria-hidden="true"></i>แก้ออเดอร์ที่มีอยู่</a>
+    </div>
+</div>
+
+<div class="xl">
+    <section class="xl-card" aria-label="งาน Excel">
+        <header>
+            <i class="ti ti-file-spreadsheet" aria-hidden="true"></i>
+            <div style="flex: 1; min-width: 0">
+                <b style="display: block; font-size: 15px">@(Model.IsUpdate ? "อัปเดตด้วย Excel" : "นำเข้าออเดอร์")</b>
+                <span style="font-size: 12px; color: var(--text-dim)">@(Model.IsUpdate ? "แก้ผู้รับ ที่อยู่ กำหนดส่ง หมายเหตุ ของออเดอร์ที่ยังไม่ส่งเข้าคลัง" : "ออเดอร์จาก LINE, Facebook, โทรศัพท์ หรือหน้าร้าน")</span>
+            </div>
+        </header>
+        <div id="xlJob">
+            @if (Model.Job is not null)
+            {
+                <partial name="_Job" model="Model.Job" />
+            }
+            else
+            {
+                <partial name="_Pick" model="Model.Mode" />
+            }
+        </div>
+    </section>
+
+    <section class="xl-side" aria-label="งานล่าสุด">
+        <h2>งานล่าสุด</h2>
+        @if (Model.Recent.Count == 0)
+        {
+            <p style="margin: 0; padding: 24px 14px; color: var(--text-dim); font-size: 13px">ยังไม่มีงาน Excel ของเจ้าของสินค้านี้</p>
+        }
+        else
+        {
+            <div class="gw"><table class="g">
+                <thead><tr><th>ไฟล์</th><th>ประเภท</th><th style="text-align: right">แถว</th><th>สถานะ</th><th>เมื่อ</th></tr></thead>
+                <tbody>
+                @foreach (var j in Model.Recent)
+                {
+                    <tr>
+                        <td style="max-width: 220px; overflow: hidden; text-overflow: ellipsis"><a href="@Url.Action("Index", new { job = j.Id })">@j.FileName</a></td>
+                        <td>@(j.Mode == "Update" ? "อัปเดต" : "นำเข้า")</td>
+                        <td class="mono" style="text-align: right">@j.TotalRows.ToString("N0")</td>
+                        <td><span class="chip @OmsExcelJobViewModel.StatusKind(j.Status)">@OmsExcelJobViewModel.StatusLabel(j.Status)</span></td>
+                        <td class="mono" style="color: var(--text-dim)">@OmsText.Local(j.CreatedAt).ToString("d MMM HH:mm", th)</td>
+                    </tr>
+                }
+                </tbody>
+            </table></div>
+        }
+    </section>
+</div>

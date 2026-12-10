@@ -20,6 +20,9 @@ using WMS.BLL.Services.Counts;
 using WMS.BLL.Services.Inbound;
 using WMS.BLL.Services.Inventory;
 using WMS.BLL.Services.Outbound;
+using WMS.BLL.Services.Oms;
+using WMS.DAL.Repositories.Oms;
+using WMS.Web.Services.Oms;
 using WMS.BLL.Strategies.Allocation;
 using WMS.DAL.Repositories.Counts;
 using WMS.DAL.Multitenancy;
@@ -184,6 +187,14 @@ builder.Services.AddScoped<IShipmentService, ShipmentService>();
 // Phase 17 (ADR-009) — Pack video.
 builder.Services.AddScoped<IPackVideoRepositoryFactory, PackVideoRepositoryFactory>();
 builder.Services.AddScoped<IPackVideoService, PackVideoService>();
+
+// OMS — off-platform orders (docs/oms). Own layout + Owner context.
+builder.Services.AddScoped<IOmsRepositoryFactory, OmsRepositoryFactory>();
+builder.Services.AddScoped<IChannelOrderService, ChannelOrderService>();
+builder.Services.AddScoped<IOrderImportService, OrderImportService>();
+builder.Services.AddScoped<IOmsOwnerContext, OmsOwnerContext>();
+builder.Services.AddSingleton<OmsBulkFileStore>();
+builder.Services.AddScoped<OmsBulkJobRunner>();
 
 // Phase 23 — Reports aggregation surface.
 builder.Services.AddScoped<IReportRepositoryFactory, ReportRepositoryFactory>();

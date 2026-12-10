@@ -23,7 +23,7 @@ public sealed class SidebarMenuViewComponent : ViewComponent
 {
     private static readonly string[] ModuleOrder =
     {
-        "INBOUND", "INVENTORY", "OUTBOUND", "RETURNS",
+        "INBOUND", "INVENTORY", "OUTBOUND", "OMS", "RETURNS",
         "COUNTS", "BILLING", "MASTER", "SECURITY",
         "CONFIG", "REPORTS",
     };
@@ -33,6 +33,7 @@ public sealed class SidebarMenuViewComponent : ViewComponent
         ["INBOUND"]   = "ti-package-import",
         ["INVENTORY"] = "ti-archive",
         ["OUTBOUND"]  = "ti-package-export",
+        ["OMS"]       = "ti-shopping-cart",
         ["RETURNS"]   = "ti-arrow-back-up",
         ["COUNTS"]    = "ti-checklist",
         ["BILLING"]   = "ti-receipt",

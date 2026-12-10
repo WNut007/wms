@@ -5,7 +5,7 @@
         string.Equals(currentController, code, StringComparison.OrdinalIgnoreCase);
 
     var operationsCodes = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-    { "INBOUND", "INVENTORY", "OUTBOUND", "RETURNS", "COUNTS" };
+    { "INBOUND", "INVENTORY", "OUTBOUND", "OMS", "RETURNS", "COUNTS" };
     var operations = Model.Where(m => operationsCodes.Contains(m.Code)).ToList();
     var system     = Model.Where(m => !operationsCodes.Contains(m.Code)).ToList();
 }
@@ -222,6 +222,17 @@
                     <span class="wms-sidebar-item-text">Audit Log</span>
                 </a>
             </div>
+        }
+        else if (string.Equals(module.Code, "OMS", StringComparison.OrdinalIgnoreCase))
+        {
+            // OMS — off-platform orders. Opens the OMS shell (_OmsLayout),
+            // which has its own navigation; one link is enough here.
+            <a href="@Url.Action("Index", "OmsOrders")"
+               class="wms-sidebar-item"
+               title="Orders (OMS)">
+                <i class="ti @module.IconClass wms-sidebar-item-icon"></i>
+                <span class="wms-sidebar-item-text">Orders (OMS)</span>
+            </a>
         }
         else if (string.Equals(module.Code, "REPORTS", StringComparison.OrdinalIgnoreCase))
         {
