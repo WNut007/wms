@@ -1,0 +1,147 @@
+@model OmsSlipViewModel
+@{
+    var s = Model.Slip;
+    ViewData["Title"] = "สลิป " + s.OrderNumber;
+    var (label, kind) = OmsVerifyViewModel.SlipStatus(s.MatchStatus);
+    var paidLocal = s.ExtractedPaidAt is { } p ? OmsText.Local(p).ToString("yyyy-MM-ddTHH:mm") : "";
+    var latest = Model.Checks.Count == 0 ? DateTime.MaxValue : Model.Checks.Max(c => c.CheckedAt).AddSeconds(-5);
+    var current = Model.Checks.Where(c => c.CheckedAt >= latest).ToList();
+    var history = Model.Checks.Count - current.Count;
+    var editable = Model.CanEdit && !Model.IsDecided;
+}
+<div class="oms-head">
+    <div style="min-width: 0; flex: 1 1 auto">
+        <p class="oms-eyebrow mono">OMS · @Model.Owner.Name · <a href="@Url.Action("Index")">ตรวจสลิป</a></p>
+        <h1>สลิปของออเดอร์ <a class="mono" href="@Url.Action("Index", "OmsOrders", new { open = s.ChannelOrderId })">@s.OrderNumber</a> <span class="chip @kind" style="vertical-align: middle">@label</span></h1>
+        <p style="margin: 0; color: var(--text-dim); font-size: 13px">
+            ยอดออเดอร์ <b class="mono">฿@s.OrderTotal.ToString("N2")</b> · การชำระ @OmsText.Payment("Transfer", s.PaymentStatus).Label ·
+            แนบเมื่อ @OmsText.Time(s.CreatedAt)@(s.CreatedByName is null ? "" : " โดย " + s.CreatedByName)
+        </p>
+    </div>
+</div>
+<partial name="_Flash" />
+@if (s.DuplicateOfSlipId is not null)
+{
+    <div class="card" role="alert" style="padding: 10px 14px; border-color: var(--error); background: var(--error-bg)">
+        สลิปนี้ซ้ำกับสลิปที่เคยแนบ@(s.DuplicateOrderNumber is null ? "" : " ในออเดอร์ " + s.DuplicateOrderNumber)
+    </div>
+}
+@if (s.ReadError is not null)
+{
+    <div class="card" role="status" style="padding: 10px 14px; border-color: var(--warn); background: var(--warn-bg)">@s.ReadError</div>
+}
+
+<div style="display: grid; grid-template-columns: minmax(260px, 420px) 1fr; gap: 16px; align-items: start">
+    <section class="card" aria-label="รูปสลิป" style="padding: 12px">
+        <a href="@Url.Action("SlipFile", new { id = s.Id })" target="_blank" rel="noopener">
+            <img src="@Url.Action("SlipFile", new { id = s.Id })" alt="รูปสลิปโอนเงินของออเดอร์ @s.OrderNumber" style="width: 100%; height: auto; display: block; border: 1px solid var(--border); border-radius: 2px" />
+        </a>
+        <p style="margin: 8px 0 0; color: var(--text-dim); font-size: 12px">@s.FileName · กดที่รูปเพื่อดูขนาดเต็ม</p>
+    </section>
+
+    <div style="display: flex; flex-direction: column; gap: 16px; min-width: 0">
+        <section class="card" aria-labelledby="vals" style="padding: 16px">
+            <h2 id="vals" style="margin: 0 0 4px; font-size: 15px">ข้อมูลในสลิป</h2>
+            <p style="margin: 0 0 12px; color: var(--text-dim); font-size: 12px">
+                @(s.ReadBy switch { null => Model.AiEnabled ? "AI ยังไม่ได้อ่าน (กำลังเข้าคิว)" : "กรอกตามที่เห็นในสลิป แล้วกดบันทึก ระบบตรวจตามกฎทันที",
+                    "Manual" => "พนักงานกรอกเมื่อ " + (s.ReadAt is { } r ? OmsText.Time(r) : ""),
+                    _ => $"AI ({s.ReadBy}) อ่านเมื่อ {(s.ReadAt is { } r2 ? OmsText.Time(r2) : "")} · มั่นใจ {s.ConfidencePct:0}%" })
+            </p>
+            <form method="post" action="@Url.Action("Values", new { id = s.Id })" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px 12px">
+                @Html.AntiForgeryToken()
+                <label class="fld"><span>ยอดเงิน (บาท)</span><input class="f mono" name="amount" inputmode="decimal" required value="@s.ExtractedAmount?.ToString("0.00")" disabled="@(!editable)" /></label>
+                <label class="fld"><span>วันเวลาที่โอน</span><input class="f mono" type="datetime-local" name="paidAt" required value="@paidLocal" disabled="@(!editable)" /></label>
+                <label class="fld"><span>เลขอ้างอิง</span><input class="f mono" name="reference" maxlength="100" value="@s.ExtractedRef" disabled="@(!editable)" /></label>
+                <label class="fld"><span>ธนาคารผู้โอน</span>
+                    <select class="f" name="bank" disabled="@(!editable)">
+                        <option value="">—</option>
+                        @foreach (var b in VerificationService.BankCodes)
+                        {
+                            <option value="@b" selected="@(s.ExtractedBank == b)">@b</option>
+                        }
+                    </select>
+                </label>
+                <label class="fld"><span>เลขบัญชีผู้รับตามสลิป</span><input class="f mono" name="receiverAccount" maxlength="40" placeholder="เช่น xxx-x-x1234-x" value="@s.ReceiverAccountMasked" disabled="@(!editable)" /></label>
+                <label class="fld"><span>ชื่อผู้รับ</span><input class="f" name="receiverName" maxlength="200" value="@s.ReceiverName" disabled="@(!editable)" /></label>
+                @if (s.SenderNameMasked is not null)
+                {
+                    <p style="margin: 0; grid-column: 1 / -1; color: var(--text-dim); font-size: 12px">ผู้โอน: @s.SenderNameMasked</p>
+                }
+                @if (editable)
+                {
+                    <div style="grid-column: 1 / -1; display: flex; gap: 8px">
+                        <button type="submit" class="bt pri"><i class="ti ti-device-floppy" aria-hidden="true"></i>บันทึกและตรวจ</button>
+                    </div>
+                }
+            </form>
+            @if (editable && Model.AiEnabled)
+            {
+                <form method="post" action="@Url.Action("Read", new { id = s.Id })" style="margin: 8px 0 0">
+                    @Html.AntiForgeryToken()
+                    <button type="submit" class="bt"><i class="ti ti-sparkles" aria-hidden="true"></i>ให้ AI อ่านใหม่</button>
+                </form>
+            }
+        </section>
+
+        <section class="card" aria-labelledby="checks" style="padding: 0">
+            <h2 id="checks" style="margin: 0; padding: 14px 16px 8px; font-size: 15px">ผลตรวจ</h2>
+            @if (current.Count == 0)
+            {
+                <div class="empty" style="padding: 24px 16px">
+                    <i class="ti ti-list-check" aria-hidden="true"></i>
+                    <h3>ยังไม่ได้ตรวจ</h3>
+                    <p>ระบบตรวจทันทีหลังอ่านหรือกรอกข้อมูลสลิป</p>
+                </div>
+            }
+            else
+            {
+                <div class="gw">
+                    <table class="g">
+                        <thead><tr><th scope="col" style="width: 230px">กฎ</th><th scope="col" style="width: 100px">ผล</th><th scope="col">รายละเอียด</th></tr></thead>
+                        <tbody>
+                            @foreach (var c in current)
+                            {
+                                <tr>
+                                    <th scope="row">@c.RuleName</th>
+                                    <td><span class="chip @OmsVerifyViewModel.ResultKind(c.Result)">@OmsVerifyViewModel.ResultLabel(c.Result)</span></td>
+                                    <td style="white-space: normal">@c.Detail@if (c.OverriddenAt is not null) {<span style="color: var(--text-dim)"> · @c.OverriddenByName: @c.OverrideNote</span>}</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+                @if (history > 0)
+                {
+                    <p style="margin: 0; padding: 8px 16px 12px; color: var(--text-dim); font-size: 12px">ตรวจไปแล้วก่อนหน้านี้ @history ครั้ง (เก็บไว้เป็นประวัติ)</p>
+                }
+            }
+        </section>
+
+        @if (Model.IsDecided)
+        {
+            <section class="card" style="padding: 12px 16px">
+                @(s.MatchStatus == "Approved" ? "อนุมัติ" : "ปฏิเสธ")โดย @s.ReviewedByName @(s.ReviewedAt is { } ra ? OmsText.Time(ra) : "")@(s.ReviewNote is null ? "" : " · " + s.ReviewNote)
+            </section>
+        }
+        else if (Model.CanDecide && s.ReadAt is not null)
+        {
+            <section class="card" aria-labelledby="decide" style="padding: 16px">
+                <h2 id="decide" style="margin: 0 0 8px; font-size: 15px">ตัดสิน</h2>
+                <div style="display: flex; gap: 12px; flex-wrap: wrap">
+                    <form method="post" action="@Url.Action("Approve", new { id = s.Id })" style="display: flex; gap: 6px; flex: 1 1 280px; margin: 0">
+                        @Html.AntiForgeryToken()
+                        <input type="hidden" name="version" value="@s.Version" />
+                        <input class="f" name="note" maxlength="500" placeholder="หมายเหตุ (ถ้ามี)" aria-label="หมายเหตุการอนุมัติ" style="flex: 1 1 auto; min-width: 0" />
+                        <button type="submit" class="bt pri"><i class="ti ti-check" aria-hidden="true"></i>อนุมัติสลิป</button>
+                    </form>
+                    <form method="post" action="@Url.Action("Reject", new { id = s.Id })" style="display: flex; gap: 6px; flex: 1 1 280px; margin: 0">
+                        @Html.AntiForgeryToken()
+                        <input type="hidden" name="version" value="@s.Version" />
+                        <input class="f" name="note" required minlength="3" maxlength="500" placeholder="เหตุผลที่ปฏิเสธ" aria-label="เหตุผลที่ปฏิเสธ" style="flex: 1 1 auto; min-width: 0" />
+                        <button type="submit" class="bt dan"><i class="ti ti-x" aria-hidden="true"></i>ปฏิเสธ</button>
+                    </form>
+                </div>
+            </section>
+        }
+    </div>
+</div>

@@ -74,6 +74,10 @@ public sealed class OffPlatformOrderResolver
         o.RecipientPhone = phone.Length == 0 ? null : phone;
         o.AddressLine = r.AddressLine.Trim();
         o.SellerNote = string.IsNullOrWhiteSpace(r.Note) ? null : r.Note.Trim();
+        // Bank transfer: the order waits for its slip. The hold closes when the slip is verified
+        // (by the rules, or by a person on /Oms/Verify).
+        if (r.PaymentMethod == "Transfer")
+            res.Holds.Add(new NewChannelOrderHold("PaymentUnverified", "รอสลิปโอนเงิน"));
         o.Status = res.Holds.Count > 0 ? ChannelOrderStatus.OnHold : ChannelOrderStatus.Received;
         return res;
     }

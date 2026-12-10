@@ -1,0 +1,176 @@
+@using System.Text.Json
+@model OmsVerifySettingsViewModel
+@{
+    ViewData["Title"] = "กฎตรวจ / บัญชีรับเงิน";
+    static decimal ParamValue(string? json, string key, decimal fallback)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return fallback;
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            return doc.RootElement.TryGetProperty(key, out var v) && v.TryGetDecimal(out var d) ? d : fallback;
+        }
+        catch (JsonException) { return fallback; }
+    }
+    var slipRules = Model.Rules.Where(r => VerificationEngine.IsSlipRule(r.RuleType)).ToList();
+    var orderRules = Model.Rules.Where(r => !VerificationEngine.IsSlipRule(r.RuleType)).ToList();
+}
+<div class="oms-head">
+    <div style="min-width: 0; flex: 1 1 auto">
+        <p class="oms-eyebrow mono">OMS · @Model.Owner.Name · <a href="@Url.Action("Index")">ตรวจสลิป / ออเดอร์</a></p>
+        <h1>กฎตรวจ / บัญชีรับเงิน</h1>
+        <p style="margin: 0; color: var(--text-dim); font-size: 13px; max-width: 920px">
+            กฎของสลิปตัดสินว่าออเดอร์โอนเงินปล่อยเองได้ไหม กฎของออเดอร์ใช้กับทุกออเดอร์ก่อนส่งเข้าคลัง
+            "ปล่อยเองเมื่อผ่าน" ต้องเปิดครบทุกกฎของสลิป ระบบจึงปล่อยออเดอร์โดยไม่ต้องมีคนกด
+        </p>
+    </div>
+</div>
+<partial name="_Flash" />
+
+@* RuleCard: owner rules are editable forms; tenant-wide and shop rules are shown read-only. *@
+@{
+    async Task RuleCard(VerificationRuleRow r)
+    {
+        var own = r.OwnerId is not null && r.ShopId is null;
+        var editable = Model.CanEdit && own;
+        var ps = VerificationEngine.Params(r.RuleType);
+        <div class="card" style="padding: 14px 16px; @(r.IsActive ? "" : "opacity: .7")">
+            <form method="post" action="@Url.Action("SaveRule", new { id = r.Id })" style="display: flex; flex-wrap: wrap; gap: 10px 12px; align-items: flex-end; margin: 0">
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="version" value="@r.Version" />
+                <label class="fld" style="flex: 1 1 240px"><span>@VerificationEngine.Label(r.RuleType)@if (r.ShopName is not null) {<text> · ร้าน @r.ShopName</text>}@if (r.OwnerId is null) {<text> · ทุกเจ้าของสินค้า</text>}</span>
+                    <input class="f" name="name" required maxlength="100" value="@r.Name" disabled="@(!editable)" /></label>
+                @foreach (var p in ps)
+                {
+                    <label class="fld" style="width: 190px"><span>@p.Label</span>
+                        <input class="f num mono" name="p_@p.Key" type="number" min="0" step="any" required value="@ParamValue(r.ParamsJson, p.Key, p.Default).ToString("0.##")" disabled="@(!editable)" /></label>
+                }
+                @if (r.RuleType == "Custom")
+                {
+                    <label class="fld" style="flex: 1 1 100%"><span>เงื่อนไข (ให้ AI ตัดสิน)</span>
+                        <textarea class="f" name="condition" rows="2" maxlength="1000" required disabled="@(!editable)">@r.ConditionText</textarea></label>
+                    <label class="fld" style="width: 150px"><span>AI มั่นใจอย่างน้อย (%)</span>
+                        <input class="f num mono" name="minConfidence" type="number" min="0" max="100" step="1" value="@r.MinConfidencePct.ToString("0")" disabled="@(!editable)" /></label>
+                }
+                else
+                {
+                    <input type="hidden" name="minConfidence" value="@r.MinConfidencePct.ToString("0", System.Globalization.CultureInfo.InvariantCulture)" />
+                }
+                <label class="fld" style="width: 190px"><span>ถ้าไม่ผ่าน</span>
+                    <select class="f" name="onFail" disabled="@(!editable)">
+                        @foreach (var v in VerificationEngine.OnFailValues)
+                        {
+                            <option value="@v" selected="@(r.OnFail == v)">@OmsVerifyViewModel.OnFailLabel(v)</option>
+                        }
+                    </select></label>
+                @if (VerificationEngine.IsSlipRule(r.RuleType))
+                {
+                    <label style="display: flex; gap: 6px; align-items: center; font-size: 13px; padding-bottom: 8px">
+                        <input type="checkbox" name="autoRelease" value="true" checked="@r.OnPassAutoRelease" disabled="@(!editable)" />ปล่อยเองเมื่อผ่าน</label>
+                }
+                <label style="display: flex; gap: 6px; align-items: center; font-size: 13px; padding-bottom: 8px">
+                    <input type="checkbox" name="active" value="true" checked="@r.IsActive" disabled="@(!editable)" />ใช้งาน</label>
+                @if (editable)
+                {
+                    <button type="submit" class="bt" style="margin-bottom: 2px"><i class="ti ti-device-floppy" aria-hidden="true"></i>บันทึก</button>
+                }
+            </form>
+            @if (r.RuleType == "Custom" && !Model.AiEnabled)
+            {
+                <p style="margin: 8px 0 0; color: var(--text-dim); font-size: 12px">กฎนี้ยังไม่ทำงานจนกว่าจะเปิด AI</p>
+            }
+        </div>
+    }
+}
+
+<section aria-labelledby="slip-rules" style="display: flex; flex-direction: column; gap: 8px">
+    <h2 id="slip-rules" style="margin: 8px 0 0; font-size: 15px">กฎตรวจสลิป</h2>
+    @foreach (var r in slipRules) { await RuleCard(r); }
+</section>
+
+<section aria-labelledby="order-rules" style="display: flex; flex-direction: column; gap: 8px">
+    <h2 id="order-rules" style="margin: 16px 0 0; font-size: 15px">กฎตรวจออเดอร์</h2>
+    @foreach (var r in orderRules) { await RuleCard(r); }
+    @if (Model.CanEdit)
+    {
+        <div class="card" style="padding: 14px 16px">
+            <h3 style="margin: 0 0 4px; font-size: 14px">เพิ่มกฎที่ให้ AI ตัดสิน</h3>
+            <p style="margin: 0 0 10px; color: var(--text-dim); font-size: 12px">
+                เขียนเป็นภาษาคนว่าออเดอร์แบบไหนควรตรวจ เช่น "ที่อยู่เป็นตู้ไปรษณีย์ หรือชื่อผู้รับดูไม่ใช่ชื่อคน"
+                AI เห็นเฉพาะรายการสินค้า ยอด และที่อยู่ของออเดอร์@(Model.AiEnabled ? "" : " · ตอนนี้ยังไม่ได้เปิด AI กฎจะเริ่มทำงานเมื่อเปิด")
+            </p>
+            <form method="post" action="@Url.Action("AddCustom")" style="display: flex; flex-wrap: wrap; gap: 10px 12px; align-items: flex-end; margin: 0">
+                @Html.AntiForgeryToken()
+                <label class="fld" style="flex: 1 1 220px"><span>ชื่อกฎ <span class="req">*</span></span><input class="f" name="name" required maxlength="100" /></label>
+                <label class="fld" style="flex: 2 1 360px"><span>เงื่อนไข <span class="req">*</span></span><input class="f" name="condition" required minlength="5" maxlength="1000" /></label>
+                <label class="fld" style="width: 190px"><span>ถ้าไม่ผ่าน</span>
+                    <select class="f" name="onFail">
+                        @foreach (var v in VerificationEngine.OnFailValues)
+                        {
+                            <option value="@v" selected="@(v == "Flag")">@OmsVerifyViewModel.OnFailLabel(v)</option>
+                        }
+                    </select></label>
+                <button type="submit" class="bt" style="margin-bottom: 2px"><i class="ti ti-plus" aria-hidden="true"></i>เพิ่มกฎ</button>
+            </form>
+        </div>
+    }
+</section>
+
+<section class="card" aria-labelledby="accounts" style="padding: 0; margin-top: 16px">
+    <h2 id="accounts" style="margin: 0; padding: 14px 16px 4px; font-size: 15px">บัญชีรับเงินของร้าน</h2>
+    <p style="margin: 0; padding: 0 16px 10px; color: var(--text-dim); font-size: 12px">ใช้ตรวจว่าสลิปโอนเข้าบัญชีของร้านจริง เลขบัญชีเก็บแบบเข้ารหัส หน้าจอแสดงแค่ 4 ตัวท้าย</p>
+    @if (Model.Accounts.Count == 0)
+    {
+        <div class="empty" style="padding: 24px 16px">
+            <i class="ti ti-building-bank" aria-hidden="true"></i>
+            <h3>ยังไม่มีบัญชีรับเงิน</h3>
+            <p>เพิ่มอย่างน้อย 1 บัญชี ไม่อย่างนั้นทุกสลิปจะขึ้นว่าควรตรวจ</p>
+        </div>
+    }
+    else
+    {
+        <div class="gw">
+            <table class="g">
+                <thead><tr><th scope="col" style="width: 110px">ธนาคาร</th><th scope="col">ชื่อบัญชี</th><th scope="col" style="width: 150px">เลขบัญชี</th><th scope="col" style="width: 110px">สถานะ</th><th scope="col" style="width: 120px" aria-label="จัดการ"></th></tr></thead>
+                <tbody>
+                    @foreach (var a in Model.Accounts)
+                    {
+                        <tr>
+                            <td class="mono">@a.BankCode</td>
+                            <th scope="row">@a.AccountName</th>
+                            <td class="mono">xxx-x-x@(a.AccountLast4)</td>
+                            <td><span class="chip @(a.IsActive ? "ok" : "")">@(a.IsActive ? "ใช้งาน" : "ปิดใช้")</span></td>
+                            <td>
+                                @if (Model.CanEdit)
+                                {
+                                    <form method="post" action="@Url.Action("SetAccountActive", new { id = a.Id })" style="margin: 0">
+                                        @Html.AntiForgeryToken()
+                                        <input type="hidden" name="active" value="@(a.IsActive ? "false" : "true")" />
+                                        <button type="submit" class="bt sm">@(a.IsActive ? "ปิดใช้" : "เปิดใช้")</button>
+                                    </form>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+    @if (Model.CanEdit)
+    {
+        <form method="post" action="@Url.Action("AddAccount")" style="display: flex; flex-wrap: wrap; gap: 10px 12px; align-items: flex-end; padding: 12px 16px 16px; margin: 0; border-top: 1px solid var(--border)">
+            @Html.AntiForgeryToken()
+            <label class="fld" style="width: 140px"><span>ธนาคาร <span class="req">*</span></span>
+                <select class="f" name="bankCode" required>
+                    <option value="">—</option>
+                    @foreach (var b in VerificationService.BankCodes)
+                    {
+                        <option value="@b">@b</option>
+                    }
+                </select></label>
+            <label class="fld" style="flex: 1 1 240px"><span>ชื่อบัญชี <span class="req">*</span></span><input class="f" name="accountName" required maxlength="200" /></label>
+            <label class="fld" style="width: 200px"><span>เลขบัญชี <span class="req">*</span></span><input class="f mono" name="accountNumber" required inputmode="numeric" autocomplete="off" maxlength="20" placeholder="10–15 หลัก" /></label>
+            <button type="submit" class="bt pri" style="margin-bottom: 2px"><i class="ti ti-plus" aria-hidden="true"></i>เพิ่มบัญชี</button>
+        </form>
+    }
+</section>

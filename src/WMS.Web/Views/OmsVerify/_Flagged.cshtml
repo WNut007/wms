@@ -1,0 +1,70 @@
+@model OmsFlaggedGridViewModel
+@{
+    var target = "#flaggrid";
+    string Page(int p) => Url.Action("Flagged", new { q = Model.Search, page = p })!;
+}
+<div class="gload" aria-hidden="true"></div>
+@if (Model.Total == 0)
+{
+    <div class="empty">
+        @if (Model.Search is not null)
+        {
+            <i class="ti ti-search-off" aria-hidden="true"></i>
+            <h3>ไม่พบออเดอร์ที่ค้นหา</h3>
+            <p>ลองค้นด้วยเลขออเดอร์</p>
+        }
+        else
+        {
+            <i class="ti ti-shield-check" aria-hidden="true"></i>
+            <h3>ไม่มีออเดอร์ที่ต้องตรวจ</h3>
+            <p>ออเดอร์ใหม่ถูกตรวจทุกนาที ที่ผิดปกติจะขึ้นที่นี่</p>
+        }
+    </div>
+}
+else
+{
+    <div class="gw gbody">
+        <table class="g" style="min-width: 1000px">
+            <thead><tr>
+                <th scope="col" style="width: 170px">ออเดอร์</th>
+                <th scope="col" class="num" style="width: 120px">ยอด</th>
+                <th scope="col" style="width: 110px">ผลตรวจ</th>
+                <th scope="col">เหตุผล</th>
+                <th scope="col" style="width: 140px">ตรวจเมื่อ</th>
+                <th scope="col" style="width: 320px"></th>
+            </tr></thead>
+            <tbody>
+                @foreach (var o in Model.Rows)
+                {
+                    var (label, kind) = OmsVerifyViewModel.OrderStatus(o.VerificationStatus);
+                    <tr>
+                        <th scope="row"><a class="mono" href="@Url.Action("Index", "OmsOrders", new { open = o.Id })">@o.OrderNumber</a>@if (o.HasOpenHold) {<span class="chip warn" style="margin-left: 6px">พักอยู่</span>}</th>
+                        <td class="num mono">@o.TotalAmount.ToString("#,0.00")</td>
+                        <td><span class="chip @kind">@label</span></td>
+                        <td style="white-space: normal">@(o.Reasons ?? "—")</td>
+                        <td class="mono">@(o.VerificationCheckedAt is { } c ? OmsText.Time(c) : "—")</td>
+                        <td>
+                            @if (Model.CanDecide)
+                            {
+                                <form method="post" action="@Url.Action("ClearOrder", new { orderId = o.Id })" style="display: flex; gap: 6px; margin: 0">
+                                    @Html.AntiForgeryToken()
+                                    <input class="f" name="note" required minlength="3" maxlength="500" placeholder="เหตุผลที่ยอมรับ" aria-label="เหตุผลที่ยอมรับออเดอร์ @o.OrderNumber" style="flex: 1 1 auto; min-width: 0" />
+                                    <button type="submit" class="bt"><i class="ti ti-check" aria-hidden="true"></i>ยอมรับ</button>
+                                </form>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+    <nav aria-label="หน้า" style="display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-top: 1px solid var(--border)">
+        <span style="color: var(--text-dim); font-size: 13px">
+            แสดง @(((Model.Page - 1) * Model.PageSize + 1).ToString("#,0"))–@(Math.Min(Model.Page * Model.PageSize, Model.Total).ToString("#,0")) จาก @Model.Total.ToString("#,0")
+        </span>
+        <span style="flex: 1"></span>
+        <button class="bt" type="button" @(Model.Page <= 1 ? "disabled" : "") hx-get="@Page(Model.Page - 1)" hx-target="@target" hx-indicator="@target"><i class="ti ti-chevron-left" aria-hidden="true"></i>ก่อนหน้า</button>
+        <span class="mono" style="font-size: 13px">@Model.Page / @Model.Pages</span>
+        <button class="bt" type="button" @(Model.Page >= Model.Pages ? "disabled" : "") hx-get="@Page(Model.Page + 1)" hx-target="@target" hx-indicator="@target">ถัดไป<i class="ti ti-chevron-right" aria-hidden="true"></i></button>
+    </nav>
+}

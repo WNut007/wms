@@ -329,3 +329,33 @@ Approve = cancel / credit note. Migration `_029`.
 `/Oms/Billing/Issuer` (BILLING.INVOICES Approve) holds our company name, tax ID, branch, address,
 phone, email and bank details. Issuing an invoice freezes it into `billing.Invoices.IssuerJson`;
 drafts (and invoices issued before the profile existed) show the current profile.
+
+## Slip and order checks (item 9)
+
+Built 2026-12-10 (migration `_030`, permission `OMS.VERIFY`; MANAGER gets view/add/edit/approve).
+
+- **Transfer orders wait for a slip.** A new order paid by bank transfer gets the hold
+  `PaymentUnverified` and stays `OnHold`. Staff attach the slip from the order panel; the slip page
+  (`/Oms/Verify/Slip/{id}`) shows the image next to its values.
+- **Slip rules** (per Owner, defaults written on first use): amount matches (underpaid = fail,
+  overpaid = flag), transfer time within the window (72 h old at most, up to 24 h before the order,
+  never in the future), paid into one of the shop's accounts (masked digits on the slip are matched
+  from the right, at least 3 visible digits), not a slip used before (same image hash, or the same
+  bank reference). When every slip rule passes and each has "release by itself" on, the order is
+  marked paid and goes back to the queue with no click. Otherwise a person approves or rejects.
+- **Order rules** run on every order before it is sent to the warehouse: address complete, high
+  value, unusual quantities, receiver who refused parcels before. Each rule either only flags or
+  holds the order (`AiFlagged`). Flagged and held orders are listed under "ออเดอร์ควรตรวจ"; a person
+  accepts them with a note.
+- **Rule scope**: shop rule > Owner rule > tenant-wide rule, per rule type. Custom rules (plain-language
+  conditions judged by AI) each stand alone and are skipped while AI is off.
+- **Receiving accounts** are stored encrypted (`ISecretProtector`); only the last 4 digits are shown.
+- **AI** (`Oms:Ai:AnthropicApiKey`, model `claude-opus-5-5`, effort low): reads slips into structured
+  values and judges custom rules. Off by default: without a key, staff type the slip values and the
+  same rules run. With a key, slip images and order lines/totals/address are sent to Anthropic.
+  Sender names are stored masked. A transient AI error leaves the slip for the next run
+  (job `oms-verify`, every minute); any other error marks it unreadable for a person.
+- The key is one app-level key today (we pay). Moving it per tenant is a small change if needed.
+
+Not done: reading slips that arrive through platform chat, bank-statement matching, PromptPay QR
+payloads, partial payments across several slips (a person approves the last one).

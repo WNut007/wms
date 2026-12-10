@@ -24,5 +24,6 @@ public sealed class OmsRepositoryFactory : IOmsRepositoryFactory
     public IBillingRepository Billing(Guid tenantId) => new BillingRepository(_connections.CreateConnection(tenantId));
     public IOrderDraftRepository OrderDrafts(Guid tenantId) => new OrderDraftRepository(_connections.CreateConnection(tenantId));
     public ITaxDocRepository TaxDocs(Guid tenantId) => new TaxDocRepository(_connections.CreateConnection(tenantId));
+    public IVerificationRepository Verification(Guid tenantId) => new VerificationRepository(_connections.CreateConnection(tenantId));
     public IBulkJobRepository BulkJobs(Guid tenantId) => new BulkJobRepository(_connections.CreateConnection(tenantId));
 }

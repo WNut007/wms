@@ -170,6 +170,10 @@ public sealed partial class OmsOrdersController : Controller
         var tenantId = _tenant.RequireTenantId();
         ViewData["Fulfillment"] = await _release.GetFulfillmentAsync(tenantId, ownerId, detail.Header.Id, ct);
         ViewData["Parcels"] = await _repos.Integration(tenantId).GetParcelsForOrderAsync(ownerId, detail.Header.Id, ct);
+        var verify = _repos.Verification(tenantId);
+        ViewData["Slips"] = detail.Header.PaymentMethod == "Transfer"
+            ? await verify.GetSlipsForOrderAsync(ownerId, detail.Header.Id, ct) : Array.Empty<PaymentSlipRow>();
+        ViewData["Checks"] = await verify.GetResultsAsync(ownerId, detail.Header.Id, ct);
         return PartialView("_Panel", detail);
     }
 

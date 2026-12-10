@@ -20,17 +20,20 @@ public sealed class OrderReleaseService : IOrderReleaseService
     private readonly ISalesOrderService _salesOrders;
     private readonly IChannelOrderService _orders;
     private readonly ILogger<OrderReleaseService> _logger;
+    private readonly Verification.IOrderVerifier? _verifier;
 
     public OrderReleaseService(
         IOmsRepositoryFactory repos,
         ISalesOrderService salesOrders,
         IChannelOrderService orders,
-        ILogger<OrderReleaseService> logger)
+        ILogger<OrderReleaseService> logger,
+        Verification.IOrderVerifier? verifier = null)
     {
         _repos = repos;
         _salesOrders = salesOrders;
         _orders = orders;
         _logger = logger;
+        _verifier = verifier;
     }
 
     public async Task<ReleaseResult> ReleaseAsync(
@@ -82,6 +85,11 @@ public sealed class OrderReleaseService : IOrderReleaseService
     private async Task<ReleaseResult> ReleaseCoreAsync(
         Guid tenantId, Guid ownerId, Guid orderId, int? expectedVersion, Guid? userId, CancellationToken ct)
     {
+        // Order checks (address, value, ...) run first when the minutely job has not reached this order yet.
+        if (_verifier is not null
+            && await _verifier.CheckIfNeededAsync(tenantId, ownerId, orderId, userId, ct) is { Detail: { } flagged })
+            return ReleaseResult.Held(orderId, "AiFlagged", flagged);
+
         var fulfillment = _repos.Fulfillment(tenantId);
         var order = await fulfillment.GetRoutingOrderAsync(ownerId, orderId, ct)
             ?? throw new KeyNotFoundException("ไม่พบออเดอร์");

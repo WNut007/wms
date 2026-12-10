@@ -262,6 +262,7 @@ public interface IOmsRepositoryFactory
     IBillingRepository Billing(Guid tenantId);
     IOrderDraftRepository OrderDrafts(Guid tenantId);
     ITaxDocRepository TaxDocs(Guid tenantId);
+    IVerificationRepository Verification(Guid tenantId);
     IIntegrationRepository Integration(Guid tenantId);
     ISkuMappingRepository SkuMappings(Guid tenantId);
     IFulfillmentRepository Fulfillment(Guid tenantId);
@@ -406,3 +407,51 @@ public interface ITaxDocRepository
     // Public buyer form: the random token is the only key.
     Task<TaxQrTarget?> FindQrAsync(string token, CancellationToken ct = default);
 }
+
+// Item 9: slip + order verification. Every query filters by OwnerId except the tenant-wide job sweeps,
+// which only return (OwnerId, Id) pairs that the caller then reads back owner-scoped.
+public interface IVerificationRepository
+{
+    // rules (tenant-wide ones have OwnerId NULL)
+    Task<IReadOnlyList<VerificationRuleRow>> GetRulesAsync(Guid ownerId, CancellationToken ct = default);
+    Task<int> InsertDefaultRulesAsync(Guid ownerId, IReadOnlyList<NewVerificationRule> rules, Guid? userId, CancellationToken ct = default);
+    Task AddRuleAsync(NewVerificationRule rule, Guid? userId, CancellationToken ct = default);
+    Task<bool> UpdateRuleAsync(Guid ownerId, VerificationRuleUpdate rule, Guid? userId, CancellationToken ct = default);
+
+    // receiving bank accounts
+    Task<IReadOnlyList<OwnerBankAccountRow>> GetAccountsAsync(Guid ownerId, bool activeOnly, CancellationToken ct = default);
+    Task AddAccountAsync(Guid ownerId, string bankCode, string accountName, byte[] numberEncrypted, string last4, Guid? userId, CancellationToken ct = default);
+    Task<bool> SetAccountActiveAsync(Guid ownerId, Guid accountId, bool active, Guid? userId, CancellationToken ct = default);
+
+    // slips
+    Task InsertSlipAsync(NewPaymentSlip slip, Guid? userId, CancellationToken ct = default);
+    Task<PaymentSlipRow?> GetSlipAsync(Guid ownerId, Guid slipId, CancellationToken ct = default);
+    Task<IReadOnlyList<PaymentSlipRow>> GetSlipsForOrderAsync(Guid ownerId, Guid orderId, CancellationToken ct = default);
+    Task<(IReadOnlyList<PaymentSlipRow> Rows, int Total)> GetSlipPageAsync(Guid ownerId, SlipFilter filter, CancellationToken ct = default);
+    Task<Guid?> FindSlipByHashAsync(Guid ownerId, byte[] sha256, Guid exceptSlipId, CancellationToken ct = default);
+    Task<Guid?> FindSlipByRefAsync(Guid ownerId, string reference, Guid exceptSlipId, CancellationToken ct = default);
+    Task<bool> SaveReadingAsync(Guid ownerId, Guid slipId, SlipReadingInput reading, Guid? userId, CancellationToken ct = default);
+    Task<bool> SetSlipStatusAsync(Guid ownerId, Guid slipId, string matchStatus, Guid? duplicateOf, CancellationToken ct = default);
+    Task<bool> ReviewSlipAsync(Guid ownerId, Guid slipId, string decision, string? note, int expectedVersion, Guid? userId, CancellationToken ct = default);
+    Task<IReadOnlyList<OwnerSlipRef>> GetUnreadSlipsAsync(int limit, CancellationToken ct = default);
+
+    // orders
+    Task<OrderVerifyFactsRow?> GetOrderFactsAsync(Guid ownerId, Guid orderId, CancellationToken ct = default);
+    Task<IReadOnlyList<VerifyLineRow>> GetLinesAsync(Guid ownerId, Guid orderId, CancellationToken ct = default);
+    Task<int> CountPriorRefusalsAsync(Guid ownerId, Guid orderId, string? phone, int lookbackDays, CancellationToken ct = default);
+    Task<IReadOnlyList<OwnerOrderRef>> GetUncheckedOrdersAsync(int limit, CancellationToken ct = default);
+    Task SetVerificationStatusAsync(Guid ownerId, Guid orderId, string status, CancellationToken ct = default);
+    Task<bool> SetPaymentStatusAsync(Guid ownerId, Guid orderId, string status, Guid? userId, CancellationToken ct = default);
+    Task<(IReadOnlyList<FlaggedOrderRow> Rows, int Total)> GetFlaggedPageAsync(Guid ownerId, string? search, int page, int pageSize, CancellationToken ct = default);
+    Task<VerifyCounts> GetCountsAsync(Guid ownerId, CancellationToken ct = default);
+
+    // results (the audit trail of every check)
+    Task InsertResultsAsync(Guid orderId, IReadOnlyList<NewVerificationResult> results, CancellationToken ct = default);
+    Task<IReadOnlyList<VerificationResultRow>> GetResultsAsync(Guid ownerId, Guid orderId, CancellationToken ct = default);
+    Task<int> OverrideResultsAsync(Guid ownerId, Guid orderId, Guid? slipId, string note, Guid? userId, CancellationToken ct = default);
+
+    // holds: open one hold of this reason (Received -> OnHold) / close holds of this reason (last one closed -> Received)
+    Task<bool> HoldAsync(Guid ownerId, Guid orderId, string reasonCode, string? detail, Guid? userId, CancellationToken ct = default);
+    Task<bool> ResolveHoldAsync(Guid ownerId, Guid orderId, string reasonCode, string note, Guid? userId, CancellationToken ct = default);
+}
+

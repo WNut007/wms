@@ -76,7 +76,13 @@ public static class OmsText
     public static (string Label, string Kind) Payment(string method, string status) => method switch
     {
         "COD" => ("COD", "warn"),
-        "Transfer" => (status == "Verified" ? "โอนแล้ว" : "รอสลิป", status == "Verified" ? "ok" : "info"),
+        "Transfer" => status switch
+        {
+            "Verified" => ("โอนแล้ว", "ok"),
+            "Verifying" => ("กำลังตรวจสลิป", "info"),
+            "Rejected" => ("สลิปไม่ผ่าน", "error"),
+            _ => ("รอสลิป", "warn"),
+        },
         _ => ("ชำระแล้ว", "ok"),
     };
 
@@ -89,6 +95,7 @@ public static class OmsText
         "CodLimitExceeded" => "COD เกินวงเงิน",
         "DuplicateSuspect" => "อาจซ้ำ",
         "ManualHold" => "พักโดยผู้ใช้",
+        "AiFlagged" => "ระบบตรวจพบจุดผิดปกติ",
         "SplitNotAllowed" => "ต้องแยกส่ง แต่ร้านไม่รับ",
         "AwaitingSplitDecision" => "รอตัดสินใจแยกส่ง",
         _ => reason,

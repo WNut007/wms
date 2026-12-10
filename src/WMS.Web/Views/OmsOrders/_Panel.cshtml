@@ -13,6 +13,13 @@
     var canCancel = ChannelOrderStateMachine.CanMove(h.Status, ChannelOrderStateMachine.CanCancelDirectly(h.Status) ? "Cancelled" : "CancelRequested");
     var error = ViewData["PanelError"] as string;
     var parcels = ViewData["Parcels"] as IReadOnlyList<ParcelRow> ?? Array.Empty<ParcelRow>();
+    var slips = ViewData["Slips"] as IReadOnlyList<PaymentSlipRow> ?? Array.Empty<PaymentSlipRow>();
+    var checks = ViewData["Checks"] as IReadOnlyList<VerificationResultRow> ?? Array.Empty<VerificationResultRow>();
+    // Latest order-rule run only (slip checks show on the slip page).
+    var runs = checks.Where(c => c.PaymentSlipId is null).ToList();
+    var lastRun = runs.Count == 0 ? DateTime.MaxValue : runs.Max(c => c.CheckedAt).AddSeconds(-5);
+    var orderChecks = runs.Where(c => c.CheckedAt >= lastRun && c.Result != "Pass").ToList();
+    var canSlip = h.PaymentMethod == "Transfer" && h.PaymentStatus != "Verified" && h.Status is "Received" or "OnHold";
     var flow = new[] { ("Received", "รับออเดอร์"), ("Routed", "ส่งเข้าคลัง"), ("InFulfillment", "หยิบ / แพ็ก"), ("Shipped", "จัดส่ง"), ("Delivered", "ถึงผู้รับ") };
     var reached = Model.History.GroupBy(x => x.ToStatus).ToDictionary(g => g.Key, g => g.Min(x => x.ChangedAt), StringComparer.Ordinal);
 }
@@ -57,6 +64,34 @@
                     <span class="mono" style="flex: none">@l.Quantity.ToString("0.##") @l.UomCode × @l.UnitPrice.ToString("N2")</span></span>
             }
         </div>
+        @if (h.PaymentMethod == "Transfer" || orderChecks.Count > 0)
+        {
+            <div style="display: flex; flex-direction: column; gap: 6px" aria-label="การตรวจสอบ">
+                <span style="font-size: 12px; font-weight: 600; color: var(--text-dim)">การตรวจสอบ</span>
+                @foreach (var c in orderChecks)
+                {
+                    <span class="item"><span><span class="chip @(OmsVerifyViewModel.ResultKind(c.Result))">@OmsVerifyViewModel.ResultLabel(c.Result)</span> @c.RuleName</span>
+                        <span style="color: var(--text-dim); font-size: 12px; text-align: right">@c.Detail@(c.OverriddenAt is not null ? " · ยอมรับแล้ว" : "")</span></span>
+                }
+                @foreach (var sl in slips)
+                {
+                    var (sLabel, sKind) = OmsVerifyViewModel.SlipStatus(sl.MatchStatus);
+                    <a class="item" href="@Url.Action("Slip", "OmsVerify", new { id = sl.Id })">
+                        <span><i class="ti ti-receipt" aria-hidden="true"></i> สลิป <span class="mono" style="color: var(--text-dim)">@OmsText.Local(sl.CreatedAt).ToString("dd/MM HH:mm")</span></span>
+                        <span style="display: flex; gap: 6px; align-items: center">@if (sl.ExtractedAmount is { } amt) {<span class="mono">฿@amt.ToString("N2")</span>}<span class="chip @sKind">@sLabel</span></span>
+                    </a>
+                }
+                @if (canSlip)
+                {
+                    <form method="post" enctype="multipart/form-data" action="@Url.Action("Upload", "OmsVerify")" style="display: flex; gap: 6px; align-items: center; margin: 0">
+                        @Html.AntiForgeryToken()
+                        <input type="hidden" name="orderId" value="@h.Id" />
+                        <input class="f" type="file" name="file" accept="image/png,image/jpeg,image/webp" required aria-label="ไฟล์สลิป" style="flex: 1 1 auto; min-width: 0" />
+                        <button type="submit" class="bt"><i class="ti ti-upload" aria-hidden="true"></i>แนบสลิป</button>
+                    </form>
+                }
+            </div>
+        }
         @if (fulfillment.Count > 0)
         {
             <div style="display: flex; flex-direction: column; gap: 6px">

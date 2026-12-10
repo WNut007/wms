@@ -238,6 +238,14 @@ builder.Services.AddScoped<WMS.BLL.Services.Oms.Carriers.ICarrierShippingService
     sp.GetRequiredService<ILogger<WMS.BLL.Services.Oms.Carriers.CarrierShippingService>>()));
 builder.Services.AddScoped<WMS.BLL.Services.Oms.Returns.IReturnService, WMS.BLL.Services.Oms.Returns.ReturnService>();
 builder.Services.AddScoped<WMS.BLL.Services.Oms.TaxDocs.ITaxDocService, WMS.BLL.Services.Oms.TaxDocs.TaxDocService>();
+// Item 9: slip + order verification. The AI key (Oms:Ai:AnthropicApiKey) is app-wide; empty = staff type slip values.
+builder.Services.Configure<WMS.BLL.Services.Oms.Verification.OmsAiOptions>(builder.Configuration.GetSection(WMS.BLL.Services.Oms.Verification.OmsAiOptions.SectionName));
+builder.Services.AddSingleton<WMS.BLL.Services.Oms.Verification.IVerificationAi, WMS.BLL.Services.Oms.Verification.ClaudeVerificationAi>();
+builder.Services.AddScoped<WMS.BLL.Services.Oms.Verification.ISlipImageSource, OmsSlipImageSource>();
+builder.Services.AddScoped<WMS.BLL.Services.Oms.Verification.VerificationService>();
+builder.Services.AddScoped<WMS.BLL.Services.Oms.Verification.IVerificationService>(sp => sp.GetRequiredService<WMS.BLL.Services.Oms.Verification.VerificationService>());
+builder.Services.AddScoped<WMS.BLL.Services.Oms.Verification.IOrderVerifier>(sp => sp.GetRequiredService<WMS.BLL.Services.Oms.Verification.VerificationService>());
+builder.Services.AddScoped<OmsVerifyJob>();
 builder.Services.AddScoped<WMS.BLL.Services.Oms.Billing.IBillingService>(sp =>
     new WMS.BLL.Services.Oms.Billing.BillingService(sp.GetRequiredService<WMS.DAL.Repositories.Oms.IOmsRepositoryFactory>()));
 builder.Services.AddSingleton<IOmsTenantResolver, OmsTenantResolver>();
@@ -472,6 +480,12 @@ app.MapHangfireDashboard("/hangfire", new Hangfire.DashboardOptions
         OmsPlatformSyncJob.TrackingJobId,
         job => job.TrackingAsync(CancellationToken.None),
         "*/30 * * * *",
+        new RecurringJobOptions { TimeZone = TimeZoneInfo.Utc });
+    // OMS verification: read new slips, run order rules on orders not yet checked.
+    RecurringJob.AddOrUpdate<OmsVerifyJob>(
+        OmsVerifyJob.JobId,
+        job => job.ExecuteAsync(CancellationToken.None),
+        Cron.Minutely(),
         new RecurringJobOptions { TimeZone = TimeZoneInfo.Utc });
     RecurringJob.AddOrUpdate<OmsPlatformSyncJob>(
         OmsPlatformSyncJob.BillingJobId,
