@@ -1,0 +1,116 @@
+@model OmsBillingViewModel
+@{
+    ViewData["Title"] = "ค่าบริการ 3PL";
+    var first = new DateTime(Model.Year, Model.Month, 1);
+    var prev = first.AddMonths(-1);
+    var next = first.AddMonths(1);
+    var runThisMonth = Model.Runs.FirstOrDefault(r => r.PeriodFrom == first && r.Status != "Voided");
+}
+<div class="oms-head">
+    <div style="min-width: 0; flex: 1 1 100%">
+        <p class="oms-eyebrow mono">OMS · @Model.Owner.Name</p>
+        <h1>ค่าบริการ 3PL</h1>
+        <p style="margin: 0; color: var(--text-dim); font-size: 13px; max-width: 920px">
+            ระบบเก็บงานที่คลังทำให้เจ้าของสินค้านี้ทุกชั่วโมง (รับเข้า เก็บรักษา หยิบ แพ็ก ส่ง รับคืน)
+            สิ้นเดือนกด "คิดค่าบริการ" ระบบจะคิดตามเรทการ์ด ตรวจยอด ยืนยัน แล้วออกใบแจ้งหนี้
+        </p>
+    </div>
+    <a class="bt" href="@Url.Action("Index", "OmsRateCards")"><i class="ti ti-file-dollar" aria-hidden="true"></i>เรทการ์ด</a>
+</div>
+
+<partial name="_Flash" />
+
+@if (!Model.HasActiveCard)
+{
+    <div class="card" role="alert" style="padding: 10px 14px; border-color: var(--warn); background: var(--warn-bg)">
+        เจ้าของสินค้านี้ยังไม่มีเรทการ์ดที่ใช้งานอยู่ คิดค่าบริการได้แต่ทุกรายการจะเป็น "ไม่มีราคา"
+        <a href="@Url.Action("Index", "OmsRateCards")">ไปตั้งเรทการ์ด</a>
+    </div>
+}
+
+<section class="card" aria-label="เดือนที่คิดเงิน" style="padding: 16px; display: flex; flex-direction: column; gap: 12px">
+    <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap">
+        <a class="bt" href="@Url.Action("Index", new { year = prev.Year, month = prev.Month })" aria-label="เดือนก่อน"><i class="ti ti-chevron-left" aria-hidden="true"></i></a>
+        <h2 style="margin: 0; font-size: 18px; min-width: 170px; text-align: center">@OmsBillingViewModel.Period(first)</h2>
+        <a class="bt" href="@Url.Action("Index", new { year = next.Year, month = next.Month })" aria-label="เดือนถัดไป"><i class="ti ti-chevron-right" aria-hidden="true"></i></a>
+        <span style="flex: 1"></span>
+        @if (runThisMonth is not null)
+        {
+            <a class="bt" href="@Url.Action("Run", new { id = runThisMonth.Id })"><i class="ti ti-eye" aria-hidden="true"></i>ดูรอบ @runThisMonth.RunNumber</a>
+        }
+        @if (Model.CanCalculate)
+        {
+            <form method="post" action="@Url.Action("Calculate")">
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="year" value="@Model.Year" /><input type="hidden" name="month" value="@Model.Month" />
+                <button type="submit" class="bt pri"><i class="ti ti-calculator" aria-hidden="true"></i>@(runThisMonth is null ? "คิดค่าบริการเดือนนี้" : "คิดใหม่")</button>
+            </form>
+        }
+    </div>
+    <h3 style="margin: 0; font-size: 14px">งานที่ยังไม่ได้คิดเงิน (ทุกเดือน)</h3>
+    @if (Model.Unbilled.Count == 0)
+    {
+        <div class="empty" style="padding: 24px 16px">
+            <i class="ti ti-checks" aria-hidden="true"></i>
+            <h3>ไม่มีงานค้างคิดเงิน</h3>
+            <p>งานใหม่จะเข้ามาเองทุกชั่วโมง</p>
+        </div>
+    }
+    else
+    {
+        <div class="gw">
+            <table class="g">
+                <thead><tr>
+                    <th scope="col">กิจกรรม</th><th scope="col" class="num">จำนวนครั้ง</th><th scope="col" class="num">ปริมาณ</th><th scope="col">ช่วงวันที่</th>
+                </tr></thead>
+                <tbody>
+                    @foreach (var u in Model.Unbilled)
+                    {
+                        <tr>
+                            <th scope="row">@BillingLabels.Activity(u.ActivityType)</th>
+                            <td class="num mono">@u.Activities.ToString("#,0")</td>
+                            <td class="num mono">@u.Quantity.ToString("#,0.##")</td>
+                            <td class="mono">@u.FirstDate.ToString("dd/MM/yyyy") – @u.LastDate.ToString("dd/MM/yyyy")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</section>
+
+<section class="card" aria-label="รอบบิล" style="flex: 1 1 auto">
+    <h2 style="margin: 0; padding: 14px 16px 8px; font-size: 16px">รอบบิล</h2>
+    @if (Model.Runs.Count == 0)
+    {
+        <div class="empty">
+            <i class="ti ti-receipt-off" aria-hidden="true"></i>
+            <h3>ยังไม่มีรอบบิล</h3>
+            <p>เลือกเดือนแล้วกด "คิดค่าบริการเดือนนี้"</p>
+        </div>
+    }
+    else
+    {
+        <div class="gw">
+            <table class="g" style="min-width: 900px">
+                <thead><tr>
+                    <th scope="col" style="width: 230px">รอบ</th><th scope="col" style="width: 160px">เดือน</th><th scope="col" style="width: 140px">สถานะ</th>
+                    <th scope="col" class="num" style="width: 120px">กิจกรรม</th><th scope="col" class="num" style="width: 150px">ยอดก่อน VAT</th><th scope="col">ใบแจ้งหนี้</th>
+                </tr></thead>
+                <tbody>
+                    @foreach (var r in Model.Runs)
+                    {
+                        <tr>
+                            <th scope="row"><a class="mono" href="@Url.Action("Run", new { id = r.Id })">@r.RunNumber</a></th>
+                            <td>@OmsBillingViewModel.Period(r.PeriodFrom)</td>
+                            <td><span class="chip @OmsBillingViewModel.RunChip(r.Status)">@BillingLabels.RunStatus(r.Status)</span></td>
+                            <td class="num mono">@r.ActivityCount.ToString("#,0")</td>
+                            <td class="num mono">@r.Total.ToString("#,0.00")</td>
+                            <td>@if (r.InvoiceId is { } inv) {<a class="mono" href="@Url.Action("InvoiceDoc", new { id = inv })">@r.InvoiceNumber</a> <span class="chip">@BillingLabels.InvoiceStatus(r.InvoiceStatus)</span>} else {<span style="color: var(--text-muted)">—</span>}</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</section>

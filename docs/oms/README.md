@@ -246,8 +246,33 @@ between owners); receipts run per tenant per day (`RR-yymmdd-nnnn`).
 Not done yet: platform return/refund APIs (waits for keys), receiving a box that matches no return
 ("Unmatched"), refund status, restoring the original lot (returns go back with no lot).
 
+## 3PL billing (built 2026-12-10)
+
+`/Oms/Billing` (perm `BILLING.INVOICES`) and `/Oms/Billing/RateCards` (perm `BILLING.RATE_CARDS`). Migration `_027`.
+
+- **Collecting work.** Hangfire job `oms-billing-collect` (hourly, minute 7) turns WMS and OMS events into
+  `billing.BillableActivities`, one row per source and owner, idempotent:
+  receiving (posted receipts), pick per order + pick per piece + pack (shipped SOs), shipping (parcels that left,
+  with weight, cost, COD, province), returns (return receipts), and a daily storage snapshot (locations or pallets
+  in use per owner). Unbilled rows follow their source (a cancelled receipt drops its row); rows already in a run do not change.
+- **Rate cards.** One Active card per owner per date. Bases: per unit, per order, tiered per order (pieces or lines,
+  typed as `1-2=25` / `3+=20`), per parcel, per day (storage), flat monthly fee, pass-through cost + markup %.
+  Surcharges by parcel weight (actual / volumetric / greater), longest side, COD amount (%), or province text.
+  Optional monthly minimum adds a top-up line.
+- **Month run.** "คิดค่าบริการ" collects, then prices every unbilled activity of the month into `ChargeLines`
+  (pure `BillingCalculator`, unit tested). Activities with no price stay unpriced and are flagged. Manual lines
+  can be added (negative = discount). Run states: Draft → Calculated → Confirmed (approve) → Invoiced; Void returns
+  activities to the pool. Charge lines are paged on the server (htmx), Excel export per run.
+- **Invoice.** From a confirmed run: lines grouped per activity type, VAT and withholding tax, number
+  `INV-yyyyMM-nnnn`, printable A4. Draft → Issued (approve) → Paid. Only a draft can be voided.
+- **Rights.** Author (calculate, manual lines, invoice, void) = INVOICES Add; confirm / issue / paid = INVOICES Approve;
+  rate card edits = RATE_CARDS Edit.
+- **Not built yet:** credit notes for issued invoices, storage by CBM, express / cold-chain surcharges,
+  our company name and tax id on the invoice header (comes with item 8 tax invoices).
+
 ## Still to verify outside the code
 
 - Platform terms for third-party apps; multi-parcel support per platform; Lazada and TikTok buyer-invoice APIs in Thailand.
 - Field-by-field check of Lazada and TikTok Shop order payloads (only Shopee was checked; `PlatformDataJson` is the net).
 - Which Thai carriers can remit COD directly to the Owner; tax and accounting review of buyer documents and COD holding.
+

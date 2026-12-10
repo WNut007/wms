@@ -1,0 +1,93 @@
+@model InvoiceDetail
+@{
+    var i = Model.Invoice;
+    ViewData["Title"] = i.InvoiceNumber;
+    var canAuthor = ViewData["CanAuthor"] is true;
+    var canApprove = ViewData["CanApprove"] is true;
+}
+<style>
+    .inv{max-width:860px;margin:0 auto;padding:32px;background:var(--surface);color:var(--text)}
+    .inv h1{margin:0;font-size:22px}.inv table{width:100%;border-collapse:collapse;font-size:13px}
+    .inv th,.inv td{padding:6px 8px;border-bottom:1px solid var(--border);text-align:left;vertical-align:top}
+    .inv .n{text-align:right;font-family:var(--mono,monospace);white-space:nowrap}
+    .inv .sum td{border:0;padding:3px 8px;white-space:nowrap}.inv .sum .grand td{font-weight:700;font-size:15px;border-top:1px solid var(--border-bright)}
+    .inv .party{display:grid;grid-template-columns:1fr 1fr;gap:24px;margin:20px 0;font-size:13px}
+    .inv .party h4{margin:0 0 4px;font-size:12px;color:var(--text-dim);text-transform:uppercase}
+    @@media print{body *{visibility:hidden}.inv,.inv *{visibility:visible}.inv{position:absolute;inset:0;padding:12mm;background:#fff;color:#000}.noprint{display:none!important}
+        @@page{size:A4;margin:10mm}}
+</style>
+<div class="oms-head noprint">
+    <div style="flex: 1 1 auto">
+        <p class="oms-eyebrow mono"><a href="@Url.Action("Run", new { id = i.BillingRunId })">@i.RunNumber</a></p>
+        <h1 class="mono">@i.InvoiceNumber <span class="chip @(i.Status switch { "Paid" => "ok", "Issued" => "info", "Draft" => "warn", _ => "" })" style="vertical-align: middle">@BillingLabels.InvoiceStatus(i.Status)</span></h1>
+    </div>
+    <div style="display: flex; gap: 8px; flex-wrap: wrap">
+        <button class="bt" type="button" onclick="window.print()"><i class="ti ti-printer" aria-hidden="true"></i>พิมพ์</button>
+        @if (canApprove && i.Status == "Draft")
+        {
+            <form method="post" action="@Url.Action("Issue", new { id = i.Id })" onsubmit="return confirm('ออกใบแจ้งหนี้นี้? หลังออกแล้วยกเลิกไม่ได้')">@Html.AntiForgeryToken()
+                <button class="bt pri" type="submit"><i class="ti ti-send" aria-hidden="true"></i>ออกใบแจ้งหนี้</button></form>
+        }
+        @if (canApprove && i.Status == "Issued")
+        {
+            <form method="post" action="@Url.Action("Paid", new { id = i.Id })">@Html.AntiForgeryToken()
+                <button class="bt pri" type="submit"><i class="ti ti-cash" aria-hidden="true"></i>รับชำระแล้ว</button></form>
+        }
+        @if (canAuthor && i.Status == "Draft")
+        {
+            <form method="post" action="@Url.Action("VoidInvoice", new { id = i.Id })" onsubmit="return confirm('ยกเลิกใบแจ้งหนี้ร่างนี้?')">@Html.AntiForgeryToken()
+                <button class="bt dan" type="submit"><i class="ti ti-x" aria-hidden="true"></i>ยกเลิก</button></form>
+        }
+    </div>
+</div>
+<div class="noprint"><partial name="_Flash" /></div>
+
+<article class="inv card" aria-label="ใบแจ้งหนี้">
+    <div style="display: flex; justify-content: space-between; gap: 16px; align-items: flex-start">
+        <div>
+            <h1>ใบแจ้งหนี้ / Invoice</h1>
+            <div style="color: var(--text-dim); font-size: 13px">ค่าบริการคลังสินค้า รอบ @OmsBillingViewModel.Period(i.PeriodFrom)</div>
+        </div>
+        <table style="width: auto; font-size: 13px">
+            <tr><th>เลขที่</th><td class="mono">@i.InvoiceNumber</td></tr>
+            <tr><th>วันที่</th><td class="mono">@i.InvoiceDate.ToString("dd/MM/yyyy")</td></tr>
+            @if (i.DueDate is { } due) {<tr><th>ครบกำหนด</th><td class="mono">@due.ToString("dd/MM/yyyy")</td></tr>}
+        </table>
+    </div>
+    <div class="party">
+        <div>
+            <h4>ลูกค้า</h4>
+            <div style="font-weight: 600">@(i.OwnerLegalName ?? i.OwnerName)</div>
+            @if (!string.IsNullOrWhiteSpace(i.OwnerAddress)) {<div style="white-space: pre-line">@i.OwnerAddress</div>}
+            @if (!string.IsNullOrWhiteSpace(i.OwnerTaxId)) {<div>เลขประจำตัวผู้เสียภาษี <span class="mono">@i.OwnerTaxId</span></div>}
+            <div class="mono" style="color: var(--text-muted)">@i.OwnerCode</div>
+        </div>
+        <div>
+            <h4>ช่วงบริการ</h4>
+            <div class="mono">@i.PeriodFrom.ToString("dd/MM/yyyy") – @i.PeriodTo.ToString("dd/MM/yyyy")</div>
+            <div class="mono" style="color: var(--text-muted)">@i.RunNumber</div>
+        </div>
+    </div>
+    <table>
+        <thead><tr><th style="width: 40px">#</th><th>รายการ</th><th class="n">จำนวน</th><th class="n">ราคา/หน่วย</th><th class="n">จำนวนเงิน</th></tr></thead>
+        <tbody>
+            @foreach (var l in Model.Lines)
+            {
+                <tr><td class="n">@l.LineNumber</td><td>@l.Description</td>
+                    <td class="n">@(l.Quantity?.ToString("#,0.##") ?? "")</td><td class="n">@(l.UnitPrice?.ToString("#,0.00") ?? "")</td>
+                    <td class="n">@l.Amount.ToString("#,0.00")</td></tr>
+            }
+            @if (Model.Lines.Count == 0) {<tr><td colspan="5" style="text-align: center; color: var(--text-muted)">ไม่มีรายการ</td></tr>}
+        </tbody>
+    </table>
+    <div style="width: 360px; max-width: 100%; margin: 12px 0 0 auto"><table class="sum">
+        <tr><td>รวมเป็นเงิน</td><td class="n">@i.SubTotal.ToString("#,0.00")</td></tr>
+        <tr><td>ภาษีมูลค่าเพิ่ม @i.VatRate.ToString("0.##")%</td><td class="n">@i.VatAmount.ToString("#,0.00")</td></tr>
+        <tr class="grand"><td>รวมทั้งสิ้น</td><td class="n">@i.GrandTotal.ToString("#,0.00")</td></tr>
+        @if (i.WhtAmount != 0)
+        {
+            <tr><td>หัก ณ ที่จ่าย @i.WhtRate.ToString("0.##")%</td><td class="n">(@i.WhtAmount.ToString("#,0.00"))</td></tr>
+            <tr class="grand"><td>ยอดชำระสุทธิ</td><td class="n">@i.NetPayable.ToString("#,0.00")</td></tr>
+        }
+    </table></div>
+</article>

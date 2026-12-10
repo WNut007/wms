@@ -182,3 +182,10 @@ tr.drag-over td{box-shadow:inset 0 2px 0 var(--accent)}
 .drop input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
 #xlJob.htmx-request .xl-busy{display:flex!important}
 #xlJob.htmx-request .drop{opacity:.5;pointer-events:none}
+/* Grid loading state (htmx): skeleton rows + thin bar in the accent colour */
+.skel{display:block;height:12px;border-radius:2px;background:linear-gradient(90deg,var(--shade) 0%,var(--border) 50%,var(--shade) 100%);background-size:200% 100%;animation:skel 1.2s linear infinite}
+@keyframes skel{from{background-position:200% 0}to{background-position:-200% 0}}
+.gload{height:2px;background:var(--accent);opacity:0;transition:opacity .15s}.htmx-request .gload,.htmx-request.gload{opacity:1;animation:gload 1s ease-in-out infinite}
+@keyframes gload{0%{transform:scaleX(.1);transform-origin:left}50%{transform:scaleX(.7)}100%{transform:scaleX(.1);transform-origin:right}}
+.htmx-request .gbody{opacity:.45;pointer-events:none}
+@media (prefers-reduced-motion:reduce){.skel,.htmx-request .gload{animation:none}}

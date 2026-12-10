@@ -236,6 +236,8 @@ builder.Services.AddScoped<WMS.BLL.Services.Oms.Carriers.ICarrierShippingService
     sp.GetRequiredService<ISecretProtector>(), sp.GetRequiredService<ILabelFileStore>(),
     sp.GetRequiredService<ILogger<WMS.BLL.Services.Oms.Carriers.CarrierShippingService>>()));
 builder.Services.AddScoped<WMS.BLL.Services.Oms.Returns.IReturnService, WMS.BLL.Services.Oms.Returns.ReturnService>();
+builder.Services.AddScoped<WMS.BLL.Services.Oms.Billing.IBillingService>(sp =>
+    new WMS.BLL.Services.Oms.Billing.BillingService(sp.GetRequiredService<WMS.DAL.Repositories.Oms.IOmsRepositoryFactory>()));
 builder.Services.AddSingleton<IOmsTenantResolver, OmsTenantResolver>();
 builder.Services.AddScoped<OmsPlatformSyncJob>();
 
@@ -468,6 +470,11 @@ app.MapHangfireDashboard("/hangfire", new Hangfire.DashboardOptions
         OmsPlatformSyncJob.TrackingJobId,
         job => job.TrackingAsync(CancellationToken.None),
         "*/30 * * * *",
+        new RecurringJobOptions { TimeZone = TimeZoneInfo.Utc });
+    RecurringJob.AddOrUpdate<OmsPlatformSyncJob>(
+        OmsPlatformSyncJob.BillingJobId,
+        job => job.BillingAsync(CancellationToken.None),
+        "7 * * * *",
         new RecurringJobOptions { TimeZone = TimeZoneInfo.Utc });
 }
 

@@ -1,0 +1,220 @@
+@model OmsRateCardViewModel
+@using System.Text.Json
+@{
+    var c = Model.Card.Card;
+    ViewData["Title"] = c.Code;
+    var (label, kind) = OmsRateCardsViewModel.Status(c.Status);
+    var ed = Model.Editable;
+    var lines = Model.Card.Lines.Where(l => l.IsActive).OrderBy(l => Array.IndexOf(BillingLabels.ActivityTypes, l.ActivityType)).ToList();
+    var lineJson = JsonSerializer.Serialize(lines.Select(l => new
+    {
+        activityType = l.ActivityType, basis = l.Basis, unitPrice = l.UnitPrice, tierMeasure = l.TierMeasure ?? "PiecesPerOrder",
+        storageUnit = l.StorageUnit ?? "Location", markupPct = l.MarkupPct, description = l.Description ?? "",
+        tiers = RateTierParser.Format(Model.Card.Tiers.Where(t => t.RateCardLineId == l.Id)),
+    }));
+    // Default basis per activity, used when the user picks an activity that has no price yet.
+    var defaults = JsonSerializer.Serialize(new Dictionary<string, string>
+    {
+        ["Receiving"] = "PerEach", ["Storage"] = "PerDay", ["PickOrder"] = "PerOrder", ["PickPiece"] = "PerEach", ["Pack"] = "PerParcel",
+        ["Shipping"] = "PassThrough", ["ReturnHandling"] = "PerEach", ["MonthlyFee"] = "Flat",
+    });
+}
+<div class="oms-head">
+    <div style="min-width: 0; flex: 1 1 100%">
+        <p class="oms-eyebrow mono"><a href="@Url.Action("Index")">เรทการ์ด</a> · @Model.Owner.Name</p>
+        <h1><span class="mono">@c.Code</span> @c.Name <span class="chip @kind" style="vertical-align: middle">@label</span></h1>
+    </div>
+    @if (Model.CanEdit)
+    {
+        <div style="display: flex; gap: 8px; flex-wrap: wrap">
+            @foreach (var (to, text, cls, icon, ask) in new[]
+            {
+                (c.Status == "Draft" ? "Active" : null, "เริ่มใช้", "bt pri", "ti-player-play", "เริ่มใช้เรทการ์ดนี้? รอบบิลที่คำนวณหลังจากนี้จะใช้ราคานี้"),
+                (c.Status == "Active" ? "Draft" : null, "กลับเป็นร่าง", "bt", "ti-pencil", "กลับเป็นร่างเพื่อแก้ไข? ระหว่างนั้นคิดเงินจะไม่มีราคา"),
+                (c.Status == "Active" ? "Expired" : null, "ปิดใช้", "bt", "ti-archive", "ปิดเรทการ์ดนี้?"),
+            })
+            {
+                if (to is null) continue;
+                <form method="post" action="@Url.Action("Status", new { id = c.Id })" onsubmit="return confirm('@ask')">
+                    @Html.AntiForgeryToken()<input type="hidden" name="from" value="@c.Status" /><input type="hidden" name="to" value="@to" />
+                    <button class="@cls" type="submit"><i class="ti @icon" aria-hidden="true"></i>@text</button>
+                </form>
+            }
+            @if (c.Status == "Draft")
+            {
+                <form method="post" action="@Url.Action("Delete", new { id = c.Id })" onsubmit="return confirm('ลบเรทการ์ดนี้?')">@Html.AntiForgeryToken()
+                    <button class="bt dan" type="submit"><i class="ti ti-trash" aria-hidden="true"></i>ลบ</button></form>
+            }
+        </div>
+    }
+</div>
+
+<partial name="_Flash" />
+
+<section class="card" aria-label="ข้อมูลเรทการ์ด" style="padding: 16px">
+    <form method="post" action="@Url.Action("Save", new { id = c.Id })" style="display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end">
+        @Html.AntiForgeryToken()<input type="hidden" name="version" value="@c.Version" />
+        <label class="fld" style="width: 160px"><span>รหัส</span><input class="f mono" name="code" value="@c.Code" required maxlength="30" disabled="@(!ed)" /></label>
+        <label class="fld" style="flex: 1 1 240px"><span>ชื่อ</span><input class="f" name="name" value="@c.Name" required maxlength="200" disabled="@(!ed)" /></label>
+        <label class="fld"><span>เริ่มใช้</span><input class="f" type="date" name="effectiveFrom" value="@c.EffectiveFrom.ToString("yyyy-MM-dd")" required disabled="@(!ed)" /></label>
+        <label class="fld"><span>ถึง</span><input class="f" type="date" name="effectiveTo" value="@c.EffectiveTo?.ToString("yyyy-MM-dd")" disabled="@(!ed)" /></label>
+        <label class="fld" style="width: 150px"><span>ขั้นต่ำต่อเดือน</span><input class="f num mono" type="number" step="0.01" min="0" name="minimum" value="@c.MinimumMonthlyCharge?.ToString("0.##")" placeholder="ไม่มี" disabled="@(!ed)" /></label>
+        @if (ed) {<button class="bt" type="submit"><i class="ti ti-device-floppy" aria-hidden="true"></i>บันทึก</button>}
+    </form>
+    <small style="color: var(--text-muted)">ขั้นต่ำต่อเดือน: ถ้ายอดรวมทั้งเดือนต่ำกว่านี้ ระบบจะเพิ่มบรรทัด "ส่วนเพิ่มให้ครบขั้นต่ำ" ให้เอง</small>
+</section>
+
+<script type="application/json" id="rcLines">@Html.Raw(lineJson)</script>
+<script type="application/json" id="rcDefs">@Html.Raw(defaults)</script>
+<section class="card" aria-label="ราคาแต่ละกิจกรรม" style="padding: 0"
+         x-data="{ lines: JSON.parse(document.getElementById('rcLines').textContent), defs: JSON.parse(document.getElementById('rcDefs').textContent),
+                   f: { activityType: 'Receiving', basis: 'PerEach', unitPrice: '', tierMeasure: 'PiecesPerOrder', storageUnit: 'Location', markupPct: '', description: '', tiers: '' },
+                   pick(t) { const l = this.lines.find(x => x.activityType === t);
+                             this.f = l ? { ...l, unitPrice: l.unitPrice ?? '', markupPct: l.markupPct ?? '' }
+                                        : { ...this.f, activityType: t, basis: this.defs[t] || 'PerEach', unitPrice: '', markupPct: '', description: '', tiers: '' }; },
+                   edit(t) { this.pick(t); this.$refs.form.scrollIntoView({ block: 'center' }); this.$refs.price?.focus(); } }">
+    <h2 style="margin: 0; padding: 14px 16px 8px; font-size: 16px">ราคาแต่ละกิจกรรม</h2>
+    @if (lines.Count == 0)
+    {
+        <div class="empty" style="padding: 28px 16px">
+            <i class="ti ti-tag-off" aria-hidden="true"></i>
+            <h3>ยังไม่มีราคา</h3>
+            <p>เลือกกิจกรรมด้านล่างแล้วใส่ราคา</p>
+        </div>
+    }
+    else
+    {
+        <div class="gw">
+            <table class="g" style="min-width: 820px">
+                <thead><tr>
+                    <th scope="col" style="width: 220px">กิจกรรม</th><th scope="col" style="width: 190px">คิดแบบ</th><th scope="col">ราคา</th><th scope="col">หมายเหตุ</th>
+                    @if (ed) {<th scope="col" style="width: 110px" aria-label="จัดการ"></th>}
+                </tr></thead>
+                <tbody>
+                    @foreach (var l in lines)
+                    {
+                        var tiers = Model.Card.Tiers.Where(t => t.RateCardLineId == l.Id).OrderBy(t => t.RangeFrom).ToList();
+                        <tr>
+                            <th scope="row">@BillingLabels.Activity(l.ActivityType)</th>
+                            <td>@BillingLabels.Basis(l.Basis)@if (l.Basis == "PerDay") {<text> · ต่อ@(BillingLabels.Unit(l.StorageUnit))</text>}</td>
+                            <td class="mono">
+                                @if (l.Basis == "PerOrderTiered")
+                                {
+                                    <span style="color: var(--text-dim)">@(l.TierMeasure == "LinesPerOrder" ? "ตามจำนวนรายการ" : "ตามจำนวนชิ้น"):</span>
+                                    @string.Join(" · ", tiers.Select(t => $"{t.RangeFrom:0.##}{(t.RangeTo is { } to ? "–" + (to - 1).ToString("0.##") : "+")} = {t.Price:#,0.00}"))
+                                }
+                                else if (l.Basis == "PassThrough")
+                                {
+                                    @:ต้นทุนจริง + @((l.MarkupPct ?? 0).ToString("0.##"))%
+                                }
+                                else
+                                {
+                                    @(l.UnitPrice?.ToString("#,0.00") ?? "—")
+                                }
+                            </td>
+                            <td>@l.Description</td>
+                            @if (ed)
+                            {
+                                <td style="display: flex; gap: 4px">
+                                    <button class="bt" type="button" @@click="edit('@l.ActivityType')" aria-label="แก้ราคา"><i class="ti ti-pencil" aria-hidden="true"></i></button>
+                                    <form method="post" action="@Url.Action("DeleteLine", new { id = c.Id, lineId = l.Id })" onsubmit="return confirm('ลบราคานี้?')">@Html.AntiForgeryToken()
+                                        <button class="bt dan" type="submit" aria-label="ลบราคา"><i class="ti ti-trash" aria-hidden="true"></i></button></form>
+                                </td>
+                            }
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+    @if (ed)
+    {
+        <form x-ref="form" method="post" action="@Url.Action("Line", new { id = c.Id })" style="display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; padding: 14px 16px; border-top: 1px solid var(--border)">
+            @Html.AntiForgeryToken()
+            <label class="fld" style="width: 220px"><span>กิจกรรม</span>
+                <select class="f" name="activityType" x-model="f.activityType" @@change="pick(f.activityType)">
+                    @foreach (var a in BillingLabels.ActivityTypes) {<option value="@a">@BillingLabels.Activity(a)</option>}
+                </select></label>
+            <label class="fld" style="width: 200px"><span>คิดแบบ</span>
+                <select class="f" name="basis" x-model="f.basis">
+                    @foreach (var b in BillingLabels.Bases) {<option value="@b">@BillingLabels.Basis(b)</option>}
+                </select></label>
+            <label class="fld" style="width: 140px" x-show="f.basis === 'PerDay'"><span>นับเป็น</span>
+                <select class="f" name="storageUnit" x-model="f.storageUnit">
+                    @foreach (var u in BillingLabels.StorageUnits) {<option value="@u">@BillingLabels.Unit(u)</option>}
+                </select></label>
+            <label class="fld" style="width: 140px" x-show="!['PerOrderTiered','PassThrough'].includes(f.basis)"><span>ราคา (บาท)</span>
+                <input class="f num mono" x-ref="price" type="number" step="0.01" min="0" name="unitPrice" x-model="f.unitPrice" :disabled="['PerOrderTiered','PassThrough'].includes(f.basis)" /></label>
+            <label class="fld" style="width: 140px" x-show="f.basis === 'PassThrough'"><span>บวกเพิ่ม %</span>
+                <input class="f num mono" type="number" step="0.01" min="0" name="markupPct" x-model="f.markupPct" :disabled="f.basis !== 'PassThrough'" /></label>
+            <label class="fld" style="width: 180px" x-show="f.basis === 'PerOrderTiered'"><span>นับขั้นจาก</span>
+                <select class="f" name="tierMeasure" x-model="f.tierMeasure">
+                    <option value="PiecesPerOrder">จำนวนชิ้นต่อออเดอร์</option><option value="LinesPerOrder">จำนวนรายการต่อออเดอร์</option>
+                </select></label>
+            <label class="fld" style="width: 200px" x-show="f.basis === 'PerOrderTiered'"><span>ขั้นราคา</span>
+                <textarea class="f mono" name="tiers" rows="3" x-model="f.tiers" placeholder="1-2=25&#10;3-5=30&#10;6+=40" :disabled="f.basis !== 'PerOrderTiered'"></textarea>
+                <small>บรรทัดละขั้น เช่น 1-2=25</small></label>
+            <label class="fld" style="flex: 1 1 200px"><span>หมายเหตุ</span><input class="f" name="description" x-model="f.description" maxlength="300" /></label>
+            <button class="bt pri" type="submit"><i class="ti ti-device-floppy" aria-hidden="true"></i>บันทึกราคา</button>
+        </form>
+    }
+</section>
+
+<section class="card" aria-label="ค่าบวกเพิ่ม" style="padding: 0">
+    <h2 style="margin: 0; padding: 14px 16px 4px; font-size: 16px">ค่าบวกเพิ่ม</h2>
+    <p style="margin: 0; padding: 0 16px 8px; color: var(--text-dim); font-size: 13px">เช่น พัสดุหนักเกิน 5 กก. บวก 20 บาท, เก็บเงินปลายทาง บวก 3% ของยอด COD, ส่งพื้นที่ห่างไกล</p>
+    @if (Model.Card.Surcharges.Count(s => s.IsActive) == 0)
+    {
+        <div class="empty" style="padding: 24px 16px"><i class="ti ti-plus-minus" aria-hidden="true"></i><h3>ไม่มีค่าบวกเพิ่ม</h3></div>
+    }
+    else
+    {
+        <div class="gw">
+            <table class="g" style="min-width: 820px">
+                <thead><tr><th scope="col" style="width: 120px">รหัส</th><th scope="col">ชื่อ</th><th scope="col">เงื่อนไข</th><th scope="col" class="num" style="width: 140px">คิดเพิ่ม</th>
+                    @if (ed) {<th scope="col" style="width: 60px" aria-label="ลบ"></th>}</tr></thead>
+                <tbody>
+                    @foreach (var s in Model.Card.Surcharges.Where(s => s.IsActive))
+                    {
+                        <tr>
+                            <th scope="row" class="mono">@s.Code</th>
+                            <td>@s.Name <span style="color: var(--text-muted)">· @BillingLabels.Activity(s.AppliesToActivityType ?? "Shipping")</span></td>
+                            <td>@BillingLabels.Measure(s.Measure)
+                                @if (s.Measure == "Province") {<text> มีคำว่า "@s.MatchText"</text>}
+                                else {<span class="mono"> @(s.RangeFrom?.ToString("0.##") ?? "0") – @(s.RangeTo?.ToString("0.##") ?? "ขึ้นไป")</span>}
+                                @if (s.Measure == "ParcelWeightKg") {<span style="color: var(--text-muted)"> (@(s.WeightBasis switch { "Volumetric" => "ปริมาตร", "Greater" => "ค่าที่มากกว่า", _ => "ชั่งจริง" }))</span>}</td>
+                            <td class="num mono">@(s.AmountType == "Percent" ? s.Amount.ToString("0.##") + "%" : s.Amount.ToString("#,0.00"))@(s.Scope == "PerParcel" ? " /กล่อง" : "")</td>
+                            @if (ed)
+                            {
+                                <td><form method="post" action="@Url.Action("DeleteSurcharge", new { id = c.Id, ruleId = s.Id })" onsubmit="return confirm('ลบค่าบวกเพิ่มนี้?')">@Html.AntiForgeryToken()
+                                    <button class="bt dan" type="submit" aria-label="ลบ"><i class="ti ti-trash" aria-hidden="true"></i></button></form></td>
+                            }
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+    @if (ed)
+    {
+        <form method="post" action="@Url.Action("Surcharge", new { id = c.Id })" x-data="{ m: 'ParcelWeightKg' }"
+              style="display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; padding: 14px 16px; border-top: 1px solid var(--border)">
+            @Html.AntiForgeryToken()
+            <label class="fld" style="width: 120px"><span>รหัส</span><input class="f mono" name="code" required maxlength="30" placeholder="HEAVY" /></label>
+            <label class="fld" style="width: 180px"><span>ชื่อ</span><input class="f" name="name" required maxlength="200" placeholder="พัสดุหนัก" /></label>
+            <label class="fld" style="width: 170px"><span>ใช้กับ</span>
+                <select class="f" name="appliesTo">@foreach (var a in BillingLabels.ActivityTypes.Where(a => a != "MonthlyFee")) {<option value="@a" selected="@(a == "Shipping")">@BillingLabels.Activity(a)</option>}</select></label>
+            <label class="fld" style="width: 200px"><span>เงื่อนไข</span>
+                <select class="f" name="measure" x-model="m">@foreach (var m in BillingLabels.SurchargeMeasures) {<option value="@m">@BillingLabels.Measure(m)</option>}</select></label>
+            <label class="fld" style="width: 130px" x-show="m === 'ParcelWeightKg'"><span>น้ำหนักแบบ</span>
+                <select class="f" name="weightBasis"><option value="Actual">ชั่งจริง</option><option value="Volumetric">ปริมาตร</option><option value="Greater">ค่าที่มากกว่า</option></select></label>
+            <label class="fld" style="width: 100px" x-show="m !== 'Province'"><span>ตั้งแต่</span><input class="f num mono" type="number" step="0.01" name="rangeFrom" :disabled="m === 'Province'" /></label>
+            <label class="fld" style="width: 100px" x-show="m !== 'Province'"><span>ถึงไม่เกิน</span><input class="f num mono" type="number" step="0.01" name="rangeTo" placeholder="ไม่จำกัด" :disabled="m === 'Province'" /></label>
+            <label class="fld" style="width: 160px" x-show="m === 'Province'"><span>จังหวัดมีคำว่า</span><input class="f" name="matchText" maxlength="100" :disabled="m !== 'Province'" /></label>
+            <label class="fld" style="width: 120px"><span>คิดเป็น</span><select class="f" name="amountType"><option value="Fixed">บาท</option><option value="Percent">%</option></select></label>
+            <label class="fld" style="width: 110px"><span>จำนวน</span><input class="f num mono" type="number" step="0.01" min="0" name="amount" required /></label>
+            <label class="fld" style="width: 130px"><span>คิด</span><select class="f" name="scope"><option value="PerParcel">ต่อกล่อง</option><option value="PerOrder">ต่อออเดอร์</option></select></label>
+            <button class="bt pri" type="submit"><i class="ti ti-plus" aria-hidden="true"></i>เพิ่ม</button>
+        </form>
+    }
+</section>

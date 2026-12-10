@@ -1,0 +1,65 @@
+@model OmsChargeGridViewModel
+@{
+    var target = "#charges";
+}
+<div class="gload" aria-hidden="true"></div>
+@if (Model.Total == 0)
+{
+    <div class="empty">
+        <i class="ti ti-receipt-off" aria-hidden="true"></i>
+        <h3>ยังไม่มีรายการค่าบริการ</h3>
+        <p>กด "คิดใหม่" หลังตั้งเรทการ์ด หรือเพิ่มรายการเอง</p>
+    </div>
+}
+else
+{
+    <div class="gw gbody">
+        <table class="g" style="min-width: 1000px">
+            <thead><tr>
+                <th scope="col" style="width: 110px">วันที่</th>
+                <th scope="col" style="width: 120px">ประเภท</th>
+                <th scope="col" style="width: 170px">เลขอ้างอิง</th>
+                <th scope="col">รายละเอียด</th>
+                <th scope="col" class="num" style="width: 100px">จำนวน</th>
+                <th scope="col" class="num" style="width: 110px">ราคา/หน่วย</th>
+                <th scope="col" class="num" style="width: 120px">ยอด</th>
+                @if (Model.CanDeleteManual) {<th scope="col" style="width: 52px" aria-label="ลบ"></th>}
+            </tr></thead>
+            <tbody>
+                @foreach (var c in Model.Rows)
+                {
+                    <tr>
+                        <td class="mono">@(c.ActivityDate?.ToString("dd/MM/yyyy") ?? "—")</td>
+                        <td><span class="chip @(c.ChargeType switch { "Surcharge" => "warn", "Manual" => "info", "MinimumTopUp" => "mute", _ => "" })">@OmsChargeGridViewModel.ChargeType(c.ChargeType)</span></td>
+                        <td class="mono">@(c.SourceNumber ?? "—")</td>
+                        <td>@c.Description</td>
+                        <td class="num mono">@c.Quantity.ToString("#,0.##")</td>
+                        <td class="num mono">@c.UnitPrice.ToString("#,0.00")</td>
+                        <td class="num mono">@c.Amount.ToString("#,0.00")</td>
+                        @if (Model.CanDeleteManual)
+                        {
+                            <td>@if (c.ChargeType == "Manual")
+                            {
+                                <form method="post" action="@Url.Action("DeleteManual", new { id = Model.RunId, chargeId = c.Id })" onsubmit="return confirm('ลบรายการนี้?')">
+                                    @Html.AntiForgeryToken()
+                                    <button class="bt dan" type="submit" aria-label="ลบรายการ"><i class="ti ti-trash" aria-hidden="true"></i></button>
+                                </form>
+                            }</td>
+                        }
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+    <nav aria-label="หน้า" style="display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-top: 1px solid var(--border)">
+        <span style="color: var(--text-dim); font-size: 13px">
+            แสดง @(((Model.Page - 1) * Model.PageSize + 1).ToString("#,0"))–@(Math.Min(Model.Page * Model.PageSize, Model.Total).ToString("#,0")) จาก @Model.Total.ToString("#,0")
+        </span>
+        <span style="flex: 1"></span>
+        <button class="bt" type="button" @(Model.Page <= 1 ? "disabled" : "")
+                hx-get="@Url.Action("Charges", new { id = Model.RunId, page = Model.Page - 1 })" hx-target="@target" hx-indicator="@target"><i class="ti ti-chevron-left" aria-hidden="true"></i>ก่อนหน้า</button>
+        <span class="mono" style="font-size: 13px">@Model.Page / @Model.Pages</span>
+        <button class="bt" type="button" @(Model.Page >= Model.Pages ? "disabled" : "")
+                hx-get="@Url.Action("Charges", new { id = Model.RunId, page = Model.Page + 1 })" hx-target="@target" hx-indicator="@target">ถัดไป<i class="ti ti-chevron-right" aria-hidden="true"></i></button>
+    </nav>
+}
