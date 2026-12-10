@@ -37,7 +37,7 @@ public sealed record BuyerDocumentFull(
     string? SellerLegalName, string? SellerTaxId, string? SellerBranchCode, string? SellerAddress,
     string? OrderNumber, DateTime OrderedAt, string? RecipientName, string? RecipientAddress,
     string? BuyerType, string? BuyerName, string? BuyerTaxIdLast4, byte[]? BuyerTaxIdEncrypted, string? BuyerBranchCode, string? BuyerAddress,
-    string? ReplacesNumber, string? ReplacesDocType);
+    string? ReplacesNumber, string? ReplacesDocType, Guid? ReplacesDocumentId);
 
 public sealed record BuyerDocumentDetail(BuyerDocumentFull Doc, IReadOnlyList<BuyerDocumentLineRow> Lines);
 

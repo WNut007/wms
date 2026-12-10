@@ -130,7 +130,7 @@ internal sealed class TaxDocRepository : ITaxDocRepository
                      COALESCE(o.ExternalOrderNumber, o.ExternalOrderId) AS OrderNumber, o.OrderedAt, o.RecipientName,
                      CONCAT_WS(' ', o.AddressLine, COALESCE(sd.NameTh, o.SubDistrict), COALESCE(d.NameTh, o.District), COALESCE(pv.NameTh, o.Province), o.PostalCode) AS RecipientAddress,
                      r.BuyerType, r.BuyerName, r.BuyerTaxIdLast4, r.BuyerTaxIdEncrypted, r.BuyerBranchCode, r.BuyerAddress,
-                     rp.DocNumber AS ReplacesNumber, rp.DocType AS ReplacesDocType
+                     rp.DocNumber AS ReplacesNumber, rp.DocType AS ReplacesDocType, b.ReplacesDocumentId
               FROM taxdoc.BuyerDocuments b
               JOIN oms.ChannelOrders o ON o.Id = b.ChannelOrderId
               LEFT JOIN master.GeoSubDistricts sd ON sd.Id = o.SubDistrictId
@@ -165,6 +165,31 @@ internal sealed class TaxDocRepository : ITaxDocRepository
                   ELSE UPDATE taxdoc.DocumentSequences SET NextNumber = @n + 1 WHERE OwnerId = @ownerId AND DocType = @DocType AND PeriodKey = @PeriodKey;
                   SELECT @n;",
                 new { ownerId, d.DocType, d.Prefix, d.PeriodKey }, tx, cancellationToken: ct));
+            if (d.DocType == "CreditNote" && d.ReplacesDocumentId is { } credited)
+            {
+                // Lock the invoice, then make sure all its credit notes together stay within it (line quantities and money).
+                var over = await _db.ExecuteScalarAsync<int>(new CommandDefinition(
+                    @"DECLARE @grand DECIMAL(18,2) = (SELECT GrandTotal FROM taxdoc.BuyerDocuments WITH (UPDLOCK, HOLDLOCK)
+                                                      WHERE Id = @credited AND OwnerId = @ownerId AND Status = 'Issued');
+                      IF @grand IS NULL SELECT 1;
+                      ELSE IF (SELECT COALESCE(SUM(GrandTotal), 0) FROM taxdoc.BuyerDocuments
+                               WHERE ReplacesDocumentId = @credited AND DocType = 'CreditNote' AND Status = 'Issued') + @GrandTotal > @grand SELECT 1;
+                      ELSE IF EXISTS (
+                          SELECT 1 FROM taxdoc.BuyerDocumentLines ol
+                          JOIN OPENJSON(@lines) WITH (N INT '$.n', Qty DECIMAL(18,4) '$.q') x ON x.N = ol.[LineNo]
+                          WHERE ol.DocumentId = @credited
+                            AND x.Qty + COALESCE((SELECT SUM(cl.Quantity) FROM taxdoc.BuyerDocumentLines cl
+                                                  JOIN taxdoc.BuyerDocuments c ON c.Id = cl.DocumentId
+                                                  WHERE c.ReplacesDocumentId = @credited AND c.DocType = 'CreditNote' AND c.Status = 'Issued'
+                                                    AND cl.[LineNo] = ol.[LineNo]), 0) > ol.Quantity) SELECT 1;
+                      ELSE SELECT 0;",
+                    new
+                    {
+                        credited, ownerId, d.GrandTotal,
+                        lines = System.Text.Json.JsonSerializer.Serialize(d.Lines.Select(l => new { n = l.LineNo, q = l.Quantity })),
+                    }, tx, cancellationToken: ct));
+                if (over == 1) throw new DBConcurrencyException("credit notes would exceed the invoice");
+            }
             var number = $"{d.Prefix}{d.PeriodKey[2..]}-{n:00000}";
             var id = Guid.NewGuid();
             await _db.ExecuteAsync(new CommandDefinition(

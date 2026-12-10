@@ -16,7 +16,11 @@ public interface ITaxDocService
     Task SaveIssuerAsync(Guid tenantId, IssuerProfileRow issuer, Guid? userId, CancellationToken ct = default);
     // Receipt / abbreviated tax invoice for the box, or a full tax invoice against a buyer request.
     Task<(Guid Id, string Number)> IssueAsync(Guid tenantId, Guid ownerId, Guid orderId, string docType, Guid? requestId, Guid? userId, CancellationToken ct = default);
-    Task<(Guid Id, string Number)> CreditNoteAsync(Guid tenantId, Guid ownerId, Guid documentId, string reason, Guid? userId, CancellationToken ct = default);
+    // Credit note for what is still open on a tax invoice: lines null = everything left; otherwise the chosen
+    // lines / quantities and shipping. Several partial notes may follow one invoice until it is fully credited.
+    Task<(Guid Id, string Number)> CreditNoteAsync(Guid tenantId, Guid ownerId, Guid documentId, string reason, Guid? userId,
+        IReadOnlyList<CreditLineInput>? lines = null, decimal? shipping = null, CancellationToken ct = default);
+    Task<CreditBasis> GetCreditBasisAsync(Guid tenantId, Guid ownerId, Guid documentId, CancellationToken ct = default);
     Task CancelAsync(Guid tenantId, Guid ownerId, Guid documentId, string reason, Guid? userId, CancellationToken ct = default);
     Task<Guid> SaveStaffRequestAsync(Guid tenantId, Guid ownerId, Guid orderId, BuyerForm form, Guid? userId, CancellationToken ct = default);
     Task RejectRequestAsync(Guid tenantId, Guid ownerId, Guid requestId, Guid? userId, CancellationToken ct = default);
@@ -123,24 +127,33 @@ public sealed class TaxDocService : ITaxDocService
     }
 
     public async Task<(Guid Id, string Number)> CreditNoteAsync(Guid tenantId, Guid ownerId, Guid documentId, string reason, Guid? userId,
-        CancellationToken ct = default)
+        IReadOnlyList<CreditLineInput>? lines = null, decimal? shipping = null, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(reason) || reason.Trim().Length < 3) throw new TaxDocException("ระบุเหตุผลของใบลดหนี้");
-        var repo = _repos.TaxDocs(tenantId);
-        var orig = await repo.GetDocumentAsync(ownerId, documentId, ct) ?? throw new KeyNotFoundException();
-        var d = orig.Doc;
+        var basis = await GetCreditBasisAsync(tenantId, ownerId, documentId, ct);
+        var d = basis.Original.Doc;
         if (d.Status != "Issued" || d.DocType is not ("AbbreviatedTaxInvoice" or "FullTaxInvoice"))
             throw new TaxDocException("ออกใบลดหนี้ได้เฉพาะใบกำกับภาษีที่ยังใช้อยู่");
-        var siblings = await repo.GetForOrderAsync(ownerId, d.ChannelOrderId, ct);
-        if (siblings.Any(x => x.Status == "Issued" && x.DocType == "CreditNote" && x.ReplacesDocumentId == d.Id))
-            throw new TaxDocException("ใบกำกับนี้ออกใบลดหนี้ไปแล้ว");
+        var a = CreditNoteCalculator.Compute(basis, lines, shipping);
         var issueDate = TaxDocCalculator.BangkokDate(DateTime.UtcNow);
-        // Full credit of the original; seller identity is copied from the original, not today's profile.
+        // Seller identity is copied from the original, not today's profile.
         var doc = new NewBuyerDocument(d.ChannelOrderId, "CreditNote", TaxDocCalculator.Prefix("CreditNote"), TaxDocCalculator.PeriodKey(issueDate),
-            issueDate, d.SubTotal, d.VatAmount, d.GrandTotal, d.VatRate, d.ShippingFee, d.Discount,
+            issueDate, a.SubTotal, a.VatAmount, a.GrandTotal, d.VatRate, a.ShippingFee, a.Discount,
             d.SellerLegalName, d.SellerTaxId, d.SellerBranchCode, d.SellerAddress,
-            null, d.Id, null, null, reason.Trim(), orig.Lines);
-        return await repo.IssueAsync(ownerId, doc, userId, ct);
+            null, d.Id, null, null, reason.Trim(), a.Lines);
+        try { return await _repos.TaxDocs(tenantId).IssueAsync(ownerId, doc, userId, ct); }
+        catch (System.Data.DBConcurrencyException) { throw new TaxDocException("มีคนออกใบลดหนี้ของใบกำกับนี้ไปพร้อมกัน โหลดหน้าใหม่แล้วลองอีกครั้ง"); }
+    }
+
+    public async Task<CreditBasis> GetCreditBasisAsync(Guid tenantId, Guid ownerId, Guid documentId, CancellationToken ct = default)
+    {
+        var repo = _repos.TaxDocs(tenantId);
+        var orig = await repo.GetDocumentAsync(ownerId, documentId, ct) ?? throw new KeyNotFoundException();
+        var credits = new List<BuyerDocumentDetail>();
+        foreach (var x in (await repo.GetForOrderAsync(ownerId, orig.Doc.ChannelOrderId, ct))
+                     .Where(x => x.Status == "Issued" && x.DocType == "CreditNote" && x.ReplacesDocumentId == documentId))
+            credits.Add(await repo.GetDocumentAsync(ownerId, x.Id, ct) ?? throw new KeyNotFoundException());
+        return CreditNoteCalculator.Basis(orig, credits);
     }
 
     public async Task CancelAsync(Guid tenantId, Guid ownerId, Guid documentId, string reason, Guid? userId, CancellationToken ct = default)

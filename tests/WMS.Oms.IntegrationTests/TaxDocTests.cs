@@ -129,6 +129,40 @@ public sealed class TaxDocTests
     }
 
     [SqlFact]
+    public async Task PartialCreditNotes_UntilFullyCredited_DatabaseRefusesOverCredit()
+    {
+        var owner = await NewOwnerAsync();
+        var order = await OrderAsync(owner);   // 2 × 53.50 = 107 incl. VAT
+        var (abb, _) = await _docs.IssueAsync(T, owner, order, "AbbreviatedTaxInvoice", null, null);
+        var repo = _db.Repos.TaxDocs(T);
+
+        var (cn1, _) = await _docs.CreditNoteAsync(T, owner, abb, "คืน 1 ชิ้น", null, new[] { new CreditLineInput(1, 1) }, 0);
+        var first = (await repo.GetDocumentAsync(owner, cn1))!;
+        Assert.Equal(53.5m, first.Doc.GrandTotal);
+        Assert.Equal(3.5m, first.Doc.VatAmount);
+        Assert.Equal(abb, first.Doc.ReplacesDocumentId);
+        Assert.Equal(1m, Assert.Single(first.Lines).Quantity);
+
+        var basis = await _docs.GetCreditBasisAsync(T, owner, abb);
+        Assert.Equal(1m, basis.Lines.Single().QuantityLeft);
+        await Assert.ThrowsAsync<TaxDocException>(() =>
+            _docs.CreditNoteAsync(T, owner, abb, "เกิน", null, new[] { new CreditLineInput(1, 2) }, 0));
+
+        // Two people at once: the second note is computed from the same open amount; the database refuses it.
+        var stale = CreditNoteCalculator.Compute(basis, null, null);
+        var (cn2, _) = await _docs.CreditNoteAsync(T, owner, abb, "คืนอีก 1", null);
+        Assert.Equal(53.5m, (await repo.GetDocumentAsync(owner, cn2))!.Doc.GrandTotal);
+        var d = basis.Original.Doc;
+        await Assert.ThrowsAsync<System.Data.DBConcurrencyException>(() => repo.IssueAsync(owner, new NewBuyerDocument(
+            d.ChannelOrderId, "CreditNote", "CN", TaxDocCalculator.PeriodKey(DateTime.Today), DateTime.Today, stale.SubTotal, stale.VatAmount,
+            stale.GrandTotal, 7, 0, 0, null, null, null, null, null, abb, null, null, "ซ้ำ", stale.Lines), null));
+
+        Assert.True((await _docs.GetCreditBasisAsync(T, owner, abb)).FullyCredited);
+        await Assert.ThrowsAsync<TaxDocException>(() => _docs.CreditNoteAsync(T, owner, abb, "อีก", null));
+        await Assert.ThrowsAsync<TaxDocException>(() => _docs.CancelAsync(T, owner, abb, "ยกเลิก", null));
+    }
+
+    [SqlFact]
     public async Task NotVatRegistered_ReceiptOnly_QrNeedsDelivery()
     {
         var owner = await NewOwnerAsync(vat: false);

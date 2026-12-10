@@ -74,6 +74,14 @@ public sealed class OmsTaxDocPrintViewModel
     public string? BuyerTaxId { get; init; }
     public string? QrUrl { get; init; }
     public bool CanApprove { get; init; }
+    // Credit notes only: the credited invoice's value before VAT, and what earlier notes on it took off.
+    public decimal? CreditOriginalSubTotal { get; init; }
+    public decimal? CreditBeforeSubTotal { get; init; }
+}
+
+public sealed class OmsCreditNoteViewModel
+{
+    public required WMS.BLL.Services.Oms.TaxDocs.CreditBasis Basis { get; init; }
 }
 
 public sealed class TaxRequestFormViewModel

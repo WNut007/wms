@@ -34,9 +34,7 @@
         {
             @if (d.DocType is "AbbreviatedTaxInvoice" or "FullTaxInvoice")
             {
-                <form method="post" action="@Url.Action("CreditNote", new { id = d.Id })" onsubmit="var r=prompt('เหตุผลของใบลดหนี้ (เช่น ลูกค้าคืนสินค้า)');if(!r)return false;this.reason.value=r;return true">
-                    @Html.AntiForgeryToken()<input type="hidden" name="reason" />
-                    <button class="bt" type="submit"><i class="ti ti-receipt-refund" aria-hidden="true"></i>ออกใบลดหนี้</button></form>
+                <a class="bt" href="@Url.Action("CreditNoteForm", new { id = d.Id })"><i class="ti ti-receipt-refund" aria-hidden="true"></i>ออกใบลดหนี้</a>
             }
             <form method="post" action="@Url.Action("Cancel", new { id = d.Id })" onsubmit="var r=prompt('เหตุผลที่ยกเลิกเอกสารนี้');if(!r)return false;this.reason.value=r;return true">
                 @Html.AntiForgeryToken()<input type="hidden" name="reason" />
@@ -118,8 +116,12 @@
         @if (d.Discount != 0) {<tr><td>ส่วนลดท้ายบิล</td><td class="n">-@d.Discount.ToString("#,0.00")</td></tr>}
         @if (isCn)
         {
-            <tr><td>มูลค่าตามเอกสารเดิม</td><td class="n">@d.SubTotal.ToString("#,0.00")</td></tr>
-            <tr><td>มูลค่าที่ถูกต้อง</td><td class="n">0.00</td></tr>
+            // Revenue Code s.86/10: original value, correct value, the difference (before VAT).
+            var orig = Model.CreditOriginalSubTotal ?? d.SubTotal;
+            var earlier = Model.CreditBeforeSubTotal ?? 0;
+            <tr><td>มูลค่าตามเอกสารเดิม</td><td class="n">@orig.ToString("#,0.00")</td></tr>
+            @if (earlier != 0) {<tr><td>ลดหนี้ไปก่อนหน้า</td><td class="n">-@earlier.ToString("#,0.00")</td></tr>}
+            <tr><td>มูลค่าที่ถูกต้อง</td><td class="n">@((orig - earlier - d.SubTotal).ToString("#,0.00"))</td></tr>
             <tr><td>ผลต่าง</td><td class="n">@d.SubTotal.ToString("#,0.00")</td></tr>
         }
         else if (isTax)

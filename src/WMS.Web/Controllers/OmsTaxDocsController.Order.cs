@@ -13,7 +13,9 @@ namespace WMS.Web.Controllers;
 //   POST /Oms/TaxDocs/Order/{orderId}/Request        staff types the buyer's invoice details
 //   POST /Oms/TaxDocs/Requests/{id}/Reject
 //   GET  /Oms/TaxDocs/Docs/{id}                      printable A4 document
-//   POST /Oms/TaxDocs/Docs/{id}/{Cancel|CreditNote}
+//   POST /Oms/TaxDocs/Docs/{id}/Cancel
+//   GET  /Oms/TaxDocs/Docs/{id}/CreditNote           choose lines / quantity / shipping to credit
+//   POST /Oms/TaxDocs/Docs/{id}/CreditNote           reason, qty_{lineNo}, shipping
 public sealed partial class OmsTaxDocsController
 {
     [HttpGet("Order/{orderId:guid}")]
@@ -85,9 +87,19 @@ public sealed partial class OmsTaxDocsController
         var detail = await _repos.TaxDocs(Tenant).GetDocumentAsync(owner.Id, id, ct);
         if (detail is null) return NotFound();
         ViewData["OmsNav"] = "taxdocs";
+        // A credit note shows the invoice value, what earlier notes took off, this difference and what remains.
+        decimal? original = null, before = null;
+        if (detail.Doc.DocType == "CreditNote" && detail.Doc.ReplacesDocumentId is { } inv)
+        {
+            var basis = await _docs.GetCreditBasisAsync(Tenant, owner.Id, inv, ct);
+            original = basis.Original.Doc.SubTotal;
+            before = basis.Credits.Where(c => string.CompareOrdinal(c.Doc.DocNumber, detail.Doc.DocNumber) < 0).Sum(c => c.Doc.SubTotal);
+        }
         return View(new OmsTaxDocPrintViewModel
         {
             Detail = detail,
+            CreditOriginalSubTotal = original,
+            CreditBeforeSubTotal = before,
             // Full tax ID is needed on a full invoice / credit note; decrypted only for rendering, never stored in plain text.
             BuyerTaxId = detail.Doc.DocType is "FullTaxInvoice" or "CreditNote" ? _docs.RevealTaxId(detail.Doc.BuyerTaxIdEncrypted) : null,
             QrUrl = detail.Doc.QrToken is { } t && detail.Doc.Status == "Issued" ? QrBase() + t : null,
@@ -112,22 +124,54 @@ public sealed partial class OmsTaxDocsController
         return RedirectToAction(nameof(Doc), new { id });
     }
 
+    [HttpGet("Docs/{id:guid}/CreditNote")]
+    [RequirePermission("OMS.TAX_DOCS", PermissionAction.Approve)]
+    public async Task<IActionResult> CreditNoteForm(Guid id, CancellationToken ct)
+    {
+        var owner = await _owner.GetCurrentAsync(ct);
+        if (owner is null) return View("~/Views/OmsOrders/NoOwner.cshtml");
+        CreditBasis basis;
+        try { basis = await _docs.GetCreditBasisAsync(Tenant, owner.Id, id, ct); }
+        catch (KeyNotFoundException) { return NotFound(); }
+        var d = basis.Original.Doc;
+        if (d.Status != "Issued" || d.DocType is not ("AbbreviatedTaxInvoice" or "FullTaxInvoice") || basis.FullyCredited)
+        {
+            TempData["TaxError"] = basis.FullyCredited ? "ใบกำกับนี้ลดหนี้ครบแล้ว" : "ออกใบลดหนี้ได้เฉพาะใบกำกับภาษีที่ยังใช้อยู่";
+            return RedirectToAction(nameof(Doc), new { id });
+        }
+        ViewData["OmsNav"] = "taxdocs";
+        return View("CreditNote", new OmsCreditNoteViewModel { Basis = basis });
+    }
+
     [HttpPost("Docs/{id:guid}/CreditNote")]
     [ValidateAntiForgeryToken]
     [RequirePermission("OMS.TAX_DOCS", PermissionAction.Approve)]
-    public async Task<IActionResult> CreditNote(Guid id, string? reason, CancellationToken ct)
+    public async Task<IActionResult> CreditNote(Guid id, string? reason, string? mode, decimal? shipping, CancellationToken ct)
     {
         var owner = await _owner.GetCurrentAsync(ct);
         if (owner is null) return RedirectToAction(nameof(Index));
+        // mode=all (or no lines posted): credit everything still open; otherwise the quantities typed per line.
+        List<CreditLineInput>? lines = null;
+        if (mode != "all")
+        {
+            lines = new List<CreditLineInput>();
+            foreach (var (key, value) in Request.Form)
+                if (key.StartsWith("qty_", StringComparison.Ordinal) && int.TryParse(key[4..], out var no)
+                    && decimal.TryParse(value.ToString(), System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var q)
+                    && q != 0)
+                    lines.Add(new CreditLineInput(no, q));
+            if (lines.Count == 0 && shipping is null) lines = null;
+        }
         try
         {
-            var (cn, number) = await _docs.CreditNoteAsync(Tenant, owner.Id, id, reason ?? "", _user.UserId, ct);
+            var (cn, number) = await _docs.CreditNoteAsync(Tenant, owner.Id, id, reason ?? "", _user.UserId,
+                lines, mode == "all" ? null : shipping ?? 0, ct);
             TempData["TaxMessage"] = $"ออกใบลดหนี้ {number} แล้ว";
             return RedirectToAction(nameof(Doc), new { id = cn });
         }
         catch (TaxDocException e) { TempData["TaxError"] = e.Message; }
         catch (KeyNotFoundException) { return NotFound(); }
-        return RedirectToAction(nameof(Doc), new { id });
+        return mode == "all" ? RedirectToAction(nameof(Doc), new { id }) : RedirectToAction(nameof(CreditNoteForm), new { id });
     }
 
     private async Task<IActionResult> OrderActionAsync(Guid orderId, Func<Guid, Task<IActionResult>> action, CancellationToken ct)

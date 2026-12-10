@@ -333,9 +333,14 @@ Approve = cancel / credit note. Migration `_029`.
   VAT 7%: split out of the price (× 7/107) when "price includes VAT" (default, as on platforms),
   added on top otherwise. A seller not VAT-registered can only issue receipts (VAT 0).
 - One live box document (receipt or abbreviated) per order. A full tax invoice needs a buyer
-  request and **replaces** the live abbreviated one (status `Replaced`). A credit note copies the
-  invoice it credits in full (lines, totals, seller identity) and leaves the original `Issued`;
-  a document with a live credit note cannot be cancelled.
+  request and **replaces** the live abbreviated one (status `Replaced`). Credit notes
+  (`/Oms/TaxDocs/Docs/{id}/CreditNote`) may cover part of an invoice: chosen lines and quantities
+  and part of the shipping fee; several notes may follow one invoice until it is fully credited.
+  Amounts are pro rata (end-of-bill discount too) as a share of the invoice's grand total, VAT split out
+  at its rate; the note that closes the invoice takes exactly what is left. The repository locks the
+  invoice and refuses notes that would exceed its money or line quantities. The printed note shows
+  invoice value, earlier credits, correct value and the difference (s.86/10). The original stays
+  `Issued`; a document with a live credit note cannot be cancelled.
 - Seller identity and lines are copied onto the document when issued; later profile edits do not
   change issued documents.
 - QR on the box document (VAT-registered + "print QR"): `/tax/{tenantCode}/{token}`, anonymous,
@@ -344,7 +349,7 @@ Approve = cancel / credit note. Migration `_029`.
   Protection) with only the last 4 digits in clear; it is decrypted only to print a full
   invoice / credit note.
 - Not done yet: e-Tax invoice submission, emailing the PDF, platform invoice-request APIs (needs keys),
-  partial credit notes (returns of some lines).
+  a credit note raised automatically from a received return.
 
 ### 3PL company header on billing invoices
 
