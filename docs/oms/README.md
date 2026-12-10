@@ -54,7 +54,7 @@ The SQL was first parse-checked with sqlglot, then run on SQL Server 2022 (see S
 
 These touch tables that are already shipped, so they are **not** in the migrations:
 
-1. `outbound.SalesOrders.ShipByDeadline` and `outbound.Shipments.CarrierId` (additive; scripted in Part C of the SQL).
+1. ~~`outbound.SalesOrders.ShipByDeadline` and `outbound.Shipments.CarrierId`~~ decided 2026-12-10: migrated in `Migration_20261210_019` (additive, nullable, nothing reads them yet).
 2. `outbound.SalesOrders.CustomerId` is NOT NULL. Marketplace buyers should not become `master.Customers` rows.
    Proposal: one placeholder customer per shop (`oms.Shops.DefaultCustomerId`).
 3. `outbound.Cartons` allows one carton per pack task. Multi-parcel orders need many.

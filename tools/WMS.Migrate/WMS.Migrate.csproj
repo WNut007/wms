@@ -22,6 +22,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- OMS: Thai address seed (Migration_20261210_021). MIT, see LICENSE-thai-province-data.txt. -->
+    <EmbeddedResource Include="Seeds\Tenant\Geo\th_geo.csv" />
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="FluentMigrator.Runner" Version="8.0.1" />
     <PackageReference Include="FluentMigrator.Runner.SqlServer" Version="8.0.1" />
     <PackageReference Include="Microsoft.Extensions.Configuration.CommandLine" Version="10.0.7" />
