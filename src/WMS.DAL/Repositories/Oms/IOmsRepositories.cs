@@ -120,8 +120,31 @@ public interface IFulfillmentRepository
     Task<int> SyncFromWmsAsync(CancellationToken ct = default);
 }
 
+// Channel item → warehouse product mapping (single or bundle), effective-dated.
+public interface ISkuMappingRepository
+{
+    Task<SkuItemPage> GetPageAsync(SkuItemQuery query, CancellationToken ct = default);
+    // Unmapped (incl. Suggested) / Mapped / Ignored / all.
+    Task<IReadOnlyDictionary<string, int>> GetCountsAsync(Guid ownerId, Guid? shopId, CancellationToken ct = default);
+    Task<SkuItemDetail?> GetDetailAsync(Guid ownerId, Guid itemId, CancellationToken ct = default);
+    // Closes the current mapping and inserts the new one. Null when the item's Version moved.
+    Task<Guid?> SaveMappingAsync(Guid ownerId, Guid itemId, int expectedVersion, NewSkuMapping mapping, Guid? userId, CancellationToken ct = default);
+    Task<bool> SetIgnoredAsync(Guid ownerId, Guid itemId, int expectedVersion, bool ignore, Guid? userId, CancellationToken ct = default);
+    // New Owner-defined SKU on an off-platform shop, Unmapped. Throws when the SKU exists.
+    Task<Guid> CreateSellerSkuAsync(Guid ownerId, Guid shopId, string sellerSku, string name, decimal? price, Guid? userId, CancellationToken ct = default);
+    Task<SellerSkuHit?> FindSellerSkuAsync(Guid ownerId, string sellerSku, CancellationToken ct = default);
+    Task<IReadOnlyList<SellerSkuHit>> SearchSellerSkusAsync(Guid ownerId, string term, int top, CancellationToken ct = default);
+    Task<IReadOnlyList<UnmappedItemRow>> GetUnmappedAsync(Guid ownerId, Guid? shopId, int top, CancellationToken ct = default);
+    // OnHold orders with an open UnmappedSku hold and a line on one of these items.
+    Task<IReadOnlyList<WaitingOrderRow>> GetWaitingOrdersAsync(Guid ownerId, IReadOnlyCollection<Guid> itemIds, CancellationToken ct = default);
+    // When every line now maps: pin mappings on the lines, close the UnmappedSku
+    // hold, and if no hold is left move OnHold → Received.
+    Task<UnmappedHoldOutcome> ResolveUnmappedHoldAsync(Guid ownerId, Guid orderId, int expectedVersion, Guid? userId, CancellationToken ct = default);
+}
+
 public interface IOmsRepositoryFactory
 {
+    ISkuMappingRepository SkuMappings(Guid tenantId);
     IFulfillmentRepository Fulfillment(Guid tenantId);
     IOmsLookupRepository Lookups(Guid tenantId);
     IShopRepository Shops(Guid tenantId);

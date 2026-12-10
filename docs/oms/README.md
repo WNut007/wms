@@ -94,6 +94,29 @@ Also decided 2026-12-10: users with the ADMIN role get every action on every act
 Not yet: OMS-side decision screen for split holds (today: change the setting and release again), two-step cancel with WMS,
 allocation started automatically, non-OMS sales orders counted in free stock.
 
+## SKU mapping (built 2026-12-10)
+
+Screen `/Oms/Skus` ("จับคู่ SKU", permission `OMS.SKU_MAPPING`, migration `_022`; MANAGER gets view/add/edit):
+
+- Lists the Owner's channel items (`oms.ChannelItems`) by mapping status, shop and search. Items that hold orders come first,
+  with the count of waiting orders.
+- **Single**: 1 unit sold = N of one product in one UOM (packs: "PACK-6" = 6 EA, or 1 BOX). **Bundle**: a list of
+  components with quantity and a gift flag (at least one non-gift; no duplicate product + UOM; every product must be the Owner's).
+- Saving never edits a mapping in place: the current one is closed (`Superseded`, `EffectiveTo`) and a new one inserted, so
+  orders that already pinned the old `SkuMappingId` keep their meaning. The panel shows the history.
+- After a save, orders that were `OnHold` only because of `UnmappedSku` and whose lines now all map have the mapping pinned on
+  their lines, the hold closed (`Mapped`) and go back to `Received`. Other open holds stay.
+- "ไม่ต้องจับคู่" (Ignored) turns the mapping off; refused while orders wait on the item.
+- "จับคู่อัตโนมัติจาก SKU": unmapped items whose seller SKU is exactly one of the Owner's product codes / Owner SKUs / barcodes
+  → Single, base UOM, qty 1, `MatchMethod = AutoSku`.
+- **Owner-defined pack / bundle SKUs**: created on the Owner's MANUAL shop (`ExternalItemId = SKU`, variation `''`). The order
+  form search lists them after products, and the order form and Excel import accept the SKU like a product code (a product code,
+  Owner SKU or barcode always wins). The order line points at that item + its mapping; release to WMS explodes bundles.
+
+Not yet: platform item sync (fills the "รอจับคู่" queue from Shopee / Lazada / TikTok), suggestions by name, mapping by Excel,
+Owner-side mapping (`MappedBySide = Owner`), pack configs (`PackConfigId`), and an Excel import row with an unknown SKU still
+fails the row instead of creating an unmapped item.
+
 ## Still to verify outside the code
 
 - Platform terms for third-party apps; multi-parcel support per platform; Lazada and TikTok buyer-invoice APIs in Thailand.

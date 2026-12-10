@@ -47,7 +47,7 @@ public sealed class ChannelOrderService : IChannelOrderService
     public async Task<CreateOrderResult> CreateManualAsync(
         Guid tenantId, OffPlatformOrderRequest request, Guid? userId, CancellationToken ct = default)
     {
-        var resolver = new OffPlatformOrderResolver(_repos.Catalog(tenantId), _repos.Geo(tenantId));
+        var resolver = new OffPlatformOrderResolver(_repos.Catalog(tenantId), _repos.Geo(tenantId), _repos.SkuMappings(tenantId));
         var res = await resolver.ResolveAsync(request, strictAddress: true, ct);
         if (res.HasErrors) return CreateOrderResult.Fail(res.Problems);
 

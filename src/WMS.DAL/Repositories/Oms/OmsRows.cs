@@ -145,7 +145,7 @@ public sealed class ChannelOrderDetail
     public IReadOnlyList<ChannelOrderStatusChange> History { get; init; } = Array.Empty<ChannelOrderStatusChange>();
 }
 
-// Write model for one line of an off-platform order. The repository resolves the
+// Write model for one line of an off-platform order. For a product line the repository resolves the
 // Owner's MANUAL / IMPORT shop item + SKU mapping for (ProductId, UomId) inside the
 // same transaction as the order insert.
 public sealed record NewChannelOrderLine(
@@ -157,7 +157,11 @@ public sealed record NewChannelOrderLine(
     string UomCode,
     decimal Quantity,
     decimal UnitPrice,
-    decimal LineDiscount);
+    decimal LineDiscount,
+    // Set for an Owner-defined seller SKU (pack / bundle): the line points at
+    // that item + its current mapping; ProductId / UomId are then Guid.Empty.
+    Guid? ChannelItemId = null,
+    Guid? SkuMappingId = null);
 
 public sealed record NewChannelOrderHold(string ReasonCode, string? Detail);
 

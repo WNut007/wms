@@ -1,0 +1,150 @@
+@model SkuItemDetail
+@{
+    var r = Model.Item;
+    var (stLabel, stKind) = OmsSkuListViewModel.Status(r.MappingStatus);
+    var error = ViewData["PanelError"] as string;
+    var ignored = r.MappingStatus == "Ignored";
+    var cfg = new
+    {
+        id = r.Id,
+        version = r.Version,
+        type = r.MappingType ?? "Single",
+        product = Model.ProductId is { } pid ? new { id = pid, code = r.ProductCode, name = r.ProductName, uomId = Model.UomId } : null,
+        qty = r.QuantityPerUnit ?? 1m,
+        comps = Model.Components.Select(c => new { id = c.ProductId, code = c.ProductCode, name = c.ProductName, uomId = c.UomId, uomCode = c.UomCode, qty = c.Quantity, gift = c.IsGift }),
+        urls = new
+        {
+            products = Url.Action("Products", "OmsOrders"),
+            uoms = Url.Action("Uoms", "OmsOrders", new { productId = Guid.Empty }),
+            save = Url.Action("Save", new { id = r.Id }),
+        },
+    };
+}
+<div class="flt slide" x-data="omsSkuForm(@System.Text.Json.JsonSerializer.Serialize(cfg, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)))"
+     x-init="$store.oms.open = '@r.Id'" @@keydown.escape.window="oms.closePanel()">
+    <div class="flt-head">
+        <span style="display: flex; flex-direction: column; line-height: 1.25; flex: 1; min-width: 0">
+            <span class="mono" style="font-size: 15px; font-weight: 600">@(r.SellerSku ?? r.ExternalItemId)</span>
+            <span style="font-size: 12px; color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap">@r.ChannelName@(!r.ShopName.StartsWith(r.ChannelName, StringComparison.Ordinal) ? " · " + r.ShopName : "")</span>
+        </span>
+        <button type="button" class="ib" aria-label="รายการก่อนหน้า" @@click="oms.step('@r.Id', -1)"><i class="ti ti-arrow-up" aria-hidden="true"></i></button>
+        <button type="button" class="ib" aria-label="รายการถัดไป" @@click="oms.step('@r.Id', 1)"><i class="ti ti-arrow-down" aria-hidden="true"></i></button>
+        <button type="button" class="ib" aria-label="ปิดแผง" @@click="oms.closePanel()"><i class="ti ti-x" aria-hidden="true"></i></button>
+    </div>
+    <div class="flt-body">
+        <span><span class="chip @stKind">@stLabel</span>@if (r.MatchMethod is not null && !ignored) {<span style="font-size: 12px; color: var(--text-dim)"> · @OmsSkuListViewModel.Match(r.MatchMethod) @(r.MappedAt is { } at ? OmsText.Time(at) : "")</span>}</span>
+        @if (error is not null)
+        {
+            <div class="alert error" role="alert">@error</div>
+        }
+        @if (r.WaitingOrders > 0)
+        {
+            <div class="alert error" role="alert"><b>@r.WaitingOrders.ToString("N0") ออเดอร์</b> ค้างเพราะสินค้านี้ยังไม่จับคู่ · บันทึกแล้วระบบปล่อยกลับเข้าคิวให้</div>
+        }
+        <dl class="dl">
+            <dt>ชื่อในช่องทาง</dt><dd>@r.ItemName@(r.VariationName is { } v ? " · " + v : "")</dd>
+            <dt>รหัสในช่องทาง</dt><dd class="mono">@r.ExternalItemId@(r.ExternalVariationId.Length > 0 ? " / " + r.ExternalVariationId : "")</dd>
+            @if (r.LivePrice is { } price) { <dt>ราคาขาย</dt><dd class="mono">฿@price.ToString("N2")</dd> }
+        </dl>
+
+        @if (ignored)
+        {
+            <p style="margin: 0; color: var(--text-dim)">สินค้านี้ตั้งไว้ว่าไม่ต้องจับคู่ ออเดอร์ใหม่ที่มีสินค้านี้จะค้างที่ "SKU ยังไม่จับคู่"</p>
+        }
+        else
+        {
+            <section style="display: flex; flex-direction: column; gap: 10px" aria-label="การจับคู่">
+                <span style="font-size: 12px; font-weight: 600; color: var(--text-dim)">ขาย 1 ชิ้นในช่องทางนี้ = </span>
+                <span class="seg" role="group" aria-label="ประเภทการจับคู่">
+                    <button type="button" :aria-pressed="type === 'Single'" @@click="type = 'Single'">สินค้าเดียว (แพ็กได้)</button>
+                    <button type="button" :aria-pressed="type === 'Bundle'" @@click="type = 'Bundle'">ชุดหลายสินค้า</button>
+                </span>
+
+                <div style="position: relative">
+                    <input class="f" style="width: 100%" x-model="q" @@input.debounce.200ms="search()" @@keydown.arrow-down.prevent="move(1)" @@keydown.arrow-up.prevent="move(-1)"
+                           @@keydown.enter.prevent="pick()" @@keydown.escape.stop="hits = []" @@blur="setTimeout(() => hits = [], 150)" autocomplete="off"
+                           :placeholder="type === 'Single' ? 'ค้นหาสินค้าในคลัง: รหัส ชื่อ SKU หรือบาร์โค้ด' : '+ เพิ่มสินค้าเข้าชุด: รหัส ชื่อ SKU หรือบาร์โค้ด'" aria-label="ค้นหาสินค้าในคลัง" />
+                    <div class="ac" style="width: 100%" x-show="q.trim().length > 0 && (hits.length || searched)" x-cloak role="listbox">
+                        <table x-show="hits.length">
+                            <thead><tr><th>รหัสสินค้า</th><th>ชื่อสินค้า</th><th>หน่วยฐาน</th></tr></thead>
+                            <tbody>
+                                <template x-for="(o, i) in hits" :key="o.id">
+                                    <tr :aria-selected="i === hi" @@mousedown.prevent="pick(i)" @@mouseenter="hi = i">
+                                        <td class="mono" x-text="o.code"></td><td x-text="o.name" style="white-space: normal"></td><td x-text="o.uom"></td>
+                                    </tr>
+                                </template>
+                            </tbody>
+                        </table>
+                        <div x-show="!hits.length && searched" style="padding: 12px">ไม่พบสินค้า “<span x-text="q"></span>”</div>
+                        <div class="foot">↑↓ เลือก · Enter เลือก · Esc ปิด <span x-show="busy" class="spn" style="vertical-align: middle"></span></div>
+                    </div>
+                </div>
+
+                <template x-if="type === 'Single'">
+                    <div style="display: flex; flex-direction: column; gap: 8px">
+                        <template x-if="single">
+                            <div class="item" style="align-items: center; gap: 8px">
+                                <span style="flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap"><span class="mono" style="color: var(--text-dim)" x-text="single.code"></span> <span x-text="single.name"></span></span>
+                                <input class="f mono num" type="number" min="0" step="1" style="width: 90px" x-model.number="single.qty" aria-label="จำนวนในคลังต่อ 1 ชิ้นที่ขาย" />
+                                <select class="f" style="width: 110px" x-model="single.uomId" aria-label="หน่วย">
+                                    <template x-for="u in single.uoms" :key="u.id"><option :value="u.id" x-text="u.code + (u.factor != 1 ? ' ×' + (+u.factor) : '')" :selected="u.id === single.uomId"></option></template>
+                                </select>
+                            </div>
+                        </template>
+                        <small x-show="!single" style="color: var(--text-dim)">ยังไม่ได้เลือกสินค้า</small>
+                        <small x-show="single" style="color: var(--text-dim)">เช่น ขาย "แพ็ก 6" ใส่ 6 ชิ้น หรือเลือกหน่วยกล่อง</small>
+                    </div>
+                </template>
+
+                <template x-if="type === 'Bundle'">
+                    <div style="display: flex; flex-direction: column; gap: 6px">
+                        <template x-for="(c, i) in comps" :key="c.uid">
+                            <div class="item" style="align-items: center; gap: 8px">
+                                <span style="flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap"><span class="mono" style="color: var(--text-dim)" x-text="c.code"></span> <span x-text="c.name"></span></span>
+                                <input class="f mono num" type="number" min="0" step="1" style="width: 76px" x-model.number="c.qty" :aria-label="'จำนวนของ ' + c.code" />
+                                <select class="f" style="width: 96px" x-model="c.uomId" :aria-label="'หน่วยของ ' + c.code">
+                                    <template x-for="u in c.uoms" :key="u.id"><option :value="u.id" x-text="u.code" :selected="u.id === c.uomId"></option></template>
+                                </select>
+                                <label style="display: flex; align-items: center; gap: 4px; font-size: 12px; white-space: nowrap"><input type="checkbox" x-model="c.gift" />ของแถม</label>
+                                <button type="button" class="ib del" :aria-label="'เอา ' + c.code + ' ออกจากชุด'" @@click="comps.splice(i, 1)"><i class="ti ti-trash" aria-hidden="true"></i></button>
+                            </div>
+                        </template>
+                        <small x-show="!comps.length" style="color: var(--text-dim)">ยังไม่มีสินค้าในชุด ค้นหาแล้วกด Enter เพื่อเพิ่ม</small>
+                        <small x-show="comps.length" style="color: var(--text-dim)" x-text="'ชุดนี้มี ' + comps.length + ' รายการ · คลังหยิบตามจำนวนนี้ต่อ 1 ชุดที่ขาย'"></small>
+                    </div>
+                </template>
+
+                <div class="alert error" role="alert" x-show="error" x-text="error" x-cloak></div>
+            </section>
+        }
+
+        @if (Model.History.Count > 0)
+        {
+            <details>
+                <summary style="cursor: pointer; font-size: 12px; font-weight: 600; color: var(--text-dim)">ประวัติการจับคู่ (@Model.History.Count)</summary>
+                <div class="steps" style="margin-top: 8px">
+                    @foreach (var hst in Model.History)
+                    {
+                        var what = hst.MappingType == "Bundle" ? $"ชุด {hst.ComponentCount} รายการ" : $"{hst.ProductCode} × {hst.QuantityPerUnit:0.####} {hst.UomCode}";
+                        var state = hst.Status switch { "Active" => "ใช้อยู่", "Superseded" => "ถูกแทนที่", _ => "ปิดใช้" };
+                        <span class="step on"><span class="dot"></span><span><span class="mono">@what</span><span style="color: var(--text-dim)"> · @state · @OmsSkuListViewModel.Match(hst.MatchMethod)@(hst.CreatedByName is null ? "" : " · " + hst.CreatedByName)</span></span><span class="at mono">@OmsText.Time(hst.EffectiveFrom)</span></span>
+                    }
+                </div>
+            </details>
+        }
+    </div>
+    <div class="flt-foot">
+        @if (!ignored)
+        {
+            <button type="button" class="bt pri" :disabled="saving" @@click="save()"><span x-show="saving" class="spn"></span><i class="ti ti-link" aria-hidden="true"></i>บันทึกการจับคู่</button>
+            @if (r.WaitingOrders == 0)
+            {
+                <form hx-post="@Url.Action("Ignore", new { id = r.Id })" hx-target="#omsPanelHost" style="margin: 0"><input type="hidden" name="version" value="@r.Version" /><button type="submit" class="bt" title="เช่น สินค้าที่ไม่ได้เก็บในคลังนี้"><i class="ti ti-eye-off" aria-hidden="true"></i>ไม่ต้องจับคู่</button></form>
+            }
+        }
+        else
+        {
+            <form hx-post="@Url.Action("Unignore", new { id = r.Id })" hx-target="#omsPanelHost" style="margin: 0"><input type="hidden" name="version" value="@r.Version" /><button type="submit" class="bt pri"><i class="ti ti-arrow-back-up" aria-hidden="true"></i>กลับไปรอจับคู่</button></form>
+        }
+    </div>
+</div>

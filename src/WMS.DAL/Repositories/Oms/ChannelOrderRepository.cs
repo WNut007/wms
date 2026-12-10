@@ -205,7 +205,8 @@ JOIN master.Owners ow ON ow.Id = o.OwnerId
 WHERE o.Id = @orderId AND o.OwnerId = @ownerId;
 
 SELECT l.Id, l.LineNumber, l.SellerSku, l.ItemName, l.Quantity, l.UnitPrice, l.LineDiscount, l.LineTotal, l.Status,
-       sm.ProductId, p.Code AS ProductCode, sm.UomId, u.Code AS UomCode
+       sm.ProductId, COALESCE(p.Code, l.SellerSku) AS ProductCode, sm.UomId,
+       CASE WHEN sm.MappingType = 'Bundle' THEN N'ชุด' ELSE u.Code END AS UomCode
 FROM oms.ChannelOrderLines l
 JOIN oms.ChannelOrders o ON o.Id = l.ChannelOrderId AND o.OwnerId = @ownerId
 LEFT JOIN oms.SkuMappings sm ON sm.Id = l.SkuMappingId
@@ -299,7 +300,10 @@ ORDER BY x.ChangedAt, x.Id;";
             var items = new Dictionary<(Guid, Guid), (Guid ItemId, Guid MappingId)>();
             foreach (var line in lines)
             {
-                if (!items.TryGetValue((line.ProductId, line.UomId), out var link))
+                (Guid ItemId, Guid MappingId) link;
+                if (line.ChannelItemId is { } skuItem && line.SkuMappingId is { } skuMapping)
+                    link = (skuItem, skuMapping);   // Owner-defined seller SKU (pack / bundle), resolved by the caller
+                else if (!items.TryGetValue((line.ProductId, line.UomId), out link))
                 {
                     link = await EnsureItemAsync(order, line, matchMethod, userId, tx, ct);
                     items[(line.ProductId, line.UomId)] = link;
@@ -381,6 +385,10 @@ ORDER BY x.ChangedAt, x.Id;";
               VALUES (@mappingId, @itemId, @ownerId, 'Single', @productId, @uomId, 1, 'Active', @matchMethod, 'Operator', @userId);",
             new { mappingId, itemId, ownerId = order.OwnerId, productId = line.ProductId, uomId = line.UomId, matchMethod, userId },
             tx, cancellationToken: ct));
+        if (found is not null)
+            await _db.ExecuteAsync(new CommandDefinition(
+                "UPDATE oms.ChannelItems SET MappingStatus = 'Mapped', Version = Version + 1 WHERE Id = @itemId AND MappingStatus <> 'Mapped'",
+                new { itemId }, tx, cancellationToken: ct));
         return (itemId, mappingId);
     }
 

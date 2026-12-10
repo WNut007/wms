@@ -12,14 +12,19 @@ public sealed class OffPlatformOrderResolver
 {
     private readonly IOmsCatalogRepository _catalog;
     private readonly IGeoRepository _geo;
+    private readonly ISkuMappingRepository? _skus;
+    private readonly Dictionary<string, SellerSkuHit?> _sellerSkus = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, OwnerProductHit?> _products = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<Guid, IReadOnlyList<ProductUomOption>> _uoms = new();
     private readonly Dictionary<string, IReadOnlyList<GeoPostalMatch>> _postal = new();
 
-    public OffPlatformOrderResolver(IOmsCatalogRepository catalog, IGeoRepository geo)
+    // skus: Owner-defined seller SKUs (packs / bundles) accepted besides product
+    // codes. A product code, Owner SKU or barcode always wins over a seller SKU.
+    public OffPlatformOrderResolver(IOmsCatalogRepository catalog, IGeoRepository geo, ISkuMappingRepository? skus = null)
     {
         _catalog = catalog;
         _geo = geo;
+        _skus = skus;
     }
 
     public sealed class Resolved
@@ -80,6 +85,17 @@ public sealed class OffPlatformOrderResolver
             var l = r.Lines[i];
             var code = (l.ProductCode ?? "").Trim();
             var hit = code.Length == 0 ? null : await FindProductAsync(r.OwnerId, code, ct);
+            if (hit is null && l.ProductId is null && code.Length > 0 && await FindSellerSkuAsync(r.OwnerId, code, ct) is { } sku)
+            {
+                var skuPrice = l.UnitPrice ?? sku.Price;
+                if (skuPrice is null)
+                    res.Problems.Add(new("UnitPrice", $"SKU {sku.SellerSku} ไม่มีราคาตั้งต้น ใช้ราคา 0", IsWarning: true, LineIndex: i));
+                res.Lines.Add(new NewChannelOrderLine(
+                    res.Lines.Count + 1, Guid.Empty, sku.SellerSku, sku.ItemName, Guid.Empty, "",
+                    l.Quantity, Math.Round(skuPrice ?? 0m, 2, MidpointRounding.AwayFromZero), l.LineDiscount,
+                    sku.ItemId, sku.MappingId));
+                continue;
+            }
             if (hit is null || (l.ProductId is { } pid && pid != hit.ProductId))
             {
                 res.Problems.Add(new("Product", $"ไม่พบสินค้า \"{code}\" ของเจ้าของสินค้านี้", LineIndex: i));
@@ -168,6 +184,14 @@ public sealed class OffPlatformOrderResolver
     {
         if (!_products.TryGetValue(code, out var hit))
             _products[code] = hit = await _catalog.FindOwnerProductAsync(ownerId, code, ct);
+        return hit;
+    }
+
+    private async Task<SellerSkuHit?> FindSellerSkuAsync(Guid ownerId, string code, CancellationToken ct)
+    {
+        if (_skus is null) return null;
+        if (!_sellerSkus.TryGetValue(code, out var hit))
+            _sellerSkus[code] = hit = await _skus.FindSellerSkuAsync(ownerId, code, ct);
         return hit;
     }
 

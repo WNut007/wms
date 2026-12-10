@@ -11,7 +11,7 @@ namespace WMS.Web.Controllers;
 //   POST /Oms/Orders/Create        JSON in, JSON out ({ ok, id, number, problems })
 // Lookups used by the form, all scoped to the current Owner where it matters:
 //   GET /Oms/Orders/Postal/{code}  sub-districts for a postal code
-//   GET /Oms/Orders/Products?q=    Owner's products, multi-column search
+//   GET /Oms/Orders/Products?q=    Owner's products, multi-column search, then the Owner's pack / bundle SKUs
 //   GET /Oms/Orders/Uoms/{id}      sell units of one Owner product
 public sealed partial class OmsOrdersController
 {
@@ -68,12 +68,19 @@ public sealed partial class OmsOrdersController
     {
         var owner = await _owner.GetCurrentAsync(ct);
         if (owner is null || string.IsNullOrWhiteSpace(q)) return Json(Array.Empty<object>());
-        var hits = await _repos.Catalog(_tenant.RequireTenantId()).SearchOwnerProductsAsync(owner.Id, q.Trim(), 20, ct);
+        var tenantId = _tenant.RequireTenantId();
+        var hits = await _repos.Catalog(tenantId).SearchOwnerProductsAsync(owner.Id, q.Trim(), 20, ct);
+        // Owner-defined pack / bundle SKUs (from the SKU mapping screen) after products.
+        var skus = await _repos.SkuMappings(tenantId).SearchSellerSkusAsync(owner.Id, q.Trim(), 10, ct);
         return Json(hits.Select(h => new
         {
             id = h.ProductId, code = h.Code, name = h.Name, sku = h.OwnerSku, barcode = h.Barcode, brand = h.Brand,
-            uomId = h.BaseUomId, uom = h.BaseUomCode, price = h.DefaultPrice,
-        }));
+            uomId = (Guid?)h.BaseUomId, uom = h.BaseUomCode, price = h.DefaultPrice, isSku = false,
+        }).Concat(skus.Select(s => new
+        {
+            id = s.ItemId, code = s.SellerSku, name = s.ItemName, sku = (string?)null, barcode = (string?)null, brand = (string?)null,
+            uomId = (Guid?)null, uom = s.MappingType == "Bundle" ? "ชุด" : "แพ็ก", price = s.Price, isSku = true,
+        })));
     }
 
     [HttpGet("Uoms/{productId:guid}")]

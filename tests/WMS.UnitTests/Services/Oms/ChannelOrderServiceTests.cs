@@ -60,6 +60,29 @@ public class ChannelOrderServiceTests
     }
 
     [Fact]
+    public async Task CreateManual_AcceptsOwnerBundleSku_PointingAtItsMapping()
+    {
+        var (m, svc) = Build();
+        var skus = new Mock<ISkuMappingRepository>();
+        var item = Guid.NewGuid();
+        var mapping = Guid.NewGuid();
+        skus.Setup(r => r.FindSellerSkuAsync(Owner, "SET-1", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SellerSkuHit { ItemId = item, MappingId = mapping, SellerSku = "SET-1", ItemName = "ชุดของขวัญ", MappingType = "Bundle", Price = 199 });
+        m.Factory.Setup(f => f.SkuMappings(It.IsAny<Guid>())).Returns(skus.Object);
+        var req = Manual();
+        req.Lines[0] = new OffPlatformOrderLineRequest { ProductCode = "SET-1", Quantity = 2 };
+
+        var result = await svc.CreateManualAsync(Tenant, req, null);
+
+        Assert.True(result.Ok, string.Join("; ", result.Problems.Select(p => p.Message)));
+        Assert.Equal(428m, m.Created.Single().TotalAmount);   // 2 × 199 + 30 shipping
+        m.Orders.Verify(r => r.CreateAsync(It.IsAny<ChannelOrder>(),
+            It.Is<IReadOnlyList<NewChannelOrderLine>>(l => l.Single().ChannelItemId == item && l.Single().SkuMappingId == mapping
+                                                         && l.Single().ProductCode == "SET-1" && l.Single().UnitPrice == 199),
+            It.IsAny<IReadOnlyList<NewChannelOrderHold>>(), "MN", null, It.IsAny<CancellationToken>()));
+    }
+
+    [Fact]
     public async Task CreateManual_RejectsProductOfAnotherOwner()
     {
         var (m, svc) = Build();

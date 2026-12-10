@@ -1,5 +1,5 @@
 // OMS client glue: theme + nav prefs, order list selection / panel, toast,
-// resizable grid columns, and the omsOrderForm Alpine component.
+// resizable grid columns, and the omsOrderForm / omsSkuForm Alpine components.
 // Loaded before Alpine (both deferred) so the store + component exist when
 // Alpine starts.
 (function () {
@@ -107,6 +107,7 @@
     document.addEventListener('alpine:init', function () {
         Alpine.store('oms', { sel: [], open: null });
         Alpine.data('omsOrderForm', omsOrderForm);
+        Alpine.data('omsSkuForm', omsSkuForm);
     });
 
     document.addEventListener('DOMContentLoaded', function () {
@@ -194,11 +195,14 @@
             pick: function (i) {
                 var o = this.hits[i == null ? this.hi : i];
                 if (!o) return;
-                var line = { uid: ++uid, productId: o.id, code: o.code, name: o.name, uomId: o.uomId, uoms: [{ id: o.uomId, code: o.uom, factor: 1, price: o.price }],
+                // A pack / bundle SKU has no product or UOM of its own: it is sent by code
+                // and resolved through its SKU mapping on the server.
+                var line = { uid: ++uid, productId: o.isSku ? null : o.id, code: o.code, name: o.name, isSku: !!o.isSku,
+                             uomId: o.uomId || '', uoms: [{ id: o.uomId || '', code: o.uom, factor: 1, price: o.price }],
                              qty: 1, price: o.price == null ? 0 : o.price, discount: 0, err: {} };
                 this.lines.push(line);
                 this.q = ''; this.hits = []; this.searched = false;
-                this.loadUoms(line);
+                if (!line.isSku) this.loadUoms(line);
                 var self = this;
                 this.$nextTick(function () {
                     var rows = self.$root.querySelectorAll('.gs tbody tr:not(.pin)');
@@ -246,7 +250,7 @@
                     subDistrictId: this.h.subDistrictId || null, addressLine: this.h.addressLine, deliveryMethod: this.h.deliveryMethod,
                     paymentMethod: this.h.paymentMethod, shippingFee: +this.h.shippingFee || 0, orderDiscount: +this.h.orderDiscount || 0, note: this.h.note,
                     lines: this.lines.map(function (l) {
-                        return { productId: l.productId, productCode: l.code, uomId: l.uomId, quantity: +l.qty || 0,
+                        return { productId: l.productId, productCode: l.code, uomId: l.uomId || null, quantity: +l.qty || 0,
                                  unitPrice: l.price === '' || l.price == null ? null : +l.price, lineDiscount: +l.discount || 0 };
                     }),
                 };
@@ -274,6 +278,83 @@
                         }
                     })
                     .catch(function (e) { self.saving = false; self.formError = 'บันทึกไม่สำเร็จ (' + e.message + ') ลองใหม่อีกครั้ง'; });
+            },
+        };
+    }
+    // ── SKU mapping editor (/Oms/Skus panel) ────────────────────────────
+    // Single: one product + UOM + qty per unit sold. Bundle: components.
+    function omsSkuForm(cfg) {
+        var getJson = function (url) { return fetch(url, { headers: { Accept: 'application/json' } }).then(function (r) { return r.ok ? r.json() : []; }); };
+        var uomsUrl = function (id) { return cfg.urls.uoms.replace('00000000-0000-0000-0000-000000000000', id); };
+        var toRow = function (p) {
+            return { uid: ++uid, id: p.id, code: p.code, name: p.name, uomId: p.uomId, qty: p.qty == null ? 1 : +p.qty, gift: !!p.gift,
+                     uoms: [{ id: p.uomId, code: p.uomCode || p.uom || '', factor: 1 }] };
+        };
+        return {
+            type: cfg.type,
+            single: cfg.product ? toRow({ id: cfg.product.id, code: cfg.product.code, name: cfg.product.name, uomId: cfg.product.uomId, qty: cfg.qty }) : null,
+            comps: (cfg.comps || []).map(toRow),
+            q: '', hits: [], hi: 0, busy: false, searched: false, seq: 0, error: '', saving: false,
+
+            init: function () {
+                if (this.single) this.loadUoms(this.single);
+                this.comps.forEach(this.loadUoms, this);
+            },
+            loadUoms: function (row) {
+                var keep = row.uomId;
+                getJson(uomsUrl(row.id)).then(function (list) {
+                    if (!list.length) return;
+                    row.uoms = list;
+                    row.uomId = list.some(function (u) { return u.id === keep; }) ? keep : list[0].id;
+                });
+            },
+            search: function () {
+                var self = this, q = this.q.trim(), my = ++this.seq;
+                if (!q) { this.hits = []; this.searched = false; return; }
+                this.busy = true;
+                getJson(cfg.urls.products + '?q=' + encodeURIComponent(q)).then(function (list) {
+                    if (my !== self.seq) return;
+                    self.busy = false; self.hi = 0; self.searched = true;
+                    self.hits = list.filter(function (o) { return !o.isSku; });   // only warehouse products
+                });
+            },
+            move: function (d) { if (this.hits.length) this.hi = (this.hi + d + this.hits.length) % this.hits.length; },
+            pick: function (i) {
+                var o = this.hits[i == null ? this.hi : i];
+                if (!o) return;
+                var row = toRow({ id: o.id, code: o.code, name: o.name, uomId: o.uomId, uom: o.uom, qty: 1 });
+                if (this.type === 'Single') {
+                    if (this.single) row.qty = this.single.qty;
+                    this.single = row;
+                } else {
+                    var same = this.comps.find(function (c) { return c.id === o.id && c.uomId === o.uomId; });
+                    if (same) same.qty = (+same.qty || 0) + 1; else this.comps.push(row);
+                }
+                this.loadUoms(row);
+                this.q = ''; this.hits = []; this.searched = false;
+            },
+            save: function () {
+                var self = this;
+                if (this.saving) return;
+                this.error = '';
+                var body = { version: cfg.version, mappingType: this.type, components: [] };
+                if (this.type === 'Single') {
+                    if (!this.single) { this.error = 'เลือกสินค้าในคลัง'; return; }
+                    body.productId = this.single.id; body.uomId = this.single.uomId; body.quantityPerUnit = +this.single.qty || 0;
+                } else {
+                    body.components = this.comps.map(function (c) { return { productId: c.id, uomId: c.uomId, quantity: +c.qty || 0, isGift: !!c.gift }; });
+                }
+                this.saving = true;
+                fetch(cfg.urls.save, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json', RequestVerificationToken: csrf() }, body: JSON.stringify(body) })
+                    .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+                    .then(function (res) {
+                        self.saving = false;
+                        if (!res.ok) { self.error = res.message; return; }
+                        oms.toast(res.message);
+                        htmx.trigger(document.body, 'omsChanged');
+                        oms.openPanel(cfg.id);
+                    })
+                    .catch(function (e) { self.saving = false; self.error = 'บันทึกไม่สำเร็จ (' + e.message + ') ลองใหม่อีกครั้ง'; });
             },
         };
     }

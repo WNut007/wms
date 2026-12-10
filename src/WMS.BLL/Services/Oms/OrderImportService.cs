@@ -116,7 +116,7 @@ public sealed partial class OrderImportService : IOrderImportService
             }
         }
 
-        var resolver = new OffPlatformOrderResolver(_repos.Catalog(tenantId), _repos.Geo(tenantId));
+        var resolver = new OffPlatformOrderResolver(_repos.Catalog(tenantId), _repos.Geo(tenantId), _repos.SkuMappings(tenantId));
         foreach (var g in groups.Where(g => !g.Failed && !HasError(check, g)))
         {
             g.Resolved = await resolver.ResolveAsync(g.Request, strictAddress: false, ct);
