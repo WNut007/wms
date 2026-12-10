@@ -1,0 +1,187 @@
+using WMS.DAL.Repositories.Oms;
+using WMS.Domain.Entities.Oms;
+
+namespace WMS.BLL.Services.Oms;
+
+// Turns a validated request into rows ready to insert: products resolved
+// against the Owner's catalogue only, UOM + price picked, address resolved
+// against master.Geo*. Shared by the order form and the Excel import, so both
+// reach the same verdict on the same data. Lookups are memoised per instance
+// (one Excel file asks for the same SKU many times).
+public sealed class OffPlatformOrderResolver
+{
+    private readonly IOmsCatalogRepository _catalog;
+    private readonly IGeoRepository _geo;
+    private readonly Dictionary<string, OwnerProductHit?> _products = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<Guid, IReadOnlyList<ProductUomOption>> _uoms = new();
+    private readonly Dictionary<string, IReadOnlyList<GeoPostalMatch>> _postal = new();
+
+    public OffPlatformOrderResolver(IOmsCatalogRepository catalog, IGeoRepository geo)
+    {
+        _catalog = catalog;
+        _geo = geo;
+    }
+
+    public sealed class Resolved
+    {
+        public ChannelOrder Order { get; } = new();
+        public List<NewChannelOrderLine> Lines { get; } = new();
+        public List<NewChannelOrderHold> Holds { get; } = new();
+        public List<OrderProblem> Problems { get; } = new();
+        public bool HasErrors => Problems.Any(p => !p.IsWarning);
+    }
+
+    // strictAddress: the form must pick an exact sub-district; an import row
+    // whose sub-district can't be matched becomes an OnHold order instead.
+    public async Task<Resolved> ResolveAsync(OffPlatformOrderRequest r, bool strictAddress, CancellationToken ct)
+    {
+        var res = new Resolved();
+        res.Problems.AddRange(OffPlatformOrderValidator.Validate(r, phoneRequired: strictAddress));
+        if (res.HasErrors) return res;
+
+        await ResolveLinesAsync(r, res, ct);
+        await ResolveAddressAsync(r, res, strictAddress, ct);
+        if (res.HasErrors) return res;
+
+        var o = res.Order;
+        var (subtotal, total, cod) = OffPlatformOrderValidator.Totals(
+            res.Lines.Select(l => (l.Quantity, l.UnitPrice, l.LineDiscount)), r.ShippingFee, r.OrderDiscount, r.PaymentMethod);
+        if (r.PaymentMethod == "COD" && total <= 0)
+        {
+            res.Problems.Add(new("PaymentMethod", "เก็บเงินปลายทางต้องมียอดมากกว่า 0"));
+            return res;
+        }
+
+        o.OwnerId = r.OwnerId;
+        o.OrderedAt = r.OrderedAt;
+        o.PaidAt = r.PaymentMethod == "Prepaid" ? r.OrderedAt : null;
+        o.ShipByDeadline = r.ShipByDeadline;
+        o.PaymentMethod = r.PaymentMethod;
+        o.PaymentStatus = r.PaymentMethod == "Transfer" ? "AwaitingSlip" : "NotRequired";
+        o.CodAmount = cod;
+        o.ItemsSubtotal = subtotal;
+        o.ShippingFeeBuyer = r.ShippingFee;
+        o.SellerDiscount = r.OrderDiscount;
+        o.TotalAmount = total;
+        o.DeliveryMethod = r.DeliveryMethod;
+        o.RecipientName = r.RecipientName.Trim();
+        var phone = OffPlatformOrderValidator.NormalisePhone(r.RecipientPhone);
+        o.RecipientPhone = phone.Length == 0 ? null : phone;
+        o.AddressLine = r.AddressLine.Trim();
+        o.SellerNote = string.IsNullOrWhiteSpace(r.Note) ? null : r.Note.Trim();
+        o.Status = res.Holds.Count > 0 ? ChannelOrderStatus.OnHold : ChannelOrderStatus.Received;
+        return res;
+    }
+
+    private async Task ResolveLinesAsync(OffPlatformOrderRequest r, Resolved res, CancellationToken ct)
+    {
+        for (var i = 0; i < r.Lines.Count; i++)
+        {
+            var l = r.Lines[i];
+            var code = (l.ProductCode ?? "").Trim();
+            var hit = code.Length == 0 ? null : await FindProductAsync(r.OwnerId, code, ct);
+            if (hit is null || (l.ProductId is { } pid && pid != hit.ProductId))
+            {
+                res.Problems.Add(new("Product", $"ไม่พบสินค้า \"{code}\" ของเจ้าของสินค้านี้", LineIndex: i));
+                continue;
+            }
+
+            var uoms = await GetUomsAsync(r.OwnerId, hit.ProductId, ct);
+            var uom = l.UomId is { } uid ? uoms.FirstOrDefault(u => u.UomId == uid)
+                : !string.IsNullOrWhiteSpace(l.UomCode) ? uoms.FirstOrDefault(u => string.Equals(u.Code, l.UomCode.Trim(), StringComparison.OrdinalIgnoreCase))
+                : uoms.FirstOrDefault(u => u.IsBase);
+            if (uom is null)
+            {
+                res.Problems.Add(new("Uom", $"หน่วย \"{l.UomCode}\" ใช้กับสินค้า {hit.Code} ไม่ได้", LineIndex: i));
+                continue;
+            }
+
+            var price = l.UnitPrice ?? uom.Price ?? (hit.DefaultPrice is { } dp ? dp * uom.Factor : null);
+            if (price is null)
+                res.Problems.Add(new("UnitPrice", $"สินค้า {hit.Code} ไม่มีราคาตั้งต้น ใช้ราคา 0", IsWarning: true, LineIndex: i));
+
+            res.Lines.Add(new NewChannelOrderLine(
+                res.Lines.Count + 1, hit.ProductId, hit.Code, hit.Name, uom.UomId, uom.Code,
+                l.Quantity, Math.Round(price ?? 0m, 2, MidpointRounding.AwayFromZero), l.LineDiscount));
+        }
+    }
+
+    private async Task ResolveAddressAsync(OffPlatformOrderRequest r, Resolved res, bool strict, CancellationToken ct)
+    {
+        var postal = r.PostalCode.Trim();
+        var o = res.Order;
+        o.PostalCode = postal;
+        var matches = await FindPostalAsync(postal, ct);
+        if (matches.Count == 0)
+        {
+            res.Problems.Add(new("PostalCode", $"ไม่พบรหัสไปรษณีย์ {postal}"));
+            return;
+        }
+
+        GeoPostalMatch? pick = r.SubDistrictId is { } sid ? matches.FirstOrDefault(m => m.SubDistrictId == sid)
+            : !string.IsNullOrWhiteSpace(r.SubDistrictName) ? MatchByName(matches, r.SubDistrictName)
+            : matches.Count == 1 ? matches[0] : null;
+
+        if (pick is not null)
+        {
+            o.SubDistrictId = pick.SubDistrictId; o.DistrictId = pick.DistrictId; o.ProvinceId = pick.ProvinceId;
+            o.SubDistrict = pick.SubDistrictTh; o.District = pick.DistrictTh; o.Province = pick.ProvinceTh;
+            o.AddressQuality = "Structured";
+            return;
+        }
+
+        var reason = r.SubDistrictId is not null || !string.IsNullOrWhiteSpace(r.SubDistrictName)
+            ? $"ตำบล \"{r.SubDistrictName}\" ไม่อยู่ในรหัสไปรษณีย์ {postal}"
+            : $"รหัส {postal} มี {matches.Count} ตำบล เลือกตำบล";
+        if (strict)
+        {
+            res.Problems.Add(new("SubDistrictId", reason));
+            return;
+        }
+
+        // Keep what the postal code alone tells us; a person picks the sub-district.
+        if (matches.Select(m => m.DistrictId).Distinct().Count() == 1) { o.DistrictId = matches[0].DistrictId; o.District = matches[0].DistrictTh; }
+        if (matches.Select(m => m.ProvinceId).Distinct().Count() == 1) { o.ProvinceId = matches[0].ProvinceId; o.Province = matches[0].ProvinceTh; }
+        o.SubDistrict = string.IsNullOrWhiteSpace(r.SubDistrictName) ? null : r.SubDistrictName.Trim();
+        o.AddressQuality = "Raw";
+        res.Holds.Add(new NewChannelOrderHold("InvalidAddress", reason));
+        res.Problems.Add(new("SubDistrictId", reason + " · ออเดอร์จะถูกพักไว้", IsWarning: true));
+    }
+
+    internal static GeoPostalMatch? MatchByName(IReadOnlyList<GeoPostalMatch> matches, string name)
+    {
+        var n = StripPrefix(name);
+        var found = matches.Where(m => StripPrefix(m.SubDistrictTh) == n
+            || string.Equals(m.SubDistrictEn, n, StringComparison.OrdinalIgnoreCase)).ToList();
+        return found.Count == 1 ? found[0] : null;
+    }
+
+    private static string StripPrefix(string s)
+    {
+        s = s.Trim();
+        foreach (var p in new[] { "ตำบล", "แขวง", "ต.", "ต " })
+            if (s.StartsWith(p, StringComparison.Ordinal)) return s[p.Length..].Trim();
+        return s;
+    }
+
+    private async Task<OwnerProductHit?> FindProductAsync(Guid ownerId, string code, CancellationToken ct)
+    {
+        if (!_products.TryGetValue(code, out var hit))
+            _products[code] = hit = await _catalog.FindOwnerProductAsync(ownerId, code, ct);
+        return hit;
+    }
+
+    private async Task<IReadOnlyList<ProductUomOption>> GetUomsAsync(Guid ownerId, Guid productId, CancellationToken ct)
+    {
+        if (!_uoms.TryGetValue(productId, out var list))
+            _uoms[productId] = list = await _catalog.GetProductUomsAsync(ownerId, productId, ct);
+        return list;
+    }
+
+    private async Task<IReadOnlyList<GeoPostalMatch>> FindPostalAsync(string postal, CancellationToken ct)
+    {
+        if (!_postal.TryGetValue(postal, out var list))
+            _postal[postal] = list = await _geo.FindByPostalCodeAsync(postal, ct);
+        return list;
+    }
+}

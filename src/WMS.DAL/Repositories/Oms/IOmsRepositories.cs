@@ -45,6 +45,10 @@ public interface IChannelOrderRepository
     Task<IReadOnlySet<string>> GetExistingExternalIdsAsync(
         Guid ownerId, Guid shopId, IReadOnlyCollection<string> externalOrderIds, CancellationToken ct = default);
 
+    // Excel update mode: ExternalOrderId → Status across all of the Owner's shops.
+    Task<IReadOnlyDictionary<string, string>> GetStatusByExternalIdsAsync(
+        Guid ownerId, IReadOnlyCollection<string> externalOrderIds, CancellationToken ct = default);
+
     // Atomic status flip guarded by fromStatus + Version; writes a history row.
     // Returns false when the row moved meanwhile (another user, another tab).
     Task<bool> ChangeStatusAsync(

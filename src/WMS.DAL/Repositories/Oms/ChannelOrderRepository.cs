@@ -388,6 +388,21 @@ ORDER BY x.ChangedAt, x.Id;";
         return result;
     }
 
+    public async Task<IReadOnlyDictionary<string, string>> GetStatusByExternalIdsAsync(
+        Guid ownerId, IReadOnlyCollection<string> externalOrderIds, CancellationToken ct = default)
+    {
+        var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var chunk in externalOrderIds.Distinct(StringComparer.OrdinalIgnoreCase).Chunk(900))
+        {
+            var found = await _db.QueryAsync<(string ExternalOrderId, string Status)>(new CommandDefinition(
+                @"SELECT ExternalOrderId, Status FROM oms.ChannelOrders
+                  WHERE OwnerId = @ownerId AND ExternalOrderId IN @ids",
+                new { ownerId, ids = chunk }, cancellationToken: ct));
+            foreach (var (id, status) in found) result.TryAdd(id, status);
+        }
+        return result;
+    }
+
     // ── Status, holds, cancel, update ───────────────────────────────────
 
     public async Task<bool> ChangeStatusAsync(
