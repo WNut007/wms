@@ -1,0 +1,93 @@
+@model OmsBillingCreditNoteViewModel
+@{
+    var c = Model.Note;
+    var i = Model.Invoice.Invoice;
+    ViewData["Title"] = c.CreditNoteNumber;
+    var canApprove = ViewData["CanApprove"] is true;
+    var issuer = ViewData["Issuer"] as IssuerProfileRow;
+    var line = c.InvoiceLineNumber is { } ln ? Model.Invoice.Lines.FirstOrDefault(l => l.LineNumber == ln) : null;
+    var correct = i.SubTotal - Model.CreditedBefore - c.Amount;
+}
+<style>
+    .inv{max-width:860px;margin:0 auto;padding:32px;background:var(--surface);color:var(--text);position:relative}
+    .inv h1{margin:0;font-size:22px}.inv table{width:100%;border-collapse:collapse;font-size:13px}
+    .inv th,.inv td{padding:6px 8px;border-bottom:1px solid var(--border);text-align:left;vertical-align:top}
+    .inv .n{text-align:right;font-family:var(--mono,monospace);white-space:nowrap}
+    .inv .sum td{border:0;padding:3px 8px;white-space:nowrap}.inv .sum .grand td{font-weight:700;font-size:15px;border-top:1px solid var(--border-bright)}
+    .inv .party{display:grid;grid-template-columns:1fr 1fr;gap:24px;margin:20px 0;font-size:13px}
+    .inv .party h4{margin:0 0 4px;font-size:12px;color:var(--text-dim);text-transform:uppercase}
+    .inv .void{position:absolute;top:40%;left:0;right:0;text-align:center;font-size:64px;font-weight:800;color:var(--error);opacity:.18;transform:rotate(-18deg);pointer-events:none}
+    @@media print{body *{visibility:hidden}.inv,.inv *{visibility:visible}.inv{position:absolute;inset:0;padding:12mm;background:#fff;color:#000}.noprint{display:none!important}
+        @@page{size:A4;margin:10mm}}
+</style>
+<div class="oms-head noprint">
+    <div style="flex: 1 1 auto">
+        <p class="oms-eyebrow mono"><a href="@Url.Action("InvoiceDoc", new { id = c.InvoiceId })">@c.InvoiceNumber</a></p>
+        <h1 class="mono">@c.CreditNoteNumber <span class="chip @(c.Status == "Issued" ? "info" : "mute")" style="vertical-align: middle">@(c.Status == "Issued" ? "ใช้อยู่" : "ยกเลิก")</span></h1>
+    </div>
+    <div style="display: flex; gap: 8px; flex-wrap: wrap">
+        <button class="bt" type="button" onclick="window.print()"><i class="ti ti-printer" aria-hidden="true"></i>พิมพ์</button>
+        @if (canApprove && c.Status == "Issued")
+        {
+            <form method="post" action="@Url.Action("VoidCreditNote", new { id = c.Id })" onsubmit="var r=prompt('เหตุผลที่ยกเลิกใบลดหนี้นี้');if(!r)return false;this.reason.value=r;return true">
+                @Html.AntiForgeryToken()<input type="hidden" name="reason" />
+                <button class="bt dan" type="submit"><i class="ti ti-x" aria-hidden="true"></i>ยกเลิกใบลดหนี้</button></form>
+        }
+    </div>
+</div>
+<div class="noprint"><partial name="_Flash" /></div>
+
+<article class="inv card" aria-label="ใบลดหนี้">
+    @if (c.Status == "Void") {<div class="void" aria-hidden="true">ยกเลิก</div>}
+    @if (issuer is not null)
+    {
+        <div style="font-size: 13px; padding-bottom: 14px; margin-bottom: 16px; border-bottom: 1px solid var(--border)">
+            <div style="font-weight: 700; font-size: 15px">@issuer.LegalName</div>
+            @if (!string.IsNullOrWhiteSpace(issuer.Address)) {<div style="white-space: pre-line">@issuer.Address</div>}
+            @if (!string.IsNullOrWhiteSpace(issuer.TaxId)) {<div>เลขประจำตัวผู้เสียภาษี <span class="mono">@issuer.TaxId</span> (@(issuer.BranchCode is null or "00000" ? "สำนักงานใหญ่" : "สาขา " + issuer.BranchCode))</div>}
+        </div>
+    }
+    <div style="display: flex; justify-content: space-between; gap: 16px; align-items: flex-start">
+        <div>
+            <h1>ใบลดหนี้ / Credit note</h1>
+            <div style="color: var(--text-dim); font-size: 13px">อ้างอิงใบแจ้งหนี้ <span class="mono">@i.InvoiceNumber</span> ลงวันที่ <span class="mono">@i.InvoiceDate.ToString("dd/MM/yyyy")</span></div>
+        </div>
+        <table style="width: auto; font-size: 13px">
+            <tr><th>เลขที่</th><td class="mono">@c.CreditNoteNumber</td></tr>
+            <tr><th>วันที่</th><td class="mono">@((c.IssueDate ?? c.CreatedAt).ToString("dd/MM/yyyy"))</td></tr>
+        </table>
+    </div>
+    <div class="party">
+        <div>
+            <h4>ลูกค้า</h4>
+            <div style="font-weight: 600">@(i.OwnerLegalName ?? i.OwnerName)</div>
+            @if (!string.IsNullOrWhiteSpace(i.OwnerAddress)) {<div style="white-space: pre-line">@i.OwnerAddress</div>}
+            @if (!string.IsNullOrWhiteSpace(i.OwnerTaxId)) {<div>เลขประจำตัวผู้เสียภาษี <span class="mono">@i.OwnerTaxId</span></div>}
+        </div>
+        <div>
+            <h4>เหตุผล</h4>
+            <div>@c.Reason</div>
+            @if (c.Status == "Void") {<div style="color: var(--error)">ยกเลิก: @c.VoidReason</div>}
+        </div>
+    </div>
+    <table>
+        <thead><tr><th>รายการ</th><th class="n">จำนวนเงิน</th></tr></thead>
+        <tbody>
+            <tr><td>ลดหนี้ค่าบริการ@(line is null ? " ตามใบแจ้งหนี้ " + i.InvoiceNumber : " รายการที่ " + line.LineNumber + " " + line.Description)</td>
+                <td class="n">@c.Amount.ToString("#,0.00")</td></tr>
+        </tbody>
+    </table>
+    <div style="width: 380px; max-width: 100%; margin: 12px 0 0 auto"><table class="sum">
+        <tr><td>มูลค่าตามใบแจ้งหนี้เดิม</td><td class="n">@i.SubTotal.ToString("#,0.00")</td></tr>
+        @if (Model.CreditedBefore != 0) {<tr><td>ลดหนี้ไปก่อนหน้า</td><td class="n">-@Model.CreditedBefore.ToString("#,0.00")</td></tr>}
+        <tr><td>มูลค่าที่ถูกต้อง</td><td class="n">@correct.ToString("#,0.00")</td></tr>
+        <tr><td>ผลต่าง</td><td class="n">@c.Amount.ToString("#,0.00")</td></tr>
+        <tr><td>ภาษีมูลค่าเพิ่ม @i.VatRate.ToString("0.##")%</td><td class="n">@c.VatAmount.ToString("#,0.00")</td></tr>
+        <tr class="grand"><td>รวมลดหนี้</td><td class="n">@c.GrandTotal.ToString("#,0.00")</td></tr>
+        @if (c.WhtAmount != 0)
+        {
+            <tr><td>หัก ณ ที่จ่ายที่ลดลง @i.WhtRate.ToString("0.##")%</td><td class="n">(@c.WhtAmount.ToString("#,0.00"))</td></tr>
+            <tr class="grand"><td>ยอดชำระที่ลดลงสุทธิ</td><td class="n">@c.NetPayable.ToString("#,0.00")</td></tr>
+        }
+    </table></div>
+</article>

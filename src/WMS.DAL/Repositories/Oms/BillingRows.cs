@@ -82,3 +82,15 @@ public sealed record InvoiceLineRow(int LineNumber, string? ActivityType, string
     decimal? UnitPrice, decimal Amount);
 
 public sealed record InvoiceDetail(InvoiceRow Invoice, IReadOnlyList<InvoiceLineRow> Lines);
+
+// Credit note to the owner against an issued service invoice (amount before VAT; VAT and withholding follow the invoice's rates).
+public sealed record BillingCreditNoteRow(
+    Guid Id, string CreditNoteNumber, Guid InvoiceId, string InvoiceNumber, DateTime? IssueDate, int? InvoiceLineNumber,
+    string Reason, decimal Amount, decimal VatAmount, decimal WhtAmount, string Status, string? VoidReason, DateTime CreatedAt)
+{
+    public decimal GrandTotal => Amount + VatAmount;
+    public decimal NetPayable => Amount + VatAmount - WhtAmount;
+}
+
+public sealed record NewBillingCreditNote(DateTime IssueDate, int? InvoiceLineNumber, string Reason, decimal Amount, decimal VatAmount,
+    decimal WhtAmount);

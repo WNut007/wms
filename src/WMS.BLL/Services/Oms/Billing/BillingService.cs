@@ -14,6 +14,10 @@ public interface IBillingService
         CancellationToken ct = default);
     Task DeleteManualChargeAsync(Guid tenantId, Guid ownerId, Guid runId, long chargeId, Guid? userId, CancellationToken ct = default);
     Task<Guid> CreateInvoiceAsync(Guid tenantId, Guid ownerId, Guid runId, InvoiceInput input, Guid? userId, CancellationToken ct = default);
+    // Credit note against an issued / paid invoice: amount before VAT, optionally against one invoice line.
+    Task<(Guid Id, string Number)> CreateCreditNoteAsync(Guid tenantId, Guid ownerId, Guid invoiceId, decimal amount, int? invoiceLineNumber,
+        string? reason, Guid? userId, CancellationToken ct = default);
+    Task VoidCreditNoteAsync(Guid tenantId, Guid ownerId, Guid creditNoteId, string? reason, Guid? userId, CancellationToken ct = default);
 
     Task<Guid> SaveRateCardAsync(Guid tenantId, Guid ownerId, RateCardHeaderInput header, Guid? userId, CancellationToken ct = default);
     Task SaveRateLineAsync(Guid tenantId, Guid ownerId, Guid cardId, string activityType, string basis, decimal? unitPrice,
@@ -97,6 +101,36 @@ public sealed class BillingService : IBillingService
         if (input.DueDate is { } due && due.Date < input.InvoiceDate.Date) throw new InvalidOperationException("วันครบกำหนดต้องไม่ก่อนวันที่ใบแจ้งหนี้");
         return await _repos.Billing(tenantId).CreateInvoiceAsync(ownerId, runId, input, userId, InvoiceGrouping.Group, ct)
             ?? throw new InvalidOperationException("ออกใบแจ้งหนี้ได้เฉพาะรอบที่ยืนยันแล้วและยังไม่มีใบแจ้งหนี้");
+    }
+
+    public async Task<(Guid Id, string Number)> CreateCreditNoteAsync(Guid tenantId, Guid ownerId, Guid invoiceId, decimal amount,
+        int? invoiceLineNumber, string? reason, Guid? userId, CancellationToken ct = default)
+    {
+        var why = reason?.Trim() ?? "";
+        if (why.Length < 3) throw new InvalidOperationException("ระบุเหตุผลของใบลดหนี้");
+        if (why.Length > 500) throw new InvalidOperationException("เหตุผลยาวเกิน 500 ตัวอักษร");
+        amount = Math.Round(amount, 2, MidpointRounding.AwayFromZero);
+        if (amount <= 0) throw new InvalidOperationException("ใส่จำนวนเงินที่ลดหนี้ (ก่อน VAT)");
+        var repo = _repos.Billing(tenantId);
+        var inv = await repo.GetInvoiceAsync(ownerId, invoiceId, ct) ?? throw new KeyNotFoundException();
+        if (inv.Invoice.Status is not ("Issued" or "Paid")) throw new InvalidOperationException("ออกใบลดหนี้ได้เฉพาะใบแจ้งหนี้ที่ออกแล้ว");
+        if (invoiceLineNumber is { } n && inv.Lines.All(l => l.LineNumber != n)) throw new InvalidOperationException("ไม่พบรายการนี้ในใบแจ้งหนี้");
+        // VAT and withholding follow the invoice's own rates.
+        var vat = Math.Round(amount * inv.Invoice.VatRate / 100m, 2, MidpointRounding.AwayFromZero);
+        var wht = Math.Round(amount * inv.Invoice.WhtRate / 100m, 2, MidpointRounding.AwayFromZero);
+        return await repo.CreateCreditNoteAsync(ownerId, invoiceId,
+                   new NewBillingCreditNote(TodayBangkok(_clock), invoiceLineNumber, why, amount, vat, wht), userId, ct)
+               ?? throw new InvalidOperationException(invoiceLineNumber is null
+                   ? "ยอดลดหนี้รวมเกินยอดใบแจ้งหนี้ (ก่อน VAT)"
+                   : "ยอดลดหนี้รวมของรายการนี้เกินจำนวนเงินของรายการ");
+    }
+
+    public async Task VoidCreditNoteAsync(Guid tenantId, Guid ownerId, Guid creditNoteId, string? reason, Guid? userId, CancellationToken ct = default)
+    {
+        var why = reason?.Trim() ?? "";
+        if (why.Length < 3) throw new InvalidOperationException("ระบุเหตุผลที่ยกเลิก");
+        if (!await _repos.Billing(tenantId).VoidCreditNoteAsync(ownerId, creditNoteId, why.Length > 500 ? why[..500] : why, userId, ct))
+            throw new InvalidOperationException("ใบลดหนี้นี้ถูกยกเลิกไปแล้ว");
     }
 
     public async Task<Guid> SaveRateCardAsync(Guid tenantId, Guid ownerId, RateCardHeaderInput h, Guid? userId, CancellationToken ct = default)

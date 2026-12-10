@@ -72,3 +72,10 @@ public sealed class OmsRateCardViewModel
     public bool CanEdit { get; init; }
     public bool Editable => CanEdit && Card.Card.Status != "Expired";
 }
+
+public sealed class OmsBillingCreditNoteViewModel
+{
+    public required BillingCreditNoteRow Note { get; init; }
+    public required InvoiceDetail Invoice { get; init; }
+    public decimal CreditedBefore { get; init; }
+}

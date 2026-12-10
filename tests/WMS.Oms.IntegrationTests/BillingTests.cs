@@ -191,6 +191,30 @@ public sealed class BillingTests
         Assert.True(await repo.SetInvoiceStatusAsync(w.Owner, inv2, "Draft", "Issued", null));
         Assert.False(await repo.VoidInvoiceAsync(w.Owner, inv2, null));    // issued: needs a credit note
         Assert.True(await repo.SetInvoiceStatusAsync(w.Owner, inv2, "Issued", "Paid", null));
+
+        // Credit notes: only on issued/paid invoices, per line up to the line amount, in total up to the subtotal.
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _billing.CreateCreditNoteAsync(T, w.Owner, inv, 10, null, "voided invoice", null));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _billing.CreateCreditNoteAsync(T, w.Owner, inv2, 10, null, "x", null));
+        var line = (await repo.GetInvoiceAsync(w.Owner, inv2))!.Lines.OrderBy(l => l.Amount).First();
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            _billing.CreateCreditNoteAsync(T, w.Owner, inv2, line.Amount + 0.01m, line.LineNumber, "too much on a line", null));
+        var (cn1, cn1No) = await _billing.CreateCreditNoteAsync(T, w.Owner, inv2, line.Amount, line.LineNumber, "line refund", null);
+        Assert.StartsWith("CN-", cn1No);
+        var note1 = (await repo.GetCreditNoteAsync(w.Owner, cn1))!;
+        Assert.Equal((line.Amount, Math.Round(line.Amount * 0.07m, 2, MidpointRounding.AwayFromZero), "Issued"),
+            (note1.Amount, note1.VatAmount, note1.Status));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            _billing.CreateCreditNoteAsync(T, w.Owner, inv2, 0.01m, line.LineNumber, "line already fully credited", null));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            _billing.CreateCreditNoteAsync(T, w.Owner, inv2, 200m - line.Amount + 0.01m, null, "over the invoice", null));
+        var (cn2, cn2No) = await _billing.CreateCreditNoteAsync(T, w.Owner, inv2, 200m - line.Amount, null, "rest of the bill", null);
+        Assert.NotEqual(cn1No, cn2No);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _billing.CreateCreditNoteAsync(T, w.Owner, inv2, 1, null, "nothing left", null));
+        Assert.Null(await repo.GetCreditNoteAsync(Guid.NewGuid(), cn2));
+        await _billing.VoidCreditNoteAsync(T, w.Owner, cn2, "typed wrong", null);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _billing.VoidCreditNoteAsync(T, w.Owner, cn2, "again", null));
+        await _billing.CreateCreditNoteAsync(T, w.Owner, inv2, 1, null, "room again after void", null);
+        Assert.Equal(3, (await repo.GetCreditNotesAsync(w.Owner, inv2)).Count);
     }
 
     [SqlFact]

@@ -357,6 +357,12 @@ public interface IBillingRepository
     Task<bool> SetInvoiceStatusAsync(Guid ownerId, Guid invoiceId, string from, string to, Guid? userId, CancellationToken ct = default);
     Task<bool> VoidInvoiceAsync(Guid ownerId, Guid invoiceId, Guid? userId, CancellationToken ct = default);
     Task<InvoiceDetail?> GetInvoiceAsync(Guid ownerId, Guid invoiceId, CancellationToken ct = default);
+
+    Task<IReadOnlyList<BillingCreditNoteRow>> GetCreditNotesAsync(Guid ownerId, Guid invoiceId, CancellationToken ct = default);
+    Task<BillingCreditNoteRow?> GetCreditNoteAsync(Guid ownerId, Guid creditNoteId, CancellationToken ct = default);
+    Task<(Guid Id, string Number)?> CreateCreditNoteAsync(Guid ownerId, Guid invoiceId, NewBillingCreditNote note, Guid? userId,
+        CancellationToken ct = default);
+    Task<bool> VoidCreditNoteAsync(Guid ownerId, Guid creditNoteId, string reason, Guid? userId, CancellationToken ct = default);
 }
 
 // Order entry grid: drafts saved line by line, and the Owner's delivery points.

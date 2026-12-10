@@ -3,6 +3,7 @@ using WMS.BLL.Services.Oms.Billing;
 using WMS.Common.Auth;
 using WMS.DAL.Repositories.Oms;
 using WMS.Web.Filters;
+using WMS.Web.ViewModels.Oms;
 
 namespace WMS.Web.Controllers;
 
@@ -10,6 +11,9 @@ namespace WMS.Web.Controllers;
 //   POST /Oms/Billing/Runs/{id}/Invoice          draft invoice (VAT, withholding, due date)
 //   GET  /Oms/Billing/Invoices/{id}              printable A4 invoice
 //   POST /Oms/Billing/Invoices/{id}/{Issue|Paid|Void}   (void: draft only; an issued invoice needs a credit note)
+//   POST /Oms/Billing/Invoices/{id}/CreditNote   amount before VAT, optional invoice line, reason
+//   GET  /Oms/Billing/CreditNotes/{id}           printable A4 credit note
+//   POST /Oms/Billing/CreditNotes/{id}/Void
 public sealed partial class OmsBillingController
 {
     [HttpPost("Runs/{id:guid}/Invoice")]
@@ -45,7 +49,65 @@ public sealed partial class OmsBillingController
         ViewData["CanAuthor"] = await CanAsync("BILLING.INVOICES", PermissionAction.Add, ct);
         ViewData["CanApprove"] = await CanAsync("BILLING.INVOICES", PermissionAction.Approve, ct);
         ViewData["Issuer"] = await IssuerForAsync(doc.Invoice, ct);
+        ViewData["CreditNotes"] = await _repos.Billing(Tenant).GetCreditNotesAsync(owner.Id, id, ct);
         return View("Invoice", doc);
+    }
+
+    [HttpPost("Invoices/{id:guid}/CreditNote")]
+    [ValidateAntiForgeryToken]
+    [RequirePermission("BILLING.INVOICES", PermissionAction.Approve)]
+    public async Task<IActionResult> InvoiceCreditNote(Guid id, decimal amount, int? line, string? reason, CancellationToken ct)
+    {
+        var owner = await _owner.GetCurrentAsync(ct);
+        if (owner is null) return RedirectToAction(nameof(Index));
+        try
+        {
+            var (cn, number) = await _billing.CreateCreditNoteAsync(Tenant, owner.Id, id, amount, line is > 0 ? line : null, reason, _user.UserId, ct);
+            TempData["BillingMessage"] = $"ออกใบลดหนี้ {number} แล้ว";
+            return RedirectToAction(nameof(CreditNoteDoc), new { id = cn });
+        }
+        catch (InvalidOperationException e) { TempData["BillingError"] = e.Message; }
+        catch (KeyNotFoundException) { return NotFound(); }
+        return RedirectToAction(nameof(InvoiceDoc), new { id });
+    }
+
+    [HttpGet("CreditNotes/{id:guid}")]
+    public async Task<IActionResult> CreditNoteDoc(Guid id, CancellationToken ct)
+    {
+        var owner = await _owner.GetCurrentAsync(ct);
+        if (owner is null) return RedirectToAction(nameof(Index));
+        var repo = _repos.Billing(Tenant);
+        var cn = await repo.GetCreditNoteAsync(owner.Id, id, ct);
+        if (cn is null) return NotFound();
+        var inv = await repo.GetInvoiceAsync(owner.Id, cn.InvoiceId, ct);
+        if (inv is null) return NotFound();
+        var all = await repo.GetCreditNotesAsync(owner.Id, cn.InvoiceId, ct);
+        ViewData["OmsNav"] = "billing";
+        ViewData["CanApprove"] = await CanAsync("BILLING.INVOICES", PermissionAction.Approve, ct);
+        ViewData["Issuer"] = await IssuerForAsync(inv.Invoice, ct);
+        return View("CreditNote", new OmsBillingCreditNoteViewModel
+        {
+            Note = cn,
+            Invoice = inv,
+            // Earlier live notes on the same invoice, for "original value / correct value / difference".
+            CreditedBefore = all.Where(c => c.Status == "Issued" && c.Id != cn.Id && c.CreatedAt < cn.CreatedAt).Sum(c => c.Amount),
+        });
+    }
+
+    [HttpPost("CreditNotes/{id:guid}/Void")]
+    [ValidateAntiForgeryToken]
+    [RequirePermission("BILLING.INVOICES", PermissionAction.Approve)]
+    public async Task<IActionResult> VoidCreditNote(Guid id, string? reason, CancellationToken ct)
+    {
+        var owner = await _owner.GetCurrentAsync(ct);
+        if (owner is null) return RedirectToAction(nameof(Index));
+        try
+        {
+            await _billing.VoidCreditNoteAsync(Tenant, owner.Id, id, reason, _user.UserId, ct);
+            TempData["BillingMessage"] = "ยกเลิกใบลดหนี้แล้ว";
+        }
+        catch (InvalidOperationException e) { TempData["BillingError"] = e.Message; }
+        return RedirectToAction(nameof(CreditNoteDoc), new { id });
     }
 
     [HttpPost("Invoices/{id:guid}/Issue")]

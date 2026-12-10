@@ -5,6 +5,9 @@
     var canAuthor = ViewData["CanAuthor"] is true;
     var canApprove = ViewData["CanApprove"] is true;
     var issuer = ViewData["Issuer"] as IssuerProfileRow;
+    var credits = ViewData["CreditNotes"] as IReadOnlyList<BillingCreditNoteRow> ?? Array.Empty<BillingCreditNoteRow>();
+    var live = credits.Where(c => c.Status == "Issued").ToList();
+    var creditLeft = i.SubTotal - live.Sum(c => c.Amount);
 }
 <style>
     .inv{max-width:860px;margin:0 auto;padding:32px;background:var(--surface);color:var(--text)}
@@ -109,3 +112,47 @@
         <div style="margin-top: 20px; font-size: 13px"><b>ชำระเงินโดยโอนเข้าบัญชี</b><div style="white-space: pre-line">@issuer.BankDetails</div></div>
     }
 </article>
+
+@if (credits.Count > 0 || (canApprove && i.Status is "Issued" or "Paid" && creditLeft > 0))
+{
+    <section class="card noprint" aria-label="ใบลดหนี้" style="max-width: 860px; margin: 12px auto 0; padding: 16px; display: flex; flex-direction: column; gap: 12px">
+        <h2 style="margin: 0; font-size: 15px">ใบลดหนี้</h2>
+        @if (credits.Count > 0)
+        {
+            <div class="gw"><table class="g">
+                <thead><tr><th scope="col" style="width: 150px">เลขที่</th><th scope="col">วันที่</th><th scope="col">รายการ</th><th scope="col" class="num">ก่อน VAT</th>
+                    <th scope="col" class="num">รวม VAT</th><th scope="col">สถานะ</th><th scope="col">เหตุผล</th></tr></thead>
+                <tbody>
+                    @foreach (var c in credits)
+                    {
+                        <tr><th scope="row"><a class="mono" href="@Url.Action("CreditNoteDoc", new { id = c.Id })">@c.CreditNoteNumber</a></th>
+                            <td class="mono">@c.IssueDate?.ToString("dd/MM/yyyy")</td>
+                            <td>@(c.InvoiceLineNumber is { } ln ? "รายการที่ " + ln : "ทั้งใบ")</td>
+                            <td class="num mono">@c.Amount.ToString("#,0.00")</td><td class="num mono">@c.GrandTotal.ToString("#,0.00")</td>
+                            <td><span class="chip @(c.Status == "Issued" ? "info" : "mute")">@(c.Status == "Issued" ? "ใช้อยู่" : "ยกเลิก")</span></td>
+                            <td style="font-size: 12px; color: var(--text-dim)">@(c.VoidReason ?? c.Reason)</td></tr>
+                    }
+                </tbody>
+            </table></div>
+            <p style="margin: 0; font-size: 13px">ยอดหลังลดหนี้ (รวม VAT) <b class="mono">@((i.GrandTotal - live.Sum(c => c.GrandTotal)).ToString("#,0.00"))</b>
+                @if (i.WhtAmount != 0) { <span>· ชำระสุทธิหลังหัก ณ ที่จ่าย <b class="mono">@((i.NetPayable - live.Sum(c => c.NetPayable)).ToString("#,0.00"))</b></span> }</p>
+        }
+        @if (canApprove && i.Status is "Issued" or "Paid" && creditLeft > 0)
+        {
+            <form method="post" action="@Url.Action("InvoiceCreditNote", new { id = i.Id })" style="display: grid; grid-template-columns: 220px 160px 1fr auto; gap: 12px; align-items: end"
+                  onsubmit="return confirm('ออกใบลดหนี้? ยอดและ VAT จะคิดตามอัตราของใบแจ้งหนี้นี้')">
+                @Html.AntiForgeryToken()
+                <label class="fld"><span>ลดหนี้รายการ</span>
+                    <select class="f" name="line"><option value="">ทั้งใบ (ไม่ระบุรายการ)</option>
+                        @foreach (var l in Model.Lines) {<option value="@l.LineNumber">@l.LineNumber. @l.Description (@l.Amount.ToString("#,0.00"))</option>}
+                    </select></label>
+                <label class="fld"><span>จำนวนเงินก่อน VAT</span>
+                    <input class="f mono" type="number" name="amount" min="0.01" step="0.01" max="@creditLeft.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)" required />
+                    <small>ลดได้อีก @creditLeft.ToString("#,0.00")</small></label>
+                <label class="fld"><span>เหตุผล <span class="req">*</span></span>
+                    <input class="f" name="reason" required minlength="3" maxlength="500" placeholder="เช่น คิดค่าแพ็กซ้ำ 12 ออเดอร์" /></label>
+                <button class="bt pri" type="submit"><i class="ti ti-receipt-refund" aria-hidden="true"></i>ออกใบลดหนี้</button>
+            </form>
+        }
+    </section>
+}

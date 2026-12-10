@@ -289,8 +289,12 @@ Not done yet: platform return/refund APIs (waits for keys), receiving a box that
   `INV-yyyyMM-nnnn`, printable A4. Draft → Issued (approve) → Paid. Only a draft can be voided.
 - **Rights.** Author (calculate, manual lines, invoice, void) = INVOICES Add; confirm / issue / paid = INVOICES Approve;
   rate card edits = RATE_CARDS Edit.
-- **Not built yet:** credit notes for issued invoices, storage by CBM, express / cold-chain surcharges,
-  our company name and tax id on the invoice header (comes with item 8 tax invoices).
+- **Credit notes (migration _033).** On an Issued or Paid invoice: whole bill or one line, amount before VAT,
+  reason required. VAT and withholding follow the invoice's rates. Number `CN-yyyyMM-nnnn`. The repository locks the
+  invoice and refuses notes that would take the total over the invoice subtotal, or a line over its amount. A note
+  can be voided (with a reason), which frees its room again. Printable A4 note: original / correct value / difference.
+  Rights: issue and void = INVOICES Approve.
+- **Not built yet:** storage by CBM, express / cold-chain surcharges.
 
 ## Order entry grid + delivery points (built 2026-12-10)
 
