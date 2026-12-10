@@ -41,12 +41,17 @@ internal sealed class ChannelOrderRepository : IChannelOrderRepository
         var pageWhere = new StringBuilder(where);
         if (cursor is not null)
         {
+            // The tie-break on Id runs opposite to the date: the index stores
+            // (…, OrderedAt DESC) + the clustered key Id ASC, so "OrderedAt DESC, Id ASC"
+            // (or its exact reverse) is read straight off the index with no sort.
             var op = scanDesc ? "<" : ">";
-            pageWhere.Append($" AND ({keyExpr} {op} @cAt OR ({keyExpr} = @cAt AND o.Id {op} @cId))");
-            p.Add("cAt", cursor.SortValue);
+            var idOp = scanDesc ? ">" : "<";
+            pageWhere.Append($" AND ({keyExpr} {op} @cAt OR ({keyExpr} = @cAt AND o.Id {idOp} @cId))");
+            p.Add("cAt", cursor.SortValue, DbType.DateTime2);   // datetime would round the cursor and skip rows
             p.Add("cId", cursor.Id);
         }
         var dir = scanDesc ? "DESC" : "ASC";
+        var idDir = scanDesc ? "ASC" : "DESC";
         p.Add("take", pageSize + 1);
 
         var sql = $@"
@@ -54,7 +59,7 @@ WITH page AS (
     SELECT TOP (@take) o.Id, {keyExpr} AS SortKey
     FROM oms.ChannelOrders o
     WHERE {pageWhere}
-    ORDER BY {keyExpr} {dir}, o.Id {dir})
+    ORDER BY {keyExpr} {dir}, o.Id {idDir})
 SELECT o.Id, o.ExternalOrderId, o.ExternalOrderNumber, o.Status, o.OrderedAt, o.ShipByDeadline,
        c.Code AS ChannelCode, c.Name AS ChannelName, s.ShopName, ow.Name AS OwnerName,
        ISNULL(l.Pieces, 0) AS Pieces, o.TotalAmount, o.PaymentMethod, o.PaymentStatus, o.DeliveryMethod,
@@ -69,7 +74,7 @@ OUTER APPLY (SELECT SUM(x.Quantity - x.CancelledQty) AS Pieces FROM oms.ChannelO
              WHERE x.ChannelOrderId = o.Id AND x.Status = 'Active') l
 OUTER APPLY (SELECT TOP (1) y.ReasonCode, y.Detail FROM oms.ChannelOrderHolds y
              WHERE y.ChannelOrderId = o.Id AND y.Status = 'Open' ORDER BY y.CreatedAt) h
-ORDER BY page.SortKey {dir}, o.Id {dir};
+ORDER BY page.SortKey {dir}, o.Id {idDir};
 
 SELECT COUNT_BIG(*) FROM oms.ChannelOrders o WHERE {where};";
 
@@ -161,8 +166,8 @@ SELECT COUNT_BIG(*) FROM oms.ChannelOrders o WHERE {where};";
             w.Append(" AND o.PaymentMethod = @paymentMethod");
             p.Add("paymentMethod", q.PaymentMethod, DbType.AnsiString, size: 10);
         }
-        if (q.OrderedFrom is { } from) { w.Append(" AND o.OrderedAt >= @orderedFrom"); p.Add("orderedFrom", from); }
-        if (q.OrderedTo is { } to) { w.Append(" AND o.OrderedAt < @orderedTo"); p.Add("orderedTo", to); }
+        if (q.OrderedFrom is { } from) { w.Append(" AND o.OrderedAt >= @orderedFrom"); p.Add("orderedFrom", from, DbType.DateTime2); }
+        if (q.OrderedTo is { } to) { w.Append(" AND o.OrderedAt < @orderedTo"); p.Add("orderedTo", to, DbType.DateTime2); }
         if (!string.IsNullOrWhiteSpace(q.Search))
         {
             var term = q.Search.Trim();
