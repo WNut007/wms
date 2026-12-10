@@ -161,7 +161,9 @@ public sealed record NewChannelOrderLine(
     // Set for an Owner-defined seller SKU (pack / bundle): the line points at
     // that item + its current mapping; ProductId / UomId are then Guid.Empty.
     Guid? ChannelItemId = null,
-    Guid? SkuMappingId = null);
+    Guid? SkuMappingId = null,
+    // Total weight of the line (quantity × unit weight), when the unit weight is known.
+    decimal? WeightKg = null);
 
 public sealed record NewChannelOrderHold(string ReasonCode, string? Detail);
 
@@ -195,13 +197,52 @@ public sealed class OwnerProductHit
 
 public sealed class ProductUomOption
 {
+    public Guid ProductId { get; set; }
     public Guid UomId { get; set; }
     public string Code { get; set; } = "";
     public string Name { get; set; } = "";
     public decimal Factor { get; set; }
     public bool IsBase { get; set; }
     public decimal? Price { get; set; }
+    // Weight of one of this unit (UomConversions.WeightKg, else base weight × factor). Null when unknown.
+    public decimal? WeightKg { get; set; }
 }
+
+// An exact-match hit from a batch lookup: Key is the code / SKU / barcode that was asked for.
+public sealed class OwnerProductKeyHit
+{
+    public string Key { get; set; } = "";
+    public Guid ProductId { get; set; }
+    public string Code { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string? OwnerSku { get; set; }
+    public string? Barcode { get; set; }
+    public string? Brand { get; set; }
+    public Guid BaseUomId { get; set; }
+    public string BaseUomCode { get; set; } = "";
+    public decimal? DefaultPrice { get; set; }
+
+    public OwnerProductHit ToHit() => new()
+    {
+        ProductId = ProductId, Code = Code, Name = Name, OwnerSku = OwnerSku, Barcode = Barcode, Brand = Brand,
+        BaseUomId = BaseUomId, BaseUomCode = BaseUomCode, DefaultPrice = DefaultPrice,
+    };
+}
+
+// The whole sellable catalogue of one Owner for the order-entry screen (searched in the browser).
+public sealed class OwnerCatalogProduct
+{
+    public Guid ProductId { get; set; }
+    public string Code { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string? OwnerSku { get; set; }
+    public string? Barcode { get; set; }
+    public Guid BaseUomId { get; set; }
+    public int RecentOrders { get; set; }   // order lines in the last 90 days, for "สั่งบ่อย"
+}
+
+public sealed record OwnerCatalog(
+    IReadOnlyList<OwnerCatalogProduct> Products, IReadOnlyList<ProductUomOption> Uoms, bool Complete);
 
 public sealed class ShopOption
 {

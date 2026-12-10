@@ -80,6 +80,7 @@ public sealed class OffPlatformOrderResolver
 
     private async Task ResolveLinesAsync(OffPlatformOrderRequest r, Resolved res, CancellationToken ct)
     {
+        await PrefetchAsync(r, ct);
         for (var i = 0; i < r.Lines.Count; i++)
         {
             var l = r.Lines[i];
@@ -118,7 +119,8 @@ public sealed class OffPlatformOrderResolver
 
             res.Lines.Add(new NewChannelOrderLine(
                 res.Lines.Count + 1, hit.ProductId, hit.Code, hit.Name, uom.UomId, uom.Code,
-                l.Quantity, Math.Round(price ?? 0m, 2, MidpointRounding.AwayFromZero), l.LineDiscount));
+                l.Quantity, Math.Round(price ?? 0m, 2, MidpointRounding.AwayFromZero), l.LineDiscount,
+                WeightKg: uom.WeightKg is { } kg ? Math.Round(kg * l.Quantity, 3, MidpointRounding.AwayFromZero) : null));
         }
     }
 
@@ -178,6 +180,23 @@ public sealed class OffPlatformOrderResolver
         foreach (var p in new[] { "ตำบล", "แขวง", "ต.", "ต " })
             if (s.StartsWith(p, StringComparison.Ordinal)) return s[p.Length..].Trim();
         return s;
+    }
+
+    // Two queries for the whole request (products by code, then their units) instead of
+    // two per line. Anything not found here falls back to the one-by-one lookups below.
+    private async Task PrefetchAsync(OffPlatformOrderRequest r, CancellationToken ct)
+    {
+        var codes = r.Lines.Select(l => (l.ProductCode ?? "").Trim())
+            .Where(c => c.Length > 0 && !_products.ContainsKey(c)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (codes.Count < 2) return;
+        foreach (var h in await _catalog.FindOwnerProductsAsync(r.OwnerId, codes, ct) ?? Array.Empty<OwnerProductKeyHit>())
+            _products[h.Key] = h.ToHit();
+        var ids = _products.Values.Where(h => h is not null).Select(h => h!.ProductId)
+            .Where(id => !_uoms.ContainsKey(id)).Distinct().ToList();
+        if (ids.Count == 0) return;
+        var uoms = await _catalog.GetProductUomsAsync(r.OwnerId, ids, ct) ?? Array.Empty<ProductUomOption>();
+        foreach (var g in uoms.GroupBy(u => u.ProductId))
+            _uoms[g.Key] = g.ToList();
     }
 
     private async Task<OwnerProductHit?> FindProductAsync(Guid ownerId, string code, CancellationToken ct)

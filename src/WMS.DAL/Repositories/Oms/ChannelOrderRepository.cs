@@ -298,6 +298,7 @@ ORDER BY x.ChangedAt, x.Id;";
 
             var matchMethod = order.IntakeSource == "Import" ? "Import" : "Manual";
             var items = new Dictionary<(Guid, Guid), (Guid ItemId, Guid MappingId)>();
+            var rows = new List<object>(lines.Count);
             foreach (var line in lines)
             {
                 (Guid ItemId, Guid MappingId) link;
@@ -308,22 +309,28 @@ ORDER BY x.ChangedAt, x.Id;";
                     link = await EnsureItemAsync(order, line, matchMethod, userId, tx, ct);
                     items[(line.ProductId, line.UomId)] = link;
                 }
+                rows.Add(new
+                {
+                    n = line.LineNumber, item = link.ItemId, code = line.ProductCode, uom = line.UomCode, name = line.ProductName,
+                    qty = line.Quantity, price = line.UnitPrice, disc = line.LineDiscount,
+                    total = Math.Round(line.Quantity * line.UnitPrice - line.LineDiscount, 2, MidpointRounding.AwayFromZero),
+                    map = link.MappingId, kg = line.WeightKg,
+                });
+            }
 
+            // All lines in one statement: a 200-line order is one round trip, not 200.
+            if (rows.Count > 0)
                 await _db.ExecuteAsync(new CommandDefinition(
                     @"INSERT INTO oms.ChannelOrderLines
                         (ChannelOrderId, LineNumber, ChannelItemId, ExternalItemId, ExternalVariationId, SellerSku,
-                         ItemName, Quantity, UnitPrice, LineDiscount, LineTotal, SkuMappingId, Status, CreatedBy)
-                      VALUES
-                        (@orderId, @LineNumber, @itemId, @ProductCode, @UomCode, @ProductCode,
-                         @ProductName, @Quantity, @UnitPrice, @LineDiscount, @lineTotal, @mappingId, 'Active', @userId);",
-                    new
-                    {
-                        orderId = order.Id, line.LineNumber, itemId = link.ItemId, line.ProductCode, line.UomCode,
-                        line.ProductName, line.Quantity, line.UnitPrice, line.LineDiscount,
-                        lineTotal = Math.Round(line.Quantity * line.UnitPrice - line.LineDiscount, 2, MidpointRounding.AwayFromZero),
-                        mappingId = link.MappingId, userId,
-                    }, tx, cancellationToken: ct));
-            }
+                         ItemName, Quantity, UnitPrice, LineDiscount, LineTotal, SkuMappingId, WeightKg, Status, CreatedBy)
+                      SELECT @orderId, j.n, j.item, j.code, j.uom, j.code, j.name, j.qty, j.price, j.disc, j.total, j.map, j.kg, 'Active', @userId
+                      FROM OPENJSON(@rows) WITH (
+                          n INT, item UNIQUEIDENTIFIER, code VARCHAR(100), uom VARCHAR(100), name NVARCHAR(500),
+                          qty DECIMAL(18,4), price DECIMAL(18,2), disc DECIMAL(18,2), total DECIMAL(18,2),
+                          map UNIQUEIDENTIFIER, kg DECIMAL(10,3)) j;",
+                    new { orderId = order.Id, rows = System.Text.Json.JsonSerializer.Serialize(rows), userId },
+                    tx, cancellationToken: ct));
 
             foreach (var hold in holds)
             {

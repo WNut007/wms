@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.AspNetCore.Mvc;
 using WMS.Common.Auth;
 using WMS.Web.Filters;
@@ -13,6 +14,8 @@ namespace WMS.Web.Controllers;
 //   GET /Oms/Orders/Postal/{code}  sub-districts for a postal code
 //   GET /Oms/Orders/Products?q=    Owner's products, multi-column search, then the Owner's pack / bundle SKUs
 //   GET /Oms/Orders/Uoms/{id}      sell units of one Owner product
+//   GET /Oms/Orders/Catalog        the Owner's whole catalogue (products + units + weights) for in-browser
+//                                  search: cached 2 minutes per Owner, ETag so a reopened form gets a 304
 public sealed partial class OmsOrdersController
 {
     [HttpGet("Create")]
@@ -89,6 +92,54 @@ public sealed partial class OmsOrdersController
         var owner = await _owner.GetCurrentAsync(ct);
         if (owner is null) return Json(Array.Empty<object>());
         var uoms = await _repos.Catalog(_tenant.RequireTenantId()).GetProductUomsAsync(owner.Id, productId, ct);
-        return Json(uoms.Select(u => new { id = u.UomId, code = u.Code, name = u.Name, factor = u.Factor, isBase = u.IsBase, price = u.Price }));
+        return Json(uoms.Select(u => new { id = u.UomId, code = u.Code, name = u.Name, factor = u.Factor, isBase = u.IsBase, price = u.Price, kg = u.WeightKg }));
+    }
+
+    // Above this many products the browser keeps using the server search.
+    private const int CatalogLimit = 5000;
+
+    [HttpGet("Catalog")]
+    public async Task<IActionResult> Catalog(CancellationToken ct)
+    {
+        var owner = await _owner.GetCurrentAsync(ct);
+        if (owner is null) return NoContent();
+        var tenantId = _tenant.RequireTenantId();
+        var key = $"oms:catalog:{tenantId:N}:{owner.Id:N}";
+        if (!_cache.TryGetValue(key, out (byte[] Body, string ETag) entry))
+        {
+            var cat = await _repos.Catalog(tenantId).GetOwnerCatalogAsync(owner.Id, CatalogLimit, ct);
+            var uoms = cat.Uoms.ToLookup(u => u.ProductId);
+            // Short keys: a few thousand products stay a few hundred KB before gzip.
+            var body = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new
+            {
+                complete = cat.Complete,
+                items = cat.Products.Select(p => new
+                {
+                    id = p.ProductId, c = p.Code, n = p.Name, s = p.OwnerSku, b = p.Barcode, f = p.RecentOrders,
+                    u = uoms[p.ProductId].Select(u => new { id = u.UomId, c = u.Code, x = u.Factor, p = u.Price, kg = u.WeightKg, b = u.IsBase }),
+                }),
+            });
+            var etag = "\"" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(body))[..20] + "\"";
+            // Kept gzipped (JSON shrinks ~8x); nothing secret in it, so compression is safe here.
+            using var ms = new MemoryStream();
+            using (var gz = new System.IO.Compression.GZipStream(ms, System.IO.Compression.CompressionLevel.Fastest))
+                gz.Write(body);
+            entry = (ms.ToArray(), etag);
+            _cache.Set(key, entry, TimeSpan.FromMinutes(2));
+        }
+
+        Response.Headers.CacheControl = "private, no-cache";
+        Response.Headers.ETag = entry.ETag;
+        Response.Headers.Vary = "Accept-Encoding";
+        if (Request.Headers.IfNoneMatch.ToString() == entry.ETag) return StatusCode(304);
+        if (Request.Headers.AcceptEncoding.ToString().Contains("gzip", StringComparison.OrdinalIgnoreCase))
+        {
+            Response.Headers.ContentEncoding = "gzip";
+            return File(entry.Body, "application/json");
+        }
+        using var unzip = new System.IO.Compression.GZipStream(new MemoryStream(entry.Body), System.IO.Compression.CompressionMode.Decompress);
+        using var plain = new MemoryStream();
+        await unzip.CopyToAsync(plain, ct);
+        return File(plain.ToArray(), "application/json");
     }
 }

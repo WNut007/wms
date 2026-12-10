@@ -32,9 +32,12 @@ public sealed partial class OmsOrdersController : Controller
     private readonly IOmsOwnerContext _owner;
     private readonly ITenantContext _tenant;
     private readonly ICurrentUser _user;
+    private readonly Microsoft.Extensions.Caching.Memory.IMemoryCache _cache;
 
-    public OmsOrdersController(IChannelOrderService orders, IOrderReleaseService release, IOmsRepositoryFactory repos, IOmsOwnerContext owner, ITenantContext tenant, ICurrentUser user)
+    public OmsOrdersController(IChannelOrderService orders, IOrderReleaseService release, IOmsRepositoryFactory repos, IOmsOwnerContext owner, ITenantContext tenant, ICurrentUser user,
+        Microsoft.Extensions.Caching.Memory.IMemoryCache cache)
     {
+        _cache = cache;
         _orders = orders;
         _release = release;
         _repos = repos;

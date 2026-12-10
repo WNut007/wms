@@ -82,6 +82,11 @@ public interface IOmsCatalogRepository
     Task<IReadOnlyList<ProductUomOption>> GetProductUomsAsync(Guid ownerId, Guid productId, CancellationToken ct = default);
     // Exact match on product code, owner SKU or barcode (Excel import).
     Task<OwnerProductHit?> FindOwnerProductAsync(Guid ownerId, string codeOrSku, CancellationToken ct = default);
+    // Batch forms for saving an order in one go: exact matches by key, and the sell units of many products.
+    Task<IReadOnlyList<OwnerProductKeyHit>> FindOwnerProductsAsync(Guid ownerId, IReadOnlyCollection<string> codes, CancellationToken ct = default);
+    Task<IReadOnlyList<ProductUomOption>> GetProductUomsAsync(Guid ownerId, IReadOnlyCollection<Guid> productIds, CancellationToken ct = default);
+    // Every active product of the Owner with its units, capped at maxProducts (Complete = false when cut).
+    Task<OwnerCatalog> GetOwnerCatalogAsync(Guid ownerId, int maxProducts, CancellationToken ct = default);
 }
 
 public interface IBulkJobRepository
