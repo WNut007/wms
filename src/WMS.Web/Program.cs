@@ -230,6 +230,11 @@ builder.Services.AddScoped<ILabelFileStore>(sp => sp.GetRequiredService<OmsLabel
 builder.Services.AddScoped<IPlatformSyncService, PlatformSyncService>();
 builder.Services.AddScoped<IPlatformConnectService, PlatformConnectService>();
 builder.Services.AddScoped<WMS.BLL.Services.Oms.Stock.IStockSyncService, WMS.BLL.Services.Oms.Stock.StockSyncService>();
+// Carrier APIs register as ICarrierAdapter when a carrier's keys arrive; until then every carrier works without API.
+builder.Services.AddScoped<WMS.BLL.Services.Oms.Carriers.ICarrierShippingService>(sp => new WMS.BLL.Services.Oms.Carriers.CarrierShippingService(
+    sp.GetRequiredService<IOmsRepositoryFactory>(), sp.GetServices<WMS.BLL.Services.Oms.Carriers.ICarrierAdapter>(),
+    sp.GetRequiredService<ISecretProtector>(), sp.GetRequiredService<ILabelFileStore>(),
+    sp.GetRequiredService<ILogger<WMS.BLL.Services.Oms.Carriers.CarrierShippingService>>()));
 builder.Services.AddSingleton<IOmsTenantResolver, OmsTenantResolver>();
 builder.Services.AddScoped<OmsPlatformSyncJob>();
 

@@ -1,0 +1,81 @@
+@model OmsCodViewModel
+@{
+    ViewData["Title"] = "ติดตาม COD";
+}
+<div class="oms-head">
+    <div style="min-width: 0; flex: 1 1 100%">
+        <p class="oms-eyebrow mono">OMS · @Model.Owner.Name</p>
+        <h1>ติดตามเงิน COD</h1>
+        <p style="margin: 0; color: var(--text-dim); font-size: 13px; max-width: 920px">
+            พัสดุ COD ของออเดอร์นอกแพลตฟอร์มที่ส่งด้วยขนส่ง: รอเก็บเงิน → เก็บเงินแล้วเมื่อพัสดุถึงผู้รับ → ขนส่งโอนแล้วเมื่อนำเข้า statement ของขนส่งและยอดตรงกัน
+            ถ้ายอดไม่ตรงจะขึ้น "ยอดไม่ตรง" ให้ตรวจสอบ พัสดุที่ตีกลับหรือสูญหายจะเป็น "เก็บเงินไม่ได้"
+            (ออเดอร์ COD จาก Shopee, Lazada, TikTok แพลตฟอร์มเก็บเงินและโอนเอง ไม่อยู่ในหน้านี้)
+        </p>
+    </div>
+    <div role="toolbar" aria-label="คำสั่งของหน้านี้" class="rbbar">
+        <a class="rb" href="@Url.Action("Index", "OmsCarriers")"><i class="ti ti-truck" aria-hidden="true"></i>บัญชีขนส่ง</a>
+        <span class="div" aria-hidden="true"></span>
+        <button type="button" class="rb" onclick="htmx.trigger(document.body, 'omsChanged')"><i class="ti ti-refresh" aria-hidden="true"></i>รีเฟรช</button>
+    </div>
+</div>
+
+@if (Model.CanEdit)
+{
+    <section class="card" aria-label="นำเข้า statement COD ของขนส่ง" style="padding: 16px; display: flex; flex-direction: column; gap: 10px">
+        <b>นำเข้า statement COD ของขนส่ง</b>
+        @if (Model.Accounts.Count == 0)
+        {
+            <p style="margin: 0; color: var(--text-dim); font-size: 13px">ยังไม่มีบัญชีขนส่งที่รับ COD เพิ่มได้ที่หน้า <a href="@Url.Action("Index", "OmsCarriers")">ขนส่ง</a></p>
+        }
+        else
+        {
+            <form hx-post="@Url.Action("Import")" hx-encoding="multipart/form-data" hx-target="#codImportResult" hx-swap="innerHTML" hx-disabled-elt="find button"
+                  style="display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 8px; font-size: 13px; align-items: end">
+                <label>บัญชีขนส่ง
+                    <select class="f" name="accountId" required>
+                        @foreach (var a in Model.Accounts)
+                        {
+                            <option value="@a.Id">@a.AccountName (@a.CarrierName)</option>
+                        }
+                    </select>
+                </label>
+                <label>เลขที่ใบโอน / รอบโอน<input class="f mono" name="remittanceRef" maxlength="100" required /></label>
+                <label>วันที่ขนส่งโอน<input class="f" type="date" name="remittedAt" value="@DateTime.Today.ToString("yyyy-MM-dd")" /></label>
+                <label>ไฟล์ (.xlsx / .csv)<input class="f" type="file" name="file" accept=".xlsx,.csv" required /></label>
+                <div><button type="submit" class="bt pri"><i class="ti ti-upload" aria-hidden="true"></i>นำเข้า</button></div>
+            </form>
+            <p style="margin: 0; color: var(--text-dim); font-size: 12px">ไฟล์ต้องมีคอลัมน์เลขพัสดุ และยอดเงิน (ชื่อหัวคอลัมน์ เช่น Tracking / เลขพัสดุ และ COD / Amount / ยอดเงิน) ถ้าไม่มีหัวคอลัมน์ ใช้คอลัมน์ A = เลขพัสดุ, B = ยอดเงิน</p>
+            <div id="codImportResult" aria-live="polite"></div>
+        }
+    </section>
+}
+
+<partial name="_Grid" model="Model" />
+
+@if (Model.Remittances.Count > 0)
+{
+    <section class="card" aria-label="ประวัติการนำเข้า" style="padding: 16px">
+        <b>รอบโอนที่นำเข้าล่าสุด</b>
+        <div class="gw" style="margin-top: 8px">
+            <table class="g" style="min-width: 760px">
+                <thead><tr>
+                    <th scope="col">บัญชี</th><th scope="col">รอบโอน</th><th scope="col">วันที่โอน</th>
+                    <th scope="col" class="num">ยอดรวม</th><th scope="col" class="num">ตรงกัน / ทั้งหมด</th><th scope="col">สถานะ</th>
+                </tr></thead>
+                <tbody>
+                    @foreach (var r in Model.Remittances)
+                    {
+                        <tr>
+                            <td>@r.AccountName</td>
+                            <td class="mono">@r.RemittanceRef</td>
+                            <td>@r.RemittedAt.ToString("dd/MM/yyyy")</td>
+                            <td class="num mono">@r.TotalAmount.ToString("N2")</td>
+                            <td class="num mono">@r.Matched / @r.Lines</td>
+                            <td><span class="chip @(r.Status == "Matched" ? "ok" : "warn")">@(r.Status == "Matched" ? "ตรงทั้งหมด" : "มีรายการต้องตรวจ")</span></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </section>
+}

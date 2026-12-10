@@ -1,13 +1,15 @@
 using Dapper;
 using Hangfire;
 using Microsoft.Data.SqlClient;
+using WMS.BLL.Services.Oms.Carriers;
 using WMS.BLL.Services.Oms.Platforms;
 using WMS.BLL.Services.Oms.Stock;
 
 namespace WMS.Web.Services.Oms.Platforms;
 
 // Recurring workers for the marketplace connectors, run for every active tenant:
-//   oms-platform-sync      every minute  — token refresh, polling, inbox, label / ship jobs, stock push
+//   oms-platform-sync      every minute  — token refresh, polling, inbox, label / ship jobs, stock push,
+//                                          carrier booking for off-platform orders (+ COD follow-up)
 //   oms-platform-tracking  every 30 min  — tracking for parcels on the road
 // A tenant that fails is logged and skipped so the others still run. Tenants
 // with no platform app configured cost one small query each.
@@ -19,10 +21,13 @@ public sealed class OmsPlatformSyncJob
     private readonly IConfiguration _config;
     private readonly IPlatformSyncService _sync;
     private readonly IStockSyncService _stock;
+    private readonly ICarrierShippingService _carriers;
     private readonly ILogger<OmsPlatformSyncJob> _logger;
 
-    public OmsPlatformSyncJob(IConfiguration config, IPlatformSyncService sync, IStockSyncService stock, ILogger<OmsPlatformSyncJob> logger)
+    public OmsPlatformSyncJob(IConfiguration config, IPlatformSyncService sync, IStockSyncService stock, ICarrierShippingService carriers,
+        ILogger<OmsPlatformSyncJob> logger)
     {
+        _carriers = carriers;
         _config = config;
         _sync = sync;
         _stock = stock;
@@ -44,6 +49,11 @@ public sealed class OmsPlatformSyncJob
         if (s.ItemsPushed + s.ItemsFailed + s.ItemsImported > 0)
             _logger.LogInformation("OMS stock sync tenant {TenantId}: pushed {Pushed} ({Failed} failed), listings imported {Imported}",
                 t, s.ItemsPushed, s.ItemsFailed, s.ItemsImported);
+
+        var cr = await _carriers.RunAsync(t, c);
+        if (cr.Booked + cr.Failed + cr.Tracked > 0)
+            _logger.LogInformation("OMS carriers tenant {TenantId}: booked {Booked} ({Failed} failed), tracked {Tracked}",
+                t, cr.Booked, cr.Failed, cr.Tracked);
     }, ct);
 
     [DisableConcurrentExecution(timeoutInSeconds: 600)]

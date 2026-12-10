@@ -1,0 +1,130 @@
+@model OmsCarriersViewModel
+@{
+    string Scope(Guid? ownerId, string? ownerName) => ownerId is null ? "ใช้ร่วมทุกเจ้าของสินค้า" : "เฉพาะ " + ownerName;
+    string Kg(decimal? v) => v is { } x ? x.ToString("0.###") : "";
+    string Weight(decimal? from, decimal? to) => (from, to) switch
+    {
+        (null, null) => "ทุกน้ำหนัก",
+        (null, _) => "น้อยกว่า " + Kg(to),
+        (_, null) => Kg(from) + " ขึ้นไป",
+        _ => $"{Kg(from)} ถึง <{Kg(to)}",
+    };
+}
+<div id="omsCarriers" hx-get="@Url.Action("Body", "OmsCarriers")" hx-trigger="omsChanged from:body" hx-target="this" hx-swap="outerHTML"
+     style="display: flex; flex-direction: column; gap: 14px">
+
+    <section class="card" aria-label="บัญชีขนส่ง" style="padding: 16px; display: flex; flex-direction: column; gap: 10px">
+        <div style="display: flex; align-items: center; gap: 8px">
+            <h2 style="margin: 0; font-size: 16px; flex: 1">บัญชีขนส่ง</h2>
+        </div>
+        @if (Model.Accounts.Count == 0)
+        {
+            <p style="margin: 0; color: var(--text-dim); font-size: 13px">ยังไม่มีบัญชีขนส่ง ออเดอร์ที่ส่งด้วยขนส่งจะรอจนกว่าจะเพิ่มบัญชี</p>
+        }
+        else
+        {
+            <div class="gw">
+                <table class="g" style="min-width: 960px">
+                    <thead><tr>
+                        <th scope="col" style="width: 230px">บัญชี</th>
+                        <th scope="col" style="width: 160px">ขนส่ง</th>
+                        <th scope="col" style="width: 190px">ใช้กับ</th>
+                        <th scope="col" style="width: 220px">COD</th>
+                        <th scope="col" style="width: 170px">สถานะ</th>
+                        <th scope="col">คำสั่ง</th>
+                    </tr></thead>
+                    <tbody>
+                        @foreach (var a in Model.Accounts)
+                        {
+                            var api = Model.WithApi.Contains(a.CarrierCode);
+                            <tr>
+                                <th scope="row"><span style="font-weight: 600">@a.AccountName</span><div class="mono" style="color: var(--text-dim); font-size: 12px">@a.AccountCode</div></th>
+                                <td>@a.CarrierName</td>
+                                <td>@Scope(a.OwnerId, a.OwnerName)</td>
+                                <td>@(a.CodEnabled ? OmsCarriersViewModel.RemitText(a.CodRemitTo) : "ไม่รับ COD")</td>
+                                <td><div style="display: flex; gap: 4px; flex-wrap: wrap">
+                                    <span class="chip @(a.IsActive ? "ok" : "mute")">@(a.IsActive ? "ใช้งาน" : "ปิด")</span>
+                                    @if (a.IsDefault) { <span class="chip info">ค่าเริ่มต้น</span> }
+                                    <span class="chip @(api ? "ok" : "mute")" title="@(api ? "จองและติดตามพัสดุผ่าน API ของขนส่ง" : "ยังไม่ได้เชื่อม API: พิมพ์ใบปะหน้าของเราเอง และกรอกเลขพัสดุเอง")">@(api ? "API" : "ไม่มี API")</span>
+                                </div></td>
+                                <td>
+                                    @if (Model.CanEdit)
+                                    {
+                                        <details>
+                                            <summary class="bt" style="display: inline-flex"><i class="ti ti-pencil" aria-hidden="true"></i>แก้ไข</summary>
+                                            <partial name="_AccountForm" model="(Model, (CarrierAccountRow?)a)" />
+                                        </details>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+        @if (Model.CanEdit)
+        {
+            <details>
+                <summary class="bt pri" style="display: inline-flex"><i class="ti ti-plus" aria-hidden="true"></i>เพิ่มบัญชีขนส่ง</summary>
+                <partial name="_AccountForm" model="(Model, (CarrierAccountRow?)null)" />
+            </details>
+        }
+    </section>
+
+    <section class="card" aria-label="กฎเลือกขนส่ง" style="padding: 16px; display: flex; flex-direction: column; gap: 10px">
+        <h2 style="margin: 0; font-size: 16px">กฎเลือกขนส่ง</h2>
+        <p style="margin: 0; color: var(--text-dim); font-size: 13px">เงื่อนไขที่เว้นว่างแปลว่า "ทุกค่า" น้ำหนัก "ถึง" ไม่รวมค่านั้น (เช่น 0 ถึง 5 = น้อยกว่า 5 กก.) กฎที่ระบุน้ำหนักใช้ได้เมื่อรู้น้ำหนักสินค้าเท่านั้น</p>
+        @if (Model.Rules.Count == 0)
+        {
+            <p style="margin: 0; color: var(--text-dim); font-size: 13px">ยังไม่มีกฎ ทุกออเดอร์จะใช้บัญชีค่าเริ่มต้น</p>
+        }
+        else
+        {
+            <div class="gw">
+                <table class="g" style="min-width: 1000px">
+                    <thead><tr>
+                        <th scope="col" class="num" style="width: 70px">ลำดับ</th>
+                        <th scope="col" style="width: 150px">จังหวัด</th>
+                        <th scope="col" style="width: 150px">รหัสไปรษณีย์</th>
+                        <th scope="col" style="width: 130px">น้ำหนัก (กก.)</th>
+                        <th scope="col" style="width: 110px">COD</th>
+                        <th scope="col" style="width: 200px">ใช้บัญชี</th>
+                        <th scope="col" style="width: 170px">ใช้กับ</th>
+                        <th scope="col">คำสั่ง</th>
+                    </tr></thead>
+                    <tbody>
+                        @foreach (var r in Model.Rules)
+                        {
+                            <tr style="@(r.IsActive ? "" : "opacity: .55")">
+                                <td class="num mono">@r.Priority</td>
+                                <td>@(r.Province ?? "ทุกจังหวัด")</td>
+                                <td class="mono">@(r.PostalCodeFrom is null && r.PostalCodeTo is null ? "ทุกรหัส" : $"{r.PostalCodeFrom ?? "…"} – {r.PostalCodeTo ?? "…"}")</td>
+                                <td class="mono">@Weight(r.WeightFromKg, r.WeightToKg)</td>
+                                <td>@(r.IsCod switch { true => "เฉพาะ COD", false => "เฉพาะไม่ COD", _ => "ทั้งหมด" })</td>
+                                <td>@(r.AccountName ?? "—")</td>
+                                <td>@(r.OwnerId is null ? "ใช้ร่วมกัน" : Model.Owner.Name)</td>
+                                <td><div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: flex-start">
+                                    @if (Model.CanEdit)
+                                    {
+                                        <details>
+                                            <summary class="bt" style="display: inline-flex"><i class="ti ti-pencil" aria-hidden="true"></i>แก้ไข</summary>
+                                            <partial name="_RuleForm" model="(Model, (CarrierRuleRow?)r)" />
+                                        </details>
+                                        <button type="button" class="bt" hx-post="@Url.Action("DeleteRule", new { id = r.Id })" hx-swap="none" hx-confirm="ลบกฎนี้?"><i class="ti ti-trash" aria-hidden="true"></i>ลบ</button>
+                                    }
+                                </div></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+        @if (Model.CanEdit && Model.Accounts.Count > 0)
+        {
+            <details>
+                <summary class="bt pri" style="display: inline-flex"><i class="ti ti-plus" aria-hidden="true"></i>เพิ่มกฎ</summary>
+                <partial name="_RuleForm" model="(Model, (CarrierRuleRow?)null)" />
+            </details>
+        }
+    </section>
+</div>

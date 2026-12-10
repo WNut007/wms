@@ -1,0 +1,18 @@
+@model (Guid ParcelId, string? Tracking)
+@* Tracking number + delivery result for a carrier parcel without an API. *@
+<details class="parcel-upd">
+    <summary class="bt" style="display: inline-flex; padding: 2px 8px; font-size: 12px"><i class="ti ti-pencil" aria-hidden="true"></i>อัปเดต</summary>
+    <form hx-post="@Url.Action("Update", "OmsParcels", new { id = Model.ParcelId })" hx-swap="none"
+          style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 6px; font-size: 12px">
+        <input class="f mono" name="trackingNumber" maxlength="100" value="@Model.Tracking" placeholder="เลขพัสดุ" aria-label="เลขพัสดุ" style="width: 160px" />
+        <select class="f" name="status" aria-label="สถานะพัสดุ" style="width: 150px">
+            <option value="">สถานะเดิม</option>
+            <option value="HandedOver">ส่งให้ขนส่งแล้ว</option>
+            <option value="InTransit">กำลังขนส่ง</option>
+            <option value="Delivered">ถึงผู้รับ</option>
+            <option value="ReturnedToSender">ตีกลับถึงผู้ส่ง</option>
+            <option value="Lost">พัสดุสูญหาย</option>
+        </select>
+        <button type="submit" class="bt pri" style="padding: 2px 10px">บันทึก</button>
+    </form>
+</details>

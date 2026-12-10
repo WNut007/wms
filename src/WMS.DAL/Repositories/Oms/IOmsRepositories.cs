@@ -193,7 +193,8 @@ public interface IIntegrationRepository
 
     // outbound jobs
     Task<bool> EnqueueJobAsync(NewOutboundJob job, CancellationToken ct = default);
-    Task<IReadOnlyList<OutboundJobRow>> ClaimJobsAsync(int top, string worker, CancellationToken ct = default);
+    // jobTypes: only these types (null = any).
+    Task<IReadOnlyList<OutboundJobRow>> ClaimJobsAsync(int top, string worker, CancellationToken ct = default, IReadOnlyCollection<string>? jobTypes = null);
     Task CompleteJobAsync(long id, CancellationToken ct = default);
     // kind: Transient (retry at nextAttemptAt until MaxAttempts) / Permanent (dead letter).
     Task FailJobAsync(long id, string kind, string error, DateTime? nextAttemptAt, CancellationToken ct = default);
@@ -256,6 +257,7 @@ public interface IStockSyncRepository
 public interface IOmsRepositoryFactory
 {
     IStockSyncRepository StockSync(Guid tenantId);
+    IShippingRepository Shipping(Guid tenantId);
     IIntegrationRepository Integration(Guid tenantId);
     ISkuMappingRepository SkuMappings(Guid tenantId);
     IFulfillmentRepository Fulfillment(Guid tenantId);
@@ -265,4 +267,35 @@ public interface IOmsRepositoryFactory
     IGeoRepository Geo(Guid tenantId);
     IOmsCatalogRepository Catalog(Guid tenantId);
     IBulkJobRepository BulkJobs(Guid tenantId);
+}
+
+// Carriers for off-platform orders (accounts, selection rules, booking) and COD money.
+public interface IShippingRepository
+{
+    Task<IReadOnlyList<CarrierRow>> GetCarriersAsync(CancellationToken ct = default);
+    Task<IReadOnlyList<CarrierAccountRow>> GetAccountsAsync(Guid ownerId, CancellationToken ct = default);
+    Task<CarrierAccountRow?> GetAccountAsync(Guid ownerId, Guid accountId, CancellationToken ct = default);
+    Task<Guid> SaveAccountAsync(CarrierAccountSave save, Guid? userId, CancellationToken ct = default);
+    Task<bool> AccountCodeTakenAsync(Guid carrierId, string accountCode, Guid? exceptId, CancellationToken ct = default);
+    Task<IReadOnlyList<CarrierRuleRow>> GetRulesAsync(Guid ownerId, CancellationToken ct = default);
+    Task<Guid> SaveRuleAsync(CarrierRuleSave save, Guid? userId, CancellationToken ct = default);
+    Task<bool> DeleteRuleAsync(Guid? ownerId, Guid ruleId, CancellationToken ct = default);
+
+    Task<int> EnqueueCarrierLabelJobsAsync(CancellationToken ct = default);
+    Task<CarrierLabelContext?> GetLabelContextAsync(Guid fulfillmentOrderId, CancellationToken ct = default);
+    Task<IReadOnlyList<CarrierAccountRow>> GetSelectableAccountsAsync(Guid ownerId, CancellationToken ct = default);
+    Task<CarrierAccountSecret?> GetAccountSecretAsync(Guid accountId, CancellationToken ct = default);
+    Task<Guid> CreateCarrierParcelAsync(CarrierParcelCreate create, CancellationToken ct = default);
+    Task SetCarrierParcelBookedAsync(Guid parcelId, string? trackingNumber, decimal? shippingCost, Guid? labelFileId, CancellationToken ct = default);
+    Task SetCarrierParcelFailedAsync(Guid fulfillmentOrderId, CancellationToken ct = default);
+    Task<int> SyncCarrierParcelsAsync(CancellationToken ct = default);
+    Task<IReadOnlyList<CarrierParcelToTrack>> GetCarrierParcelsToTrackAsync(DateTime checkedBefore, int top, CancellationToken ct = default);
+    Task<bool> UpdateCarrierParcelAsync(Guid ownerId, Guid parcelId, string? trackingNumber, string? status, CancellationToken ct = default);
+
+    Task<IReadOnlyList<CodRow>> GetCodAsync(CodFilter filter, CancellationToken ct = default);
+    Task<CodSummary> GetCodSummaryAsync(Guid ownerId, CancellationToken ct = default);
+    Task<IReadOnlyList<RemittanceRow>> GetRemittancesAsync(Guid ownerId, int top, CancellationToken ct = default);
+    Task<bool> RemittanceExistsAsync(Guid accountId, string remittanceRef, CancellationToken ct = default);
+    Task<IReadOnlyList<RemittanceLineResult>> ImportRemittanceAsync(Guid accountId, string remittanceRef, DateTime remittedAt,
+        IReadOnlyList<RemittanceLineInput> lines, Guid? userId, CancellationToken ct = default);
 }

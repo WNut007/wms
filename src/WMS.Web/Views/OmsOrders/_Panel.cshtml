@@ -80,7 +80,7 @@
         @if (parcels.Count > 0)
         {
             <div style="display: flex; flex-direction: column; gap: 6px">
-                <span style="font-size: 12px; font-weight: 600; color: var(--text-dim)">พัสดุ · ใบปะหน้าจากแพลตฟอร์ม</span>
+                <span style="font-size: 12px; font-weight: 600; color: var(--text-dim)">พัสดุ</span>
                 @foreach (var pc in parcels)
                 {
                     var (pcLabel, pcKind) = OmsText.Parcel(pc.Status, pc.LabelStatus);
@@ -92,9 +92,17 @@
                             {
                                 <a href="@Url.Action("Label", "OmsShops", new { id = pc.Id })" target="_blank" rel="noopener"><i class="ti ti-printer" aria-hidden="true"></i> ใบปะหน้า</a>
                             }
+                            else if (pc.LabelSource == "Carrier")
+                            {
+                                <a href="@Url.Action("Label", "OmsParcels", new { id = pc.Id })" target="_blank" rel="noopener"><i class="ti ti-printer" aria-hidden="true"></i> ใบปะหน้า</a>
+                            }
                         </span>
                         <span class="chip @pcKind" style="flex: none">@pcLabel</span>
                     </span>
+                    @if (pc.LabelSource == "Carrier" && pc.Status is not ("Delivered" or "ReturnedToSender" or "Lost" or "Cancelled"))
+                    {
+                        <partial name="~/Views/OmsParcels/_Update.cshtml" model="(pc.Id, pc.TrackingNumber)" />
+                    }
                 }
             </div>
         }

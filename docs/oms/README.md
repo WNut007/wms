@@ -182,6 +182,35 @@ Not built yet: screens for per-shop / per-product buffer rules and fixed allocat
 To check with the sandbox: Shopee `update_stock` / `get_model_list`, Lazada `product/stock/sellable/update` payload,
 TikTok `products/search` and inventory `warehouse_id` for multi-warehouse sellers.
 
+## Carriers and COD for off-platform orders
+
+Orders keyed in the OMS or imported from Excel with delivery method "Carrier" are booked with a
+carrier once WMS has accepted them (job `RequestCarrierLabel`, inside the `oms-platform-sync` run).
+Marketplace orders are not touched: they use `PlatformLogistics`.
+
+- **Accounts** (`/Oms/Carriers`, perm `OMS.CARRIERS`; MANAGER view, ADMIN edit). An account belongs
+  to one Owner or is shared by all Owners of the tenant (e.g. the 3PL's own Flash account). API keys
+  are typed as `name=value` lines and stored encrypted (ISecretProtector); they are never shown again.
+  COD needs the account's COD switch and who the carrier pays (Owner directly, or the 3PL).
+- **Selection** (`CarrierSelector`): the Owner's rules, then shared rules, by priority; conditions are
+  province (prefix match), postal-code range, weight range (upper bound exclusive, needs a known
+  weight) and COD / not COD. No match: the Owner's default account, then the shared default.
+  A COD parcel only goes to a COD account. No usable account: the job retries slowly and the order waits.
+- **Carriers without an API** (all of them today, including the seeded `OWN` "ส่งเอง / ขนส่งอื่น"):
+  the parcel is ready at once, `/Oms/Parcels/{id}/Label` prints our own 100×150 mm label, and the
+  operator keys the tracking number and the result (handed over / in transit / delivered / returned /
+  lost) from the order panel or the COD page. Shipping in WMS moves the parcel to handed over.
+  A real carrier API is an `ICarrierAdapter` (book + tracking); register it in DI and that carrier
+  books and tracks by itself. Flash / Kerry / J&T / Thailand Post adapters come with their keys.
+- **COD** (`/Oms/Cod`, perm `OMS.COD`): a COD parcel gets a `shipping.CodCollections` row:
+  Pending → Collected (parcel delivered) → Remitted when the carrier statement is imported and the
+  amount matches; Disputed when it differs; NotCollected when the parcel is returned, lost or
+  cancelled. Statements are .xlsx or .csv with a tracking column and an amount column (found by
+  header name, else columns A and B); one import per account + statement reference. Lines that
+  match nothing are kept as `NotFound` for follow-up.
+- Not done yet: Owner payouts for COD the 3PL collects (`OwnerCodPayouts`), carrier pickup /
+  manifest, shipping cost billing (item 7).
+
 ## Still to verify outside the code
 
 - Platform terms for third-party apps; multi-parcel support per platform; Lazada and TikTok buyer-invoice APIs in Thailand.

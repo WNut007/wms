@@ -324,17 +324,19 @@ internal sealed partial class IntegrationRepository : IIntegrationRepository
         }
     }
 
-    public async Task<IReadOnlyList<OutboundJobRow>> ClaimJobsAsync(int top, string worker, CancellationToken ct = default) =>
+    public async Task<IReadOnlyList<OutboundJobRow>> ClaimJobsAsync(int top, string worker, CancellationToken ct = default, IReadOnlyCollection<string>? jobTypes = null) =>
         (await _db.QueryAsync<OutboundJobRow>(new CommandDefinition(
             @"WITH q AS (
                 SELECT TOP (@top) * FROM integration.OutboundJobs WITH (UPDLOCK, READPAST, ROWLOCK)
                 WHERE Status IN ('Pending', 'RetryScheduled', 'WaitingBlackout')
                   AND (NextAttemptAt IS NULL OR NextAttemptAt <= SYSUTCDATETIME())
+                  AND (@anyType = 1 OR JobType IN @types)
                 ORDER BY Priority, Id)
               UPDATE q SET Status = 'InProgress', AttemptCount = AttemptCount + 1, LockedBy = @worker, LockedAt = SYSUTCDATETIME()
               OUTPUT inserted.Id, inserted.ShopId, inserted.JobType, inserted.EntityType, inserted.EntityId,
                      inserted.IdempotencyKey, inserted.Payload, inserted.AttemptCount, inserted.MaxAttempts;",
-            new { top, worker }, cancellationToken: ct))).OrderBy(j => j.Id).ToList();
+            new { top, worker, anyType = jobTypes is null ? 1 : 0, types = jobTypes?.ToArray() ?? new[] { "" } },
+            cancellationToken: ct))).OrderBy(j => j.Id).ToList();
 
     public Task CompleteJobAsync(long id, CancellationToken ct = default) =>
         _db.ExecuteAsync(new CommandDefinition(

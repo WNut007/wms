@@ -265,6 +265,7 @@ public sealed class ParcelRow
     public string? TrackingNumber { get; set; }
     public string? CarrierNameText { get; set; }
     public string LabelStatus { get; set; } = "";
+    public string LabelSource { get; set; } = "";
     public Guid? LabelFileId { get; set; }
     public string Status { get; set; } = "";
     public DateTime? HandedOverAt { get; set; }

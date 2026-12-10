@@ -1,0 +1,21 @@
+@model OmsCarriersViewModel
+@{
+    ViewData["Title"] = "ขนส่ง";
+}
+<div class="oms-head">
+    <div style="min-width: 0; flex: 1 1 100%">
+        <p class="oms-eyebrow mono">OMS · @Model.Owner.Name</p>
+        <h1>ขนส่งสำหรับออเดอร์นอกแพลตฟอร์ม</h1>
+        <p style="margin: 0; color: var(--text-dim); font-size: 13px; max-width: 920px">
+            ออเดอร์ที่สร้างเองหรือนำเข้าจาก Excel และเลือกวิธีส่งเป็น "ขนส่ง" ระบบจะเลือกบัญชีขนส่งให้ตามกฎด้านล่าง (กฎของเจ้าของสินค้านี้ก่อน แล้วกฎที่ใช้ร่วมกัน เรียงตามลำดับ)
+            ถ้าไม่มีกฎไหนตรง จะใช้บัญชีที่ตั้งเป็นค่าเริ่มต้น ออเดอร์ COD จะใช้ได้เฉพาะบัญชีที่เปิดรับ COD
+            ขนส่งที่ยังไม่ได้เชื่อม API ระบบจะออกใบปะหน้าของเราเองให้พิมพ์ และให้กรอกเลขพัสดุเอง
+        </p>
+    </div>
+    <div role="toolbar" aria-label="คำสั่งของหน้านี้" class="rbbar">
+        <a class="rb" href="@Url.Action("Index", "OmsCod")"><i class="ti ti-cash" aria-hidden="true"></i>ติดตาม COD</a>
+        <span class="div" aria-hidden="true"></span>
+        <button type="button" class="rb" onclick="htmx.trigger(document.body, 'omsChanged')"><i class="ti ti-refresh" aria-hidden="true"></i>รีเฟรช</button>
+    </div>
+</div>
+<partial name="_Body" model="Model" />

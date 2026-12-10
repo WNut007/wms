@@ -14,6 +14,7 @@ public sealed class PlatformSyncService : IPlatformSyncService
     private static readonly TimeSpan FirstPollLookback = TimeSpan.FromDays(3);
     private static readonly TimeSpan RefreshAhead = TimeSpan.FromMinutes(30);
     private static readonly TimeSpan TrackEvery = TimeSpan.FromHours(2);
+    private static readonly string[] PlatformJobTypes = { "RequestLabel", "ConfirmShipment" };
 
     private readonly IOmsRepositoryFactory _repos;
     private readonly PlatformContextFactory _contexts;
@@ -306,7 +307,7 @@ public sealed class PlatformSyncService : IPlatformSyncService
     private async Task<(int Run, int Failed)> RunJobsAsync(Guid tenantId, CancellationToken ct)
     {
         var repo = _repos.Integration(tenantId);
-        var jobs = await repo.ClaimJobsAsync(JobBatch, Environment.MachineName + ":oms-platform", ct);
+        var jobs = await repo.ClaimJobsAsync(JobBatch, Environment.MachineName + ":oms-platform", ct, PlatformJobTypes);
         int run = 0, failed = 0;
         foreach (var job in jobs)
         {

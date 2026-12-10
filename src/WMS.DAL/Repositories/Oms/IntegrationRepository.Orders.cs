@@ -185,7 +185,7 @@ internal sealed partial class IntegrationRepository
 
     private const string ParcelSelect = @"
         SELECT p.Id, p.ParcelNumber, p.FulfillmentOrderId, fo.FulfillmentNumber, co.ShopId, co.ExternalOrderId,
-               p.ExternalPackageId, p.TrackingNumber, p.CarrierNameText, p.LabelStatus, p.LabelFileId, p.Status,
+               p.ExternalPackageId, p.TrackingNumber, p.CarrierNameText, p.LabelStatus, p.LabelSource, p.LabelFileId, p.Status,
                p.HandedOverAt, p.DeliveredAt, ev.Description AS LastEvent, ev.OccurredAt AS LastEventAt
         FROM shipping.Parcels p
         JOIN oms.FulfillmentOrders fo ON fo.Id = p.FulfillmentOrderId
