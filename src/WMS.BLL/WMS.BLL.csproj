@@ -22,6 +22,11 @@
     <EmbeddedResource Include="Services\Email\Templates\*.txt" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="WMS.UnitTests" />
+    <InternalsVisibleTo Include="WMS.Oms.IntegrationTests" />
+  </ItemGroup>
+
   <PropertyGroup>
     <TargetFramework>net8.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>

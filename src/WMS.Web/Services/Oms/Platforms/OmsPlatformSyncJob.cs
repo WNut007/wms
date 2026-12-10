@@ -1,0 +1,66 @@
+using Dapper;
+using Hangfire;
+using Microsoft.Data.SqlClient;
+using WMS.BLL.Services.Oms.Platforms;
+
+namespace WMS.Web.Services.Oms.Platforms;
+
+// Recurring workers for the marketplace connectors, run for every active tenant:
+//   oms-platform-sync      every minute  — token refresh, polling, inbox, label / ship jobs
+//   oms-platform-tracking  every 30 min  — tracking for parcels on the road
+// A tenant that fails is logged and skipped so the others still run. Tenants
+// with no platform app configured cost one small query each.
+public sealed class OmsPlatformSyncJob
+{
+    public const string SyncJobId = "oms-platform-sync";
+    public const string TrackingJobId = "oms-platform-tracking";
+
+    private readonly IConfiguration _config;
+    private readonly IPlatformSyncService _sync;
+    private readonly ILogger<OmsPlatformSyncJob> _logger;
+
+    public OmsPlatformSyncJob(IConfiguration config, IPlatformSyncService sync, ILogger<OmsPlatformSyncJob> logger)
+    {
+        _config = config;
+        _sync = sync;
+        _logger = logger;
+    }
+
+    [DisableConcurrentExecution(timeoutInSeconds: 300)]
+    [AutomaticRetry(Attempts = 0)]
+    public Task SyncAsync(CancellationToken ct) => ForEachTenantAsync("sync", async (t, c) =>
+    {
+        var r = await _sync.RunAsync(t, c);
+        if (r.TokensRefreshed + r.ShopsPolled + r.MessagesProcessed + r.JobsRun > 0)
+            _logger.LogInformation(
+                "OMS platform sync tenant {TenantId}: tokens {Tokens}, shops polled {Shops}, messages {Messages}, jobs {Jobs} ({Failed} failed)",
+                t, r.TokensRefreshed, r.ShopsPolled, r.MessagesProcessed, r.JobsRun, r.JobsFailed);
+    }, ct);
+
+    [DisableConcurrentExecution(timeoutInSeconds: 600)]
+    [AutomaticRetry(Attempts = 0)]
+    public Task TrackingAsync(CancellationToken ct) => ForEachTenantAsync("tracking", async (t, c) =>
+    {
+        var n = await _sync.RunTrackingAsync(t, c);
+        if (n > 0) _logger.LogInformation("OMS tracking tenant {TenantId}: {Count} parcels checked", t, n);
+    }, ct);
+
+    private async Task ForEachTenantAsync(string what, Func<Guid, CancellationToken, Task> run, CancellationToken ct)
+    {
+        var master = _config.GetConnectionString("MasterDb")
+            ?? throw new InvalidOperationException("MasterDb connection string is required.");
+        List<Guid> tenants;
+        await using (var conn = new SqlConnection(master))
+            tenants = (await conn.QueryAsync<Guid>(new CommandDefinition(
+                "SELECT Id FROM master.Tenants WHERE Status = 'Active';", cancellationToken: ct))).AsList();
+
+        foreach (var tenantId in tenants)
+        {
+            try { await run(tenantId, ct); }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogWarning(ex, "OMS platform {What} failed for tenant {TenantId}", what, tenantId);
+            }
+        }
+    }
+}

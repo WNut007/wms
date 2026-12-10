@@ -142,8 +142,89 @@ public interface ISkuMappingRepository
     Task<UnmappedHoldOutcome> ResolveUnmappedHoldAsync(Guid ownerId, Guid orderId, int expectedVersion, Guid? userId, CancellationToken ct = default);
 }
 
+// integration.* + platform shops / orders / parcels for the Shopee, Lazada and
+// TikTok connectors. UI calls pass the Owner; background workers run per
+// tenant and key on ShopId (the worker owns the whole tenant database).
+public interface IIntegrationRepository
+{
+    // developer apps
+    Task<IReadOnlyList<PlatformAppRow>> GetAppsAsync(CancellationToken ct = default);
+    Task<PlatformAppRow?> GetActiveAppAsync(string channelCode, CancellationToken ct = default);
+    Task SaveAppAsync(PlatformAppSave save, Guid? userId, CancellationToken ct = default);
+
+    // shops + credentials
+    Task<IReadOnlyList<PlatformShopRow>> GetPlatformShopsAsync(Guid? ownerId, CancellationToken ct = default);
+    Task<PlatformShopRow?> GetPlatformShopAsync(Guid shopId, CancellationToken ct = default);
+    Task<PlatformShopRow?> FindShopByExternalIdAsync(string channelCode, string externalShopId, CancellationToken ct = default);
+    // Creates (or re-activates) the Owner's shop for this platform shop id and stores its tokens.
+    // Throws InvalidOperationException when another Owner already has this platform shop.
+    Task<Guid> UpsertConnectedShopAsync(Guid ownerId, string channelCode, string externalShopId, string shopName,
+        ShopTokens tokens, Guid? userId, CancellationToken ct = default);
+    Task<bool> SetShopStatusAsync(Guid ownerId, Guid shopId, IReadOnlyCollection<string> fromStatuses, string toStatus,
+        Guid? userId, CancellationToken ct = default);
+    Task<ShopCredentialRow?> GetCredentialAsync(Guid shopId, CancellationToken ct = default);
+    // Disconnect: tokens are wiped, not kept around.
+    Task ClearCredentialAsync(Guid shopId, CancellationToken ct = default);
+    Task SaveRefreshedTokensAsync(Guid shopId, ShopTokens tokens, CancellationToken ct = default);
+    // RefreshFailed; after `reauthAfter` failures (or revoked) the shop moves to ReauthRequired.
+    Task MarkRefreshFailedAsync(Guid shopId, string error, bool revoked, int reauthAfter, CancellationToken ct = default);
+    Task<IReadOnlyList<Guid>> GetShopsNeedingRefreshAsync(DateTime expiringBefore, CancellationToken ct = default);
+    Task<IReadOnlyList<PlatformShopRow>> GetShopsToPollAsync(DateTime lastRunBefore, CancellationToken ct = default);
+    Task TouchShopAsync(Guid shopId, bool orderSynced, bool orderReceived, CancellationToken ct = default);
+
+    // inbox
+    // Null when the dedup key is already there (webhook + polling duplicates are harmless).
+    Task<long?> InsertInboundAsync(NewInboundMessage message, CancellationToken ct = default);
+    Task<IReadOnlyList<InboundMessageRow>> ClaimInboundAsync(int top, CancellationToken ct = default);
+    Task CompleteInboundAsync(long id, string status, string? note, CancellationToken ct = default);
+    Task FailInboundAsync(long id, string error, DateTime? nextAttemptAt, CancellationToken ct = default);
+    // Inbox rows stuck in Processing (worker died) go back to Pending.
+    Task<int> RequeueStuckAsync(DateTime claimedBefore, CancellationToken ct = default);
+
+    // polling cursors
+    Task<SyncCursorRow?> GetCursorAsync(Guid shopId, string resource, CancellationToken ct = default);
+    Task SaveCursorAsync(Guid shopId, string resource, string? cursorValue, DateTime? windowFrom, DateTime? windowTo,
+        string status, string? error, CancellationToken ct = default);
+
+    // outbound jobs
+    Task<bool> EnqueueJobAsync(NewOutboundJob job, CancellationToken ct = default);
+    Task<IReadOnlyList<OutboundJobRow>> ClaimJobsAsync(int top, string worker, CancellationToken ct = default);
+    Task CompleteJobAsync(long id, CancellationToken ct = default);
+    // kind: Transient (retry at nextAttemptAt until MaxAttempts) / Permanent (dead letter).
+    Task FailJobAsync(long id, string kind, string error, DateTime? nextAttemptAt, CancellationToken ct = default);
+    Task<int> EnqueueLabelJobsAsync(CancellationToken ct = default);
+    Task<int> EnqueueShipConfirmJobsAsync(CancellationToken ct = default);
+    Task<int> RequeueStuckJobsAsync(DateTime lockedBefore, CancellationToken ct = default);
+
+    Task LogCallsAsync(IReadOnlyCollection<ApiCallLogEntry> calls, CancellationToken ct = default);
+
+    // platform orders
+    Task<PlatformItemLink> EnsurePlatformItemAsync(Guid shopId, PlatformItemUpsert item, CancellationToken ct = default);
+    Task<ExistingPlatformOrder?> FindPlatformOrderAsync(Guid shopId, string externalOrderId, CancellationToken ct = default);
+    Task CreatePlatformOrderAsync(NewPlatformOrder order, IReadOnlyList<NewPlatformOrderLine> lines,
+        IReadOnlyList<NewChannelOrderHold> holds, CancellationToken ct = default);
+    // Ordering guard: older platform updates are ignored. Returns false when skipped.
+    Task<bool> UpdatePlatformStateAsync(Guid orderId, string externalStatus, DateTime platformUpdatedAt,
+        string? carrierName, CancellationToken ct = default);
+
+    // parcels / labels / tracking
+    Task<LabelJobContext?> GetLabelContextAsync(Guid fulfillmentOrderId, CancellationToken ct = default);
+    Task<Guid> UpsertPlatformParcelAsync(Guid fulfillmentOrderId, string packageId, string? trackingNumber, string? carrierName,
+        decimal codAmount, CancellationToken ct = default);
+    Task SetParcelLabelAsync(Guid parcelId, Guid fileId, CancellationToken ct = default);
+    Task SetParcelLabelFailedAsync(Guid parcelId, CancellationToken ct = default);
+    Task<ParcelRow?> GetParcelAsync(Guid parcelId, CancellationToken ct = default);
+    Task<bool> MarkParcelHandedOverAsync(Guid parcelId, CancellationToken ct = default);
+    Task<IReadOnlyList<ParcelRow>> GetParcelsToTrackAsync(DateTime checkedBefore, int top, CancellationToken ct = default);
+    Task<int> AddTrackingEventsAsync(Guid parcelId, IReadOnlyList<TrackingEventRow> events, CancellationToken ct = default);
+    Task SetParcelTrackingAsync(Guid parcelId, string? trackingNumber, string? status, CancellationToken ct = default);
+    Task<IReadOnlyList<ParcelRow>> GetParcelsForOrderAsync(Guid ownerId, Guid channelOrderId, CancellationToken ct = default);
+    Task<ParcelRow?> GetParcelForOwnerAsync(Guid ownerId, Guid parcelId, CancellationToken ct = default);
+}
+
 public interface IOmsRepositoryFactory
 {
+    IIntegrationRepository Integration(Guid tenantId);
     ISkuMappingRepository SkuMappings(Guid tenantId);
     IFulfillmentRepository Fulfillment(Guid tenantId);
     IOmsLookupRepository Lookups(Guid tenantId);

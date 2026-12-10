@@ -23,6 +23,9 @@ using WMS.BLL.Services.Outbound;
 using WMS.BLL.Services.Oms;
 using WMS.DAL.Repositories.Oms;
 using WMS.Web.Services.Oms;
+using WMS.Web.Services.Oms.Platforms;
+using WMS.BLL.Services.Oms.Platforms;
+using Microsoft.AspNetCore.DataProtection;
 using WMS.BLL.Strategies.Allocation;
 using WMS.DAL.Repositories.Counts;
 using WMS.DAL.Multitenancy;
@@ -198,6 +201,36 @@ builder.Services.AddScoped<OmsBulkJobRunner>();
 builder.Services.AddScoped<IOrderReleaseService, OrderReleaseService>();
 builder.Services.AddScoped<ISkuMappingService, SkuMappingService>();
 builder.Services.AddScoped<OmsWmsSyncJob>();
+
+// OMS marketplace connectors (Shopee / Lazada / TikTok). Each tenant brings its
+// own developer app; secrets + tokens are encrypted with Data Protection. In
+// production set DataProtection:KeysPath so keys survive restarts and are shared
+// across instances (the platform tokens can't be decrypted without them).
+{
+    var dp = builder.Services.AddDataProtection();
+    var keysPath = builder.Configuration["DataProtection:KeysPath"];
+    if (!string.IsNullOrWhiteSpace(keysPath))
+        dp.PersistKeysToFileSystem(new DirectoryInfo(keysPath));
+}
+builder.Services.AddHttpClient(HttpClientPlatformProvider.ClientName, c =>
+{
+    c.Timeout = TimeSpan.FromSeconds(60);
+    c.DefaultRequestHeaders.UserAgent.ParseAdd("WMS-OMS/1.0");
+});
+builder.Services.AddSingleton<ISecretProtector, DataProtectionSecretProtector>();
+builder.Services.AddSingleton<IPlatformHttpClientProvider, HttpClientPlatformProvider>();
+builder.Services.AddSingleton<IPlatformAdapter, ShopeeAdapter>();
+builder.Services.AddSingleton<IPlatformAdapter, LazadaAdapter>();
+builder.Services.AddSingleton<IPlatformAdapter, TikTokAdapter>();
+builder.Services.AddSingleton<IPlatformAdapterRegistry, PlatformAdapterRegistry>();
+builder.Services.AddScoped<PlatformContextFactory>();
+builder.Services.AddScoped<PlatformOrderIngestor>();
+builder.Services.AddScoped<OmsLabelFileStore>();
+builder.Services.AddScoped<ILabelFileStore>(sp => sp.GetRequiredService<OmsLabelFileStore>());
+builder.Services.AddScoped<IPlatformSyncService, PlatformSyncService>();
+builder.Services.AddScoped<IPlatformConnectService, PlatformConnectService>();
+builder.Services.AddSingleton<IOmsTenantResolver, OmsTenantResolver>();
+builder.Services.AddScoped<OmsPlatformSyncJob>();
 
 // Phase 23 — Reports aggregation surface.
 builder.Services.AddScoped<IReportRepositoryFactory, ReportRepositoryFactory>();
@@ -415,6 +448,19 @@ app.MapHangfireDashboard("/hangfire", new Hangfire.DashboardOptions
         OmsWmsSyncJob.JobId,
         job => job.ExecuteAsync(CancellationToken.None),
         Cron.Minutely(),
+        new RecurringJobOptions { TimeZone = TimeZoneInfo.Utc });
+
+    // OMS marketplace connectors: inbox / polling / label jobs every minute,
+    // tracking every 30 minutes.
+    RecurringJob.AddOrUpdate<OmsPlatformSyncJob>(
+        OmsPlatformSyncJob.SyncJobId,
+        job => job.SyncAsync(CancellationToken.None),
+        Cron.Minutely(),
+        new RecurringJobOptions { TimeZone = TimeZoneInfo.Utc });
+    RecurringJob.AddOrUpdate<OmsPlatformSyncJob>(
+        OmsPlatformSyncJob.TrackingJobId,
+        job => job.TrackingAsync(CancellationToken.None),
+        "*/30 * * * *",
         new RecurringJobOptions { TimeZone = TimeZoneInfo.Utc });
 }
 

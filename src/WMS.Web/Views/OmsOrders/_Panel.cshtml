@@ -11,6 +11,7 @@
     var fulfillment = ViewData["Fulfillment"] as IReadOnlyList<FulfillmentOrderView> ?? Array.Empty<FulfillmentOrderView>();
     var canCancel = ChannelOrderStateMachine.CanMove(h.Status, ChannelOrderStateMachine.CanCancelDirectly(h.Status) ? "Cancelled" : "CancelRequested");
     var error = ViewData["PanelError"] as string;
+    var parcels = ViewData["Parcels"] as IReadOnlyList<ParcelRow> ?? Array.Empty<ParcelRow>();
     var flow = new[] { ("Received", "รับออเดอร์"), ("Routed", "ส่งเข้าคลัง"), ("InFulfillment", "หยิบ / แพ็ก"), ("Shipped", "จัดส่ง"), ("Delivered", "ถึงผู้รับ") };
     var reached = Model.History.GroupBy(x => x.ToStatus).ToDictionary(g => g.Key, g => g.Min(x => x.ChangedAt), StringComparer.Ordinal);
 }
@@ -72,6 +73,27 @@
                             <span style="color: var(--text-dim)">· @fo.TotalQuantity.ToString("0.##") ชิ้น@(fo.CodAmount > 0 ? $" · COD ฿{fo.CodAmount:N2}" : "")</span>
                         </span>
                         <span class="chip @foKind" style="flex: none">@foLabel</span>
+                    </span>
+                }
+            </div>
+        }
+        @if (parcels.Count > 0)
+        {
+            <div style="display: flex; flex-direction: column; gap: 6px">
+                <span style="font-size: 12px; font-weight: 600; color: var(--text-dim)">พัสดุ · ใบปะหน้าจากแพลตฟอร์ม</span>
+                @foreach (var pc in parcels)
+                {
+                    var (pcLabel, pcKind) = OmsText.Parcel(pc.Status, pc.LabelStatus);
+                    <span class="item">
+                        <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap">
+                            <span class="mono">@(pc.TrackingNumber ?? pc.ParcelNumber)</span>
+                            <span style="color: var(--text-dim)">@(pc.CarrierNameText is { } cn ? " · " + cn : "")@(pc.LastEvent is { } le ? " · " + le : "")</span>
+                            @if (pc.LabelFileId is not null)
+                            {
+                                <a href="@Url.Action("Label", "OmsShops", new { id = pc.Id })" target="_blank" rel="noopener"><i class="ti ti-printer" aria-hidden="true"></i> ใบปะหน้า</a>
+                            }
+                        </span>
+                        <span class="chip @pcKind" style="flex: none">@pcLabel</span>
                     </span>
                 }
             </div>

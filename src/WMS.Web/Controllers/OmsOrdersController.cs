@@ -164,7 +164,9 @@ public sealed partial class OmsOrdersController : Controller
 
     private async Task<IActionResult> PanelViewAsync(Guid ownerId, ChannelOrderDetail detail, CancellationToken ct)
     {
-        ViewData["Fulfillment"] = await _release.GetFulfillmentAsync(_tenant.RequireTenantId(), ownerId, detail.Header.Id, ct);
+        var tenantId = _tenant.RequireTenantId();
+        ViewData["Fulfillment"] = await _release.GetFulfillmentAsync(tenantId, ownerId, detail.Header.Id, ct);
+        ViewData["Parcels"] = await _repos.Integration(tenantId).GetParcelsForOrderAsync(ownerId, detail.Header.Id, ct);
         return PartialView("_Panel", detail);
     }
 

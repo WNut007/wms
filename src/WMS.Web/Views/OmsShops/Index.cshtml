@@ -1,0 +1,51 @@
+@model OmsShopsViewModel
+@{
+    ViewData["Title"] = "ร้านค้าออนไลน์";
+    var msg = TempData["OmsShopMessage"] as string;
+    var err = TempData["OmsShopError"] as string;
+}
+<div class="oms-head">
+    <div style="min-width: 0; flex: 1 1 100%">
+        <p class="oms-eyebrow mono">OMS · @Model.Owner.Name</p>
+        <h1>ร้านค้าออนไลน์</h1>
+        <p style="margin: 4px 0 0; color: var(--text-dim); font-size: 13px">เชื่อมร้าน Shopee, Lazada และ TikTok Shop เพื่อดึงออเดอร์เข้ามาเอง ขอใบปะหน้าจากแพลตฟอร์ม และติดตามสถานะพัสดุ ออเดอร์จะเข้ามาภายในไม่กี่นาที และระบบดึงซ้ำทุก 5 นาทีกันตกหล่น</p>
+    </div>
+    <div role="toolbar" aria-label="คำสั่งของหน้านี้" class="rbbar">
+        <a class="rb" href="@Url.Action("Index", "OmsPlatformApps")" title="key ของ developer app แต่ละแพลตฟอร์ม (ผู้ดูแลระบบ)"><i class="ti ti-key" aria-hidden="true"></i>ตั้งค่า key แพลตฟอร์ม</a>
+        <span class="div" aria-hidden="true"></span>
+        <button type="button" class="rb" onclick="htmx.trigger(document.body, 'omsChanged')"><i class="ti ti-refresh" aria-hidden="true"></i>รีเฟรช</button>
+    </div>
+</div>
+
+@if (msg is not null) { <div class="alert ok" role="status">@msg</div> }
+@if (err is not null) { <div class="alert error" role="alert">@err</div> }
+
+<section aria-label="เชื่อมต่อร้านใหม่" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px">
+    @foreach (var app in Model.Apps)
+    {
+        <div class="card" style="padding: 16px; display: flex; flex-direction: column; gap: 10px">
+            <div style="display: flex; align-items: center; gap: 10px">
+                <i class="ti @OmsShopsViewModel.Icon(app.ChannelCode)" aria-hidden="true" style="font-size: 22px"></i>
+                <b style="flex: 1">@app.ChannelName</b>
+                @if (app.Configured)
+                {
+                    <span class="chip @(app.Environment == "Sandbox" ? "warn" : "ok")">@(app.Environment == "Sandbox" ? "ทดสอบ (Sandbox)" : "พร้อมใช้")</span>
+                }
+                else
+                {
+                    <span class="chip mute">ยังไม่ใส่ key</span>
+                }
+            </div>
+            @if (app.Configured)
+            {
+                <a class="bt pri" href="@Url.Action("Connect", new { channel = app.ChannelCode.ToLowerInvariant() })"><i class="ti ti-plug-connected" aria-hidden="true"></i>เชื่อมร้าน @app.ChannelName</a>
+            }
+            else
+            {
+                <p style="margin: 0; color: var(--text-dim); font-size: 13px">ผู้ดูแลระบบต้องใส่ key ของ developer app ก่อน จึงจะเชื่อมร้านได้</p>
+            }
+        </div>
+    }
+</section>
+
+<partial name="_Grid" model="Model" />

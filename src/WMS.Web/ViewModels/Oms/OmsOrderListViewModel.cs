@@ -95,6 +95,36 @@ public static class OmsText
     };
 
     // oms.FulfillmentOrders.Status → Thai label + chip kind.
+    public static (string Label, string Kind) Parcel(string status, string labelStatus) => status switch
+    {
+        "Created" => labelStatus switch
+        {
+            "Requested" => ("กำลังขอใบปะหน้า", "info"),
+            "Failed" => ("ขอใบปะหน้าไม่สำเร็จ", "error"),
+            _ => ("สร้างพัสดุแล้ว", ""),
+        },
+        "LabelReady" => ("ใบปะหน้าพร้อม", "info"),
+        "HandedOver" => ("ส่งให้ขนส่งแล้ว", "info"),
+        "InTransit" => ("กำลังขนส่ง", "info"),
+        "Delivered" => ("ถึงผู้รับ", "ok"),
+        "Returning" => ("กำลังตีกลับ", "warn"),
+        "ReturnedToSender" => ("ตีกลับถึงผู้ส่ง", "warn"),
+        "Lost" => ("พัสดุสูญหาย", "error"),
+        "Cancelled" => ("ยกเลิกพัสดุ", "error"),
+        _ => (status, ""),
+    };
+
+    public static (string Label, string Kind) Shop(string status, string? credential) => status switch
+    {
+        "Paused" => ("พักการดึงออเดอร์", "warn"),
+        "Disconnected" => ("ยกเลิกการเชื่อมต่อ", ""),
+        "ReauthRequired" => ("ต้องเชื่อมต่อใหม่", "error"),
+        "PendingAuth" => ("รอยืนยันสิทธิ์", "warn"),
+        "Active" when credential == "RefreshFailed" => ("ต่ออายุสิทธิ์ไม่สำเร็จ", "warn"),
+        "Active" => ("เชื่อมต่ออยู่", "ok"),
+        _ => (status, ""),
+    };
+
     public static (string Label, string Kind) Fulfillment(string status) => status switch
     {
         "Pending" => ("รอส่งเข้าคลัง", "warn"),

@@ -113,9 +113,52 @@ Screen `/Oms/Skus` ("จับคู่ SKU", permission `OMS.SKU_MAPPING`, migr
   form search lists them after products, and the order form and Excel import accept the SKU like a product code (a product code,
   Owner SKU or barcode always wins). The order line points at that item + its mapping; release to WMS explodes bundles.
 
-Not yet: platform item sync (fills the "รอจับคู่" queue from Shopee / Lazada / TikTok), suggestions by name, mapping by Excel,
+Not yet: full platform catalogue sync (items now arrive with orders; a catalogue pull would fill the "รอจับคู่" queue from Shopee / Lazada / TikTok), suggestions by name, mapping by Excel,
 Owner-side mapping (`MappedBySide = Owner`), pack configs (`PackConfigId`), and an Excel import row with an unknown SKU still
 fails the row instead of creating an unmapped item.
+
+## Marketplace connectors: Shopee, Lazada, TikTok Shop (built 2026-12-10, no live keys yet)
+
+Sold to 3PLs and brands as an OMS↔WMS interface, so **each tenant brings its own developer app** per platform. Nothing
+uses a shared key. Built and tested against fake platforms only; the first real run needs sandbox keys (see the list below).
+
+Screens (migration `_023`):
+- `/Oms/Apps` "ตั้งค่า key แพลตฟอร์ม" (`OMS.PLATFORM_APPS`, ADMIN only): Partner ID / App Key, secret, optional webhook
+  secret, TikTok Service ID, Sandbox or Production, advanced base URL and rate limit. Shows the Redirect URL and Push URL to
+  paste into the platform console. Secrets are encrypted with ASP.NET Data Protection (`ISecretProtector`), never shown back
+  and never logged.
+- `/Oms/Shops` "ร้านค้า" (`OMS.SHOPS`; MANAGER view/add/edit): connect a shop for the Owner in the top bar (OAuth, state
+  signed for 15 minutes and tied to tenant + Owner + user), list with sync status, sync now, pause / resume, disconnect
+  (wipes tokens). One shop can belong to one Owner only.
+- Order panel: parcels with tracking, status and the platform label PDF (`/Oms/Shops/Label/{parcelId}`).
+
+How orders flow:
+- Push: `POST /hooks/oms/{shopee|lazada|tiktok}/{tenantCode}` (anonymous; signature checked with the tenant's own secret;
+  401 on a bad signature). Store fast in `integration.InboundMessages` (dedup key), process later.
+- Job `oms-platform-sync` every minute per tenant: refresh tokens 30 min before expiry, poll each shop every 5 minutes
+  (10-minute overlap, 3-day lookback on the first poll), process the inbox, queue and run label / ship-confirm jobs.
+  Job `oms-platform-tracking` every 30 minutes.
+- Ingest: only paid / to-ship orders are created (unpaid is skipped until it is paid). Items are upserted into
+  `oms.ChannelItems`; an item whose seller SKU matches an Owner product code / SKU / barcode is auto-mapped, anything else
+  holds the order on `UnmappedSku` (the SKU page frees it). Fully mapped orders are sent to WMS automatically. Platform
+  cancel → Cancelled, or CancelRequested once the warehouse has it. Older snapshots never overwrite newer ones.
+- Labels: once the order has a WMS sales order, a `RequestLabel` job arranges platform logistics (pickup, else drop-off),
+  stores the parcel + tracking, then the label PDF (`documents.Files`, category `Label`). After WMS ships, `ConfirmShipment`
+  (Lazada ready-to-ship; Shopee / TikTok need nothing) and tracking polling take over.
+- Failures: transient → retry with backoff; auth → slow retry and the shop shows "ต้องเชื่อมต่อใหม่"; permanent → dead letter
+  and the parcel shows the label failure. Every call is written to `integration.ApiCallLog` (no payloads, no tokens).
+
+Deployment settings:
+- `DataProtection:KeysPath` — **required in production**: a folder kept across restarts and shared by all web servers.
+  Losing it means every tenant must re-enter keys and reconnect shops.
+- `Oms:PublicBaseUrl` — the public https address (e.g. `https://wms.example.com`) when running behind a proxy, so the
+  Redirect / Push URLs and Shopee's signed URL match.
+
+To check with the sandbox when keys arrive (marked "to verify" in the adapters):
+- Lazada push signature (we use HMAC-SHA256(app secret, app key + body)) and the `/order/fulfill/pack` request shape.
+- TikTok webhook types besides 1 and 11, and the package / ship flow for drop-off.
+- Shopee `ship_order` pickup vs drop-off parameters and the shipping document polling time.
+- Real payloads for address fields (province / district / sub-district) on all three.
 
 ## Still to verify outside the code
 
