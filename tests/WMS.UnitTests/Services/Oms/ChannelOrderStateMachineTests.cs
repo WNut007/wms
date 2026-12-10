@@ -14,6 +14,7 @@ public class ChannelOrderStateMachineTests
     [InlineData(S.Shipped, S.ReturnRequested)]
     [InlineData(S.CancelRequested, S.Cancelled)]
     [InlineData(S.ReturnRequested, S.Returned)]
+    [InlineData(S.ReturnRequested, S.Shipped)]
     public void CanMove_AllowedMoves(string from, string to) => Assert.True(ChannelOrderStateMachine.CanMove(from, to));
 
     [Theory]

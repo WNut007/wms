@@ -9,6 +9,7 @@
     var canRelease = h.Status == "OnHold";
     var canSend = h.Status == "Received";
     var fulfillment = ViewData["Fulfillment"] as IReadOnlyList<FulfillmentOrderView> ?? Array.Empty<FulfillmentOrderView>();
+    var canReturn = h.Status is "Shipped" or "Delivered" or "PartiallyShipped" or "ReturnRequested" or "Returned";
     var canCancel = ChannelOrderStateMachine.CanMove(h.Status, ChannelOrderStateMachine.CanCancelDirectly(h.Status) ? "Cancelled" : "CancelRequested");
     var error = ViewData["PanelError"] as string;
     var parcels = ViewData["Parcels"] as IReadOnlyList<ParcelRow> ?? Array.Empty<ParcelRow>();
@@ -138,6 +139,15 @@
             }
             <span style="display: flex; gap: 8px"><button type="submit" class="bt pri" style="background: var(--error); border-color: var(--error)">ยืนยันยกเลิก</button><button type="button" class="bt" @@click="act = null">ไม่ใช่ตอนนี้</button></span>
         </form>
+        @if (canReturn)
+        {
+            <form x-show="act === 'return'" x-cloak hx-post="@Url.Action("FromOrder", "OmsReturns", new { orderId = h.Id })" hx-swap="none" style="display: flex; flex-direction: column; gap: 8px">
+                <label class="fld"><span>เหตุผลที่คืน</span><input class="f" name="reason" maxlength="500" placeholder="เช่น สินค้าไม่ตรงปก / ไซซ์ไม่พอดี" /></label>
+                <label class="fld"><span>เลขพัสดุที่ลูกค้าส่งคืน (ถ้ามี)</span><input class="f mono" name="trackingNumber" maxlength="100" /></label>
+                <small style="color: var(--text-dim)">สร้างใบคืนจากสินค้าที่ส่งไปทั้งหมด ตอนของถึงคลังค่อยกรอกจำนวนและสภาพที่ได้รับจริง</small>
+                <span style="display: flex; gap: 8px"><button type="submit" class="bt pri">สร้างใบคืน</button><button type="button" class="bt" @@click="act = null">ไม่ใช่ตอนนี้</button></span>
+            </form>
+        }
     </div>
     <div class="flt-foot">
         @if (canSend)
@@ -155,6 +165,10 @@
         @if (canCancel)
         {
             <button type="button" class="bt dan" @@click="act = 'cancel'"><i class="ti ti-ban" aria-hidden="true"></i>ยกเลิก</button>
+        }
+        @if (canReturn)
+        {
+            <button type="button" class="bt" @@click="act = 'return'"><i class="ti ti-arrow-back-up" aria-hidden="true"></i>รับคืนสินค้า</button>
         }
         <button type="button" class="bt" disabled title="ใบปะหน้าพิมพ์ได้หลังคลังรับออเดอร์">พิมพ์ใบปะหน้า</button>
     </div>

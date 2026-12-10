@@ -98,3 +98,74 @@ public sealed class OmsParcelLabelViewModel
     public CarrierLabelContext Context { get; init; } = default!;
     public string OwnerName { get; init; } = "";
 }
+
+public sealed class OmsReturnsViewModel
+{
+    public LookupItem Owner { get; init; } = default!;
+    public ReturnSummary Summary { get; init; } = new();
+    public IReadOnlyList<ReturnListRow> Rows { get; init; } = Array.Empty<ReturnListRow>();
+    public string Tab { get; init; } = "open";
+    public string? Search { get; init; }
+    public string? NotFound { get; init; }
+
+    public static (string Label, string Kind) Status(string status) => status switch
+    {
+        "Requested" => ("รอสินค้ากลับ", "info"),
+        "InTransit" => ("กำลังตีกลับ", "info"),
+        "Received" => ("รับแล้ว กำลังเข้าสต็อก", "warn"),
+        "Inspected" => ("ตรวจแล้ว", "warn"),
+        "Completed" => ("รับคืนเสร็จ", "ok"),
+        "Cancelled" => ("ยกเลิก", "mute"),
+        "Unmatched" => ("ไม่พบใบคืน", "error"),
+        _ => (status, ""),
+    };
+
+    public static string Type(string type) => type switch
+    {
+        "RTS" => "พัสดุตีกลับ",
+        "BuyerReturn" => "ลูกค้าคืน",
+        "CancelAfterShip" => "ยกเลิกหลังส่ง",
+        "RefundOnly" => "คืนเงินอย่างเดียว",
+        _ => type,
+    };
+
+    public static string Grade(string grade) => grade switch
+    {
+        "Sellable" => "ขายได้",
+        "Repack" => "ต้องแพ็กใหม่",
+        "Damaged" => "เสียหาย",
+        "Mismatch" => "ไม่ตรงกับที่ส่ง",
+        _ => grade,
+    };
+}
+
+public sealed class OmsReturnDetailViewModel
+{
+    public LookupItem Owner { get; init; } = default!;
+    public ReturnDetail Detail { get; init; } = default!;
+    public IReadOnlyList<ReturnLocationRow> Locations { get; init; } = Array.Empty<ReturnLocationRow>();
+    public bool CanReceive { get; init; }
+    public bool CanEdit { get; init; }
+    public string? Scanned { get; init; }
+
+    // Sellable goes back to a storage / pick location; everything else to returns / quarantine.
+    public Guid? DefaultLocation(bool sellable) =>
+        (sellable
+            ? Locations.FirstOrDefault(l => l.ZoneType is "Storage" or "Picking")
+            : Locations.FirstOrDefault(l => l.ZoneType is "Returns" or "Quarantine"))?.Id;
+}
+
+public sealed class OmsReturnReceiveForm
+{
+    public string? Scanned { get; set; }
+    public List<OmsReturnReceiveLineForm> Lines { get; set; } = new();
+}
+
+public sealed class OmsReturnReceiveLineForm
+{
+    public Guid Id { get; set; }
+    public decimal Qty { get; set; }
+    public string Grade { get; set; } = "Sellable";
+    public Guid LocationId { get; set; }
+    public string? Note { get; set; }
+}

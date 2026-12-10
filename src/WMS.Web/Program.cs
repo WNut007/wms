@@ -235,6 +235,7 @@ builder.Services.AddScoped<WMS.BLL.Services.Oms.Carriers.ICarrierShippingService
     sp.GetRequiredService<IOmsRepositoryFactory>(), sp.GetServices<WMS.BLL.Services.Oms.Carriers.ICarrierAdapter>(),
     sp.GetRequiredService<ISecretProtector>(), sp.GetRequiredService<ILabelFileStore>(),
     sp.GetRequiredService<ILogger<WMS.BLL.Services.Oms.Carriers.CarrierShippingService>>()));
+builder.Services.AddScoped<WMS.BLL.Services.Oms.Returns.IReturnService, WMS.BLL.Services.Oms.Returns.ReturnService>();
 builder.Services.AddSingleton<IOmsTenantResolver, OmsTenantResolver>();
 builder.Services.AddScoped<OmsPlatformSyncJob>();
 

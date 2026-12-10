@@ -211,6 +211,41 @@ Marketplace orders are not touched: they use `PlatformLogistics`.
 - Not done yet: Owner payouts for COD the 3PL collects (`OwnerCodPayouts`), carrier pickup /
   manifest, shipping cost billing (item 7).
 
+## Returns (built 2026-12-10)
+
+Screen `/Oms/Returns` (permission `OMS.RETURNS`, migration `_026`). Two ways a return starts:
+
+- **Parcel returned to sender (RTS).** When a parcel's status becomes `Returning` or `ReturnedToSender`
+  (carrier update, platform tracking, or the operator), the `oms-platform-sync` job opens one return
+  per parcel (`RT-<parcel number>`, InTransit) with the parcel's lines. A unique index stops a second
+  open return for the same parcel.
+- **Buyer return.** "รับคืนสินค้า" on the order panel opens a return for everything shipped on the
+  order. The order moves to `ReturnRequested`; cancelling the return puts it back to Shipped/Delivered.
+
+Receiving: scan the return tracking, parcel tracking, return number or order number. For each line the
+receiver enters the quantity, the condition and the location:
+
+| Condition | Disposition | Allowed zones |
+|---|---|---|
+| Sellable | Restock | Storage, Picking (sellable stock) |
+| Repack | RepackArea | Returns, Quarantine, Packing |
+| Damaged | DamagedHold | Returns, Quarantine |
+| Mismatch | Quarantine | Returns, Quarantine |
+
+The rule is enforced in `ReturnService`, so unsellable goods never land in a zone that stock push counts.
+A warehouse with no Returns/Quarantine zone can only take back sellable goods (the page says so).
+
+Stock: each received line is written to WMS stock with a `Return` movement (`ReferenceType =
+ReturnReceiptLine`). If the write succeeds but marking the line fails, the next run finds the movement
+and only marks the line, so stock is never written twice. One receipt closes the return: what did not
+arrive shows as a shortfall (e.g. 2 / 3). RTS returns also set the fulfilment order to `Returned`.
+
+Numbers: returns are unique per owner (`UQ_ReturnRequests_Owner_ReturnNumber`, order numbers repeat
+between owners); receipts run per tenant per day (`RR-yymmdd-nnnn`).
+
+Not done yet: platform return/refund APIs (waits for keys), receiving a box that matches no return
+("Unmatched"), refund status, restoring the original lot (returns go back with no lot).
+
 ## Still to verify outside the code
 
 - Platform terms for third-party apps; multi-parcel support per platform; Lazada and TikTok buyer-invoice APIs in Thailand.

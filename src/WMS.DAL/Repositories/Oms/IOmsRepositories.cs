@@ -258,6 +258,7 @@ public interface IOmsRepositoryFactory
 {
     IStockSyncRepository StockSync(Guid tenantId);
     IShippingRepository Shipping(Guid tenantId);
+    IReturnsRepository Returns(Guid tenantId);
     IIntegrationRepository Integration(Guid tenantId);
     ISkuMappingRepository SkuMappings(Guid tenantId);
     IFulfillmentRepository Fulfillment(Guid tenantId);
@@ -298,4 +299,21 @@ public interface IShippingRepository
     Task<bool> RemittanceExistsAsync(Guid accountId, string remittanceRef, CancellationToken ct = default);
     Task<IReadOnlyList<RemittanceLineResult>> ImportRemittanceAsync(Guid accountId, string remittanceRef, DateTime remittedAt,
         IReadOnlyList<RemittanceLineInput> lines, Guid? userId, CancellationToken ct = default);
+}
+
+public interface IReturnsRepository
+{
+    Task<int> CreateRtsRequestsAsync(CancellationToken ct = default);
+    Task<Guid?> CreateFromOrderAsync(Guid ownerId, Guid channelOrderId, string? reason, string? trackingNumber, Guid? userId, CancellationToken ct = default);
+    Task<IReadOnlyList<ReturnListRow>> GetListAsync(ReturnFilter filter, CancellationToken ct = default);
+    Task<ReturnSummary> GetSummaryAsync(Guid ownerId, CancellationToken ct = default);
+    Task<Guid?> FindAsync(Guid ownerId, string code, CancellationToken ct = default);
+    Task<ReturnDetail?> GetDetailAsync(Guid ownerId, Guid id, CancellationToken ct = default);
+    Task<IReadOnlyList<ReturnLocationRow>> GetLocationsAsync(Guid warehouseId, CancellationToken ct = default);
+    Task<Guid?> ReceiveAsync(Guid ownerId, Guid requestId, Guid warehouseId, string? scanned, IReadOnlyList<ReturnReceiveLine> lines,
+        Guid? userId, CancellationToken ct = default);
+    Task<IReadOnlyList<ReturnLineToRestock>> GetLinesToRestockAsync(int top, CancellationToken ct = default);
+    Task MarkRestockedAsync(Guid receiptLineId, CancellationToken ct = default);
+    Task<int> CompleteAsync(CancellationToken ct = default);
+    Task<bool> CancelAsync(Guid ownerId, Guid id, Guid? userId, CancellationToken ct = default);
 }

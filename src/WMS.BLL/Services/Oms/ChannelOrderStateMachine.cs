@@ -18,7 +18,7 @@ public static class ChannelOrderStateMachine
         [S.Shipped] = new[] { S.Delivered, S.ReturnRequested },
         [S.Delivered] = new[] { S.ReturnRequested },
         [S.CancelRequested] = new[] { S.Cancelled, S.Routed, S.InFulfillment },
-        [S.ReturnRequested] = new[] { S.Returned },
+        [S.ReturnRequested] = new[] { S.Returned, S.Shipped, S.Delivered },   // back when the return is cancelled
         [S.Cancelled] = Array.Empty<string>(),
         [S.Returned] = Array.Empty<string>(),
     };

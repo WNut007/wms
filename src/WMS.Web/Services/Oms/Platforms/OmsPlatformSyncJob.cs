@@ -22,11 +22,13 @@ public sealed class OmsPlatformSyncJob
     private readonly IPlatformSyncService _sync;
     private readonly IStockSyncService _stock;
     private readonly ICarrierShippingService _carriers;
+    private readonly WMS.BLL.Services.Oms.Returns.IReturnService _returns;
     private readonly ILogger<OmsPlatformSyncJob> _logger;
 
     public OmsPlatformSyncJob(IConfiguration config, IPlatformSyncService sync, IStockSyncService stock, ICarrierShippingService carriers,
-        ILogger<OmsPlatformSyncJob> logger)
+        WMS.BLL.Services.Oms.Returns.IReturnService returns, ILogger<OmsPlatformSyncJob> logger)
     {
+        _returns = returns;
         _carriers = carriers;
         _config = config;
         _sync = sync;
@@ -54,6 +56,11 @@ public sealed class OmsPlatformSyncJob
         if (cr.Booked + cr.Failed + cr.Tracked > 0)
             _logger.LogInformation("OMS carriers tenant {TenantId}: booked {Booked} ({Failed} failed), tracked {Tracked}",
                 t, cr.Booked, cr.Failed, cr.Tracked);
+
+        var rr = await _returns.RunAsync(t, c);
+        if (rr.RtsCreated + rr.Restocked + rr.Completed > 0)
+            _logger.LogInformation("OMS returns tenant {TenantId}: RTS {Rts}, restocked {Restocked}, completed {Completed}",
+                t, rr.RtsCreated, rr.Restocked, rr.Completed);
     }, ct);
 
     [DisableConcurrentExecution(timeoutInSeconds: 600)]
