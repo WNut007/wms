@@ -173,6 +173,18 @@
             </a>
         </div>
     }
+    else if (string.Equals(module.Code, "OMS", StringComparison.OrdinalIgnoreCase))
+    {
+        // OMS sits in the Operations group (operationsCodes), so its link
+        // must be rendered here. Opens the OMS shell (_OmsLayout), which has
+        // its own navigation; one link is enough.
+        <a href="@Url.Action("Index", "OmsOrders")"
+           class="wms-sidebar-item"
+           title="OMS">
+            <i class="ti @module.IconClass wms-sidebar-item-icon"></i>
+            <span class="wms-sidebar-item-text">OMS</span>
+        </a>
+    }
     else
     {
         <a href="@module.Url"
@@ -222,17 +234,6 @@
                     <span class="wms-sidebar-item-text">Audit Log</span>
                 </a>
             </div>
-        }
-        else if (string.Equals(module.Code, "OMS", StringComparison.OrdinalIgnoreCase))
-        {
-            // OMS — off-platform orders. Opens the OMS shell (_OmsLayout),
-            // which has its own navigation; one link is enough here.
-            <a href="@Url.Action("Index", "OmsOrders")"
-               class="wms-sidebar-item"
-               title="Orders (OMS)">
-                <i class="ti @module.IconClass wms-sidebar-item-icon"></i>
-                <span class="wms-sidebar-item-text">Orders (OMS)</span>
-            </a>
         }
         else if (string.Equals(module.Code, "REPORTS", StringComparison.OrdinalIgnoreCase))
         {
