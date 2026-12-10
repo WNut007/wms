@@ -31,8 +31,11 @@ public class ModuleGateFilterTests
     public static IEnumerable<object?[]> Cases() => new[]
     {
         new object?[] { Action<OmsOrdersController>("Index"), ProductModule.Oms },
-        new object?[] { Action<OmsOrdersController>("Send"), ProductModule.Both },
-        new object?[] { Action<OmsOrdersController>("Dispatch"), ProductModule.Both },
+        // Sending works on OMS only too: it hands parts to the customer's own WMS over the API.
+        new object?[] { Action<OmsOrdersController>("Send"), ProductModule.Oms },
+        new object?[] { Action<OmsOrdersController>("Dispatch"), ProductModule.Oms },
+        new object?[] { Action<OmsOrdersController>("CancelReturn"), ProductModule.Both },
+        new object?[] { Action<OmsExternalWmsController>("Index"), ProductModule.Oms },
         new object?[] { Action<OmsStockController>("Index"), ProductModule.Both },
         new object?[] { Action<OmsBillingController>("Index"), ProductModule.Both },
         new object?[] { Action<OmsReturnsController>("Index"), ProductModule.Oms },
@@ -94,9 +97,9 @@ public class ModuleGateFilterTests
     }
 
     [Fact]
-    public async Task OmsOnly_SendToOurWarehouse_HtmxGets403Text()
+    public async Task OmsOnly_ReturnToOurStock_HtmxGets403Text()
     {
-        var ctx = Context(Action<OmsOrdersController>("Send"), htmx: true);
+        var ctx = Context(Action<OmsOrdersController>("CancelReturn"), htmx: true);
         await Gate(new TenantModules(false, true)).OnAuthorizationAsync(ctx);
 
         var r = Assert.IsType<ContentResult>(ctx.Result);

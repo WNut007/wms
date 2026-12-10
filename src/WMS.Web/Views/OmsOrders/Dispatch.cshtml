@@ -36,10 +36,17 @@
                     <option value="@m" selected="@(s.IncompleteStockMode == m)">@ModeText(m)</option>
                 }
             </select></label>
+        @if (WMS.Web.Filters.TenantModulesHttpExtensions.TenantModules(Context).Wms)
+        {
         <label style="display: flex; gap: 8px; align-items: center; min-height: 36px; font-size: 13px">
             <input type="checkbox" name="autoAllocate" value="true" checked="@s.AutoAllocate" disabled="@(!Model.CanEdit)" />
             จองสต็อกในคลังทันทีที่ส่งเข้าคลัง (ถ้าของยังไม่พอ ระบบจองเพิ่มให้เองเมื่อของเข้า)
         </label>
+        }
+        else if (s.AutoAllocate)
+        {
+            <input type="hidden" name="autoAllocate" value="true" />
+        }
         @if (Model.CanEdit) { <button type="submit" class="bt pri">บันทึก</button> }
     </form>
 </section>

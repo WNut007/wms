@@ -394,8 +394,27 @@ payloads, partial payments across several slips (a person approves the last one)
   returns put back into stock, parcels / labels, carriers, platform stock push, 3PL billing and rate cards.
   A refused page shows "not in your plan" (403); htmx calls get a 403 text.
 - The rule (Nut007): warehouse work never runs inside OMS. OMS only = order capture, checks, routing and
-  hand-off to the customer's own WMS over an API (next item), otherwise nobody would need our WMS.
-- Also enforced below the UI: `OrderReleaseService` refuses without both modules; jobs pick tenants by
+  hand-off to the customer's own WMS over an API, otherwise nobody would need our WMS.
+- Also enforced below the UI: `OrderReleaseService` sends to our WMS only with both modules (OMS only
+  hands parts to an external WMS, below); jobs pick tenants by
   module (WMS sync / billing need both; platform sync needs OMS and skips stock push, carrier booking and
   restocking without WMS; verify needs OMS); marketplace webhooks need OMS.
 - Menus: WMS sidebar groups and OMS nav links follow the plan; an OMS-only tenant lands on `/Oms/Orders`.
+
+## External WMS over API (built 2026-12-10, migration _032)
+
+For OMS-only tenants (and any warehouse our WMS does not run). Contract and examples:
+[external-wms-api.md](external-wms-api.md).
+
+- `/Oms/ExternalWms` (perm `OMS.EXTERNAL_WMS`, MANAGER view only): connections with a hashed API key,
+  optional signed webhook (secret encrypted with DataProtection) and the warehouses each one runs.
+- Release: a part whose warehouse is linked to an active connection gets `ExternalConnectionId` instead
+  of a sales order (and an `order.created` outbox event when there is a webhook). OMS-only tenants can
+  only route to such warehouses; without one, sending says to connect a warehouse first.
+- Routing reads `oms.ExternalStock` (pushed by `PUT /stock`) for external warehouses.
+- Cancel: a part not yet acknowledged stops at once; an acknowledged part waits for `cancel-result`
+  (`order.cancel_requested` event). Our return-to-stock / refuse buttons don't apply to external parts.
+- Job `oms-wms-status-sync` runs for every OMS tenant: pushes due webhooks (back-off, 15 tries); WMS
+  sync and auto-allocation only where the tenant has WMS.
+- Webhook sender refuses private / loopback / link-local addresses and redirects (SSRF).
+- Not done: per-connection rate limits, a sandbox "send test event" button, stock reservations per channel.

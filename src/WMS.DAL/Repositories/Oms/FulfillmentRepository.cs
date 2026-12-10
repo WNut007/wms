@@ -63,7 +63,7 @@ internal sealed class FulfillmentRepository : IFulfillmentRepository
         return rows.ToList();
     }
 
-    public async Task<IReadOnlyList<Guid>> GetCandidateWarehousesAsync(Guid ownerId, Guid shopId, CancellationToken ct = default)
+    public async Task<IReadOnlyList<Guid>> GetCandidateWarehousesAsync(Guid ownerId, Guid shopId, CancellationToken ct = default, bool externalOnly = false)
     {
         // Shop warehouses if the shop has any; else the Owner's warehouses; else
         // every active warehouse (no routing set up yet: stock decides).
@@ -84,8 +84,12 @@ internal sealed class FulfillmentRepository : IFulfillmentRepository
                   WHERE NOT EXISTS (SELECT 1 FROM sw) AND NOT EXISTS (SELECT 1 FROM ow))
               SELECT p.WarehouseId
               FROM pick p JOIN master.Warehouses w ON w.Id = p.WarehouseId AND w.IsActive = 1
+              WHERE @externalOnly = 0 OR EXISTS (
+                  SELECT 1 FROM oms.ExternalWmsWarehouses ew
+                  JOIN oms.ExternalWmsConnections c ON c.Id = ew.ConnectionId AND c.IsActive = 1
+                  WHERE ew.WarehouseId = p.WarehouseId)
               ORDER BY p.Priority, w.Code",
-            new { ownerId, shopId }, cancellationToken: ct));
+            new { ownerId, shopId, externalOnly }, cancellationToken: ct));
         return rows.ToList();
     }
 
@@ -98,14 +102,26 @@ internal sealed class FulfillmentRepository : IFulfillmentRepository
         // of the warehouse, same rule as IStockRepository.GetAllocationCandidatesAsync)
         // minus OMS demand already sent to that warehouse but not yet allocated
         // or picked there.
+        // A warehouse run by an external WMS: free = what that system last reported
+        // (it excludes orders it had taken by then) minus our parts it has not
+        // taken yet or took after that report.
         var rows = await _db.QueryAsync<WarehouseQtyRow>(new CommandDefinition(
-            @"WITH stock AS (
+            @"WITH ext AS (
+                  SELECT ew.WarehouseId FROM oms.ExternalWmsWarehouses ew
+                  JOIN oms.ExternalWmsConnections c ON c.Id = ew.ConnectionId AND c.IsActive = 1
+                  WHERE ew.WarehouseId IN @warehouseIds),
+              stock AS (
                   SELECT loc.WarehouseId, s.ProductId, s.UomId,
                          SUM(s.QuantityOnHand - s.QuantityAllocated) AS Qty
                   FROM inventory.Stock s
                   JOIN master.Locations loc ON loc.Id = s.LocationId
                   WHERE s.OwnerId = @ownerId AND s.ProductId IN @productIds AND loc.WarehouseId IN @warehouseIds
-                  GROUP BY loc.WarehouseId, s.ProductId, s.UomId),
+                    AND loc.WarehouseId NOT IN (SELECT WarehouseId FROM ext)
+                  GROUP BY loc.WarehouseId, s.ProductId, s.UomId
+                  UNION ALL
+                  SELECT x.WarehouseId, x.ProductId, x.UomId, x.Available
+                  FROM oms.ExternalStock x
+                  WHERE x.OwnerId = @ownerId AND x.ProductId IN @productIds AND x.WarehouseId IN (SELECT WarehouseId FROM ext)),
               demand AS (
                   SELECT fo.WarehouseId, fol.ProductId, fol.UomId,
                          SUM(CASE WHEN d.OpenQty > 0 THEN d.OpenQty ELSE 0 END) AS Qty
@@ -113,7 +129,14 @@ internal sealed class FulfillmentRepository : IFulfillmentRepository
                   JOIN oms.FulfillmentOrders fo ON fo.Id = fol.FulfillmentOrderId
                   LEFT JOIN outbound.SalesOrderLines sol ON sol.Id = fol.SalesOrderLineId
                   LEFT JOIN outbound.SalesOrders so ON so.Id = fo.SalesOrderId
-                  CROSS APPLY (SELECT fol.Quantity - ISNULL(sol.AllocatedQuantity, 0) - ISNULL(sol.PickedQuantity, 0) AS OpenQty) d
+                  LEFT JOIN oms.ExternalStock xs ON fo.ExternalConnectionId IS NOT NULL AND xs.WarehouseId = fo.WarehouseId
+                       AND xs.OwnerId = fo.OwnerId AND xs.ProductId = fol.ProductId AND xs.UomId = fol.UomId
+                  CROSS APPLY (SELECT CASE
+                      WHEN fo.ExternalConnectionId IS NULL
+                          THEN fol.Quantity - ISNULL(sol.AllocatedQuantity, 0) - ISNULL(sol.PickedQuantity, 0)
+                      WHEN fo.ExternalAckedAt IS NULL OR xs.ReportedAt IS NULL OR fo.ExternalAckedAt > xs.ReportedAt
+                          THEN fol.Quantity
+                      ELSE 0 END AS OpenQty) d
                   WHERE fo.OwnerId = @ownerId AND fol.ProductId IN @productIds AND fo.WarehouseId IN @warehouseIds
                     AND fo.Status NOT IN ('Cancelled', 'Shipped', 'Delivered', 'Returned')
                     AND (so.Id IS NULL OR so.Status <> 'Cancelled')
@@ -214,11 +237,14 @@ internal sealed class FulfillmentRepository : IFulfillmentRepository
                      w.Code AS WarehouseCode, w.Name AS WarehouseName,
                      fo.SalesOrderId, so.SoNumber, so.Status AS SoStatus,
                      fo.RoutingStrategy, fo.RoutedAt, fo.ShippedAt, fo.CodAmount, fo.WmsCancelResult,
+                     fo.ExternalConnectionId, xc.Name AS ExternalConnectionName, fo.ExternalAckedAt, fo.ExternalReference,
+                     fo.CarrierName, fo.TrackingNumber,
                      (SELECT COUNT(*) FROM oms.FulfillmentOrderLines l WHERE l.FulfillmentOrderId = fo.Id) AS LineCount,
                      (SELECT ISNULL(SUM(l.Quantity), 0) FROM oms.FulfillmentOrderLines l WHERE l.FulfillmentOrderId = fo.Id) AS TotalQuantity
               FROM oms.FulfillmentOrders fo
               JOIN master.Warehouses w ON w.Id = fo.WarehouseId
               LEFT JOIN outbound.SalesOrders so ON so.Id = fo.SalesOrderId
+              LEFT JOIN oms.ExternalWmsConnections xc ON xc.Id = fo.ExternalConnectionId
               WHERE fo.ChannelOrderId = @channelOrderId AND fo.OwnerId = @ownerId
               ORDER BY fo.Sequence",
             new { ownerId, channelOrderId }, cancellationToken: ct));

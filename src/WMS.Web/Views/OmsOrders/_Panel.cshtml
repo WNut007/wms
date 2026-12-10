@@ -7,9 +7,8 @@
     var openHolds = Model.Holds.Where(x => x.Status == "Open").ToList();
     var canHold = ChannelOrderStateMachine.CanMove(h.Status, "OnHold");
     var canRelease = h.Status == "OnHold";
-    // Sending to our warehouse (and everything after it) needs both modules.
-    var both = WMS.Web.Filters.TenantModulesHttpExtensions.TenantModules(Context).Both;
-    var canSend = h.Status == "Received" && both;
+    // Without our WMS (OMS-only plan) orders go to the customer's own warehouse system (คลังภายนอก).
+    var canSend = h.Status == "Received";
     var fulfillment = ViewData["Fulfillment"] as IReadOnlyList<FulfillmentOrderView> ?? Array.Empty<FulfillmentOrderView>();
     var canReturn = h.Status is "Shipped" or "Delivered" or "PartiallyShipped" or "ReturnRequested" or "Returned";
     var canCancel = ChannelOrderStateMachine.CanMove(h.Status, ChannelOrderStateMachine.CanCancelDirectly(h.Status) ? "Cancelled" : "CancelRequested");
@@ -45,7 +44,7 @@
         {
             <div class="alert error" role="alert"><b>ออเดอร์ค้าง:</b> @OmsText.Hold(hold.ReasonCode)@(hold.Detail is null ? "" : " · " + hold.Detail)</div>
         }
-        @if (both && h.Status == "OnHold" && openHolds.Count > 0 && openHolds.All(x => StockHoldReasons.Is(x.ReasonCode)))
+        @if (h.Status == "OnHold" && openHolds.Count > 0 && openHolds.All(x => StockHoldReasons.Is(x.ReasonCode)))
         {
             <div hx-get="@Url.Action("Routing", new { id = h.Id })" hx-trigger="load" hx-swap="outerHTML" aria-busy="true" style="display: flex; flex-direction: column; gap: 6px">
                 <span style="font-size: 12px; color: var(--text-dim)">กำลังดูสต็อกในแต่ละคลัง…</span>
@@ -115,15 +114,28 @@
                             {
                                 <a class="mono" href="@Url.Action("Detail", "SalesOrders", new { id = soId })" target="_blank" rel="noopener">@fo.SoNumber</a>
                             }
+                            else if (fo.ExternalConnectionId is not null)
+                            {
+                                <span class="mono">@fo.FulfillmentNumber</span>
+                                <span style="color: var(--text-dim)" title="ส่งต่อให้ระบบคลังของลูกค้าผ่าน API">· @fo.ExternalConnectionName @(fo.ExternalAckedAt is null ? "(ยังไม่รับงาน)" : fo.ExternalReference is { } xr ? $"({xr})" : "")</span>
+                            }
                             <span style="color: var(--text-dim)">· @fo.TotalQuantity.ToString("0.##") ชิ้น@(fo.CodAmount > 0 ? $" · COD ฿{fo.CodAmount:N2}" : "")</span>
                         </span>
                         <span class="chip @foKind" style="flex: none">@foLabel</span>
                     </span>
+                    @if (fo.TrackingNumber is { } trk)
+                    {
+                        <small style="color: var(--text-dim); margin-top: -2px"><i class="ti ti-truck" aria-hidden="true"></i> @(fo.CarrierName is { } fcn ? fcn + " · " : "")<span class="mono">@trk</span></small>
+                    }
+                    @if (fo.Status == "CancelRequested" && fo.WmsCancelResult is null && fo.ExternalConnectionId is not null && fo.ExternalAckedAt is not null)
+                    {
+                        <small style="color: var(--text-dim); margin-top: -2px">@fo.FulfillmentNumber · รอระบบคลัง @fo.ExternalConnectionName ตอบเรื่องยกเลิก</small>
+                    }
                     @if (OmsText.CancelResult(fo.WmsCancelResult) is { } cr)
                     {
                         <small style="color: var(--text-dim); margin-top: -2px">@fo.FulfillmentNumber · @cr</small>
                     }
-                    @if (fo.Status == "CancelRequested" && fo.WmsCancelResult is null && OrderCancelService.IsPicked(fo.SoStatus))
+                    @if (fo.Status == "CancelRequested" && fo.WmsCancelResult is null && fo.ExternalConnectionId is null && OrderCancelService.IsPicked(fo.SoStatus))
                     {
                         <div class="alert warn" role="status" style="display: flex; flex-direction: column; gap: 8px">
                             <span>คลังหยิบพัสดุ @fo.FulfillmentNumber ไปแล้ว ต้องให้คลังตัดสิน: เอาของคืนเข้าที่เดิมแล้วยกเลิก หรือส่งต่อตามเดิม</span>

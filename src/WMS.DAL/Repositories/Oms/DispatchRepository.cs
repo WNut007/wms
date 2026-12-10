@@ -67,6 +67,10 @@ public sealed class CancelPartRow
     public Guid? SalesOrderId { get; set; }
     public string? SoNumber { get; set; }
     public string? SoStatus { get; set; }
+    public Guid? ExternalConnectionId { get; set; }
+    public DateTime? ExternalAckedAt { get; set; }
+    // Taken by a customer's own warehouse system: only that system can answer the cancel.
+    public bool WaitsForExternal => ExternalConnectionId is not null && ExternalAckedAt is not null;
 }
 
 internal sealed class DispatchRepository : IDispatchRepository
@@ -177,7 +181,7 @@ internal sealed class DispatchRepository : IDispatchRepository
 
     private const string PartSelect = @"
         SELECT fo.Id, fo.ChannelOrderId, fo.FulfillmentNumber, fo.Status, fo.WmsCancelResult,
-               fo.SalesOrderId, so.SoNumber, so.Status AS SoStatus
+               fo.SalesOrderId, so.SoNumber, so.Status AS SoStatus, fo.ExternalConnectionId, fo.ExternalAckedAt
         FROM oms.FulfillmentOrders fo
         LEFT JOIN outbound.SalesOrders so ON so.Id = fo.SalesOrderId";
 
@@ -217,7 +221,8 @@ internal sealed class DispatchRepository : IDispatchRepository
                  OR EXISTS (SELECT 1 FROM oms.FulfillmentOrders fo
                             LEFT JOIN outbound.SalesOrders so ON so.Id = fo.SalesOrderId
                             WHERE fo.ChannelOrderId = o.Id AND fo.Status = 'CancelRequested'
-                              AND (so.Id IS NULL OR so.Status NOT IN ('Picked', 'PartiallyPicked', 'Packed')))
+                              AND ((so.Id IS NULL AND (fo.ExternalConnectionId IS NULL OR fo.ExternalAckedAt IS NULL))
+                                   OR so.Status NOT IN ('Picked', 'PartiallyPicked', 'Packed')))
                     -- every part answered: finish the order
                  OR NOT EXISTS (SELECT 1 FROM oms.FulfillmentOrders fo WHERE fo.ChannelOrderId = o.Id AND fo.Status = 'CancelRequested'))
               ORDER BY o.CancelRequestedAt",

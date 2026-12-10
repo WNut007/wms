@@ -51,10 +51,8 @@
             <a class="oms-link" aria-current="@Cur("hold")" href="@Url.Action("Index", "OmsOrders", new { tab = "hold" })" title="คิวรอตรวจสอบ"><i class="ti ti-alert-triangle" aria-hidden="true"></i><span class="oms-text">คิวรอตรวจสอบ</span></a>
             <a class="oms-link" aria-current="@Cur("create")" href="@Url.Action("Create", "OmsOrders")" title="สร้างออเดอร์"><i class="ti ti-square-plus" aria-hidden="true"></i><span class="oms-text">สร้างออเดอร์</span></a>
             <a class="oms-link" aria-current="@Cur("points")" href="@Url.Action("Index", "OmsDeliveryPoints")" title="จุดส่งของเจ้าของสินค้า (ภาค › สาขา)"><i class="ti ti-map-pin" aria-hidden="true"></i><span class="oms-text">จุดส่ง</span></a>
-            @if (modules.Both)
-            {
-                <a class="oms-link" aria-current="@Cur("dispatch")" href="@Url.Action("Dispatch", "OmsOrders")" title="แยกส่งเมื่อคลังเดียวไม่พอ และการจองสต็อก"><i class="ti ti-arrows-split-2" aria-hidden="true"></i><span class="oms-text">ตั้งค่าส่งเข้าคลัง</span></a>
-            }
+            <a class="oms-link" aria-current="@Cur("dispatch")" href="@Url.Action("Dispatch", "OmsOrders")" title="แยกส่งเมื่อคลังเดียวไม่พอ และการจองสต็อก"><i class="ti ti-arrows-split-2" aria-hidden="true"></i><span class="oms-text">ตั้งค่าส่งเข้าคลัง</span></a>
+            <a class="oms-link" aria-current="@Cur("external")" href="@Url.Action("Index", "OmsExternalWms")" title="เชื่อมระบบคลังของลูกค้าเองผ่าน API"><i class="ti ti-plug-connected" aria-hidden="true"></i><span class="oms-text">คลังภายนอก (API)</span></a>
             <a class="oms-link" aria-current="@Cur("skus")" href="@Url.Action("Index", "OmsSkus")" title="จับคู่ SKU กับสินค้าในคลัง"><i class="ti ti-link" aria-hidden="true"></i><span class="oms-text">จับคู่ SKU</span></a>
             <a class="oms-link" aria-current="@Cur("shops")" href="@Url.Action("Index", "OmsShops")" title="เชื่อมร้าน Shopee / Lazada / TikTok"><i class="ti ti-building-store" aria-hidden="true"></i><span class="oms-text">ร้านค้า</span></a>
             @if (modules.Both)

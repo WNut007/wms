@@ -15,7 +15,6 @@ namespace WMS.Web.Controllers;
 //   GET/POST /Oms/Orders/Dispatch           per-Owner / per-shop dispatch settings
 public sealed partial class OmsOrdersController
 {
-    [RequireModule(ProductModule.Both)]
     [HttpGet("Routing/{id:guid}")]
     public async Task<IActionResult> Routing(Guid id, CancellationToken ct)
     {
@@ -28,7 +27,6 @@ public sealed partial class OmsOrdersController
         catch (KeyNotFoundException) { return NotFound(); }
     }
 
-    [RequireModule(ProductModule.Both)]
     [HttpPost("SplitNow/{id:guid}")]
     [ValidateAntiForgeryToken]
     [RequirePermission("OMS.ORDERS", PermissionAction.Edit)]
@@ -36,7 +34,6 @@ public sealed partial class OmsOrdersController
         ChangeAsync(id, async owner => ReleaseText(
             await _release.ResolveStockHoldAsync(_tenant.RequireTenantId(), owner, id, version, true, _user.UserId, ct)), ct);
 
-    [RequireModule(ProductModule.Both)]
     [HttpPost("Retry/{id:guid}")]
     [ValidateAntiForgeryToken]
     [RequirePermission("OMS.ORDERS", PermissionAction.Edit)]
@@ -61,7 +58,6 @@ public sealed partial class OmsOrdersController
         ChangeAsync(orderId, async owner =>
             (await _cancel.RefuseAsync(_tenant.RequireTenantId(), owner, foId, _user.UserId, ct)).Message, ct);
 
-    [RequireModule(ProductModule.Both)]
     [HttpGet("Dispatch")]
     public async Task<IActionResult> Dispatch(CancellationToken ct)
     {
@@ -78,7 +74,6 @@ public sealed partial class OmsOrdersController
         });
     }
 
-    [RequireModule(ProductModule.Both)]
     [HttpPost("Dispatch")]
     [ValidateAntiForgeryToken]
     [RequirePermission("OMS.ORDERS", PermissionAction.Edit)]
@@ -92,7 +87,6 @@ public sealed partial class OmsOrdersController
         return RedirectToAction(nameof(Dispatch));
     }
 
-    [RequireModule(ProductModule.Both)]
     [HttpPost("Dispatch/Shop/{shopId:guid}")]
     [ValidateAntiForgeryToken]
     [RequirePermission("OMS.ORDERS", PermissionAction.Edit)]
@@ -108,6 +102,6 @@ public sealed partial class OmsOrdersController
     }
 
     private static string ReleaseText(ReleaseResult r) => r.Released
-        ? $"ส่งเข้าคลังแล้ว · ใบสั่งขาย {string.Join(", ", r.SalesOrderNumbers)}"
+        ? $"ส่งเข้าคลังแล้ว · {string.Join(", ", r.SalesOrderNumbers)}"
         : $"ยังส่งไม่ได้: {OmsText.Hold(r.HoldReason!)}";
 }

@@ -1,0 +1,59 @@
+@model OmsExternalWmsListViewModel
+@{
+    ViewData["Title"] = "คลังภายนอก (API)";
+}
+<div class="oms-head">
+    <div style="min-width: 0; flex: 1 1 auto">
+        <p class="oms-eyebrow mono">OMS · ทุกเจ้าของสินค้า</p>
+        <h1>คลังภายนอก (API)</h1>
+        <p style="margin: 0; color: var(--text-dim); font-size: 13px; max-width: 920px">
+            เชื่อมระบบคลังของลูกค้าเอง: เมื่อกด "ส่งเข้าคลัง" ออเดอร์ของคลังที่ผูกไว้จะไปรอให้ระบบนั้นดึงไป (หรือส่ง webhook ไปให้)
+            แล้วระบบนั้นแจ้งสถานะ เลขพัสดุ ผลการยกเลิก และสต็อกกลับมาผ่าน API
+        </p>
+    </div>
+    @if (Model.CanEdit)
+    {
+        <a class="bt pri" href="@Url.Action("New")"><i class="ti ti-plus" aria-hidden="true"></i>เพิ่มการเชื่อมต่อ</a>
+    }
+</div>
+
+<section class="card" style="padding: 12px 16px; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center" aria-label="ที่อยู่ API">
+    <span style="font-size: 12px; font-weight: 600; color: var(--text-dim)">ที่อยู่ API</span>
+    <code class="mono" style="font-size: 13px">@Model.ApiBaseUrl</code>
+    <span style="font-size: 12px; color: var(--text-dim)">ส่ง header <span class="mono">Authorization: Bearer oxw_…</span> · รายละเอียดใน docs/oms/external-wms-api.md</span>
+</section>
+
+@if (Model.Connections.Count == 0)
+{
+    <div class="empty"><i class="ti ti-plug-connected-x" aria-hidden="true"></i><h3>ยังไม่มีการเชื่อมต่อ</h3>
+        <p>ลูกค้าที่ใช้ OMS อย่างเดียวต้องเชื่อมคลังของตัวเองก่อน จึงจะส่งออเดอร์เข้าคลังได้</p></div>
+}
+else
+{
+    <div class="gw">
+        <table class="g">
+            <thead><tr>
+                <th scope="col">การเชื่อมต่อ</th><th scope="col">คลังที่ดูแล</th>
+                <th scope="col" style="width: 120px">รอรับงาน</th><th scope="col" style="width: 120px">กำลังทำ</th>
+                <th scope="col" style="width: 150px">webhook</th><th scope="col" style="width: 170px">เรียก API ล่าสุด</th>
+            </tr></thead>
+            <tbody>
+                @foreach (var c in Model.Connections)
+                {
+                    <tr onclick="location.href='@Url.Action("Edit", new { id = c.Id })'">
+                        <th scope="row"><a href="@Url.Action("Edit", new { id = c.Id })">@c.Name</a>
+                            @if (!c.IsActive) { <span class="chip mute">ปิดอยู่</span> }
+                            <div class="mono" style="font-size: 11px; color: var(--text-dim)">key …@c.ApiKeyLast4</div></th>
+                        <td>@string.Join(", ", c.Warehouses.Select(w => $"{w.WarehouseCode} → {w.ExternalCode}"))</td>
+                        <td class="num">@c.NotTaken</td>
+                        <td class="num">@c.OpenParts</td>
+                        <td>@if (c.WebhookUrl is null) { <span style="color: var(--text-dim)">ดึงเอง</span> }
+                            else if (c.PushFailing > 0) { <span class="chip warn">ส่งไม่ผ่าน @c.PushFailing</span> }
+                            else { <span class="chip ok">เปิด</span> }</td>
+                        <td>@(c.LastCallAt is DateTime lc ? WMS.Web.Services.RelativeTime.Format(lc) : "ยังไม่เคย")</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}

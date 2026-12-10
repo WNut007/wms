@@ -12,10 +12,7 @@
         <a class="rb" href="@Url.Action("Index", "OmsExcel", new { mode = "import" })"><i class="ti ti-file-upload" aria-hidden="true"></i>นำเข้า Excel</a>
         <a class="rb" href="@Url.Action("Index", "OmsExcel", new { mode = "update" })"><i class="ti ti-file-pencil" aria-hidden="true"></i>อัปเดตด้วย Excel</a>
         <span class="div" aria-hidden="true"></span>
-        @if (WMS.Web.Filters.TenantModulesHttpExtensions.TenantModules(Context).Both)
-        {
-            <button type="button" class="rb" :disabled="$store.oms.sel.length === 0" @@click="oms.bulk('send')" title="ส่งออเดอร์ใหม่ที่เลือกเข้าคลัง"><i class="ti ti-building-warehouse" aria-hidden="true"></i>ส่งเข้าคลัง</button>
-        }
+        <button type="button" class="rb" :disabled="$store.oms.sel.length === 0" @@click="oms.bulk('send')" title="ส่งออเดอร์ใหม่ที่เลือกเข้าคลัง"><i class="ti ti-building-warehouse" aria-hidden="true"></i>ส่งเข้าคลัง</button>
         <button type="button" class="rb" :disabled="$store.oms.sel.length === 0" @@click="oms.bulk('hold')" title="พักออเดอร์ที่เลือก"><i class="ti ti-player-pause" aria-hidden="true"></i>พัก</button>
         <button type="button" class="rb dan" :disabled="$store.oms.sel.length === 0" @@click="oms.bulk('cancel')" title="ยกเลิกออเดอร์ที่เลือก"><i class="ti ti-ban" aria-hidden="true"></i>ยกเลิก</button>
         <span class="div" aria-hidden="true"></span>

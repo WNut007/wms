@@ -239,6 +239,17 @@ builder.Services.AddScoped<WMS.BLL.Services.Oms.Carriers.ICarrierShippingService
     sp.GetRequiredService<IOmsRepositoryFactory>(), sp.GetServices<WMS.BLL.Services.Oms.Carriers.ICarrierAdapter>(),
     sp.GetRequiredService<ISecretProtector>(), sp.GetRequiredService<ILabelFileStore>(),
     sp.GetRequiredService<ILogger<WMS.BLL.Services.Oms.Carriers.CarrierShippingService>>()));
+// Hand-off to a customer's own warehouse system (OMS-only plan): API /api/oms/v1 + signed webhooks.
+builder.Services.Configure<WMS.BLL.Services.Oms.External.ExternalWmsOptions>(builder.Configuration.GetSection(WMS.BLL.Services.Oms.External.ExternalWmsOptions.SectionName));
+builder.Services.AddHttpClient(WMS.Web.Services.Oms.External.ExternalWmsWebhookSender.ClientName, c =>
+{
+    c.Timeout = TimeSpan.FromSeconds(15);
+    c.DefaultRequestHeaders.UserAgent.ParseAdd("WMS-OMS-Webhook/1.0");
+}).ConfigurePrimaryHttpMessageHandler(WMS.Web.Services.Oms.External.ExternalWmsWebhookSender.CreateHandler);
+builder.Services.AddSingleton<WMS.BLL.Services.Oms.External.IExternalWmsWebhookSender, WMS.Web.Services.Oms.External.ExternalWmsWebhookSender>();
+builder.Services.AddScoped<WMS.BLL.Services.Oms.External.IExternalWmsPushService, WMS.BLL.Services.Oms.External.ExternalWmsPushService>();
+builder.Services.AddScoped<WMS.BLL.Services.Oms.External.IExternalWmsApiService, WMS.BLL.Services.Oms.External.ExternalWmsApiService>();
+builder.Services.AddScoped<WMS.BLL.Services.Oms.External.IExternalWmsSettingsService, WMS.BLL.Services.Oms.External.ExternalWmsSettingsService>();
 builder.Services.AddScoped<WMS.BLL.Services.Oms.Returns.IReturnService, WMS.BLL.Services.Oms.Returns.ReturnService>();
 builder.Services.AddScoped<WMS.BLL.Services.Oms.TaxDocs.ITaxDocService, WMS.BLL.Services.Oms.TaxDocs.TaxDocService>();
 // Item 9: slip + order verification. The AI key (Oms:Ai:AnthropicApiKey) is app-wide; empty = staff type slip values.

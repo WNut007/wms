@@ -109,7 +109,8 @@ public interface IFulfillmentRepository
     Task<RoutingOrderRow?> GetRoutingOrderAsync(Guid ownerId, Guid orderId, CancellationToken ct = default);
     Task<IReadOnlyList<RoutingLineRow>> GetRoutingLinesAsync(Guid ownerId, Guid orderId, CancellationToken ct = default);
     // Warehouse ids in routing priority order.
-    Task<IReadOnlyList<Guid>> GetCandidateWarehousesAsync(Guid ownerId, Guid shopId, CancellationToken ct = default);
+    // externalOnly: only warehouses run by an active external WMS connection (tenant without our WMS).
+    Task<IReadOnlyList<Guid>> GetCandidateWarehousesAsync(Guid ownerId, Guid shopId, CancellationToken ct = default, bool externalOnly = false);
     // Free quantity per (warehouse, product, UOM) for this Owner.
     Task<IReadOnlyList<WarehouseQtyRow>> GetFreeStockAsync(
         Guid ownerId, IReadOnlyCollection<Guid> warehouseIds, IReadOnlyCollection<Guid> productIds, CancellationToken ct = default);
@@ -273,6 +274,7 @@ public interface IOmsRepositoryFactory
     IOmsCatalogRepository Catalog(Guid tenantId);
     IBulkJobRepository BulkJobs(Guid tenantId);
     IDispatchRepository Dispatch(Guid tenantId);
+    IExternalWmsRepository ExternalWms(Guid tenantId);
 }
 
 // Carriers for off-platform orders (accounts, selection rules, booking) and COD money.

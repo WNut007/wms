@@ -79,7 +79,6 @@ public sealed partial class OmsOrdersController : Controller
 
     // Received → warehouse: routes the order and creates the WMS sales order(s),
     // or holds it with the reason (stock, SKU mapping, split decision).
-    [RequireModule(ProductModule.Both)]
     [HttpPost("Send/{id:guid}")]
     [ValidateAntiForgeryToken]
     [RequirePermission("OMS.ORDERS", PermissionAction.Edit)]
@@ -88,7 +87,7 @@ public sealed partial class OmsOrdersController : Controller
         {
             var r = await _release.ReleaseAsync(_tenant.RequireTenantId(), owner, id, version, _user.UserId, ct);
             return r.Released
-                ? $"ส่งเข้าคลังแล้ว · ใบสั่งขาย {string.Join(", ", r.SalesOrderNumbers)}"
+                ? $"ส่งเข้าคลังแล้ว · {string.Join(", ", r.SalesOrderNumbers)}"
                 : $"พักออเดอร์ไว้: {OmsText.Hold(r.HoldReason!)}";
         }, ct);
 

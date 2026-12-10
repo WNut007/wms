@@ -24,8 +24,8 @@ public sealed partial class OrderReleaseService : IOrderReleaseService
     private readonly IAllocationService? _allocation;
     private readonly WMS.Common.Multitenancy.ITenantModuleReader? _modules;
 
-    // Shown when a tenant without our WMS tries to send an order to our warehouse.
-    public const string NoWmsMessage = "แพ็กเกจนี้ไม่มีคลัง WMS ของเรา ออเดอร์จะส่งต่อให้คลังของลูกค้าผ่าน API";
+    // Shown when a tenant without our WMS sends an order but has not connected its own warehouse system yet.
+    public const string NoWmsMessage = "แพ็กเกจนี้ไม่มีคลัง WMS ของเรา ต้องเชื่อมคลังของคุณเองผ่าน API ก่อน (เมนู คลังภายนอก)";
 
     public OrderReleaseService(
         IOmsRepositoryFactory repos,
@@ -99,9 +99,10 @@ public sealed partial class OrderReleaseService : IOrderReleaseService
         Guid tenantId, Guid ownerId, Guid orderId, int? expectedVersion, Guid? userId, string? modeOverride, CancellationToken ct,
         string fromStatus = S.Received, string? extraNote = null)
     {
-        // Sending to our warehouse is the OMS ↔ WMS interface: both modules.
-        if (_modules is not null && !(await _modules.GetAsync(tenantId, ct)).Both)
-            throw new InvalidOperationException(NoWmsMessage);
+        // Without our WMS (OMS-only plan) every part goes to the customer's own
+        // warehouse system through its API connection; with it, a warehouse linked
+        // to such a connection still goes there and the rest become WMS sales orders.
+        var externalOnly = await ExternalOnlyAsync(tenantId, ct);
 
         // fromStatus OnHold: a stock hold being resolved. The holds were closed by
         // the caller in the same scope; the order goes OnHold → Routed directly so
@@ -124,13 +125,15 @@ public sealed partial class OrderReleaseService : IOrderReleaseService
 
         var rows = await fulfillment.GetRoutingLinesAsync(ownerId, orderId, ct);
         var version = order.Version;
+        if (externalOnly && (await fulfillment.GetCandidateWarehousesAsync(ownerId, order.ShopId, ct, externalOnly: true)).Count == 0)
+            throw new InvalidOperationException(NoWmsMessage);
 
         using var scope = new TransactionScope(
             TransactionScopeOption.Required,
             new TransactionOptions { IsolationLevel = IsolationLevel.ReadCommitted, Timeout = TimeSpan.FromSeconds(60) },
             TransactionScopeAsyncFlowOption.Enabled);
 
-        var plan = (await PlanAsync(fulfillment, ownerId, order, rows, modeOverride, lockOwner: true, ct)).Plan;
+        var plan = (await PlanAsync(fulfillment, ownerId, order, rows, modeOverride, lockOwner: true, ct, externalOnly)).Plan;
 
         var orders = _repos.Orders(tenantId);
         if (plan.IsHold)
@@ -144,11 +147,14 @@ public sealed partial class OrderReleaseService : IOrderReleaseService
             return (ReleaseResult.Held(orderId, plan.HoldReason!, plan.HoldDetail), false);
         }
 
-        var customerId = await _repos.Shops(tenantId).EnsureDefaultCustomerAsync(ownerId, order.ShopId, userId, ct);
+        Guid? customerId = null;   // the placeholder B2C customer is only needed for WMS sales orders
         var reference = order.ExternalOrderNumber ?? order.ExternalOrderId;
         var soNumbers = new List<string>();
         var soIds = new List<Guid>();
+        var handedOver = new List<string>();
         var codLeft = order.CodAmount;
+        var externalWms = _repos.ExternalWms(tenantId);
+        var external = await externalWms.GetExternalWarehousesAsync(plan.Parts.Select(p => p.WarehouseId).Distinct().ToList(), ct);
 
         foreach (var part in plan.Parts)
         {
@@ -159,8 +165,19 @@ public sealed partial class OrderReleaseService : IOrderReleaseService
                 ownerId, orderId, part.WarehouseId, order.DeliveryMethod, codLeft, plan.Strategy!, foLines, userId, ct);
             codLeft = 0;
 
+            if (external.TryGetValue(part.WarehouseId, out var connectionId))
+            {
+                // The customer's own warehouse system takes it from here (pulls it or gets a webhook).
+                await externalWms.AssignAsync(ownerId, foId, connectionId, ct);
+                handedOver.Add(foNumber);
+                continue;
+            }
+            if (externalOnly)
+                throw new InvalidOperationException(NoWmsMessage);
+
+            customerId ??= await _repos.Shops(tenantId).EnsureDefaultCustomerAsync(ownerId, order.ShopId, userId, ct);
             var so = await _salesOrders.CreateAsync(tenantId, new CreateSalesOrderRequest(
-                CustomerId: customerId,
+                CustomerId: customerId.Value,
                 WarehouseId: part.WarehouseId,
                 OrderDate: LocalDate(order.OrderedAt),
                 RequestedShipDate: order.ShipByDeadline is DateTime sb ? LocalDate(sb) : null,
@@ -175,16 +192,19 @@ public sealed partial class OrderReleaseService : IOrderReleaseService
             soIds.Add(so.Header.Id);
         }
 
-        var note = $"ส่งเข้าคลัง: {string.Join(", ", soNumbers)}";
+        var parts = new List<string>();
+        if (soNumbers.Count > 0) parts.Add($"ส่งเข้าคลัง: {string.Join(", ", soNumbers)}");
+        if (handedOver.Count > 0) parts.Add($"ส่งต่อคลังภายนอก: {string.Join(", ", handedOver)}");
+        var note = string.Join(" · ", parts);
         if (extraNote is not null) note = $"{extraNote} · {note}";
         if (!await orders.ChangeStatusAsync(ownerId, orderId, fromStatus, S.Routed, version, userId is null ? "System" : "User", note, userId, ct)
             || !await orders.ChangeStatusAsync(ownerId, orderId, S.Routed, S.InFulfillment, version + 1, "System", null, userId, ct))
             throw new InvalidOperationException(ChannelOrderService.ConcurrencyMessage);
 
         scope.Complete();
-        _logger.LogInformation("OMS order {OrderId} released to WMS as {SalesOrders} ({Strategy})",
-            orderId, string.Join(",", soNumbers), plan.Strategy);
-        return (ReleaseResult.Ok(orderId, soNumbers) with { SalesOrderIds = soIds }, order.AutoAllocate);
+        _logger.LogInformation("OMS order {OrderId} released: WMS {SalesOrders}, external {Parts} ({Strategy})",
+            orderId, string.Join(",", soNumbers), string.Join(",", handedOver), plan.Strategy);
+        return (ReleaseResult.Ok(orderId, soNumbers.Concat(handedOver).ToList()) with { SalesOrderIds = soIds }, order.AutoAllocate);
     }
 
     private static DateOnly LocalDate(DateTime utc) =>

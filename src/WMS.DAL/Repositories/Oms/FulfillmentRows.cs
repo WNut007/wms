@@ -67,6 +67,13 @@ public sealed class FulfillmentOrderView
     public DateTime? ShippedAt { get; set; }
     public decimal CodAmount { get; set; }
     public string? WmsCancelResult { get; set; }
+    // Handed to a customer's own warehouse system instead of our WMS.
+    public Guid? ExternalConnectionId { get; set; }
+    public string? ExternalConnectionName { get; set; }
+    public DateTime? ExternalAckedAt { get; set; }
+    public string? ExternalReference { get; set; }
+    public string? CarrierName { get; set; }
+    public string? TrackingNumber { get; set; }
     public int LineCount { get; set; }
     public decimal TotalQuantity { get; set; }
 }

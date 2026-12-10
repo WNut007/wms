@@ -22,7 +22,7 @@ public sealed partial class OrderReleaseService
 
     private async Task<PlanInput> PlanAsync(
         IFulfillmentRepository fulfillment, Guid ownerId, RoutingOrderRow order, IReadOnlyList<RoutingLineRow> rows,
-        string? modeOverride, bool lockOwner, CancellationToken ct)
+        string? modeOverride, bool lockOwner, CancellationToken ct, bool externalOnly = false)
     {
         // Off-platform orders ship with our own carrier, so several parcels are fine.
         var splitAllowed = order.AllowSplitShipment || order.ChannelCode is "MANUAL" or "IMPORT";
@@ -38,7 +38,7 @@ public sealed partial class OrderReleaseService
         var lines = rows.Select(r => new RoutingLine(
             r.ChannelOrderLineId, r.ProductId!.Value, r.UomId!.Value, r.ProductCode ?? "", r.Quantity,
             r.FromBundleSkuMappingId)).ToList();
-        var warehouses = await fulfillment.GetCandidateWarehousesAsync(ownerId, order.ShopId, ct);
+        var warehouses = await fulfillment.GetCandidateWarehousesAsync(ownerId, order.ShopId, ct, externalOnly);
         var free = (await fulfillment.GetFreeStockAsync(
                 ownerId, warehouses, lines.Select(l => l.ProductId).Distinct().ToList(), ct))
             .ToDictionary(f => new WarehouseStockKey(f.WarehouseId, f.ProductId, f.UomId), f => f.Quantity);
@@ -52,7 +52,7 @@ public sealed partial class OrderReleaseService
         var order = await fulfillment.GetRoutingOrderAsync(ownerId, orderId, ct)
             ?? throw new KeyNotFoundException("ไม่พบออเดอร์");
         var rows = await fulfillment.GetRoutingLinesAsync(ownerId, orderId, ct);
-        var p = await PlanAsync(fulfillment, ownerId, order, rows, null, lockOwner: false, ct);
+        var p = await PlanAsync(fulfillment, ownerId, order, rows, null, lockOwner: false, ct, await ExternalOnlyAsync(tenantId, ct));
 
         RoutingPlan? split = null;
         if (p.Unmapped.Count == 0 && p.SplitAllowed)
@@ -136,9 +136,14 @@ public sealed partial class OrderReleaseService
         return released;
     }
 
+    // A tenant without our WMS (OMS-only plan) ships only through warehouses run
+    // by an external WMS connection.
+    private async Task<bool> ExternalOnlyAsync(Guid tenantId, CancellationToken ct) =>
+        _modules is not null && !(await _modules.GetAsync(tenantId, ct)).Wms;
+
     public async Task<int> AllocatePendingAsync(Guid tenantId, CancellationToken ct = default)
     {
-        if (_allocation is null) return 0;
+        if (_allocation is null || await ExternalOnlyAsync(tenantId, ct)) return 0;
         var full = 0;
         foreach (var soId in await _repos.Dispatch(tenantId).GetAllocationQueueAsync(JobBatch, ct))
         {

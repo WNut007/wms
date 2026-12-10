@@ -25,6 +25,10 @@ public interface IOrderCancelService
 
     Task<CancelProgress> ReturnToStockAsync(Guid tenantId, Guid ownerId, Guid fulfillmentOrderId, Guid? userId, CancellationToken ct = default);
     Task<CancelProgress> RefuseAsync(Guid tenantId, Guid ownerId, Guid fulfillmentOrderId, Guid? userId, CancellationToken ct = default);
+
+    // A customer's own warehouse system answered the cancel of a part it had taken:
+    // Stopped / ReturnedToStock (cancelled), Refused (carries on), AlreadyShipped.
+    Task<CancelProgress> ApplyExternalResultAsync(Guid tenantId, Guid ownerId, Guid fulfillmentOrderId, string result, CancellationToken ct = default);
 }
 
 public sealed record CancelProgress(string OrderStatus, int Stopped, int Waiting, int Shipping)
@@ -73,10 +77,12 @@ public sealed class OrderCancelService : IOrderCancelService
         await dispatch.MarkCancelRequestedAsync(ownerId, orderId, userId, ct);
         var parts = await dispatch.GetCancelPartsAsync(ownerId, orderId, ct);
         if (parts.Count == 0) return new(order.Status, 0, 0, 0);   // nothing in the warehouse; a person decides
+        // Parts a customer's own warehouse system has taken: tell it (webhook) and wait for its answer.
+        await _repos.ExternalWms(tenantId).QueueCancelEventsAsync(ownerId, orderId, ct);
 
         foreach (var part in parts.Where(p => p.Status == "CancelRequested" && p.WmsCancelResult is null))
         {
-            if (IsPicked(part.SoStatus)) continue;
+            if (part.WaitsForExternal || IsPicked(part.SoStatus)) continue;
             try
             {
                 if (part.SoStatus == "Shipped")
@@ -149,11 +155,33 @@ public sealed class OrderCancelService : IOrderCancelService
         return await FinishAsync(tenantId, ownerId, part.ChannelOrderId, userId, ct);
     }
 
+    public async Task<CancelProgress> ApplyExternalResultAsync(
+        Guid tenantId, Guid ownerId, Guid fulfillmentOrderId, string result, CancellationToken ct = default)
+    {
+        var dispatch = _repos.Dispatch(tenantId);
+        var part = await dispatch.GetCancelPartAsync(ownerId, fulfillmentOrderId, ct) ?? throw new KeyNotFoundException("ไม่พบพัสดุ");
+        if (part.Status != "CancelRequested" || part.WmsCancelResult is not null || !part.WaitsForExternal)
+            throw new InvalidOperationException("พัสดุนี้ไม่ได้รอคลังตัดสินเรื่องยกเลิก");
+        // Refused: the part carries on; the external system reports its progress again from there.
+        var status = result switch
+        {
+            "Stopped" or "ReturnedToStock" => "Cancelled",
+            "Refused" => "SentToWms",
+            "AlreadyShipped" => "Shipped",
+            _ => throw new ArgumentException("ผลการยกเลิกไม่ถูกต้อง", nameof(result)),
+        };
+        if (!await dispatch.SetCancelResultAsync(ownerId, part.Id, status, result, null, ct))
+            throw new InvalidOperationException(ChannelOrderService.ConcurrencyMessage);
+        return await FinishAsync(tenantId, ownerId, part.ChannelOrderId, null, ct);
+    }
+
     private static async Task<CancelPartRow> WaitingPartAsync(IDispatchRepository dispatch, Guid ownerId, Guid id, CancellationToken ct)
     {
         var part = await dispatch.GetCancelPartAsync(ownerId, id, ct) ?? throw new KeyNotFoundException("ไม่พบพัสดุ");
         if (part.Status != "CancelRequested" || part.WmsCancelResult is not null)
             throw new InvalidOperationException("พัสดุนี้ไม่ได้รอคลังตัดสินเรื่องยกเลิก");
+        if (part.WaitsForExternal)
+            throw new InvalidOperationException("พัสดุนี้อยู่ที่คลังภายนอก รอระบบคลังนั้นตอบเรื่องยกเลิก");
         return part;
     }
 
