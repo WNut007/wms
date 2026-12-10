@@ -30,6 +30,18 @@ public static class ImportValueParser
         return value.Year is > 2000 and < 2100;
     }
 
+    // Dates in the file are Thai local time (UTC+7, no DST). Stored values are UTC.
+    // A date without a time means noon that day for the order date (never later than now)
+    // and the end of that day for a ship-by deadline.
+    public static DateTime OrderDateToUtc(DateTime local, DateTime utcNow)
+    {
+        var utc = (local.TimeOfDay == TimeSpan.Zero ? local.AddHours(12) : local).AddHours(-7);
+        return DateTime.SpecifyKind(utc > utcNow ? utcNow : utc, DateTimeKind.Utc);
+    }
+
+    public static DateTime ShipByToUtc(DateTime local) =>
+        DateTime.SpecifyKind((local.TimeOfDay == TimeSpan.Zero ? local.AddHours(23).AddMinutes(59) : local).AddHours(-7), DateTimeKind.Utc);
+
     public static bool TryDecimal(string? text, out decimal value)
     {
         var s = (text ?? "").Trim().Replace(",", "").Replace("฿", "");

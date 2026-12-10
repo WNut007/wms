@@ -18,12 +18,12 @@ public sealed partial class OrderImportService
             Note = string.IsNullOrWhiteSpace(row.Note) ? null : row.Note.Trim(),
         };
 
-        if (ImportValueParser.TryDate(row.OrderDate, out var ordered)) r.OrderedAt = ordered;
+        if (ImportValueParser.TryDate(row.OrderDate, out var ordered)) r.OrderedAt = ImportValueParser.OrderDateToUtc(ordered, DateTime.UtcNow);
         else if (!string.IsNullOrWhiteSpace(row.OrderDate)) Add(check, row.RowNo, "Error", "วันที่สั่ง", row.OrderDate, "Parse", $"อ่านวันที่ \"{row.OrderDate}\" ไม่ได้ ใช้ วว/ดด/ปปปป");
 
         if (!string.IsNullOrWhiteSpace(row.ShipBy))
         {
-            if (ImportValueParser.TryDate(row.ShipBy, out var shipBy)) r.ShipByDeadline = shipBy;
+            if (ImportValueParser.TryDate(row.ShipBy, out var shipBy)) r.ShipByDeadline = ImportValueParser.ShipByToUtc(shipBy);
             else Add(check, row.RowNo, "Error", "ส่งภายใน", row.ShipBy, "Parse", $"อ่านวันที่ \"{row.ShipBy}\" ไม่ได้");
         }
 

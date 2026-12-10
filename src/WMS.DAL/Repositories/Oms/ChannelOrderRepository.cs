@@ -245,7 +245,7 @@ ORDER BY x.ChangedAt, x.Id;";
         Guid? userId,
         CancellationToken ct = default)
     {
-        EnsureOpen();
+        var opened = EnsureOpen();
         var hasAmbient = Transaction.Current is not null;
         using IDbTransaction? tx = hasAmbient ? null : _db.BeginTransaction();
         try
@@ -336,6 +336,12 @@ ORDER BY x.ChangedAt, x.Id;";
             tx?.Rollback();
             throw;
         }
+        finally
+        {
+            // Inside an ambient TransactionScope the connection stays enlisted
+            // until the scope ends; otherwise give it back to the pool now.
+            if (opened && !hasAmbient) _db.Close();
+        }
     }
 
     // The Owner's off-platform shop gets one ChannelItem per (product code, UOM
@@ -409,7 +415,7 @@ ORDER BY x.ChangedAt, x.Id;";
         Guid ownerId, Guid orderId, string fromStatus, string toStatus, int expectedVersion,
         string source, string? note, Guid? userId, CancellationToken ct = default)
     {
-        EnsureOpen();
+        var opened = EnsureOpen();
         var hasAmbient = Transaction.Current is not null;
         using IDbTransaction? tx = hasAmbient ? null : _db.BeginTransaction();
         try
@@ -428,6 +434,12 @@ ORDER BY x.ChangedAt, x.Id;";
         {
             tx?.Rollback();
             throw;
+        }
+        finally
+        {
+            // Inside an ambient TransactionScope the connection stays enlisted
+            // until the scope ends; otherwise give it back to the pool now.
+            if (opened && !hasAmbient) _db.Close();
         }
     }
 
@@ -487,8 +499,10 @@ ORDER BY x.ChangedAt, x.Id;";
               VALUES (@orderId, @from, @to, @source, @note, @userId);",
             new { orderId, from, to, source, note, userId }, tx, cancellationToken: ct));
 
-    private void EnsureOpen()
+    private bool EnsureOpen()
     {
-        if (_db.State != ConnectionState.Open) (_db as SqlConnection)?.Open();
+        if (_db.State == ConnectionState.Open) return false;
+        _db.Open();
+        return true;
     }
 }

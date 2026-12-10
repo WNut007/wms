@@ -53,4 +53,23 @@ public class ImportValueParserTests
 
     [Fact]
     public void PostalCode_DropsExcelDecimal() => Assert.Equal("10100", ImportValueParser.PostalCode("10100.0"));
+
+    [Fact]
+    public void OrderDateToUtc_DateOnly_IsNoonBangkok()
+    {
+        var v = ImportValueParser.OrderDateToUtc(new DateTime(2026, 12, 1), new DateTime(2026, 12, 10, 0, 0, 0, DateTimeKind.Utc));
+        Assert.Equal(new DateTime(2026, 12, 1, 5, 0, 0), v);
+        Assert.Equal(DateTimeKind.Utc, v.Kind);
+    }
+
+    [Fact]
+    public void OrderDateToUtc_NeverAfterNow()
+    {
+        var now = new DateTime(2026, 12, 10, 1, 0, 0, DateTimeKind.Utc);   // 08:00 in Bangkok
+        Assert.Equal(now, ImportValueParser.OrderDateToUtc(new DateTime(2026, 12, 10), now));
+    }
+
+    [Fact]
+    public void ShipByToUtc_DateOnly_IsEndOfDayBangkok() =>
+        Assert.Equal(new DateTime(2026, 12, 12, 16, 59, 0), ImportValueParser.ShipByToUtc(new DateTime(2026, 12, 12)));
 }

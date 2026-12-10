@@ -47,7 +47,7 @@ internal sealed class BulkJobRepository : IBulkJobRepository
     public async Task SaveValidationAsync(Guid jobId, int total, int ok, int warnings, int errors,
         IReadOnlyList<BulkJobRow> rows, string? errorFileUrl, CancellationToken ct = default)
     {
-        EnsureOpen();
+        var opened = EnsureOpen();
         var hasAmbient = Transaction.Current is not null;
         using IDbTransaction? tx = hasAmbient ? null : _db.BeginTransaction();
         try
@@ -87,6 +87,12 @@ internal sealed class BulkJobRepository : IBulkJobRepository
             tx?.Rollback();
             throw;
         }
+        finally
+        {
+            // Inside an ambient TransactionScope the connection stays enlisted
+            // until the scope ends; otherwise give it back to the pool now.
+            if (opened && !hasAmbient) _db.Close();
+        }
     }
 
     public async Task<IReadOnlyList<BulkJobRowView>> GetRowsAsync(Guid jobId, int top, CancellationToken ct = default)
@@ -111,6 +117,14 @@ internal sealed class BulkJobRepository : IBulkJobRepository
         return n == 1;
     }
 
+    public async Task<bool> StartApplyAsync(Guid jobId, string onError, Guid? userId, CancellationToken ct = default) =>
+        await _db.ExecuteAsync(new CommandDefinition(
+            @"UPDATE integration.BulkJobs
+              SET Status = 'Applying', OnError = @onError, StartedAt = SYSUTCDATETIME(),
+                  UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId, Version = Version + 1
+              WHERE Id = @jobId AND Status = 'Validated'",
+            new { jobId, onError, userId }, cancellationToken: ct)) == 1;
+
     public Task FinishAsync(Guid jobId, string status, int appliedRows, CancellationToken ct = default) =>
         _db.ExecuteAsync(new CommandDefinition(
             @"UPDATE integration.BulkJobs
@@ -119,8 +133,10 @@ internal sealed class BulkJobRepository : IBulkJobRepository
               WHERE Id = @jobId",
             new { jobId, status, appliedRows }, cancellationToken: ct));
 
-    private void EnsureOpen()
+    private bool EnsureOpen()
     {
-        if (_db.State != ConnectionState.Open) (_db as SqlConnection)?.Open();
+        if (_db.State == ConnectionState.Open) return false;
+        _db.Open();
+        return true;
     }
 }

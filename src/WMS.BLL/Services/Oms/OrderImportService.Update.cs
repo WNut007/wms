@@ -81,7 +81,7 @@ public sealed partial class OrderImportService
             }
             if (!string.IsNullOrWhiteSpace(row.ShipBy))
             {
-                if (ImportValueParser.TryDate(row.ShipBy, out var d)) u.ShipByDeadline = d;
+                if (ImportValueParser.TryDate(row.ShipBy, out var d)) u.ShipByDeadline = ImportValueParser.ShipByToUtc(d);
                 else Add(check, row.RowNo, "Error", "ส่งภายใน", row.ShipBy, "Parse", $"อ่านวันที่ \"{row.ShipBy}\" ไม่ได้");
             }
             await CheckAddressAsync(check, geo, row, u, ct);

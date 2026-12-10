@@ -88,6 +88,8 @@ public interface IBulkJobRepository
     Task SaveValidationAsync(Guid jobId, int total, int ok, int warnings, int errors, IReadOnlyList<BulkJobRow> rows, string? errorFileUrl, CancellationToken ct = default);
     Task<IReadOnlyList<BulkJobRowView>> GetRowsAsync(Guid jobId, int top, CancellationToken ct = default);
     Task<bool> SetStatusAsync(Guid jobId, string fromStatus, string toStatus, Guid? userId, CancellationToken ct = default);
+    // Validated → Applying, recording the user's choice for bad rows. False when not Validated.
+    Task<bool> StartApplyAsync(Guid jobId, string onError, Guid? userId, CancellationToken ct = default);
     Task FinishAsync(Guid jobId, string status, int appliedRows, CancellationToken ct = default);
 }
 
