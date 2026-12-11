@@ -35,14 +35,14 @@
             })
             {
                 if (to is null) continue;
-                <form method="post" action="@Url.Action("Status", new { id = c.Id })" onsubmit="return confirm('@ask')">
+                <form method="post" action="@Url.Action("Status", new { id = c.Id })" data-confirm="@ask">
                     @Html.AntiForgeryToken()<input type="hidden" name="from" value="@c.Status" /><input type="hidden" name="to" value="@to" />
                     <button class="@cls" type="submit"><i class="ti @icon" aria-hidden="true"></i>@text</button>
                 </form>
             }
             @if (c.Status == "Draft")
             {
-                <form method="post" action="@Url.Action("Delete", new { id = c.Id })" onsubmit="return confirm('ลบเรทการ์ดนี้?')">@Html.AntiForgeryToken()
+                <form method="post" action="@Url.Action("Delete", new { id = c.Id })" data-confirm="ลบเรทการ์ดนี้?" data-confirm-danger>@Html.AntiForgeryToken()
                     <button class="bt dan" type="submit"><i class="ti ti-trash" aria-hidden="true"></i>ลบ</button></form>
             }
         </div>
@@ -117,7 +117,7 @@
                             {
                                 <td style="display: flex; gap: 4px">
                                     <button class="bt" type="button" @@click="edit('@l.ActivityType')" aria-label="แก้ราคา"><i class="ti ti-pencil" aria-hidden="true"></i></button>
-                                    <form method="post" action="@Url.Action("DeleteLine", new { id = c.Id, lineId = l.Id })" onsubmit="return confirm('ลบราคานี้?')">@Html.AntiForgeryToken()
+                                    <form method="post" action="@Url.Action("DeleteLine", new { id = c.Id, lineId = l.Id })" data-confirm="ลบราคานี้?" data-confirm-danger>@Html.AntiForgeryToken()
                                         <button class="bt dan" type="submit" aria-label="ลบราคา"><i class="ti ti-trash" aria-hidden="true"></i></button></form>
                                 </td>
                             }
@@ -186,7 +186,7 @@
                             <td class="num mono">@(s.AmountType == "Percent" ? s.Amount.ToString("0.##") + "%" : s.Amount.ToString("#,0.00"))@(s.Scope == "PerParcel" ? " /กล่อง" : "")</td>
                             @if (ed)
                             {
-                                <td><form method="post" action="@Url.Action("DeleteSurcharge", new { id = c.Id, ruleId = s.Id })" onsubmit="return confirm('ลบค่าบวกเพิ่มนี้?')">@Html.AntiForgeryToken()
+                                <td><form method="post" action="@Url.Action("DeleteSurcharge", new { id = c.Id, ruleId = s.Id })" data-confirm="ลบค่าบวกเพิ่มนี้?" data-confirm-danger>@Html.AntiForgeryToken()
                                     <button class="bt dan" type="submit" aria-label="ลบ"><i class="ti ti-trash" aria-hidden="true"></i></button></form></td>
                             }
                         </tr>

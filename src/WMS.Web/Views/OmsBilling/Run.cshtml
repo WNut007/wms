@@ -23,12 +23,12 @@
         }
         @if (Model.CanApprove && r.Status == "Calculated")
         {
-            <form method="post" action="@Url.Action("Confirm", new { id = r.Id })" onsubmit="return confirm('ยืนยันยอดรอบนี้? หลังยืนยันจะแก้ไม่ได้ ต้องยกเลิกรอบแล้วคิดใหม่')">@Html.AntiForgeryToken()
+            <form method="post" action="@Url.Action("Confirm", new { id = r.Id })" data-confirm="ยืนยันยอดรอบนี้? หลังยืนยันจะแก้ไม่ได้ ต้องยกเลิกรอบแล้วคิดใหม่" data-confirm-danger>@Html.AntiForgeryToken()
                 <button class="bt pri" type="submit"><i class="ti ti-circle-check" aria-hidden="true"></i>ยืนยันยอด</button></form>
         }
         @if (Model.CanAuthor && r.Status is not "Voided" and not "Invoiced" && !hasLiveInvoice)
         {
-            <form method="post" action="@Url.Action("Void", new { id = r.Id })" onsubmit="return confirm('ยกเลิกรอบนี้? กิจกรรมจะกลับไปรอคิดเงิน')">@Html.AntiForgeryToken()
+            <form method="post" action="@Url.Action("Void", new { id = r.Id })" data-confirm="ยกเลิกรอบนี้? กิจกรรมจะกลับไปรอคิดเงิน" data-confirm-danger>@Html.AntiForgeryToken()
                 <button class="bt dan" type="submit"><i class="ti ti-x" aria-hidden="true"></i>ยกเลิกรอบ</button></form>
         }
         @if (hasLiveInvoice)

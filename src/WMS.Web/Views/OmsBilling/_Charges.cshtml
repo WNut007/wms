@@ -40,7 +40,7 @@ else
                         {
                             <td>@if (c.ChargeType == "Manual")
                             {
-                                <form method="post" action="@Url.Action("DeleteManual", new { id = Model.RunId, chargeId = c.Id })" onsubmit="return confirm('ลบรายการนี้?')">
+                                <form method="post" action="@Url.Action("DeleteManual", new { id = Model.RunId, chargeId = c.Id })" data-confirm="ลบรายการนี้?" data-confirm-danger>
                                     @Html.AntiForgeryToken()
                                     <button class="bt dan" type="submit" aria-label="ลบรายการ"><i class="ti ti-trash" aria-hidden="true"></i></button>
                                 </form>

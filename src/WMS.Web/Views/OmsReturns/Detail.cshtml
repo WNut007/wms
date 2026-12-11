@@ -25,7 +25,7 @@
     </div>
     @if (Model.CanEdit && h.Status is "Requested" or "InTransit")
     {
-        <form method="post" action="@Url.Action("Cancel", new { id = h.Id })" onsubmit="return confirm('ยกเลิกใบคืนนี้?')">
+        <form method="post" action="@Url.Action("Cancel", new { id = h.Id })" data-confirm="ยกเลิกใบคืนนี้?" data-confirm-danger>
             @Html.AntiForgeryToken()
             <button type="submit" class="bt"><i class="ti ti-x" aria-hidden="true"></i>ยกเลิกใบคืน</button>
         </form>

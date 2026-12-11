@@ -142,8 +142,10 @@
             discard: function () {
                 var self = this;
                 if (!this.draftId) { this.close(); return; }
-                if (this.totals.lines && !window.confirm('ทิ้งใบร่างนี้ (' + this.totals.lines + ' รายการ)? กู้คืนไม่ได้')) return;
-                this.post(D(this.draftId, 'Discard')).then(function () { self.draftId = null; self.close(); }, function (x) { self.fail(x); });
+                var go = function () { self.post(D(self.draftId, 'Discard')).then(function () { self.draftId = null; self.close(); }, function (x) { self.fail(x); }); };
+                if (!this.totals.lines) { go(); return; }
+                oms.confirm('ใบร่างนี้มี ' + this.totals.lines + ' รายการ ทิ้งแล้วกู้คืนไม่ได้', { title: 'ทิ้งใบร่าง', ok: 'ทิ้งใบร่าง', cancel: 'เก็บไว้', danger: true })
+                    .then(function (yes) { if (yes) go(); });
             },
             close: function () {
                 this.saveHeader(true);
@@ -393,6 +395,14 @@
                 }, function (x) { self.fail(x); });
             },
             del: function (ids) {
+                var self = this;
+                if (!ids || !ids.length) return;
+                var one = ids.length === 1 && this.rows.find(function (x) { return x.id === ids[0]; });
+                oms.confirm(one ? 'ลบบรรทัด #' + one.no + ' ' + one.code + ' · ' + one.name + '?' : 'ลบ ' + ids.length + ' รายการที่เลือก?',
+                    { title: 'ลบรายการสินค้า', ok: 'ลบ', danger: true })
+                    .then(function (yes) { if (yes) self.doDel(ids); });
+            },
+            doDel: function (ids) {
                 var self = this;
                 this.post(D(this.draftId, 'Delete'), { ids: ids }).then(function (r) {
                     ids.forEach(function (id) { delete self.sel[id]; delete self.lineErr[id]; });

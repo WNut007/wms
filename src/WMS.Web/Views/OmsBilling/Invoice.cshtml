@@ -29,7 +29,7 @@
         <button class="bt" type="button" onclick="window.print()"><i class="ti ti-printer" aria-hidden="true"></i>พิมพ์</button>
         @if (canApprove && i.Status == "Draft")
         {
-            <form method="post" action="@Url.Action("Issue", new { id = i.Id })" onsubmit="return confirm('ออกใบแจ้งหนี้นี้? หลังออกแล้วยกเลิกไม่ได้')">@Html.AntiForgeryToken()
+            <form method="post" action="@Url.Action("Issue", new { id = i.Id })" data-confirm="ออกใบแจ้งหนี้นี้? หลังออกแล้วยกเลิกไม่ได้" data-confirm-danger>@Html.AntiForgeryToken()
                 <button class="bt pri" type="submit"><i class="ti ti-send" aria-hidden="true"></i>ออกใบแจ้งหนี้</button></form>
         }
         @if (canApprove && i.Status == "Issued")
@@ -39,7 +39,7 @@
         }
         @if (canAuthor && i.Status == "Draft")
         {
-            <form method="post" action="@Url.Action("VoidInvoice", new { id = i.Id })" onsubmit="return confirm('ยกเลิกใบแจ้งหนี้ร่างนี้?')">@Html.AntiForgeryToken()
+            <form method="post" action="@Url.Action("VoidInvoice", new { id = i.Id })" data-confirm="ยกเลิกใบแจ้งหนี้ร่างนี้?" data-confirm-danger>@Html.AntiForgeryToken()
                 <button class="bt dan" type="submit"><i class="ti ti-x" aria-hidden="true"></i>ยกเลิก</button></form>
         }
     </div>
@@ -140,7 +140,7 @@
         @if (canApprove && i.Status is "Issued" or "Paid" && creditLeft > 0)
         {
             <form method="post" action="@Url.Action("InvoiceCreditNote", new { id = i.Id })" style="display: grid; grid-template-columns: 220px 160px 1fr auto; gap: 12px; align-items: end"
-                  onsubmit="return confirm('ออกใบลดหนี้? ยอดและ VAT จะคิดตามอัตราของใบแจ้งหนี้นี้')">
+                  data-confirm="ออกใบลดหนี้? ยอดและ VAT จะคิดตามอัตราของใบแจ้งหนี้นี้">
                 @Html.AntiForgeryToken()
                 <label class="fld"><span>ลดหนี้รายการ</span>
                     <select class="f" name="line"><option value="">ทั้งใบ (ไม่ระบุรายการ)</option>

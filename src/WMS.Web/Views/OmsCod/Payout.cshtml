@@ -35,7 +35,7 @@
         <a class="bt" href="@Url.Action("PayoutExcel", new { id = p.Id })"><i class="ti ti-file-spreadsheet" aria-hidden="true"></i>Excel</a>
         @if (Model.CanApprove && p.Status == "Draft")
         {
-            <form method="post" action="@Url.Action("ApprovePayout", new { id = p.Id })" onsubmit="return confirm('อนุมัติรายการจ่ายนี้?')">@Html.AntiForgeryToken()
+            <form method="post" action="@Url.Action("ApprovePayout", new { id = p.Id })" data-confirm="อนุมัติรายการจ่ายนี้?">@Html.AntiForgeryToken()
                 <button class="bt pri" type="submit"><i class="ti ti-check" aria-hidden="true"></i>อนุมัติ</button></form>
         }
         @if (Model.CanApprove && p.Status is "Draft" or "Approved")

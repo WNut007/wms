@@ -8,7 +8,69 @@
     var load = function (k) { try { return localStorage.getItem(k); } catch (e) { return null; } };
     var csrf = function () { var m = document.querySelector('meta[name=csrf]'); return m ? m.content : ''; };
 
+
+    // ── In-app modal dialog (replaces window.confirm / window.prompt) ─────────
+    // oms.ask({ title, message, ok, cancel, danger, input: { label, placeholder, value, min, maxLength } })
+    // resolves to false/null on cancel, true on OK, or the typed text when an input is asked for.
+    var esc = function (t) { return String(t == null ? '' : t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
+    function ask(o) {
+        o = o || {};
+        return new Promise(function (done) {
+            var back = document.activeElement, inp = o.input;
+            var wrap = document.createElement('div');
+            wrap.className = 'mdl';
+            wrap.innerHTML =
+                '<div class="mdl-box" role="alertdialog" aria-modal="true" aria-labelledby="mdlT" aria-describedby="mdlM">' +
+                '<div class="mdl-h"><i class="ti ' + (o.danger ? 'ti-alert-triangle' : 'ti-help-circle') + '" aria-hidden="true"></i><b id="mdlT">' + esc(o.title || 'ยืนยัน') + '</b></div>' +
+                '<div class="mdl-b"><p id="mdlM">' + esc(o.message || '') + '</p>' +
+                (inp ? '<label class="fld"><span>' + esc(inp.label || '') + '</span><textarea class="f" rows="2" maxlength="' + (inp.maxLength || 500) + '" placeholder="' + esc(inp.placeholder || '') + '">' + esc(inp.value || '') + '</textarea><small class="mdl-err" hidden></small></label>' : '') +
+                '</div><div class="mdl-f"><button type="button" class="bt" data-x>' + esc(o.cancel || 'ยกเลิก') + '</button>' +
+                '<button type="button" class="bt ' + (o.danger ? 'pri dan-pri' : 'pri') + '" data-ok>' + esc(o.ok || 'ยืนยัน') + '</button></div></div>';
+            document.body.appendChild(wrap);
+            var ta = wrap.querySelector('textarea'), err = wrap.querySelector('.mdl-err'), okB = wrap.querySelector('[data-ok]');
+            var finish = function (v) { document.removeEventListener('keydown', key, true); wrap.remove(); if (back && back.focus) back.focus(); done(v); };
+            var ok = function () {
+                if (!ta) return finish(true);
+                var v = ta.value.trim();
+                if (inp.min && v.length < inp.min) { err.textContent = 'อย่างน้อย ' + inp.min + ' ตัวอักษร'; err.hidden = false; ta.focus(); return; }
+                finish(v);
+            };
+            var key = function (e) {
+                if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(ta ? null : false); }
+                else if (e.key === 'Enter' && (!ta || !e.shiftKey)) { e.preventDefault(); e.stopPropagation(); ok(); }
+                else if (e.key === 'Tab') {   // keep focus inside the dialog
+                    var f = Array.prototype.slice.call(wrap.querySelectorAll('textarea,button'));
+                    var i = f.indexOf(document.activeElement);
+                    if (e.shiftKey && i <= 0) { e.preventDefault(); f[f.length - 1].focus(); }
+                    else if (!e.shiftKey && i === f.length - 1) { e.preventDefault(); f[0].focus(); }
+                }
+            };
+            document.addEventListener('keydown', key, true);
+            wrap.addEventListener('mousedown', function (e) { if (e.target === wrap) finish(ta ? null : false); });
+            wrap.querySelector('[data-x]').onclick = function () { finish(ta ? null : false); };
+            okB.onclick = ok;
+            (ta || okB).focus();
+        });
+    }
+
+    // <form data-confirm="ข้อความ" data-confirm-ok="ลบ" data-confirm-danger> asks in the modal before it submits.
+    document.addEventListener('submit', function (e) {
+        var f = e.target;
+        if (!f || !f.dataset || f.dataset.confirm == null || f._confirmed) return;
+        e.preventDefault(); e.stopImmediatePropagation();
+        var by = e.submitter;
+        ask({ title: f.dataset.confirmTitle, message: f.dataset.confirm, ok: f.dataset.confirmOk, danger: f.hasAttribute('data-confirm-danger') })
+            .then(function (yes) {
+                if (!yes) return;
+                f._confirmed = true;
+                if (f.requestSubmit) f.requestSubmit(by && by.form === f ? by : undefined); else f.submit();
+                setTimeout(function () { f._confirmed = false; }, 0);
+            });
+    }, true);
+
     var oms = window.oms = {
+        ask: ask,
+        confirm: function (message, o) { o = o || {}; o.message = message; return ask(o); },
         setTheme: function (t) { document.documentElement.setAttribute('data-theme', t); save('wms.theme', t); },
         toggleNav: function () {
             var on = document.body.classList.toggle('nav-collapsed');
@@ -50,18 +112,23 @@
         bulk: function (op) {
             var s = Alpine.store('oms');
             if (!s.sel.length) return;
-            var reason = op === 'send' ? '' : window.prompt(op === 'cancel'
-                ? 'เหตุผลที่ยกเลิก ' + s.sel.length + ' ออเดอร์ (อย่างน้อย 3 ตัวอักษร)'
-                : 'เหตุผลที่พัก ' + s.sel.length + ' ออเดอร์ (ไม่บังคับ)', '');
-            if (reason === null) return;
-            if (op === 'cancel' && reason.trim().length < 3) { oms.toast('ระบุเหตุผลอย่างน้อย 3 ตัวอักษร'); return; }
-            var form = document.getElementById('omsBulk');
-            form.innerHTML = '';
-            var add = function (n, v) { var i = document.createElement('input'); i.type = 'hidden'; i.name = n; i.value = v; form.appendChild(i); };
-            add('op', op); add('reason', reason);
-            s.sel.forEach(function (id) { add('ids', id); });
-            form.addEventListener('htmx:afterRequest', function () { s.sel = []; }, { once: true });
-            htmx.trigger(form, 'submit');
+            var n = s.sel.length;
+            var go = function (reason) {
+                var form = document.getElementById('omsBulk');
+                form.innerHTML = '';
+                var add = function (k, v) { var i = document.createElement('input'); i.type = 'hidden'; i.name = k; i.value = v; form.appendChild(i); };
+                add('op', op); add('reason', reason);
+                s.sel.forEach(function (id) { add('ids', id); });
+                form.addEventListener('htmx:afterRequest', function () { s.sel = []; }, { once: true });
+                htmx.trigger(form, 'submit');
+            };
+            if (op === 'send') { go(''); return; }
+            ask(op === 'cancel'
+                ? { title: 'ยกเลิก ' + n + ' ออเดอร์', message: 'ออเดอร์ที่ยกเลิกแล้วจะไม่ถูกส่งเข้าคลัง', ok: 'ยกเลิกออเดอร์', cancel: 'ไม่ยกเลิก', danger: true,
+                    input: { label: 'เหตุผล', placeholder: 'อย่างน้อย 3 ตัวอักษร', min: 3 } }
+                : { title: 'พัก ' + n + ' ออเดอร์', message: 'ออเดอร์ที่พักไว้จะยังไม่ถูกส่งเข้าคลังจนกว่าจะปลดพัก', ok: 'พักออเดอร์',
+                    input: { label: 'เหตุผล (ไม่บังคับ)' } })
+                .then(function (reason) { if (reason != null && reason !== false) go(reason); });
         },
         closeOver: function () { var o = document.getElementById('omsOver'); if (o) o.innerHTML = ''; },
         syncUrl: function () {

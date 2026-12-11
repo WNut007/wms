@@ -140,7 +140,7 @@
                     <button type="button" class="b" :aria-pressed="bulkMode === 'uom'" @@click="bulkOpen('uom')"><i class="ti ti-box" aria-hidden="true"></i>หน่วย</button>
                     <button type="button" class="b" :aria-pressed="bulkMode === 'qty'" @@click="bulkOpen('qty')"><i class="ti ti-123" aria-hidden="true"></i>จำนวน</button>
                     <button type="button" class="b" @@click="dup(selIds())"><i class="ti ti-copy" aria-hidden="true"></i>ทำซ้ำ</button>
-                    <button type="button" class="b d" @@click="del(selIds()); clearSel()"><i class="ti ti-trash" aria-hidden="true"></i>ลบ</button>
+                    <button type="button" class="b d" @@click="del(selIds())"><i class="ti ti-trash" aria-hidden="true"></i>ลบ</button>
                 </span>
                 <span class="bform" x-show="bulkMode" @@keydown.enter.prevent="bulkApply()" @@keydown.escape.stop="bulkMode = ''">
                     <template x-if="bulkMode === 'qty'"><input class="f mono" x-ref="bulkInput" type="number" min="0" step="1" x-model="bulkVal" placeholder="จำนวนใหม่" aria-label="จำนวนใหม่" /></template>

@@ -108,7 +108,7 @@
                     }
                     @if (Model.CanEdit)
                     {
-                        <form method="post" action="@Url.Action("Reject", new { id = r.Id, orderId = h.Id })" onsubmit="return confirm('ปฏิเสธคำขอนี้?')">@Html.AntiForgeryToken()
+                        <form method="post" action="@Url.Action("Reject", new { id = r.Id, orderId = h.Id })" data-confirm="ปฏิเสธคำขอนี้?" data-confirm-danger>@Html.AntiForgeryToken()
                             <button class="bt dan" type="submit">ปฏิเสธ</button></form>
                     }
                 }

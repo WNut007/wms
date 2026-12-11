@@ -93,7 +93,7 @@
     @if (Model.CanEdit)
     {
         <form method="post" action="@Url.Action("RotateKey", new { id = c!.Id })" style="margin: 0"
-              onsubmit="return confirm('ออก API key ใหม่? key เดิมจะใช้ไม่ได้ทันที')">
+              data-confirm="ออก API key ใหม่? key เดิมจะใช้ไม่ได้ทันที" data-confirm-danger>
             @Html.AntiForgeryToken()
             <button type="submit" class="bt"><i class="ti ti-key" aria-hidden="true"></i>ออก API key ใหม่</button>
         </form>
