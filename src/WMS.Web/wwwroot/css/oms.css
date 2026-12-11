@@ -291,3 +291,13 @@ tr.drag-over td{box-shadow:inset 0 2px 0 var(--accent)}
 .mdl-box[role=alertdialog]:has(.dan-pri) .mdl-h i{color:var(--error)}
 .bt.pri.dan-pri{background:var(--error);border-color:var(--error);color:#fff!important}.bt.pri.dan-pri:hover{filter:brightness(.92)}
 @keyframes mdlIn{from{opacity:0}}@keyframes mdlUp{from{opacity:0;transform:translateY(8px)}}
+
+/* grip + checkbox columns: narrow cells must clip, never show an ellipsis ("..") */
+.dg .g td:first-child,.dg .g th:first-child{padding:0 0 0 6px;text-overflow:clip}
+.dg .g tbody tr[data-id] td:first-child{padding-top:10px}
+.dg .grip{width:20px;height:24px;justify-content:center;align-items:center;border-radius:2px}
+.dg .grip:hover{background:var(--accent-bg);color:var(--accent)}
+.dg .g tr[draggable="true"].dragging{opacity:.45}
+/* single-click editable cells */
+.dg .g td.ce{cursor:text}
+.dg .g tbody tr[data-id] td.ce:not(.e):hover{box-shadow:inset 0 0 0 1px var(--border-bright);background:var(--surface)}

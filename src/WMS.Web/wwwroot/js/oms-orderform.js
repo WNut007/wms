@@ -217,6 +217,16 @@
                 this.e.pos = { left: left + 'px', width: w + 'px', maxHeight: Math.max(160, Math.min(520, up ? above : below)) + 'px',
                     top: up ? 'auto' : (r.bottom + 4) + 'px', bottom: up ? (vh - r.top + 4) + 'px' : 'auto' };
             },
+            // Back to the product search box. It is hidden while a product is picked and Alpine shows it again
+            // a frame or two later, so keep trying until the focus actually lands.
+            focusSearch: function () {
+                var self = this, n = 0;
+                (function go() {
+                    var i = self.$refs.esearch;
+                    if (i) { i.focus(); if (document.activeElement === i) return; }
+                    if (++n < 20) requestAnimationFrame(go);
+                })();
+            },
             eFocus: function () {
                 var self = this;
                 if (!this.fold && !this.unfolded && this.hdrOk()) {
@@ -321,7 +331,7 @@
                     e.adding = false; self.totals = r.totals;
                     e.q = ''; e.prod = null; e.qty = 1; e.uoms = []; e.uomId = ''; e.price = ''; e.before = null;   // delivery point stays for the next line
                     self.gq = ''; self.reload(r.rows[0] && r.rows[0].id);
-                    self.$refs.esearch.focus();
+                    self.focusSearch();
                 }, function (x) { e.adding = false; self.fail(x); });
             },
 
@@ -357,7 +367,7 @@
             pages: function () { return Math.max(1, Math.ceil(this.filtered / PAGE)); },
             from: function () { return this.filtered ? (this.page - 1) * PAGE + 1 : 0; },
             to: function () { return Math.min(this.filtered, this.page * PAGE); },
-            canDrag: function () { return this.order === 'seq' && !this.gq.trim(); },
+            canDrag: function () { return !this.gq.trim(); },
             // Patch rows already on screen with the server's fresh copy (edits) without a reload.
             patch: function (rows, totals) {
                 var self = this;
@@ -442,10 +452,25 @@
                 this.post(D(this.draftId, 'Move'), { lineId: lineId, beforeLineId: beforeId }).then(function () { self.reload(); }, function (x) { self.fail(x); });
             },
             moveBy: function (r, d) {
-                if (!this.canDrag()) { oms.toast('ย้ายแถวได้ในโหมด "ตามลำดับ" และไม่มีคำค้น'); return; }
+                if (!this.canDrag()) { oms.toast('ล้างคำค้นก่อนจึงย้ายแถวได้'); return; }
                 var i = this.rows.indexOf(r);
-                if (d < 0 && i > 0) this.move(r.id, this.rows[i - 1].id);
-                else if (d > 0 && i < this.rows.length - 1) this.move(r.id, i + 2 < this.rows.length ? this.rows[i + 2].id : this.nextPageFirst());
+                if (d < 0 && i > 0) this.move(r.id, this.beforeFor(i - 1, true));
+                else if (d > 0 && i < this.rows.length - 1) this.move(r.id, this.beforeFor(i + 1, false));
+            },
+            // Draft line the moved row must sit in front of (server order = sequence) so that on screen it lands
+            // just above (above=true) or just below rows[ti]. In "newest first" the screen is reversed sequence.
+            beforeFor: function (ti, above) {
+                var rows = this.rows, rev = this.order === 'new';
+                if (above !== rev) return rows[ti].id;
+                return rev ? (ti > 0 ? rows[ti - 1].id : this.prevPageLast()) : (rows[ti + 1] ? rows[ti + 1].id : this.nextPageFirst());
+            },
+            prevPageLast: function () {
+                var prev = this.page > 1 && this.cache[this.key(this.page - 1)];
+                return prev && prev.rows.length ? prev.rows[prev.rows.length - 1].id : null;   // null = end of the draft
+            },
+            dragStart: function (ev, r) {
+                this.dragId = r.id;
+                if (ev.dataTransfer) { ev.dataTransfer.effectAllowed = 'move'; try { ev.dataTransfer.setData('text/plain', String(r.id)); } catch (x) { } }
             },
             nextPageFirst: function () {
                 var next = this.cache[this.key(this.page + 1)];
@@ -456,8 +481,7 @@
                 if (from == null || from === target.id || !this.canDrag()) return;
                 var ti = this.rows.indexOf(target), fi = this.rows.findIndex(function (x) { return x.id === from; });
                 // Dropped on a row: the dragged row takes its place (above it when moving up, below it when moving down).
-                var before = fi >= 0 && fi < ti ? (this.rows[ti + 1] ? this.rows[ti + 1].id : this.nextPageFirst()) : target.id;
-                this.move(from, before);
+                this.move(from, this.beforeFor(ti, !(fi >= 0 && fi < ti)));
             },
             offerUndo: function (msg, fn) {
                 var self = this;
@@ -488,6 +512,7 @@
             isEdit: function (r, f) { return this.edit && this.edit.id === r.id && this.edit.f === f; },
             startEdit: function (r, f) {
                 var self = this;
+                if (this.isEdit(r, f)) return;   // click inside the open editor
                 this.edit = { id: r.id, f: f, units: [] };
                 this.editVal = f === 'qty' ? r.qty : f === 'price' ? (r.price == null ? '' : r.price) : f === 'disc' ? r.disc : f === 'uom' ? (r.uomId || '') : (r.point || '');
                 if (f === 'uom' && r.productId) this.unitsOf(r.productId).then(function (l) { if (self.edit && self.edit.id === r.id) self.edit.units = l; });
@@ -500,8 +525,23 @@
                 var id = this.edit && this.edit.id; this.edit = null;
                 var self = this; this.$nextTick(function () { var tr = self._root.querySelector('tr[data-id="' + id + '"]'); if (tr) tr.focus(); });
             },
-            commitEdit: function () {
+            // Tab / Shift+Tab: save this cell and open the next editable cell (wraps to the next / previous row).
+            tabEdit: function (r, f, back) {
+                var F = ['qty', 'uom', 'price', 'disc', 'point'], rows = this.rows, ri = rows.findIndex(function (x) { return x.id === r.id; }), fi = F.indexOf(f);
+                var nr = null, nf = null;
+                for (var k = 0; k < F.length * 2 && ri >= 0; k++) {
+                    fi += back ? -1 : 1;
+                    if (fi < 0) { fi = F.length - 1; ri--; } else if (fi >= F.length) { fi = 0; ri++; }
+                    if (ri < 0 || ri >= rows.length) break;
+                    if (F[fi] === 'uom' && !rows[ri].productId) continue;
+                    nr = rows[ri]; nf = F[fi]; break;
+                }
+                this.commitEdit(r.id, f, !!nr);
+                if (nr) this.startEdit(nr, nf);
+            },
+            commitEdit: function (id, f, keepFocus) {
                 var ed = this.edit; if (!ed) return;
+                if (id != null && (ed.id !== id || ed.f !== f)) return;   // late blur from an editor that is already gone
                 var r = this.rows.find(function (x) { return x.id === ed.id; }), v = this.editVal, patch = null;
                 this.edit = null;
                 if (!r) return;
@@ -512,6 +552,7 @@
                 else if (ed.f === 'point') { if ((v || null) !== (r.point || null)) patch = v ? { deliveryPointId: v } : { clearDeliveryPoint: true }; }
                 var label = { qty: 'แก้จำนวน', price: 'แก้ราคา', disc: 'แก้ส่วนลด', uom: 'เปลี่ยนหน่วย', point: 'เปลี่ยนจุดส่ง' }[ed.f];
                 if (patch) this.doEdit([r.id], patch, label);
+                if (keepFocus) return;
                 var self = this; this.$nextTick(function () { var tr = self._root.querySelector('tr[data-id="' + r.id + '"]'); if (tr) tr.focus(); });
             },
 
