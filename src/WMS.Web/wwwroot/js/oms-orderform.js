@@ -22,10 +22,10 @@
             draftId: null, resumeList: [], rows: [], page: 1, filtered: 0, totals: { lines: 0, qty: 0, kg: 0, noKg: 0, amount: 0 },
             gq: '', order: 'new', loading: false, loaded: false, ver: 0, cache: {}, lineErr: {},
             sel: {}, bulkMode: '', bulkVal: '', bulkUom: '', bulkBusy: false,
-            edit: null, editVal: '', flash: null, dragId: null, dragOverId: null, undo: null, points: [], catalog: null, busy: false,
+            fold: false, unfolded: false, edit: null, editVal: '', flash: null, dragId: null, dragOverId: null, undo: null, points: [], catalog: null, busy: false,
 
             // Entry row (sticky, top of the grid)
-            e: { q: '', hits: [], hi: 0, open: false, prod: null, qty: 1, uomId: '', uoms: [], price: '', region: '', pointId: '', before: null, seq: 0, adding: false },
+            e: { q: '', hits: [], hi: 0, open: false, pos: {}, prod: null, qty: 1, uomId: '', uoms: [], price: '', region: '', pointId: '', before: null, seq: 0, adding: false },
 
             init: function () {
                 var self = this;
@@ -40,6 +40,10 @@
                 var saveSoon = Alpine.debounce ? Alpine.debounce(function () { self.saveHeader(); }, 700) : function () { self.saveHeader(); };
                 this.$watch('h', function () { if (self.draftId && !self.restoring) saveSoon(); }, { deep: true });
                 window.addEventListener('beforeunload', function () { self.saveHeader(true); });
+                // Keep the teleported results list glued to the search box while anything scrolls or resizes.
+                var place = function () { if (self.e.open) self.ePlace(); };
+                window.addEventListener('scroll', place, true);
+                window.addEventListener('resize', place);
             },
 
             // ── helpers ──────────────────────────────────────────────────────
@@ -124,6 +128,7 @@
                         if ((self.h.postalCode || '').length === 5) self.postalChanged(true);
                     }
                     self.totals = d.totals;
+                    if (d.totals && d.totals.lines && self.hdrOk()) self.fold = true;   // resumed draft: header done, go straight to lines
                     self.load(1);
                 });
             },
@@ -186,7 +191,7 @@
                         return { id: p.id, code: p.c, name: p.n, sku: p.s, barcode: p.b, uom: base.c, price: base.p, isSku: false };
                     });
                 }
-                this.e.hits = local; this.e.hi = 0; this.e.open = true;
+                this.e.hits = local; this.e.hi = 0; this.e.open = true; this.$nextTick(function () { self.ePlace(); });
                 // Server: pack / bundle SKUs always, products too when the catalogue is not loaded or is partial.
                 clearTimeout(this._eT);
                 this._eT = setTimeout(function () {
@@ -200,7 +205,52 @@
                     });
                 }, 220);
             },
-            eMove: function (d) { var n = this.e.hits.length; if (n) this.e.hi = (this.e.hi + d + n) % n; },
+            // Results list lives in <body> (x-teleport) with fixed coordinates taken from the search box:
+            // nothing can clip it. Opens below; flips above when there is clearly more room there.
+            ePlace: function () {
+                var el = this.$refs.esearch; if (!el) return;
+                var r = el.closest('.ab-in').getBoundingClientRect(), vh = window.innerHeight, vw = window.innerWidth;
+                var below = vh - r.bottom - 12, above = r.top - 12, up = below < 280 && above > below;
+                var w = Math.min(Math.max(r.width, 760), vw - 24), left = Math.max(12, Math.min(r.left, vw - w - 12));
+                this.e.pos = { left: left + 'px', width: w + 'px', maxHeight: Math.max(160, Math.min(520, up ? above : below)) + 'px',
+                    top: up ? 'auto' : (r.bottom + 4) + 'px', bottom: up ? (vh - r.top + 4) + 'px' : 'auto' };
+            },
+            eFocus: function () {
+                var self = this;
+                if (!this.fold && !this.unfolded && this.hdrOk()) {
+                    this.fold = true;
+                    this.$nextTick(function () { var b = self._root.querySelector('.addbar'); if (b) b.scrollIntoView({ block: 'nearest' }); });
+                }
+                if (this.e.hits.length) { this.e.open = true; this.$nextTick(function () { self.ePlace(); }); }
+            },
+            mark: function (t) {
+                var esc = function (x) { return String(x).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
+                var q = this.e.q.trim(); t = t == null ? '' : String(t);
+                var i = q ? t.toLowerCase().indexOf(q.toLowerCase()) : -1;
+                return i < 0 ? esc(t) : esc(t.slice(0, i)) + '<mark>' + esc(t.slice(i, i + q.length)) + '</mark>' + esc(t.slice(i + q.length));
+            },
+            eSummary: function () {
+                var x = this.eUom(), q = +this.e.qty || 0, parts = [];
+                if (x && x.kg != null) parts.push(this.kg(x.kg) + ' กก./หน่วย · รวม ' + this.kg(x.kg * q) + ' กก.');
+                if (this.e.price !== '' && this.e.price != null) parts.push('฿' + this.fmt(q * (+this.e.price || 0)));
+                return parts.join(' · ');
+            },
+            // ── sections 1–3 fold ────────────────────────────────────────────
+            hdrOk: function () { var h = this.h; return !!(h.orderDate && h.recipientName && h.recipientPhone && h.postalCode && h.subDistrictId && h.addressLine); },
+            unfold: function (id) {
+                var self = this; this.fold = false; this.unfolded = true;
+                this.$nextTick(function () { var el = document.getElementById(id); if (el) { el.scrollIntoView({ block: 'start' }); var f = el.parentNode.querySelector('input:not([readonly]),select'); if (f) f.focus(); } });
+            },
+            sum1: function () { var h = this.h; return 'สั่ง ' + (h.orderDate || '—') + (h.shipBy ? ' · ส่งภายใน ' + h.shipBy : '') + (h.referenceNo ? ' · อ้างอิง ' + h.referenceNo : ''); },
+            sum2: function () { var h = this.h; return [h.recipientName, h.recipientPhone, h.postalCode + ' ' + (this.district || '') + ' ' + (this.province || '')].join(' · '); },
+            sum3: function () {
+                var h = this.h, pay = { Prepaid: 'ชำระแล้ว', COD: 'เก็บเงินปลายทาง', Transfer: 'โอน (รอสลิป)' }[h.paymentMethod] || h.paymentMethod;
+                return (h.deliveryMethod === 'SelfPickup' ? 'มารับเอง' : 'ขนส่ง') + ' · ' + pay + ' · ค่าส่ง ฿' + this.fmt(+h.shippingFee || 0);
+            },
+            eMove: function (d) {
+                var n = this.e.hits.length; if (!n) return; this.e.hi = (this.e.hi + d + n) % n;
+                this.$nextTick(function () { var tr = document.querySelector('#omsAcList tbody tr[aria-selected=true]'); if (tr) tr.scrollIntoView({ block: 'nearest' }); });
+            },
             ePick: function (i) {
                 var self = this, o = this.e.hits[i == null ? this.e.hi : i];
                 if (!o) return;
@@ -456,6 +506,7 @@
                         });
                         // Problems with no field on screen (line on another page, delivery point) are listed in the alert.
                         var shown = ['OrderedAt', 'ShipByDeadline', 'RecipientName', 'RecipientPhone', 'PostalCode', 'SubDistrictId', 'AddressLine', 'PaymentMethod', 'Lines'];
+                        if (res.problems.some(function (p) { return p.lineId == null && p.field && p.field !== 'Lines'; })) self.fold = false;
                         self.problems = res.problems.filter(function (p) { return p.lineNo != null || shown.indexOf(p.field) < 0; }).slice(0, 8);
                         self.formError = (res.orders.length ? 'สร้างแล้ว ' + res.orders.map(function (o) { return o.number; }).join(', ') + ' · ' : '')
                             + 'ยังบันทึกไม่ได้ · แก้ ' + res.problems.length + ' จุดที่ทำเครื่องหมายไว้';
