@@ -185,17 +185,21 @@
                             <td></td><td></td>
                             <td class="mono plus"><i class="ti ti-plus" aria-hidden="true"></i></td>
                             <td>
-                                <span class="ab-in" :class="e.open && e.q.trim() ? 'is-open' : ''">
+                                <span class="ab-in" x-show="!e.prod" :class="e.open && e.q.trim() ? 'is-open' : ''">
                                     <i class="ti ti-search" aria-hidden="true"></i>
                                     <input class="in" x-ref="esearch" x-model="e.q" @@input="eSearch()" @@keydown.arrow-down.prevent="eMove(1)" @@keydown.arrow-up.prevent="eMove(-1)"
-                                           @@keydown.escape="if (e.open) { e.open = false; $event.stopPropagation() }" @@blur="setTimeout(() => e.open = false, 150)" @@focus="eFocus()"
+                                           @@keydown.escape="if (e.open) { e.open = false; $event.stopPropagation() } else if (e.prev) { e.prod = e.prev; e.prev = null; $event.stopPropagation(); $nextTick(() => $refs.eqty.focus()) }" @@blur="eBlur()" @@focus="eFocus()"
                                            :placeholder="e.before ? 'แทรกเหนือบรรทัด #' + e.beforeNo + ': รหัส ชื่อ บาร์โค้ด หรือ SKU' : 'เพิ่มสินค้า: รหัส ชื่อ บาร์โค้ด หรือ SKU ลูกค้า…'"
                                            aria-label="ค้นหาสินค้าเพื่อเพิ่มบรรทัด" autocomplete="off" role="combobox" :aria-expanded="e.open" aria-controls="omsAcList" />
                                     <span x-show="busy" class="spn"></span>
                                 </span>
-                                <small class="ab-sum" x-show="e.prod" x-cloak x-text="eSummary()"></small>
+                                <!-- Picked product: shown like a grid row (full name + code/weight line), × goes back to search -->
+                                <div class="ent-pick" x-show="e.prod" x-cloak>
+                                    <div class="ep-t" tabindex="0" role="combobox" aria-label="สินค้าที่เลือก คลิกหรือ Enter เพื่อเปลี่ยน" @@click="eEdit()" @@focus="eEdit()" title="คลิกเพื่อเปลี่ยนสินค้า"><b class="mono" x-text="e.prod && e.prod.code"></b><i class="ti ti-search" aria-hidden="true"></i></div>
+                                    <span class="pn" x-text="e.prod && e.prod.name" :title="e.prod && e.prod.name"></span>
+                                </div>
                             </td>
-                            <td><input class="in mono num" x-ref="eqty" type="number" min="0" step="1" x-model="e.qty" aria-label="จำนวน" /></td>
+                            <td><input class="in mono num" x-ref="eqty" type="number" min="0" step="1" x-model="e.qty" aria-label="จำนวน" @@keydown.escape.stop="eClear()" /></td>
                             <td><select class="in" x-model="e.uomId" @@change="eUomChanged()" :disabled="!e.prod || !e.uoms.length" aria-label="หน่วย">
                                 <template x-for="x in e.uoms" :key="x.id + x.code"><option :value="x.id" x-text="x.code + (x.factor && x.factor != 1 ? ' ×' + (+x.factor) : '')" :selected="x.id === e.uomId"></option></template>
                             </select></td>
@@ -215,7 +219,7 @@
                                 </span>
                             </td>
                             <td class="go">
-                                <button type="button" class="bt pri sm" @@click="add()" :disabled="e.adding"><span x-show="e.adding" class="spn"></span><i x-show="!e.adding" class="ti ti-corner-down-left" aria-hidden="true"></i>เพิ่ม</button>
+                                <button type="button" class="bt pri sm" @@click="add()" :disabled="e.adding" title="เพิ่ม (Enter)"><span x-show="e.adding" class="spn"></span><i x-show="!e.adding" class="ti ti-plus" aria-hidden="true"></i>เพิ่ม</button>
                                 <button type="button" class="ib" x-show="e.before" @@click="e.before = null" title="ยกเลิกการแทรก"><i class="ti ti-x" aria-hidden="true"></i></button>
                             </td>
                         </tr>
@@ -232,8 +236,8 @@
                                 <td><input type="checkbox" :checked="isSel(r.id)" @@change="toggleSel(r.id, $event.target.checked)" :aria-label="'เลือกบรรทัด ' + r.no" /></td>
                                 <td class="mono dim" x-text="r.no"></td>
                                 <td :title="lineErr[r.id] || (r.code + ' ' + r.name)">
-                                    <span class="pn" x-text="r.name"></span>
-                                    <span class="ps"><span class="mono" x-text="r.code"></span><span x-text="r.kg == null ? ' · ไม่มีน้ำหนัก' : ' · ' + kg(r.kg) + ' กก. × ' + n0(r.qty) + ' = '"></span><b x-show="r.kg != null" x-text="kg(rowKg(r)) + ' กก.'"></b></span>
+                                    <span class="pc"><b class="mono" x-text="r.code"></b></span>
+                                    <span class="pn" x-text="r.name" :title="r.name"></span>
                                     <span class="lerr" x-show="lineErr[r.id]" x-text="lineErr[r.id]"></span>
                                 </td>
                                 <td class="num" :class="isEdit(r, 'qty') ? 'e' : ''" @@dblclick="startEdit(r, 'qty')">

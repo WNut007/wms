@@ -243,7 +243,7 @@ tr.drag-over td{box-shadow:inset 0 2px 0 var(--accent)}
 .of-sum .ed{margin-left:auto;flex:none;display:inline-flex;gap:4px;align-items:center;font-size:12px;color:var(--accent)}
 @media(max-width:900px){.of-sum{grid-template-columns:1fr}}
 /* Entry row: first row of the grid (search → qty → unit → price → จุดส่ง → เพิ่ม) */
-.dg tr.ent td{background:var(--surface-2);vertical-align:middle;padding-top:8px;padding-bottom:8px}
+.dg tr.ent td{background:var(--surface-2);vertical-align:top;padding-top:10px;padding-bottom:10px;line-height:36px}
 .dg tr.ent td:first-child{box-shadow:inset 3px 0 0 var(--accent)}
 .dg tr.ent .plus{color:var(--accent);font-size:16px}
 .dg tr.ent .in{height:36px;border:1px solid var(--border-bright);border-radius:2px;background:var(--surface);padding:0 8px}
@@ -257,10 +257,15 @@ tr.drag-over td{box-shadow:inset 0 2px 0 var(--accent)}
 .dp2{display:flex;flex-direction:column;gap:4px}
 .dg tr.ent .dp2 .in{height:32px}
 .dg tr.ent td.go{white-space:nowrap;text-align:right;padding-right:16px}
+.ent-pick .ep-t{position:relative;display:flex;align-items:center;height:36px;padding:0 32px 0 10px;border:1px solid var(--border-bright);border-radius:2px;background:var(--surface);cursor:text;line-height:1}.ent-pick .ep-t>i{position:absolute;right:10px;font-size:16px;color:var(--text-muted)}.ent-pick .ep-t:hover,.ent-pick .ep-t:focus{border-color:var(--accent);outline:none}.dg tr.ent .ent-pick .pn{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;white-space:normal;margin-top:4px;font-size:12px;line-height:1.4;color:var(--text-dim)}
+.dg tr.ent td.go .bt{vertical-align:middle;min-height:28px;height:28px;padding:0 10px;font-size:12px;font-weight:500}.dg tr.ent td.go .bt i{font-size:15px}
+/* Data rows: every cell sits on the product-code line */
+.dg .g tbody tr[data-id] td{vertical-align:top;padding-top:12px;padding-bottom:10px;line-height:20px}.dg .g tbody tr[data-id] td.act{padding-top:6px}.dg .g tbody tr[data-id] td>.in{margin:-10px 0 -9px}
 .ab-sum{display:block;margin-top:4px;font-size:12px;color:var(--text-dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .dg .bulk .ball{margin:0 8px 0 32px;flex:none}
 .dg .g tbody td{height:56px}
-.dg .g .pn{display:block;font-weight:500;overflow:hidden;text-overflow:ellipsis}
+.dg .g .pc{display:flex;align-items:baseline;gap:8px;white-space:nowrap;line-height:20px}.dg .g .pc>b.mono{font-weight:600;color:var(--text)}.dg .g .pc .pw{font-size:12px;color:var(--text-muted);font-weight:400}.dg .g .pc b.pw{font-weight:600;color:var(--text-dim);margin-left:-4px}
+.dg .g .pn{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;margin-top:2px;font-size:13px;color:var(--text-dim);font-weight:400;overflow:hidden;white-space:normal;line-height:1.35}
 .dg .g .ps{display:block;margin-top:2px;font-size:12px;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis}
 .dg .g .ps b{font-weight:500;color:var(--text-dim)}
 .dg .g td.tot{font-weight:600}

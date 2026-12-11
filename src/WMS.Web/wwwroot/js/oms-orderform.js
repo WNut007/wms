@@ -25,7 +25,7 @@
             fold: false, unfolded: false, edit: null, editVal: '', flash: null, dragId: null, dragOverId: null, undo: null, points: [], catalog: null, busy: false,
 
             // Entry row (sticky, top of the grid)
-            e: { q: '', hits: [], hi: 0, open: false, pos: {}, prod: null, qty: 1, uomId: '', uoms: [], price: '', region: '', pointId: '', before: null, seq: 0, adding: false },
+            e: { q: '', hits: [], hi: 0, open: false, pos: {}, prod: null, prev: null, qty: 1, uomId: '', uoms: [], price: '', region: '', pointId: '', before: null, seq: 0, adding: false },
 
             init: function () {
                 var self = this;
@@ -253,10 +253,31 @@
                 var n = this.e.hits.length; if (!n) return; this.e.hi = (this.e.hi + d + n) % n;
                 this.$nextTick(function () { var tr = document.querySelector('#omsAcList tbody tr[aria-selected=true]'); if (tr) tr.scrollIntoView({ block: 'nearest' }); });
             },
+            eClear: function () {
+                var self = this;
+                this.e.prod = null; this.e.q = ''; this.e.uoms = []; this.e.uomId = ''; this.e.price = '';
+                this.$nextTick(function () { self.$refs.esearch.focus(); });
+            },
+            // Back to the search box with the picked code typed in (qty / unit / price / จุดส่ง stay as they are).
+            eEdit: function () {
+                if (!this.e.prod) return;   // focus + click both fire: only the first one switches
+                var self = this, code = this.e.prod.code;
+                this.e.prev = this.e.prod; this.e.prod = null; this.e.q = code;
+                this.$nextTick(function () { var i = self.$refs.esearch; i.focus(); i.select(); self.eSearch(); });
+            },
+            // Left the search box without choosing anything new: keep the product that was picked before.
+            eBlur: function () {
+                var e = this.e;
+                setTimeout(function () {
+                    e.open = false;
+                    if (!e.prod && e.prev && e.q.trim() === e.prev.code) e.prod = e.prev;
+                    if (e.prod) e.prev = null;
+                }, 150);
+            },
             ePick: function (i) {
                 var self = this, o = this.e.hits[i == null ? this.e.hi : i];
                 if (!o) return;
-                this.e.prod = o; this.e.q = o.code + ' · ' + o.name; this.e.hits = []; this.e.open = false;
+                this.e.prod = o; this.e.prev = null; this.e.q = o.code + ' · ' + o.name; this.e.hits = []; this.e.open = false;
                 this.e.price = o.price == null ? '' : o.price;
                 if (o.isSku) { this.e.uoms = [{ id: '', code: o.uom }]; this.e.uomId = ''; }
                 else {
