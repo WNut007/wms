@@ -15,7 +15,7 @@ namespace WMS.Migrate;
 /// </summary>
 internal static class AdminTools
 {
-    public static bool Handles(string command) => command is "reset-password" or "list-admins";
+    public static bool Handles(string command) => command is "reset-password" or "list-admins" or "seed-oms-sample";
 
     public static async Task<int> RunAsync(string[] args)
     {
@@ -34,9 +34,12 @@ internal static class AdminTools
 
         try
         {
-            return args[0].ToLowerInvariant() == "list-admins"
-                ? await ListAdminsAsync(master, template)
-                : await ResetAsync(args, master, template);
+            return args[0].ToLowerInvariant() switch
+            {
+                "list-admins" => await ListAdminsAsync(master, template),
+                "seed-oms-sample" => await SeedOmsSampleAsync(args, master, template),
+                _ => await ResetAsync(args, master, template),
+            };
         }
         catch (SqlException ex)
         {
@@ -180,6 +183,71 @@ internal static class AdminTools
             Console.WriteLine($"  {label}: {(n > 0 ? "password set, account unlocked" : "no row updated")}");
         }
         return 0;
+    }
+
+    // Sample Owner + 12 SKUs + stock + a Shopee shop with SKU mappings, so the OMS
+    // screens have something to show. Script: Seeds/Demo/oms_sample.sql (idempotent).
+    static async Task<int> SeedOmsSampleAsync(string[] args, string master, string template)
+    {
+        string? Opt(string name) => args.FirstOrDefault(a => a.StartsWith($"--{name}=", StringComparison.OrdinalIgnoreCase))?[(name.Length + 3)..].Trim();
+        var tenantCode = Opt("tenant");
+        var whCode = Opt("warehouse");
+
+        await using var m = new SqlConnection(master);
+        await m.OpenAsync();
+        var tenants = await ReadTenantsAsync(m);
+        if (!string.IsNullOrEmpty(tenantCode))
+            tenants = tenants.Where(t => t.Code.Equals(tenantCode, StringComparison.OrdinalIgnoreCase)).ToList();
+        if (tenants.Count != 1)
+        {
+            Console.Error.WriteLine(tenants.Count == 0
+                ? $"No active tenant {tenantCode}."
+                : "More than one tenant. Add --tenant=CODE, one of: " + string.Join(", ", tenants.Select(t => t.Code)));
+            return 1;
+        }
+        var (code, dbName) = tenants[0];
+
+        string sql;
+        await using (var res = typeof(AdminTools).Assembly.GetManifestResourceStream("WMS.Migrate.Seeds.Demo.oms_sample.sql")
+                         ?? throw new InvalidOperationException("embedded oms_sample.sql missing"))
+        using (var reader = new StreamReader(res))
+            sql = await reader.ReadToEndAsync();
+
+        await using var t = new SqlConnection(BuildTenantConnection(template, dbName));
+        await t.OpenAsync();
+        await using var cmd = new SqlCommand(sql, t) { CommandTimeout = 120 };
+        cmd.Parameters.AddWithValue("@whCode", (object?)whCode ?? DBNull.Value);
+        await using var r = await cmd.ExecuteReaderAsync();
+        string? result = null, wh = null;
+        do
+        {
+            while (await r.ReadAsync())
+            {
+                if (r.FieldCount >= 2 && r.GetName(0) == "Result")
+                {
+                    result = r.GetString(0);
+                    wh = r.IsDBNull(1) ? null : r.GetString(1);
+                }
+            }
+        } while (await r.NextResultAsync());
+
+        switch (result)
+        {
+            case "created":
+                Console.WriteLine($"Tenant {code}: sample data created in warehouse {wh}.");
+                Console.WriteLine("  Owner SAMPLE, 12 SKUs SMP-001..SMP-012 with stock (SMP-010 low, SMP-012 none),");
+                Console.WriteLine("  shop SMP-SHOPEE with 7 listings: 5 single mappings, 1 bundle, 1 unmapped.");
+                return 0;
+            case "exists":
+                Console.WriteLine($"Tenant {code}: sample data already there (warehouse {wh}). Nothing changed.");
+                return 0;
+            case "no-warehouse":
+                Console.Error.WriteLine($"Tenant {code}: no active warehouse {(whCode ?? "")}. Nothing changed.");
+                return 1;
+            default:
+                Console.Error.WriteLine("Unexpected result from the seed script.");
+                return 1;
+        }
     }
 
     // Mirrors WMS.BLL PasswordPolicy (kept here so the migrator stays free of BLL references).

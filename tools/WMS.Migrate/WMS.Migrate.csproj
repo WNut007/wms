@@ -24,6 +24,8 @@
   <ItemGroup>
     <!-- OMS: Thai address seed (Migration_20261210_021). MIT, see LICENSE-thai-province-data.txt. -->
     <EmbeddedResource Include="Seeds\Tenant\Geo\th_geo.csv" />
+    <!-- Sample data for trying OMS (seed-oms-sample command, AdminTools.cs). -->
+    <EmbeddedResource Include="Seeds\Demo\oms_sample.sql" />
   </ItemGroup>
 
   <ItemGroup>

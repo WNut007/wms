@@ -223,6 +223,9 @@ static void PrintUsage()
           dotnet run -- reset-password you@example.com --tenant=DEMO
           dotnet run -- reset-password you@example.com --superadmin
 
+        Sample data for trying OMS (owner SAMPLE, SKUs SMP-001..012, stock, a shop):
+          dotnet run -- seed-oms-sample [--tenant=DEMO] [--warehouse=WH-DM01]
+
         Phase 26 deployment-aware:
           The 'tenants' mode reads master.Tenants (Status='Active') and runs
           Tenant-tagged migrations against each tenant's DatabaseName. Stops on
