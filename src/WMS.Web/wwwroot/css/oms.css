@@ -210,8 +210,10 @@ tr.drag-over td{box-shadow:inset 0 2px 0 var(--accent)}
 .dg tr.flash td{animation:dgflash 1.6s ease-out}
 @keyframes dgflash{from{background:var(--accent-bg)}to{background:inherit}}
 .grip.off{opacity:.3;cursor:not-allowed}
-.dg td.act{padding:0 4px;overflow:visible}
-.dg .hbar{display:inline-flex;gap:2px;opacity:0;transition:opacity .12s}
+.dg td.act{padding:0 16px 0 8px;overflow:visible;text-align:right}
+.dg .hbar{display:inline-flex;gap:2px;padding:3px;background:var(--surface);border:1px solid var(--border-bright);border-radius:2px;box-shadow:0 2px 6px rgba(20,22,24,.08);opacity:0;transition:opacity .12s}
+.dg .hbar .ib{width:32px;height:32px}.dg .hbar .ib:hover{background:var(--accent-bg);color:var(--accent)}.dg .hbar .ib.del:hover{background:var(--error-bg);color:var(--error)}
+.dg .hbar .ib+.ib.del{margin-left:3px;position:relative}.dg .hbar .ib+.ib.del::before{content:"";position:absolute;left:-3px;top:6px;bottom:6px;width:1px;background:var(--border)}
 .dg tbody tr:hover .hbar,.dg tbody tr:focus-within .hbar,.dg tbody tr:focus .hbar{opacity:1}
 .dg .skrow td{cursor:default}
 .dg tr.emp td{height:auto;white-space:normal}.dg tr.emp:hover td{background:var(--surface)}
@@ -254,7 +256,7 @@ tr.drag-over td{box-shadow:inset 0 2px 0 var(--accent)}
 .ab-in .spn{position:absolute;right:10px}
 .dp2{display:flex;flex-direction:column;gap:4px}
 .dg tr.ent .dp2 .in{height:32px}
-.dg tr.ent td.go{white-space:nowrap}
+.dg tr.ent td.go{white-space:nowrap;text-align:right;padding-right:16px}
 .ab-sum{display:block;margin-top:4px;font-size:12px;color:var(--text-dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .dg .bulk .ball{margin:0 8px 0 32px;flex:none}
 .dg .g tbody td{height:56px}
