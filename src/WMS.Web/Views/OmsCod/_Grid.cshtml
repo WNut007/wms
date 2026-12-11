@@ -1,0 +1,93 @@
+@model OmsCodViewModel
+@{
+    var s = Model.Summary;
+    (string? Key, string Label, string Count)[] tabs =
+    {
+        (null, "ทั้งหมด", ""),
+        ("Pending", "รอเก็บเงิน", $"{s.Pending:N0} · ฿{s.PendingAmount:N0}"),
+        ("Collected", "เก็บแล้ว รอโอน", $"{s.Collected:N0} · ฿{s.CollectedAmount:N0}"),
+        ("Remitted", "ขนส่งโอนแล้ว", $"{s.Remitted:N0} · ฿{s.RemittedAmount:N0}"),
+        ("Disputed", "ยอดไม่ตรง", s.Disputed.ToString("N0")),
+        ("NotCollected", "เก็บไม่ได้", s.NotCollected.ToString("N0")),
+    };
+}
+<div id="omsGrid" hx-get="@Url.Action("List", "OmsCod", new { status = Model.Status, q = Model.Search })" hx-trigger="omsChanged from:body" hx-target="this" hx-swap="outerHTML"
+     style="display: flex; flex-direction: column; gap: 14px; flex: 1 1 auto">
+    <section aria-label="สรุป COD" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px">
+        <div class="card" style="padding: 12px"><div style="font-size: 12px; color: var(--text-dim)">รอเก็บเงิน</div><b class="mono" style="font-size: 20px">฿@s.PendingAmount.ToString("N2")</b><div style="font-size: 12px; color: var(--text-dim)">@s.Pending.ToString("N0") พัสดุ</div></div>
+        <div class="card" style="padding: 12px"><div style="font-size: 12px; color: var(--text-dim)">เก็บแล้ว รอขนส่งโอน</div><b class="mono" style="font-size: 20px; color: var(--warn)">฿@s.CollectedAmount.ToString("N2")</b><div style="font-size: 12px; color: var(--text-dim)">@s.Collected.ToString("N0") พัสดุ</div></div>
+        <div class="card" style="padding: 12px"><div style="font-size: 12px; color: var(--text-dim)">ขนส่งโอนแล้ว</div><b class="mono" style="font-size: 20px; color: var(--ok)">฿@s.RemittedAmount.ToString("N2")</b><div style="font-size: 12px; color: var(--text-dim)">@s.Remitted.ToString("N0") พัสดุ</div></div>
+        <div class="card" style="padding: 12px"><div style="font-size: 12px; color: var(--text-dim)">ต้องตรวจสอบ</div><b class="mono" style="font-size: 20px; color: @(s.Disputed > 0 ? "var(--error)" : "inherit")">@s.Disputed.ToString("N0")</b><div style="font-size: 12px; color: var(--text-dim)">ยอดไม่ตรง · เก็บไม่ได้ @s.NotCollected.ToString("N0")</div></div>
+    </section>
+
+    <section class="card" aria-label="รายการ COD" style="flex: 1 1 auto">
+        <div class="pbar" aria-hidden="true"></div>
+        <form class="filters" hx-get="@Url.Action("List", "OmsCod")" hx-target="#omsGrid" hx-swap="outerHTML" hx-trigger="input changed delay:350ms from:find input, submit" role="search">
+            <input type="hidden" name="status" value="@Model.Status" />
+            <div role="tablist" aria-label="สถานะ" style="display: flex; gap: 6px; flex-wrap: wrap">
+                @foreach (var t in tabs)
+                {
+                    <button type="button" role="tab" aria-selected="@(Model.Status == t.Key ? "true" : "false")" class="chip @(Model.Status == t.Key ? "info" : "")"
+                            hx-get="@Url.Action("List", "OmsCod", new { status = t.Key, q = Model.Search })" hx-target="#omsGrid" hx-swap="outerHTML">
+                        @t.Label@if (t.Count.Length > 0) {<span class="mono" style="margin-left: 4px; opacity: .75">@t.Count</span>}
+                    </button>
+                }
+            </div>
+            <input class="f" type="search" name="q" value="@Model.Search" aria-label="ค้นหา" placeholder="ค้นหาเลขออเดอร์ / เลขพัสดุ / ชื่อผู้รับ" style="flex: 1 1 220px; max-width: 340px" />
+        </form>
+        @if (Model.Rows.Count == 0)
+        {
+            <div class="empty">
+                <i class="ti ti-cash" aria-hidden="true"></i>
+                <h3>ไม่มีรายการ COD</h3>
+                <p>พัสดุ COD จะขึ้นที่นี่เมื่อออเดอร์นอกแพลตฟอร์มที่เก็บเงินปลายทางถูกจองขนส่งแล้ว</p>
+            </div>
+        }
+        else
+        {
+            <div class="gw">
+                <table class="g" style="min-width: 1280px">
+                    <thead><tr>
+                        <th scope="col" style="width: 170px">ออเดอร์</th>
+                        <th scope="col" style="width: 180px">ผู้รับ</th>
+                        <th scope="col" style="width: 230px">พัสดุ</th>
+                        <th scope="col" class="num" style="width: 110px">ยอดเก็บ</th>
+                        <th scope="col" class="num" style="width: 110px">ขนส่งโอน</th>
+                        <th scope="col" style="width: 180px">สถานะ</th>
+                        <th scope="col" style="width: 140px">รอบโอน</th>
+                        <th scope="col">อัปเดตพัสดุ</th>
+                    </tr></thead>
+                    <tbody>
+                        @foreach (var r in Model.Rows)
+                        {
+                            var (label, kind) = OmsCodViewModel.Cod(r.Status);
+                            var (pl, pk) = OmsText.Parcel(r.ParcelStatus, "Ready");
+                            var open = r.ParcelStatus is not ("Delivered" or "ReturnedToSender" or "Lost" or "Cancelled");
+                            var diff = r.AmountCollected is { } ac && ac != r.AmountDue;
+                            <tr>
+                                <th scope="row"><a class="mono" href="@Url.Action("Index", "OmsOrders", new { open = r.ChannelOrderId })">@r.OrderNumber</a>
+                                    <div style="font-size: 12px; color: var(--text-dim)">@OmsText.Time(r.CreatedAt)</div></th>
+                                <td>@r.RecipientName</td>
+                                <td>
+                                    <span class="mono">@(r.TrackingNumber ?? r.ParcelNumber)</span>
+                                    <div style="font-size: 12px; color: var(--text-dim)">@(r.CarrierName ?? "") · <span class="chip @pk" style="font-size: 11px">@pl</span>
+                                        <a href="@Url.Action("Label", "OmsParcels", new { id = r.ParcelId })" target="_blank" rel="noopener" title="พิมพ์ใบปะหน้า"><i class="ti ti-printer" aria-hidden="true"></i></a></div>
+                                </td>
+                                <td class="num mono">@r.AmountDue.ToString("N2")</td>
+                                <td class="num mono" style="@(diff ? "color: var(--error)" : "")">@(r.AmountCollected?.ToString("N2") ?? "—")</td>
+                                <td><span class="chip @kind">@label</span><div style="font-size: 12px; color: var(--text-dim)">@(r.RemitTo == "Owner" ? "ขนส่งโอนให้เจ้าของสินค้า" : "ขนส่งโอนให้คลัง")</div></td>
+                                <td class="mono" style="font-size: 12px">@(r.RemittanceRef ?? "—")</td>
+                                <td>
+                                    @if (open)
+                                    {
+                                        <partial name="~/Views/OmsParcels/_Update.cshtml" model="(r.ParcelId, r.TrackingNumber)" />
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </section>
+</div>

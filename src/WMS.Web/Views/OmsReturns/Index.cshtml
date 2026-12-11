@@ -1,0 +1,89 @@
+@model OmsReturnsViewModel
+@{
+    ViewData["Title"] = "รับคืนสินค้า";
+    var s = Model.Summary;
+    (string Key, string Label, int? Count)[] tabs =
+    {
+        ("open", "รอรับของ", s.Open), ("received", "รับแล้ว กำลังเข้าสต็อก", s.Received), ("done", "เสร็จ / ยกเลิก", null), ("all", "ทั้งหมด", null),
+    };
+}
+<div class="oms-head">
+    <div style="min-width: 0; flex: 1 1 100%">
+        <p class="oms-eyebrow mono">OMS · @Model.Owner.Name</p>
+        <h1>รับคืนสินค้า</h1>
+        <p style="margin: 0; color: var(--text-dim); font-size: 13px; max-width: 920px">
+            พัสดุที่ตีกลับจะขึ้นที่นี่ให้เอง ส่วนลูกค้าคืนสินค้า ให้กด "รับคืนสินค้า" ที่หน้าออเดอร์
+            เมื่อของมาถึงคลัง สแกนเลขพัสดุหรือเลขออเดอร์ แล้วบันทึกสภาพสินค้าและตำแหน่งจัดเก็บ สินค้าสภาพดีจะกลับเข้าสต็อกขายได้ทันที
+            ส่วนสินค้าเสียหายหรือต้องแพ็กใหม่ จะเก็บไว้ในโซนรับคืน หรือโซนกักกัน และไม่นับเป็นยอดขายได้
+        </p>
+    </div>
+</div>
+
+<section class="card" aria-label="สแกนรับของคืน" style="padding: 16px; display: flex; flex-direction: column; gap: 8px">
+    <form method="get" action="@Url.Action("Find")" style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center">
+        <i class="ti ti-scan" aria-hidden="true" style="font-size: 22px"></i>
+        <input class="f mono" name="code" autofocus autocomplete="off" maxlength="100" aria-label="เลขพัสดุ / เลขออเดอร์ / เลขใบคืน"
+               placeholder="สแกนเลขพัสดุ เลขออเดอร์ หรือเลขใบคืน" style="flex: 1 1 280px; max-width: 420px; font-size: 16px" />
+        <button type="submit" class="bt pri"><i class="ti ti-search" aria-hidden="true"></i>หาใบคืน</button>
+    </form>
+    @if (Model.NotFound is not null)
+    {
+        <p role="alert" style="margin: 0; color: var(--error); font-size: 13px">ไม่พบใบคืนของ "@Model.NotFound" ของเจ้าของสินค้านี้ ถ้าเป็นของที่ลูกค้าคืน ให้เปิดออเดอร์แล้วกด "รับคืนสินค้า" ก่อน</p>
+    }
+</section>
+
+<section class="card" aria-label="รายการรับคืน" style="flex: 1 1 auto">
+    <form class="filters" method="get" role="search">
+        <input type="hidden" name="tab" value="@Model.Tab" />
+        <div role="tablist" aria-label="สถานะ" style="display: flex; gap: 6px; flex-wrap: wrap">
+            @foreach (var t in tabs)
+            {
+                <a role="tab" aria-selected="@(Model.Tab == t.Key ? "true" : "false")" class="chip @(Model.Tab == t.Key ? "info" : "")"
+                   href="@Url.Action("Index", new { tab = t.Key, q = Model.Search })">@t.Label@if (t.Count is { } n) {<span class="mono" style="margin-left: 4px; opacity: .75">@n</span>}</a>
+            }
+        </div>
+        <input class="f" type="search" name="q" value="@Model.Search" aria-label="ค้นหา" placeholder="ค้นหาเลขใบคืน / ออเดอร์ / ผู้รับ" style="flex: 1 1 220px; max-width: 340px" />
+    </form>
+    @if (Model.Rows.Count == 0)
+    {
+        <div class="empty">
+            <i class="ti ti-arrow-back-up" aria-hidden="true"></i>
+            <h3>ไม่มีรายการ</h3>
+            <p>พัสดุตีกลับจะขึ้นที่นี่ให้เองเมื่อขนส่งแจ้งว่ากำลังตีกลับ</p>
+        </div>
+    }
+    else
+    {
+        <div class="gw">
+            <table class="g" style="min-width: 1100px">
+                <thead><tr>
+                    <th scope="col" style="width: 200px">ใบคืน</th>
+                    <th scope="col" style="width: 120px">ประเภท</th>
+                    <th scope="col" style="width: 170px">ออเดอร์</th>
+                    <th scope="col" style="width: 170px">ผู้รับเดิม</th>
+                    <th scope="col" style="width: 170px">เลขพัสดุคืน</th>
+                    <th scope="col" class="num" style="width: 120px">รับแล้ว / ที่ต้องได้</th>
+                    <th scope="col" style="width: 170px">สถานะ</th>
+                    <th scope="col">เหตุผล</th>
+                </tr></thead>
+                <tbody>
+                    @foreach (var r in Model.Rows)
+                    {
+                        var (label, kind) = OmsReturnsViewModel.Status(r.Status);
+                        <tr>
+                            <th scope="row"><a class="mono" href="@Url.Action("Detail", new { id = r.Id })">@r.ReturnNumber</a>
+                                <div style="font-size: 12px; color: var(--text-dim)">@OmsText.Time(r.CreatedAt)</div></th>
+                            <td>@OmsReturnsViewModel.Type(r.ReturnType)</td>
+                            <td>@if (r.ChannelOrderId is { } oid) {<a class="mono" href="@Url.Action("Index", "OmsOrders", new { open = oid })">@r.OrderNumber</a>}</td>
+                            <td>@r.RecipientName</td>
+                            <td class="mono">@(r.ReturnTrackingNumber ?? "—")</td>
+                            <td class="num mono">@r.ReceivedQty.ToString("0.##") / @r.ExpectedQty.ToString("0.##")</td>
+                            <td><span class="chip @kind">@label</span></td>
+                            <td style="font-size: 12px; color: var(--text-dim)">@r.ReasonText</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</section>

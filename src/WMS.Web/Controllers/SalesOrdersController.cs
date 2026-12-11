@@ -372,12 +372,11 @@ public sealed class SalesOrdersController : Controller
         // Phase 14E — Generate shipment active when SO is Packed.
         // Idempotent on existing Pending shipment.
         var canGenerateShipment = isPacked;
-        // Cancel narrows to pre-pick states. Once a pick task exists,
-        // operator must cancel the pick task first (revert SO Picking →
-        // Allocated) before cancelling the SO. Picked/PartiallyPicked/
-        // Packed/Shipped are post-Submit terminals — need a future
-        // return-to-stock workflow to reverse.
-        var canCancel   = isDraft || isOpen || isAllocating || isAllocated;
+        // Cancel covers every state before stock leaves a location. Picking
+        // (OMS Part C3c) cancels the open pick task and releases the
+        // allocations in one transaction. Picked/PartiallyPicked/Packed/
+        // Shipped need a future return-to-stock workflow to reverse.
+        var canCancel   = isDraft || isOpen || isAllocating || isAllocated || isPicking;
 
         var statusVariant = SalesOrderStatusMapper.ToBadgeVariant(h.Status);
         var totalQuantity  = lineRows.Sum(l => l.OrderedQuantity);

@@ -1,0 +1,76 @@
+@model OmsStockViewModel
+@{
+    ViewData["Title"] = "สต็อกบนแพลตฟอร์ม";
+    var st = Model.Settings;
+}
+<div class="oms-head">
+    <div style="min-width: 0; flex: 1 1 100%">
+        <p class="oms-eyebrow mono">OMS · @Model.Owner.Name</p>
+        <h1>สต็อกบนแพลตฟอร์ม</h1>
+        <p style="margin: 0; color: var(--text-dim); font-size: 13px; max-width: 920px">
+            ระบบคำนวณยอดที่ขายได้ของแต่ละสินค้า แล้วส่งขึ้น Shopee, Lazada และ TikTok Shop ให้เองทุก 1 นาทีเมื่อยอดเปลี่ยน และส่งซ้ำวันละครั้งกันยอดเพี้ยน
+            ยอดที่ขายได้ = สต็อกในคลังที่พร้อมขาย − ที่จองแล้ว − ออเดอร์ที่ยังไม่ได้จอง − ค่ากันสต็อก แล้วแปลงเป็นจำนวนแพ็กหรือเซ็ตตามที่จับคู่ SKU ไว้
+        </p>
+    </div>
+    <div role="toolbar" aria-label="คำสั่งของหน้านี้" class="rbbar">
+        <a class="rb" href="@Url.Action("Index", "OmsSkus")"><i class="ti ti-link" aria-hidden="true"></i>จับคู่ SKU</a>
+        <span class="div" aria-hidden="true"></span>
+        <button type="button" class="rb" onclick="htmx.trigger(document.body, 'omsChanged')"><i class="ti ti-refresh" aria-hidden="true"></i>รีเฟรช</button>
+    </div>
+</div>
+
+<section aria-label="ตั้งค่าแต่ละร้าน" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px">
+    @if (Model.Shops.Count == 0)
+    {
+        <div class="card" style="padding: 16px">
+            <b>ยังไม่มีร้านที่เชื่อมต่อ</b>
+            <p style="margin: 6px 0 0; color: var(--text-dim); font-size: 13px">เชื่อมร้านที่หน้า <a href="@Url.Action("Index", "OmsShops")">ร้านค้า</a> ก่อน แล้วกลับมาเปิดการส่งยอดที่นี่</p>
+        </div>
+    }
+    @foreach (var s in Model.Shops)
+    {
+        <form class="card" style="padding: 16px; display: flex; flex-direction: column; gap: 10px" hx-post="@Url.Action("Shop", new { id = s.Id })" hx-swap="none"
+              x-data="{ on: @(s.StockSyncEnabled ? "true" : "false"), mode: '@s.StockAllocationMode' }">
+            <div style="display: flex; align-items: center; gap: 10px">
+                <i class="ti @OmsShopsViewModel.Icon(s.ChannelCode)" aria-hidden="true" style="font-size: 20px"></i>
+                <b style="flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis">@s.ShopName</b>
+                <span class="chip @(s.StockSyncEnabled ? "ok" : "mute")">@(s.StockSyncEnabled ? "ส่งยอดอยู่" : "ปิดอยู่")</span>
+            </div>
+            <label style="display: flex; align-items: center; gap: 8px; font-size: 14px">
+                <input type="checkbox" name="Enabled" value="true" x-model="on" @(s.StockSyncEnabled ? "checked" : "") /> ส่งยอดสต็อกของร้านนี้ขึ้นแพลตฟอร์ม
+            </label>
+            <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap" x-show="on">
+                <select class="f" name="Mode" x-model="mode" aria-label="วิธีแบ่งสต็อก" style="flex: 1 1 160px">
+                    <option value="Shared" selected="@(s.StockAllocationMode != "Percentage")">ใช้สต็อกร่วมกันทุกร้าน</option>
+                    <option value="Percentage" selected="@(s.StockAllocationMode == "Percentage")">ให้ร้านนี้เป็น % ของสต็อก</option>
+                </select>
+                <label x-show="mode === 'Percentage'" style="display: flex; align-items: center; gap: 6px">
+                    <input class="f num" type="number" name="Pct" min="1" max="100" step="1" value="@(s.StockAllocationPct?.ToString("0") ?? "100")" style="width: 90px" aria-label="เปอร์เซ็นต์" /> %
+                </label>
+            </div>
+            <p style="margin: 0; color: var(--text-dim); font-size: 12px">คำนวณล่าสุด @(s.LastStockSyncAt is { } t ? OmsText.Time(t) : "—")</p>
+            <div style="display: flex; gap: 6px; flex-wrap: wrap">
+                <button type="submit" class="bt pri"><i class="ti ti-device-floppy" aria-hidden="true"></i>บันทึก</button>
+                <button type="button" class="bt" hx-post="@Url.Action("Import", new { shopId = s.Id })" hx-swap="none" hx-disabled-elt="this" title="ดึงรายการสินค้าจากร้าน และจับคู่ SKU ที่ตรงกันให้อัตโนมัติ"><i class="ti ti-download" aria-hidden="true"></i>ดึงรายการสินค้า</button>
+                @if (s.StockSyncEnabled)
+                {
+                    <button type="button" class="bt" hx-post="@Url.Action("Push", new { shopId = s.Id })" hx-swap="none" hx-disabled-elt="this"><i class="ti ti-upload" aria-hidden="true"></i>ส่งยอดทั้งหมดตอนนี้</button>
+                }
+            </div>
+        </form>
+    }
+
+    <form class="card" style="padding: 16px; display: flex; flex-direction: column; gap: 10px" hx-post="@Url.Action("Buffer")" hx-swap="none" aria-label="ค่ากันสต็อก">
+        <b>ค่ากันสต็อก (ทุกร้านของเจ้าของสินค้านี้)</b>
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; font-size: 13px">
+            <label>กันไว้ (ชิ้น)<input class="f num" type="number" name="BufferQty" min="0" step="1" value="@st.DefaultBufferQty.ToString("0.##")" /></label>
+            <label>กันไว้ (%)<input class="f num" type="number" name="BufferPct" min="0" max="100" step="0.5" value="@st.DefaultBufferPct.ToString("0.##")" /></label>
+            <label title="หักเพิ่มเฉพาะช่วง 30 นาทีก่อนแพลตฟอร์มปิดรับการอัปเดตสต็อก เช่นช่วงแคมเปญ">ก่อนปิดระบบ (%)<input class="f num" type="number" name="BlackoutPct" min="0" max="100" step="0.5" value="@st.BlackoutBufferPct.ToString("0.##")" /></label>
+            <label title="ล็อตที่อายุเหลือน้อยกว่านี้จะไม่นับเป็นยอดขายได้">อายุเหลือขั้นต่ำ (วัน)<input class="f num" type="number" name="MinShelfLifeDays" min="0" step="1" value="@st.MinShelfLifeDaysForSale" /></label>
+        </div>
+        <p style="margin: 0; color: var(--text-dim); font-size: 12px">ใช้กับทุกร้านและทุกสินค้าของเจ้าของสินค้านี้ ช่วยกันขายเกินเมื่อสต็อกในคลังกับบนแพลตฟอร์มอัปเดตไม่ทันกัน</p>
+        <div><button type="submit" class="bt pri"><i class="ti ti-device-floppy" aria-hidden="true"></i>บันทึกค่ากันสต็อก</button></div>
+    </form>
+</section>
+
+<partial name="_Grid" model="Model" />

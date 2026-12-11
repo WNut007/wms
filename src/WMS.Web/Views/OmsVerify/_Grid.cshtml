@@ -1,0 +1,72 @@
+@model OmsSlipGridViewModel
+@{
+    var target = "#slipgrid";
+    string Page(int p) => Url.Action("Grid", new { view = Model.View, q = Model.Search, page = p })!;
+}
+<div class="gload" aria-hidden="true"></div>
+@if (Model.Total == 0)
+{
+    <div class="empty">
+        @if (Model.Search is not null)
+        {
+            <i class="ti ti-search-off" aria-hidden="true"></i>
+            <h3>ไม่พบสลิปที่ค้นหา</h3>
+            <p>ลองค้นด้วยเลขออเดอร์หรือเลขอ้างอิงบนสลิป</p>
+        }
+        else if (Model.View == "waiting")
+        {
+            <i class="ti ti-circle-check" aria-hidden="true"></i>
+            <h3>ไม่มีสลิปรอตรวจ</h3>
+            <p>สลิปที่ผ่านทุกข้อระบบปล่อยออเดอร์ให้เอง ที่ไม่ผ่านจะขึ้นที่นี่</p>
+        }
+        else
+        {
+            <i class="ti ti-receipt" aria-hidden="true"></i>
+            <h3>ยังไม่มีสลิป</h3>
+            <p>เปิดออเดอร์ที่ชำระด้วยการโอนแล้วกด "แนบสลิป"</p>
+        }
+    </div>
+}
+else
+{
+    <div class="gw gbody">
+        <table class="g" style="min-width: 1000px">
+            <thead><tr>
+                <th scope="col" style="width: 170px">ออเดอร์</th>
+                <th scope="col" class="num" style="width: 120px">ยอดออเดอร์</th>
+                <th scope="col" class="num" style="width: 120px">ยอดในสลิป</th>
+                <th scope="col" style="width: 150px">โอนเมื่อ</th>
+                <th scope="col" style="width: 110px">ธนาคาร</th>
+                <th scope="col">อ่านโดย</th>
+                <th scope="col" style="width: 150px">แนบเมื่อ</th>
+                <th scope="col" style="width: 120px">ผล</th>
+            </tr></thead>
+            <tbody>
+                @foreach (var s in Model.Rows)
+                {
+                    var (label, kind) = OmsVerifyViewModel.SlipStatus(s.MatchStatus);
+                    var diff = s.ExtractedAmount is { } a && a != s.OrderTotal;
+                    <tr>
+                        <th scope="row"><a class="mono" href="@Url.Action("Slip", new { id = s.Id })">@s.OrderNumber</a></th>
+                        <td class="num mono">@s.OrderTotal.ToString("#,0.00")</td>
+                        <td class="num mono" style="@(diff ? "color: var(--error)" : "")">@(s.ExtractedAmount?.ToString("#,0.00") ?? "—")</td>
+                        <td class="mono">@(s.ExtractedPaidAt is { } p ? OmsText.Local(p).ToString("dd/MM/yyyy HH:mm") : "—")</td>
+                        <td>@(s.ExtractedBank ?? "—")</td>
+                        <td style="color: var(--text-dim)">@(s.ReadBy switch { null => "ยังไม่อ่าน", "Manual" => "พนักงานกรอก", _ => "AI" })@(s.ConfidencePct is { } c && s.ReadBy != "Manual" ? $" · {c:0}%" : "")</td>
+                        <td class="mono">@OmsText.Time(s.CreatedAt)</td>
+                        <td><span class="chip @kind">@label</span></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+    <nav aria-label="หน้า" style="display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-top: 1px solid var(--border)">
+        <span style="color: var(--text-dim); font-size: 13px">
+            แสดง @(((Model.Page - 1) * Model.PageSize + 1).ToString("#,0"))–@(Math.Min(Model.Page * Model.PageSize, Model.Total).ToString("#,0")) จาก @Model.Total.ToString("#,0")
+        </span>
+        <span style="flex: 1"></span>
+        <button class="bt" type="button" @(Model.Page <= 1 ? "disabled" : "") hx-get="@Page(Model.Page - 1)" hx-target="@target" hx-indicator="@target"><i class="ti ti-chevron-left" aria-hidden="true"></i>ก่อนหน้า</button>
+        <span class="mono" style="font-size: 13px">@Model.Page / @Model.Pages</span>
+        <button class="bt" type="button" @(Model.Page >= Model.Pages ? "disabled" : "") hx-get="@Page(Model.Page + 1)" hx-target="@target" hx-indicator="@target">ถัดไป<i class="ti ti-chevron-right" aria-hidden="true"></i></button>
+    </nav>
+}

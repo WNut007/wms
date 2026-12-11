@@ -1,0 +1,81 @@
+@model OmsSkuListViewModel
+@{
+    var q = Model.Query;
+    var p = Model.Page;
+    string ListUrl(OmsSkuListQuery x) => Url.Action("List", "OmsSkus", x.Route())!;
+    OmsSkuListQuery Reset(Action<OmsSkuListQuery> f) => q.With(x => { f(x); x.Page = 1; });
+    var from = p.Items.Count == 0 ? 0 : (q.Page - 1) * Model.PageSize + 1;
+    var to = from == 0 ? 0 : from + p.Items.Count - 1;
+    var pages = Math.Max(1, (int)Math.Ceiling(p.Total / (double)Model.PageSize));
+}
+<div id="omsGrid" hx-get="@ListUrl(q)" hx-trigger="omsChanged from:body" hx-target="this" hx-swap="outerHTML"
+     data-url="@Url.Action("Index", "OmsSkus", q.Route())" style="display: flex; flex-direction: column; gap: 14px; flex: 1 1 auto">
+    <div role="tablist" aria-label="สถานะการจับคู่" class="tabs">
+        @foreach (var (key, label) in OmsSkuListViewModel.Tabs)
+        {
+            <button type="button" role="tab" class="tab" aria-selected="@(q.Tab == key ? "true" : "false")" hx-get="@ListUrl(Reset(x => x.Tab = key))">
+                @label<span class="n">@Model.Counts.GetValueOrDefault(key).ToString("N0")</span>
+            </button>
+        }
+    </div>
+
+    <section class="card" aria-label="รายการสินค้าในช่องทาง" style="flex: 1 1 auto">
+        <div class="pbar" aria-hidden="true"></div>
+        <form class="filters" hx-get="@Url.Action("List")" hx-trigger="input changed delay:350ms, change, submit" role="search">
+            <input type="hidden" name="tab" value="@q.Tab" />
+            <input class="f" type="search" name="q" value="@q.Q" aria-label="ค้นหา" placeholder="ค้นหา SKU / ชื่อสินค้า / รหัสสินค้าในคลัง" style="flex: 1 1 220px; max-width: 340px" />
+            <select class="f" name="shop" aria-label="ร้าน" style="max-width: 260px">
+                <option value="">ทุกร้าน</option>
+                @foreach (var s in Model.Shops)
+                {
+                    <option value="@s.Id" selected="@(q.Shop == s.Id)">@s.ChannelName · @s.ShopName</option>
+                }
+            </select>
+        </form>
+
+        <div class="gw">
+            <table class="g" style="min-width: 980px">
+                <thead><tr>
+                    <th scope="col" class="fz fzl" style="width: 180px; left: 0">SKU ในช่องทาง</th>
+                    <th scope="col" style="width: 280px">ชื่อในช่องทาง</th>
+                    <th scope="col" style="width: 200px">ช่องทาง · ร้าน</th>
+                    <th scope="col" style="width: 220px">สินค้าในคลัง</th>
+                    <th scope="col" style="width: 130px">สถานะ</th>
+                    <th scope="col" class="num" style="width: 110px">ออเดอร์รอ</th>
+                </tr></thead>
+                <tbody class="dim">
+                    @foreach (var r in p.Items)
+                    {
+                        var (stLabel, stKind) = OmsSkuListViewModel.Status(r.MappingStatus);
+                        <tr data-id="@r.Id" x-data="{ id: '@r.Id' }" :aria-selected="$store.oms.open === id"
+                            hx-get="@Url.Action("Panel", new { id = r.Id })" hx-target="#omsPanelHost" hx-swap="innerHTML" hx-trigger="click">
+                            <th scope="row" class="fz fzl mono" style="left: 0">@(r.SellerSku ?? r.ExternalItemId)@if (r.ExternalVariationId.Length > 0 && r.SellerSku != r.ExternalVariationId) {<span style="color: var(--text-dim)"> · @r.ExternalVariationId</span>}</th>
+                            <td style="overflow: hidden; text-overflow: ellipsis">@r.ItemName@(r.VariationName is { } v && v != r.ExternalVariationId ? " · " + v : "")</td>
+                            <td><span style="font-weight: 600">@r.ChannelName</span>@if (!r.ShopName.StartsWith(r.ChannelName, StringComparison.Ordinal)) {<span style="color: var(--text-dim)"> · @r.ShopName</span>}</td>
+                            <td class="mono">@OmsSkuListViewModel.Summary(r)</td>
+                            <td><span class="chip @stKind">@stLabel</span></td>
+                            <td class="mono num" style="@(r.WaitingOrders > 0 ? "color: var(--error); font-weight: 600" : "color: var(--text-dim)")">@(r.WaitingOrders > 0 ? r.WaitingOrders.ToString("N0") : "—")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+            @if (p.Items.Count == 0)
+            {
+                <div class="empty">
+                    <i class="ti ti-link-off" aria-hidden="true"></i>
+                    <h3>@(q.Tab == "Unmapped" && string.IsNullOrEmpty(q.Q) ? "ไม่มีสินค้ารอจับคู่" : "ไม่มีรายการตามตัวกรองนี้")</h3>
+                    <p>สินค้าจากออเดอร์ที่คีย์เองหรือนำเข้า Excel จับคู่ให้อัตโนมัติ · สร้าง SKU แพ็กหรือชุดเพื่อใช้ขายเป็นชุด</p>
+                </div>
+            }
+        </div>
+
+        <nav class="pager" aria-label="เปลี่ยนหน้า">
+            <span class="info mono">แสดง <b>@from.ToString("N0")–@to.ToString("N0")</b> จาก <b>@p.Total.ToString("N0")</b> รายการ</span>
+            <span style="display: flex; align-items: center; gap: 6px">
+                <button type="button" class="pb" disabled="@(q.Page <= 1)" hx-get="@ListUrl(q.With(x => x.Page = q.Page - 1))">‹ ก่อนหน้า</button>
+                <span class="mono" style="font-size: 12px">หน้า @q.Page / @pages</span>
+                <button type="button" class="pb" disabled="@(q.Page >= pages)" hx-get="@ListUrl(q.With(x => x.Page = q.Page + 1))">ถัดไป ›</button>
+            </span>
+        </nav>
+    </section>
+</div>

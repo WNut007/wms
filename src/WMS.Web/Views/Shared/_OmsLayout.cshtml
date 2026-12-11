@@ -1,0 +1,146 @@
+@using System.Security.Claims
+@inject WMS.Web.Services.Oms.IOmsOwnerContext OwnerContext
+@inject Microsoft.AspNetCore.Antiforgery.IAntiforgery Antiforgery
+@{
+    // OMS shell — own layout and design tokens (wwwroot/css/oms.css). WMS
+    // pages keep _OfficeLayout; nothing here restyles them.
+    var csrf = Antiforgery.GetAndStoreTokens(Context).RequestToken;
+    var owners = await OwnerContext.GetOwnersAsync();
+    var owner = await OwnerContext.GetCurrentAsync();
+    var active = ViewData["OmsNav"] as string ?? "orders";
+    // Plan: links to the OMS ↔ WMS interface only when the tenant has both.
+    var modules = WMS.Web.Filters.TenantModulesHttpExtensions.TenantModules(Context);
+    string Cur(string key) => key == active ? "page" : "false";
+    var userName = User.FindFirst(ClaimTypes.Name)?.Value ?? User.Identity?.Name ?? "";
+    var initials = string.Concat(userName.Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(2).Select(p => p[0]));
+    var themes = new[] { ("light", "Paper (สว่าง)", "#f6f5f1", "#1f4d2b"), ("midnight", "Midnight (มืด)", "#0e1116", "#5fd49a"), ("slate", "Slate", "#eef1f4", "#2e4d6b"), ("purple", "ม่วง WMS", "#f5f4fa", "#534ab7") };
+}
+<!DOCTYPE html>
+<html lang="th" data-theme="light">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>@ViewData["Title"] · OMS</title>
+    <script>
+        (function () {
+            try {
+                var t = localStorage.getItem('wms.theme');
+                if (t === 'light' || t === 'midnight' || t === 'slate' || t === 'purple') document.documentElement.setAttribute('data-theme', t);
+            } catch (e) { }
+        })();
+    </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@@400;500;700&family=Roboto+Mono:wght@@400;500;600&family=IBM+Plex+Sans+Thai:wght@@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@@tabler/icons-webfont@@3.19.0/dist/tabler-icons.min.css" />
+    <link rel="stylesheet" href="~/css/oms.css" asp-append-version="true" />
+    <script defer src="https://cdn.jsdelivr.net/npm/htmx.org@@2.0.4/dist/htmx.min.js"></script>
+    <script defer src="~/js/oms.js" asp-append-version="true"></script>
+    <script defer src="~/js/oms-orderform.js" asp-append-version="true"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@@3.14.1/dist/cdn.min.js"></script>
+    <meta name="csrf" content="@csrf" />
+</head>
+<body class="oms" hx-headers='{"RequestVerificationToken": "@csrf"}'>
+    <nav class="oms-nav" aria-label="เมนูหลัก">
+        <a class="oms-brand" href="@Url.Action("Index", "Home")" aria-label="WMS หน้าแรก">
+            <span class="oms-brand-mark"><i class="ti ti-package" aria-hidden="true"></i></span>
+            <span><b>WMS <span style="color: var(--accent)">OMS</span></b><small>คลังสินค้า + จัดการออเดอร์</small></span>
+        </a>
+        <div class="oms-group">
+            <span class="oms-glabel">ออเดอร์</span>
+            <a class="oms-link" aria-current="@Cur("orders")" href="@Url.Action("Index", "OmsOrders")" title="ออเดอร์ทั้งหมด"><i class="ti ti-package" aria-hidden="true"></i><span class="oms-text">ออเดอร์ทั้งหมด</span></a>
+            <a class="oms-link" aria-current="@Cur("hold")" href="@Url.Action("Index", "OmsOrders", new { tab = "hold" })" title="คิวรอตรวจสอบ"><i class="ti ti-alert-triangle" aria-hidden="true"></i><span class="oms-text">คิวรอตรวจสอบ</span></a>
+            <a class="oms-link" aria-current="@Cur("create")" href="@Url.Action("Create", "OmsOrders")" title="สร้างออเดอร์"><i class="ti ti-square-plus" aria-hidden="true"></i><span class="oms-text">สร้างออเดอร์</span></a>
+            <a class="oms-link" aria-current="@Cur("points")" href="@Url.Action("Index", "OmsDeliveryPoints")" title="จุดส่งของเจ้าของสินค้า (ภาค › สาขา)"><i class="ti ti-map-pin" aria-hidden="true"></i><span class="oms-text">จุดส่ง</span></a>
+            <a class="oms-link" aria-current="@Cur("dispatch")" href="@Url.Action("Dispatch", "OmsOrders")" title="แยกส่งเมื่อคลังเดียวไม่พอ และการจองสต็อก"><i class="ti ti-arrows-split-2" aria-hidden="true"></i><span class="oms-text">ตั้งค่าส่งเข้าคลัง</span></a>
+            <a class="oms-link" aria-current="@Cur("external")" href="@Url.Action("Index", "OmsExternalWms")" title="เชื่อมระบบคลังของลูกค้าเองผ่าน API"><i class="ti ti-plug-connected" aria-hidden="true"></i><span class="oms-text">คลังภายนอก (API)</span></a>
+            <a class="oms-link" aria-current="@Cur("skus")" href="@Url.Action("Index", "OmsSkus")" title="จับคู่ SKU กับสินค้าในคลัง"><i class="ti ti-link" aria-hidden="true"></i><span class="oms-text">จับคู่ SKU</span></a>
+            <a class="oms-link" aria-current="@Cur("shops")" href="@Url.Action("Index", "OmsShops")" title="เชื่อมร้าน Shopee / Lazada / TikTok"><i class="ti ti-building-store" aria-hidden="true"></i><span class="oms-text">ร้านค้า</span></a>
+            @if (modules.Both)
+            {
+                <a class="oms-link" aria-current="@Cur("stock")" href="@Url.Action("Index", "OmsStock")" title="ส่งยอดสต็อกขึ้นแพลตฟอร์ม"><i class="ti ti-stack-2" aria-hidden="true"></i><span class="oms-text">สต็อกบนแพลตฟอร์ม</span></a>
+            }
+            @if (modules.Both)
+            {
+                <a class="oms-link" aria-current="@Cur("carriers")" href="@Url.Action("Index", "OmsCarriers")" title="บัญชีขนส่งและกฎเลือกขนส่ง"><i class="ti ti-truck" aria-hidden="true"></i><span class="oms-text">ขนส่ง</span></a>
+            }
+            <a class="oms-link" aria-current="@Cur("cod")" href="@Url.Action("Index", "OmsCod")" title="ติดตามเงิน COD"><i class="ti ti-cash" aria-hidden="true"></i><span class="oms-text">ติดตาม COD</span></a>
+            <a class="oms-link" aria-current="@Cur("returns")" href="@Url.Action("Index", "OmsReturns")" title="รับคืนสินค้า / พัสดุตีกลับ"><i class="ti ti-arrow-back-up" aria-hidden="true"></i><span class="oms-text">รับคืนสินค้า</span></a>
+            <a class="oms-link" aria-current="@Cur("verify")" href="@Url.Action("Index", "OmsVerify")" title="ตรวจสลิปโอนเงินและออเดอร์ผิดปกติ"><i class="ti ti-shield-check" aria-hidden="true"></i><span class="oms-text">ตรวจสลิป / ออเดอร์</span></a>
+            <a class="oms-link" aria-current="@Cur("taxdocs")" href="@Url.Action("Index", "OmsTaxDocs")" title="ใบเสร็จ / ใบกำกับภาษีให้ผู้ซื้อ"><i class="ti ti-file-invoice" aria-hidden="true"></i><span class="oms-text">ใบกำกับภาษี</span></a>
+            @if (modules.Both)
+            {
+                <a class="oms-link" aria-current="@Cur("billing")" href="@Url.Action("Index", "OmsBilling")" title="ค่าบริการคลัง (3PL) และใบแจ้งหนี้"><i class="ti ti-receipt-2" aria-hidden="true"></i><span class="oms-text">ค่าบริการ 3PL</span></a>
+            }
+            <a class="oms-link" aria-current="@Cur("excel")" href="@Url.Action("Index", "OmsExcel")" title="นำเข้าและอัปเดตด้วย Excel"><i class="ti ti-file-spreadsheet" aria-hidden="true"></i><span class="oms-text">Excel</span></a>
+        </div>
+        @if (modules.Wms)
+        {
+        <div class="oms-group">
+            <span class="oms-glabel">คลังสินค้า</span>
+            <a class="oms-link" href="@Url.Action("Index", "Home")" title="กลับไปหน้า WMS"><i class="ti ti-building-warehouse" aria-hidden="true"></i><span class="oms-text">กลับไปหน้า WMS</span></a>
+        </div>
+        }
+    </nav>
+
+    <div class="oms-col">
+        <header class="oms-top">
+            <button type="button" class="ib" style="width: 40px; height: 36px; font-size: 22px" onclick="oms.toggleNav()" aria-label="ย่อ/ขยายเมนู" title="ย่อ/ขยายเมนู"><i class="ti ti-layout-sidebar" aria-hidden="true"></i></button>
+
+            <div style="position: relative" x-data="{ open: false }" @@keydown.escape.window="open = false" @@click.outside="open = false">
+                <button type="button" class="oms-owner" @@click="open = !open" :aria-expanded="open" aria-haspopup="menu" aria-label="เลือกเจ้าของสินค้า">
+                    <span class="av">@(owner?.Code.Length > 3 ? owner.Code[..3] : owner?.Code ?? "—")</span>
+                    <span style="min-width: 0"><b>เจ้าของสินค้า: @(owner?.Name ?? "ยังไม่มี")</b><small>@owners.Count เจ้าในระบบ · ออเดอร์ทุกหน้าในโมดูลนี้ใช้เจ้านี้</small></span>
+                    <i class="ti ti-chevron-down" aria-hidden="true"></i>
+                </button>
+                <div class="oms-menu" role="menu" x-show="open" x-cloak style="left: 0">
+                    <span class="lbl">เปลี่ยนเจ้าของสินค้า</span>
+                    @foreach (var o in owners)
+                    {
+                        <form method="post" action="@Url.Action("SelectOwner", "OmsOrders")" style="margin: 0">
+                            @Html.AntiForgeryToken()
+                            <input type="hidden" name="ownerId" value="@o.Id" />
+                            <input type="hidden" name="returnUrl" value="@(Context.Request.Path + Context.Request.QueryString)" />
+                            <button type="submit" class="mi" role="menuitemradio" aria-checked="@(o.Id == owner?.Id ? "true" : "false")">
+                                <span class="mono" style="min-width: 64px; color: var(--text-dim)">@o.Code</span><span style="flex: 1">@o.Name</span>@if (o.Id == owner?.Id) { <i class="ti ti-check" aria-hidden="true"></i> }
+                            </button>
+                        </form>
+                    }
+                </div>
+            </div>
+
+            <form method="get" action="@Url.Action("Index", "OmsOrders")" role="search" style="flex: 1 1 260px; max-width: 460px; display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 14px; background: var(--bg); border-radius: 2px; color: var(--text-dim)">
+                <i class="ti ti-search" aria-hidden="true"></i>
+                <label class="vh" for="omsTopSearch">ค้นหา</label>
+                <input id="omsTopSearch" name="q" type="search" placeholder="ค้นหาเลขออเดอร์, ผู้รับ, เบอร์โทร…  ( / )" style="flex: 1; min-width: 0; border: 0; background: transparent; font: inherit; color: var(--text); outline: none" />
+            </form>
+
+            <div style="margin-left: auto; position: relative" x-data="{ open: false, theme: document.documentElement.getAttribute('data-theme') }" @@keydown.escape.window="open = false" @@click.outside="open = false">
+                <button type="button" class="oms-user" @@click="open = !open" :aria-expanded="open" aria-haspopup="menu" aria-label="เมนูผู้ใช้">
+                    <span class="av">@initials</span><span style="font-size: 13px; font-weight: 600; white-space: nowrap">@userName</span><i class="ti ti-chevron-down" aria-hidden="true"></i>
+                </button>
+                <div class="oms-menu" role="menu" x-show="open" x-cloak style="right: 0">
+                    <span class="lbl">ธีม</span>
+                    @foreach (var (key, label, bg, accent) in themes)
+                    {
+                        <button type="button" class="mi" role="menuitemradio" :aria-checked="theme === '@key'" @@click="theme = '@key'; oms.setTheme('@key')">
+                            <span class="swatch" style="background: linear-gradient(135deg, @bg 50%, @accent 50%)"></span><span style="flex: 1">@label</span><i class="ti ti-check" x-show="theme === '@key'" aria-hidden="true"></i>
+                        </button>
+                    }
+                    <span class="sep"></span>
+                    <a class="mi" role="menuitem" href="@Url.Action("ChangePassword", "Account")">เปลี่ยนรหัสผ่าน</a>
+                    <form method="post" action="@Url.Action("Logout", "Auth")" style="margin: 0">
+                        @Html.AntiForgeryToken()
+                        <button type="submit" class="mi" role="menuitem" style="color: var(--error)!important">ออกจากระบบ</button>
+                    </form>
+                </div>
+            </div>
+        </header>
+
+        <main class="oms-main" id="omsMain">
+            @RenderBody()
+        </main>
+    </div>
+    <div id="omsToast" class="toast" role="status" aria-live="polite" hidden></div>
+    @await RenderSectionAsync("Scripts", required: false)
+</body>
+</html>

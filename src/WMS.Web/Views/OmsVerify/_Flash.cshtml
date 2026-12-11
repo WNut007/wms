@@ -1,0 +1,8 @@
+@if (TempData["VerifyMessage"] is string msg)
+{
+    <div class="card" role="status" style="padding: 10px 14px; border-color: var(--ok); background: var(--ok-bg)">@msg</div>
+}
+@if (TempData["VerifyError"] is string err)
+{
+    <div class="card" role="alert" style="padding: 10px 14px; border-color: var(--error); background: var(--error-bg)">@err</div>
+}

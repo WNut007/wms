@@ -17,6 +17,7 @@ public static class SystemAuditEventTypes
     public const string TenantSuspended     = "TenantSuspended";
     public const string TenantReactivated   = "TenantReactivated";
     public const string TenantAdminPasswordReset = "TenantAdminPasswordReset";
+    public const string TenantModulesChanged = "TenantModulesChanged";
 
     // Severity
     public const string SeverityInfo    = "Info";

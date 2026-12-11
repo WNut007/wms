@@ -1,0 +1,25 @@
+@{
+    var error = ViewData["Error"] as string;
+}
+<div class="flt slide" x-data x-init="$store.oms.open = null" @@keydown.escape.window="oms.closePanel()">
+    <div class="flt-head">
+        <b style="flex: 1; font-size: 15px">สร้าง SKU แพ็ก / ชุด</b>
+        <button type="button" class="ib" aria-label="ปิดแผง" @@click="oms.closePanel()"><i class="ti ti-x" aria-hidden="true"></i></button>
+    </div>
+    <form hx-post="@Url.Action("Create")" hx-target="#omsPanelHost" hx-disabled-elt="find button[type=submit]" style="display: contents">
+        <div class="flt-body">
+            <p style="margin: 0; color: var(--text-dim); font-size: 13px">รหัสที่ใช้ขายเป็นแพ็กหรือเป็นชุด เช่น <span class="mono">SET-GIFT-01</span> แล้วใช้รหัสนี้ในหน้าสร้างออเดอร์หรือไฟล์ Excel ได้เหมือนรหัสสินค้า ขั้นต่อไปเลือกสินค้าในคลังที่อยู่ในแพ็กหรือชุดนี้</p>
+            @if (error is not null)
+            {
+                <div class="alert error" role="alert">@error</div>
+            }
+            <label class="fld"><span>SKU <span class="req">*</span></span><input class="f mono" name="sku" value="@ViewData["Sku"]" required maxlength="100" pattern="[A-Za-z0-9][A-Za-z0-9_.+\/\-]*" placeholder="เช่น SET-GIFT-01" autofocus /><small>A-Z 0-9 - _ . / + ห้ามซ้ำกับรหัสสินค้า</small></label>
+            <label class="fld"><span>ชื่อที่แสดงในออเดอร์ <span class="req">*</span></span><input class="f" name="name" value="@ViewData["Name"]" required maxlength="500" placeholder="เช่น ชุดของขวัญ สบู่ + แชมพู" /></label>
+            <label class="fld"><span>ราคาขายตั้งต้น (฿)</span><input class="f mono" type="number" name="price" min="0" step="0.01" value="@ViewData["Price"]" /></label>
+        </div>
+        <div class="flt-foot">
+            <button type="submit" class="bt pri"><i class="ti ti-plus" aria-hidden="true"></i>สร้างแล้วเลือกสินค้า</button>
+            <button type="button" class="bt" @@click="oms.closePanel()">ยกเลิก</button>
+        </div>
+    </form>
+</div>

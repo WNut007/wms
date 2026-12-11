@@ -1,0 +1,99 @@
+@model OmsExcelJobViewModel
+@{
+    var j = Model.Job;
+    var step = j.Status switch { "Validated" => 3, "Applying" or "Completed" => 3, _ => 2 };
+    var canApply = j.Status == "Validated" && Model.Error is null && j.OkRows + j.WarningRows > 0;
+    var goodRows = j.OkRows + j.WarningRows;
+    var noun = Model.IsUpdate ? "อัปเดต" : "นำเข้า";
+    var pollUrl = j.Status is "Applying" or "Validating" or "Uploaded" ? Url.Action("Job", new { id = j.Id }) : null;
+}
+<div id="xlJobBox" hx-get="@pollUrl" hx-trigger="@(pollUrl is null ? null : "every 2s")" hx-target="#xlJob" hx-swap="innerHTML">
+<ol class="xl-steps" style="list-style: none; margin: 0; padding: 12px 14px 0">
+    <span><b class="mono">1</b>เลือกไฟล์</span><span class="@(step == 2 ? "on" : "")"><b class="mono">2</b>ตรวจไฟล์</span><span class="@(step == 3 ? "on" : "")"><b class="mono">3</b>ยืนยัน</span>
+</ol>
+<div class="xl-body">
+    <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap">
+        <span class="mono" style="font-size: 12px; color: var(--text-dim); flex: 1; min-width: 0">@j.FileName · @j.TotalRows.ToString("N0") แถว</span>
+        <span class="chip @OmsExcelJobViewModel.StatusKind(j.Status)">@OmsExcelJobViewModel.StatusLabel(j.Status)</span>
+    </div>
+
+    @if (Model.Error is not null)
+    {
+        <div class="alert error" role="alert">@Model.Error</div>
+    }
+    else if (j.Status is not ("Uploaded" or "Validating"))
+    {
+        <div class="sum">
+            <div class="ok"><b class="mono">@j.OkRows.ToString("N0")</b><span>ผ่าน</span></div>
+            <div class="warn"><b class="mono">@j.WarningRows.ToString("N0")</b><span>มีข้อสังเกต</span></div>
+            <div class="error"><b class="mono">@j.ErrorRows.ToString("N0")</b><span>ผิด</span></div>
+        </div>
+
+        @if (j.Status == "Applying")
+        {
+            <div class="alert info" role="status" style="display: flex; align-items: center; gap: 8px"><span class="spn"></span>กำลัง@(noun) @goodRows.ToString("N0") แถว หน้านี้จะอัปเดตเองเมื่อเสร็จ</div>
+        }
+        else if (j.Status == "Completed")
+        {
+            <div class="alert ok" role="status">@(noun)แล้ว @j.AppliedRows.ToString("N0") แถว · <a href="@Url.Action("Index", "OmsOrders")">ไปที่รายการออเดอร์</a></div>
+        }
+        else if (j.Status == "Failed")
+        {
+            <div class="alert error" role="alert">@(j.OnError == "AllOrNothing" ? "ไม่ได้บันทึกอะไรเลย เพราะมีแถวที่ผิด หรือมีออเดอร์เปลี่ยนสถานะระหว่างทาง" : "บันทึกไม่สำเร็จ ลองอัปโหลดใหม่อีกครั้ง")</div>
+        }
+
+        @if (Model.Rows.Count > 0)
+        {
+            <div class="gw" style="border: 1px solid var(--border); max-height: 360px; overflow: auto"><table class="g">
+                <thead><tr><th style="width: 15%">แถว</th><th style="width: 27%">คอลัมน์</th><th>ปัญหา</th></tr></thead>
+                <tbody>
+                @foreach (var r in Model.Rows)
+                {
+                    <tr>
+                        <td class="mono">@r.RowNo</td>
+                        <td class="mono" style="overflow: hidden; text-overflow: ellipsis">@r.ColumnName</td>
+                        <td style="white-space: normal; color: @(r.Severity == "Error" ? "var(--error)" : "var(--warn)")">@r.Message@(string.IsNullOrEmpty(r.RawValue) ? "" : $" ({r.RawValue})")</td>
+                    </tr>
+                }
+                </tbody>
+            </table></div>
+            @if (Model.Rows.Count >= 200)
+            {
+                <span style="font-size: 12px; color: var(--text-dim)">แสดง 200 รายการแรก ดูทั้งหมดในไฟล์ด้านล่าง</span>
+            }
+        }
+        @if (j.ErrorFileUrl is not null)
+        {
+            <a class="bt" style="justify-content: flex-start" href="@Url.Action("Errors", new { id = j.Id })"><i class="ti ti-download" aria-hidden="true"></i>ดาวน์โหลดไฟล์เฉพาะแถวที่มีปัญหา พร้อมเหตุผล</a>
+        }
+    }
+    else
+    {
+        <div aria-busy="true" aria-label="กำลังตรวจไฟล์" style="display: flex; flex-direction: column; gap: 12px"><div class="sk" style="width: 60%"></div><div class="sk"></div><div class="sk" style="width: 85%"></div></div>
+    }
+</div>
+
+@if (canApply)
+{
+    <form hx-post="@Url.Action("Apply", new { id = j.Id })" hx-target="#xlJob" hx-swap="innerHTML">
+        @if (j.ErrorRows > 0)
+        {
+            <fieldset style="margin: 0 14px 14px; padding: 0; border: 0; display: flex; flex-direction: column; gap: 8px">
+                <legend style="padding: 0; margin-bottom: 6px; font-size: 13px; font-weight: 700">เมื่อมีแถวผิด</legend>
+                <label class="radio"><input type="radio" name="onError" value="SkipBadRows" checked />@(noun)เฉพาะแถวที่ผ่าน (@j.OkRows.ToString("N0") + @j.WarningRows.ToString("N0"))</label>
+                <label class="radio"><input type="radio" name="onError" value="AllOrNothing" />ต้องผ่านทั้งไฟล์ ไม่งั้นไม่@(noun)เลย</label>
+            </fieldset>
+        }
+        <div class="xl-foot">
+            <a class="bt" href="@Url.Action("Index", new { mode = Model.IsUpdate ? "update" : "import" })">เลือกไฟล์ใหม่</a>
+            <button type="submit" class="bt pri" style="flex: 1; justify-content: center">@(noun) @goodRows.ToString("N0") แถว</button>
+        </div>
+    </form>
+}
+else if (j.Status is not ("Applying" or "Uploaded" or "Validating"))
+{
+    <div class="xl-foot">
+        <a class="bt" href="@Url.Action("Index", new { mode = Model.IsUpdate ? "update" : "import" })">@(j.Status == "Completed" ? "นำเข้าไฟล์อื่น" : "เลือกไฟล์ใหม่")</a>
+    </div>
+}
+</div>

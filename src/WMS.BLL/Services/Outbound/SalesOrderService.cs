@@ -21,15 +21,18 @@ public sealed class SalesOrderService : ISalesOrderService
 {
     private readonly ISalesOrderRepositoryFactory _repoFactory;
     private readonly IAllocationService _allocationService;
+    private readonly IPickTaskRepositoryFactory _pickFactory;
     private readonly ILogger<SalesOrderService> _logger;
 
     public SalesOrderService(
         ISalesOrderRepositoryFactory repoFactory,
         IAllocationService allocationService,
+        IPickTaskRepositoryFactory pickFactory,
         ILogger<SalesOrderService> logger)
     {
         _repoFactory = repoFactory;
         _allocationService = allocationService;
+        _pickFactory = pickFactory;
         _logger = logger;
     }
 
@@ -220,7 +223,18 @@ public sealed class SalesOrderService : ISalesOrderService
 
         if (existing.Header.Status == "Cancelled") return false; // idempotent
 
-        var hadAllocations = existing.Header.Status is "Allocating" or "Allocated";
+        // OMS Part C3c: Picking can be cancelled too. A pick task changes no
+        // stock until it is submitted, so cancelling it and releasing the
+        // allocations undoes everything. Once anything is picked the stock has
+        // left its location; that needs a return-to-stock flow (not built), so
+        // refuse instead of silently doing nothing.
+        if (existing.Header.Status is "Picked" or "PartiallyPicked" or "Packed" or "Shipped")
+            throw new InvalidOperationException(
+                $"Sales order {existing.Header.SoNumber} is {existing.Header.Status}: picked stock has to be " +
+                "returned to a location before the order can be cancelled. That flow is not available yet.");
+
+        var isPicking = existing.Header.Status == "Picking";
+        var hadAllocations = existing.Header.Status is "Allocating" or "Allocated" or "Picking";
         var actorUserId = currentUserId ?? Guid.Empty;
 
         // TransactionScope wraps reversal + status flip together. Even
@@ -230,6 +244,16 @@ public sealed class SalesOrderService : ISalesOrderService
             TransactionScopeOption.Required,
             new TransactionOptions { IsolationLevel = System.Transactions.IsolationLevel.ReadCommitted },
             TransactionScopeAsyncFlowOption.Enabled);
+
+        if (isPicking)
+        {
+            var pickRepo = _pickFactory.For(tenantId);
+            var task = await pickRepo.GetActiveBySalesOrderAsync(salesOrderId, ct);
+            if (task is not null
+                && !await pickRepo.SetCancelledAsync(task.Id, task.Status, "Sales order cancelled", currentUserId, ct))
+                throw new InvalidOperationException(
+                    $"Pick task {task.PickNumber} changed while cancelling; reload and try again.");
+        }
 
         if (hadAllocations)
         {
@@ -244,7 +268,8 @@ public sealed class SalesOrderService : ISalesOrderService
                await repo.SetStatusAsync(salesOrderId, "Draft",      "Cancelled", currentUserId, ct)
             || await repo.SetStatusAsync(salesOrderId, "Open",       "Cancelled", currentUserId, ct)
             || await repo.SetStatusAsync(salesOrderId, "Allocating", "Cancelled", currentUserId, ct)
-            || await repo.SetStatusAsync(salesOrderId, "Allocated",  "Cancelled", currentUserId, ct);
+            || await repo.SetStatusAsync(salesOrderId, "Allocated",  "Cancelled", currentUserId, ct)
+            || await repo.SetStatusAsync(salesOrderId, "Picking",    "Cancelled", currentUserId, ct);
 
         scope.Complete();
 

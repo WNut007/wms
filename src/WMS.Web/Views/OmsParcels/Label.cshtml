@@ -1,0 +1,62 @@
+@model OmsParcelLabelViewModel
+@{
+    Layout = null;
+    var c = Model.Context;
+    var p = Model.Parcel;
+    var address = string.Join(" ", new[] { c.AddressLine, c.SubDistrict, c.District, c.Province }.Where(s => !string.IsNullOrWhiteSpace(s)));
+}
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="utf-8" />
+    <title>ใบปะหน้า @(p.TrackingNumber ?? p.ParcelNumber)</title>
+    <style>
+        @@page { size: 100mm 150mm; margin: 0; }
+        * { box-sizing: border-box; }
+        body { margin: 0; font-family: "Sarabun", "Noto Sans Thai", Tahoma, sans-serif; color: #000; background: #e5e5e5; }
+        .label { width: 100mm; height: 150mm; margin: 8mm auto; background: #fff; padding: 4mm; display: flex; flex-direction: column; gap: 2.5mm; border: 1px solid #999; }
+        .row { border: 1.2px solid #000; padding: 2mm; }
+        .top { display: flex; justify-content: space-between; align-items: center; font-weight: 700; font-size: 14pt; }
+        .cod { border: 2px solid #000; text-align: center; font-size: 18pt; font-weight: 800; padding: 1.5mm; }
+        .small { font-size: 8.5pt; }
+        .to { font-size: 12pt; line-height: 1.35; flex: 1; }
+        .to b { font-size: 14pt; }
+        .zip { font-size: 22pt; font-weight: 800; letter-spacing: 2px; font-family: "JetBrains Mono", monospace; }
+        .code { font-family: "JetBrains Mono", monospace; font-size: 15pt; font-weight: 700; text-align: center; letter-spacing: 1px; }
+        .meta { display: grid; grid-template-columns: 1fr 1fr; gap: 1mm 3mm; font-size: 8.5pt; }
+        .print { text-align: center; margin: 4mm; }
+        @@media print { body { background: #fff; } .label { margin: 0; border: 0; } .print { display: none; } }
+    </style>
+</head>
+<body>
+    <div class="print"><button type="button" onclick="window.print()">พิมพ์ใบปะหน้า</button></div>
+    <div class="label">
+        <div class="top"><span>@(p.CarrierNameText ?? "ขนส่ง")</span><span class="small">@DateTime.Now.ToString("dd/MM/yyyy")</span></div>
+        @if (c.CodAmount > 0)
+        {
+            <div class="cod">เก็บเงินปลายทาง ฿@c.CodAmount.ToString("N2")</div>
+        }
+        else
+        {
+            <div class="cod" style="font-size: 13pt">ไม่ต้องเก็บเงิน</div>
+        }
+        <div class="row code">@(p.TrackingNumber ?? "เลขพัสดุ: ____________________")</div>
+        <div class="row to">
+            <div class="small">ผู้รับ</div>
+            <b>@c.RecipientName</b> @(c.RecipientPhone is { } ph ? "โทร " + ph : "")<br />
+            @address
+            <div class="zip">@c.PostalCode</div>
+        </div>
+        <div class="row small">
+            <div>ผู้ส่ง: <b>@Model.OwnerName</b> @(c.WarehouseName is { } wn ? "(" + wn + ")" : "")</div>
+            <div>@c.WarehouseAddress</div>
+        </div>
+        <div class="meta">
+            <span>ออเดอร์: <b>@c.ExternalOrderNumber</b></span>
+            <span>พัสดุ: @p.ParcelNumber</span>
+            <span>จำนวน: @c.ItemCount ชิ้น</span>
+            <span>น้ำหนัก: @(c.WeightKg is { } w ? w.ToString("0.###") + " กก." : "—")</span>
+        </div>
+    </div>
+</body>
+</html>

@@ -1,0 +1,46 @@
+@model OmsCodPayoutLinesViewModel
+@{
+    var target = "#payoutLines";
+}
+<div class="gload" aria-hidden="true"></div>
+@if (Model.Total == 0)
+{
+    <div class="empty">
+        <i class="ti ti-package-off" aria-hidden="true"></i>
+        <h3>ไม่มีพัสดุในรายการจ่ายนี้</h3>
+        <p>รายการที่ยกเลิกแล้วจะคืนพัสดุกลับไปรอจ่ายรอบถัดไป</p>
+    </div>
+}
+else
+{
+    <div class="gw gbody">
+        <table class="g" style="min-width: 860px">
+            <thead><tr>
+                <th scope="col" style="width: 150px">เลขออเดอร์</th><th scope="col">ผู้รับ</th><th scope="col" style="width: 130px">ขนส่ง</th>
+                <th scope="col" style="width: 160px">เลขพัสดุ</th><th scope="col" style="width: 150px">รอบโอนของขนส่ง</th>
+                <th scope="col" style="width: 110px">วันที่โอน</th><th scope="col" class="num" style="width: 110px">ยอด COD</th>
+            </tr></thead>
+            <tbody>
+                @foreach (var l in Model.Lines)
+                {
+                    <tr>
+                        <td class="mono">@l.OrderNumber</td><td>@l.RecipientName</td><td>@l.CarrierName</td>
+                        <td class="mono">@l.TrackingNumber</td><td class="mono">@l.RemittanceRef</td>
+                        <td class="mono">@l.RemittedAt?.ToString("dd/MM/yyyy")</td><td class="num mono">@l.Amount.ToString("#,0.00")</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+    <nav aria-label="หน้า" style="display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-top: 1px solid var(--border)">
+        <span style="color: var(--text-dim); font-size: 13px">
+            แสดง @(((Model.Page - 1) * Model.PageSize + 1).ToString("#,0"))–@(Math.Min(Model.Page * Model.PageSize, Model.Total).ToString("#,0")) จาก @Model.Total.ToString("#,0")
+        </span>
+        <span style="flex: 1"></span>
+        <button class="bt" type="button" @(Model.Page <= 1 ? "disabled" : "")
+                hx-get="@Url.Action("PayoutLines", new { id = Model.PayoutId, page = Model.Page - 1 })" hx-target="@target" hx-indicator="@target"><i class="ti ti-chevron-left" aria-hidden="true"></i>ก่อนหน้า</button>
+        <span class="mono" style="font-size: 13px">@Model.Page / @Model.Pages</span>
+        <button class="bt" type="button" @(Model.Page >= Model.Pages ? "disabled" : "")
+                hx-get="@Url.Action("PayoutLines", new { id = Model.PayoutId, page = Model.Page + 1 })" hx-target="@target" hx-indicator="@target">ถัดไป<i class="ti ti-chevron-right" aria-hidden="true"></i></button>
+    </nav>
+}

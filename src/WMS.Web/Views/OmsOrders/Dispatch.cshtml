@@ -1,0 +1,94 @@
+@model OmsDispatchSettingsViewModel
+@using WMS.BLL.Services.Oms
+@{
+    ViewData["Title"] = "ตั้งค่าส่งเข้าคลัง";
+    var s = Model.Settings;
+    static string ModeText(string mode) => mode switch
+    {
+        "AutoSplit" => "แยกส่งจากหลายคลังทันที",
+        "HoldForDecision" => "พักไว้ให้คนตัดสิน",
+        _ => "ตามค่าของเจ้าของสินค้า",
+    };
+}
+<div class="oms-head">
+    <div style="min-width: 0; flex: 1 1 auto">
+        <p class="oms-eyebrow mono">OMS · @Model.Owner.Name</p>
+        <h1>ตั้งค่าส่งเข้าคลัง</h1>
+        <p style="margin: 0; color: var(--text-dim); font-size: 13px; max-width: 920px">
+            ระบบเลือกคลังแรกตามลำดับที่มีของครบทุกรายการ ถ้าไม่มีคลังไหนครบ จะทำตามที่ตั้งไว้ที่นี่
+            ออเดอร์ที่พักเพราะสต็อกจะถูกลองส่งใหม่เองทุก 10 นาที
+        </p>
+    </div>
+</div>
+@if (TempData["DispatchMessage"] is string msg)
+{
+    <div class="alert ok" role="status">@msg</div>
+}
+
+<section class="card" style="padding: 16px; display: flex; flex-direction: column; gap: 12px" aria-labelledby="ownerHead">
+    <h2 id="ownerHead" style="margin: 0; font-size: 15px">เจ้าของสินค้า @Model.Owner.Name</h2>
+    <form method="post" action="@Url.Action("SaveDispatch")" style="display: flex; flex-wrap: wrap; gap: 12px 16px; align-items: flex-end; margin: 0">
+        @Html.AntiForgeryToken()
+        <label class="fld" style="width: 280px"><span>ไม่มีคลังเดียวที่มีครบ</span>
+            <select class="f" name="mode" disabled="@(!Model.CanEdit)">
+                @foreach (var m in new[] { OrderRoutingPlanner.HoldForDecision, OrderRoutingPlanner.AutoSplit })
+                {
+                    <option value="@m" selected="@(s.IncompleteStockMode == m)">@ModeText(m)</option>
+                }
+            </select></label>
+        @if (WMS.Web.Filters.TenantModulesHttpExtensions.TenantModules(Context).Wms)
+        {
+        <label style="display: flex; gap: 8px; align-items: center; min-height: 36px; font-size: 13px">
+            <input type="checkbox" name="autoAllocate" value="true" checked="@s.AutoAllocate" disabled="@(!Model.CanEdit)" />
+            จองสต็อกในคลังทันทีที่ส่งเข้าคลัง (ถ้าของยังไม่พอ ระบบจองเพิ่มให้เองเมื่อของเข้า)
+        </label>
+        }
+        else if (s.AutoAllocate)
+        {
+            <input type="hidden" name="autoAllocate" value="true" />
+        }
+        @if (Model.CanEdit) { <button type="submit" class="bt pri">บันทึก</button> }
+    </form>
+</section>
+
+<section class="card" style="padding: 16px; display: flex; flex-direction: column; gap: 12px" aria-labelledby="shopHead">
+    <h2 id="shopHead" style="margin: 0; font-size: 15px">แยกตามร้าน</h2>
+    <p style="margin: 0; color: var(--text-dim); font-size: 13px">เปิด "ร้านรับการแยกส่ง" เฉพาะร้านที่แพลตฟอร์มยอมให้ออเดอร์เดียวมีหลายพัสดุ ออเดอร์ที่สร้างเองหรือนำเข้าจาก Excel แยกส่งได้เสมอ</p>
+    @if (s.Shops.Count == 0)
+    {
+        <div class="empty"><i class="ti ti-building-store" aria-hidden="true"></i><h3>ยังไม่มีร้าน</h3><p>เชื่อมร้านได้ที่หน้าร้านค้า</p></div>
+    }
+    else
+    {
+        <div class="gw">
+            <table class="g">
+                <thead><tr><th scope="col">ร้าน</th><th scope="col" style="width: 260px">ไม่มีคลังเดียวที่มีครบ</th><th scope="col" style="width: 190px">ร้านรับการแยกส่ง</th><th scope="col" style="width: 110px" aria-label="บันทึก"></th></tr></thead>
+                <tbody>
+                    @foreach (var shop in s.Shops)
+                    {
+                        var formId = "shop-" + shop.Id.ToString("N");
+                        <tr style="cursor: default">
+                            <th scope="row"><span class="mono" style="color: var(--text-dim)">@shop.ChannelCode</span> @shop.Name</th>
+                            <td><select class="f" name="mode" form="@formId" aria-label="โหมดของร้าน @shop.Name" disabled="@(!Model.CanEdit)">
+                                @foreach (var m in new[] { "Inherit", OrderRoutingPlanner.HoldForDecision, OrderRoutingPlanner.AutoSplit })
+                                {
+                                    <option value="@m" selected="@(shop.IncompleteStockMode == m)">@ModeText(m)</option>
+                                }
+                            </select></td>
+                            <td><label style="display: flex; gap: 6px; align-items: center"><input type="checkbox" name="allowSplit" value="true" form="@formId" checked="@shop.AllowSplitShipment" disabled="@(!Model.CanEdit)" />รับได้</label></td>
+                            <td>
+                                @if (Model.CanEdit)
+                                {
+                                    <form id="@formId" method="post" action="@Url.Action("SaveDispatchShop", new { shopId = shop.Id })" style="margin: 0">
+                                        @Html.AntiForgeryToken()
+                                        <button type="submit" class="bt sm">บันทึก</button>
+                                    </form>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</section>

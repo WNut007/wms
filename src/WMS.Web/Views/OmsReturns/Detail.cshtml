@@ -1,0 +1,147 @@
+@model OmsReturnDetailViewModel
+@{
+    var h = Model.Detail.Header;
+    ViewData["Title"] = "ใบคืน " + h.ReturnNumber;
+    var (label, kind) = OmsReturnsViewModel.Status(h.Status);
+    var sellableLoc = Model.DefaultLocation(true);
+    var otherLoc = Model.DefaultLocation(false);
+    // grade -> zone types its goods may be put in (same rule the service enforces)
+    var zonesByGrade = System.Text.Json.JsonSerializer.Serialize(WMS.BLL.Services.Oms.Returns.ReturnService.Grades.ToDictionary(
+        g => g, g => WMS.BLL.Services.Oms.Returns.ReturnService.AllowedZones(WMS.Web.Controllers.OmsReturnsController.Disposition(g))));
+    string ZoneText(string t) => t switch { "Storage" => "จัดเก็บ", "Picking" => "หยิบ", "Returns" => "รับคืน", "Quarantine" => "กักกัน", "Receiving" => "รับเข้า", "Staging" => "พักสินค้า", _ => t };
+}
+<div class="oms-head">
+    <div style="min-width: 0; flex: 1 1 100%">
+        <p class="oms-eyebrow mono">OMS · @Model.Owner.Name · <a href="@Url.Action("Index")">รับคืนสินค้า</a></p>
+        <h1 style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap"><span class="mono">@h.ReturnNumber</span> <span class="chip @kind">@label</span></h1>
+        <p style="margin: 0; color: var(--text-dim); font-size: 13px">
+            @OmsReturnsViewModel.Type(h.ReturnType)
+            @if (h.ChannelOrderId is { } oid) {<text> · ออเดอร์ <a class="mono" href="@Url.Action("Index", "OmsOrders", new { open = oid })">@h.OrderNumber</a></text>}
+            @if (h.RecipientName is not null) {<text> · @h.RecipientName</text>}
+            @if (h.ReturnTrackingNumber is not null) {<text> · เลขพัสดุ <span class="mono">@h.ReturnTrackingNumber</span></text>}
+            @if (h.WarehouseName is not null) {<text> · คืนเข้าคลัง @h.WarehouseName</text>}
+            @if (h.ReasonText is not null) {<text> · เหตุผล: @h.ReasonText</text>}
+        </p>
+    </div>
+    @if (Model.CanEdit && h.Status is "Requested" or "InTransit")
+    {
+        <form method="post" action="@Url.Action("Cancel", new { id = h.Id })" onsubmit="return confirm('ยกเลิกใบคืนนี้?')">
+            @Html.AntiForgeryToken()
+            <button type="submit" class="bt"><i class="ti ti-x" aria-hidden="true"></i>ยกเลิกใบคืน</button>
+        </form>
+    }
+</div>
+
+@if (TempData["ReturnMessage"] is string msg)
+{
+    <div class="card" role="status" style="padding: 10px 14px; border-color: var(--ok); background: var(--ok-bg)">@msg</div>
+}
+@if (TempData["ReturnError"] is string err)
+{
+    <div class="card" role="alert" style="padding: 10px 14px; border-color: var(--error); background: var(--error-bg)">@err</div>
+}
+
+<section class="card" aria-label="สินค้าที่ต้องได้คืน" style="padding: 16px; display: flex; flex-direction: column; gap: 10px">
+    <b>@(Model.CanReceive ? "บันทึกของที่ได้รับคืน" : "สินค้าในใบคืน")</b>
+    @if (Model.CanReceive && Model.Locations.Count == 0)
+    {
+        <p role="alert" style="margin: 0; color: var(--error); font-size: 13px">คลังนี้ยังไม่มีตำแหน่งจัดเก็บที่ใช้งานได้ เพิ่มตำแหน่งในฝั่ง WMS ก่อน</p>
+    }
+    @if (Model.CanReceive && Model.Locations.Count > 0 && otherLoc is null)
+    {
+        <p role="note" style="margin: 0; color: var(--warn, #854F0B); font-size: 13px">คลังนี้ยังไม่มีโซนประเภท "รับคืน" หรือ "กักกัน" จึงรับได้เฉพาะสินค้าสภาพดี ถ้าจะรับของเสียหรือต้องตรวจ ให้เพิ่มโซนในฝั่ง WMS ก่อน</p>
+    }
+    <form method="post" action="@Url.Action("Receive", new { id = h.Id })">
+        @Html.AntiForgeryToken()
+        <input type="hidden" name="Scanned" value="@Model.Scanned" />
+        <div class="gw">
+            <table class="g" style="min-width: @(Model.CanReceive ? "1100px" : "640px")">
+                <thead><tr>
+                    <th scope="col" style="width: 260px">สินค้า</th>
+                    <th scope="col" class="num" style="width: 110px">ต้องได้คืน</th>
+                    <th scope="col" class="num" style="width: 110px">รับแล้ว</th>
+                    @if (Model.CanReceive)
+                    {
+                        <th scope="col" class="num" style="width: 120px">รับครั้งนี้</th>
+                        <th scope="col" style="width: 170px">สภาพ</th>
+                        <th scope="col" style="width: 210px">เก็บที่</th>
+                        <th scope="col">หมายเหตุ</th>
+                    }
+                </tr></thead>
+                <tbody>
+                    @for (var i = 0; i < Model.Detail.Lines.Count; i++)
+                    {
+                        var l = Model.Detail.Lines[i];
+                        var left = l.ExpectedQuantity - l.ReceivedQuantity;
+                        <tr x-init="$nextTick(() => pick())" x-data="{ g: 'Sellable', z: @zonesByGrade, pick() { const o = [...this.$refs.loc.options].find(x => this.z[this.g].includes(x.dataset.zone)); this.$refs.loc.value = o ? o.value : ''; } }">
+                            <th scope="row"><span class="mono">@l.ProductCode</span><div style="font-size: 12px; color: var(--text-dim)">@l.ProductName</div></th>
+                            <td class="num mono">@l.ExpectedQuantity.ToString("0.##") @l.UomCode</td>
+                            <td class="num mono">@l.ReceivedQuantity.ToString("0.##")</td>
+                            @if (Model.CanReceive)
+                            {
+                                <td class="num">
+                                    <input type="hidden" name="Lines[@i].Id" value="@l.Id" />
+                                    <input class="f num" type="number" name="Lines[@i].Qty" min="0" max="@left.ToString("0.####")" step="any"
+                                           value="@(left > 0 ? left.ToString("0.####") : "0")" @(left <= 0 ? "readonly" : "") style="width: 100px" aria-label="จำนวนที่รับครั้งนี้" />
+                                </td>
+                                <td>
+                                    <select class="f" name="Lines[@i].Grade" x-model="g" aria-label="สภาพสินค้า"
+                                            x-on:change="$nextTick(() => pick())">
+                                        @foreach (var g in WMS.BLL.Services.Oms.Returns.ReturnService.Grades)
+                                        {
+                                            <option value="@g">@OmsReturnsViewModel.Grade(g)</option>
+                                        }
+                                    </select>
+                                </td>
+                                <td>
+                                    <select class="f" name="Lines[@i].LocationId" x-ref="loc" aria-label="ตำแหน่งจัดเก็บ" required>
+                                        <option value="" disabled>— ไม่มีโซนที่เก็บได้ —</option>
+                                        @foreach (var loc in Model.Locations)
+                                        {
+                                            <option value="@loc.Id" data-zone="@loc.ZoneType" :disabled="!z[g].includes('@loc.ZoneType')" selected="@(loc.Id == sellableLoc)">@loc.Code · @ZoneText(loc.ZoneType)</option>
+                                        }
+                                    </select>
+                                </td>
+                                <td><input class="f" name="Lines[@i].Note" maxlength="500" aria-label="หมายเหตุ" placeholder="เช่น กล่องบุบ" /></td>
+                            }
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        @if (Model.CanReceive && Model.Locations.Count > 0)
+        {
+            <p style="margin: 8px 0; color: var(--text-dim); font-size: 12px">สภาพ "ขายได้" จะกลับเข้าสต็อกขายได้ทันที สภาพอื่นต้องเก็บในโซนรับคืนหรือกักกัน (ไม่นับเป็นยอดขายได้) กรอก 0 สำหรับรายการที่ไม่ได้คืนมา</p>
+            <button type="submit" class="bt pri"><i class="ti ti-check" aria-hidden="true"></i>รับคืนเข้าคลัง</button>
+        }
+    </form>
+</section>
+
+@if (Model.Detail.Received.Count > 0)
+{
+    <section class="card" aria-label="ประวัติการรับคืน" style="padding: 16px">
+        <b>รับคืนแล้ว</b>
+        <div class="gw" style="margin-top: 8px">
+            <table class="g" style="min-width: 900px">
+                <thead><tr>
+                    <th scope="col">ใบรับ</th><th scope="col">สินค้า</th><th scope="col" class="num">จำนวน</th>
+                    <th scope="col">สภาพ</th><th scope="col">เก็บที่</th><th scope="col">เข้าสต็อก</th><th scope="col">หมายเหตุ</th>
+                </tr></thead>
+                <tbody>
+                    @foreach (var x in Model.Detail.Received)
+                    {
+                        <tr>
+                            <td class="mono">@x.ReceiptNumber<div style="font-size: 12px; color: var(--text-dim)">@OmsText.Time(x.ReceivedAt)</div></td>
+                            <td><span class="mono">@x.ProductCode</span> @x.ProductName</td>
+                            <td class="num mono">@x.Quantity.ToString("0.##") @x.UomCode</td>
+                            <td>@OmsReturnsViewModel.Grade(x.Grade)</td>
+                            <td class="mono">@(x.LocationCode ?? "—")</td>
+                            <td>@(x.RestockedAt is { } rt ? OmsText.Time(rt) : "รอเข้าสต็อก")</td>
+                            <td style="font-size: 12px">@x.InspectionNote</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </section>
+}

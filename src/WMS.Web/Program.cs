@@ -20,6 +20,12 @@ using WMS.BLL.Services.Counts;
 using WMS.BLL.Services.Inbound;
 using WMS.BLL.Services.Inventory;
 using WMS.BLL.Services.Outbound;
+using WMS.BLL.Services.Oms;
+using WMS.DAL.Repositories.Oms;
+using WMS.Web.Services.Oms;
+using WMS.Web.Services.Oms.Platforms;
+using WMS.BLL.Services.Oms.Platforms;
+using Microsoft.AspNetCore.DataProtection;
 using WMS.BLL.Strategies.Allocation;
 using WMS.DAL.Repositories.Counts;
 using WMS.DAL.Multitenancy;
@@ -48,7 +54,8 @@ builder.Host.UseSerilog((context, services, configuration) =>
         .Enrich.FromLogContext();
 });
 
-builder.Services.AddControllersWithViews();
+// Product modules per tenant (OMS only / WMS only / both): one global gate.
+builder.Services.AddControllersWithViews(o => o.Filters.Add<WMS.Web.Filters.ModuleGateFilter>());
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddMemoryCache();
 
@@ -185,6 +192,81 @@ builder.Services.AddScoped<IShipmentService, ShipmentService>();
 builder.Services.AddScoped<IPackVideoRepositoryFactory, PackVideoRepositoryFactory>();
 builder.Services.AddScoped<IPackVideoService, PackVideoService>();
 
+// OMS — off-platform orders (docs/oms). Own layout + Owner context.
+builder.Services.AddScoped<IOmsRepositoryFactory, OmsRepositoryFactory>();
+builder.Services.AddScoped<IChannelOrderService, ChannelOrderService>();
+builder.Services.AddScoped<WMS.BLL.Services.Oms.Drafts.IOrderDraftService, WMS.BLL.Services.Oms.Drafts.OrderDraftService>();
+builder.Services.AddScoped<IOrderImportService, OrderImportService>();
+builder.Services.AddScoped<IOmsOwnerContext, OmsOwnerContext>();
+builder.Services.AddSingleton<OmsBulkFileStore>();
+builder.Services.AddScoped<OmsBulkJobRunner>();
+builder.Services.AddScoped<IOrderReleaseService, OrderReleaseService>();
+builder.Services.AddScoped<ISalesOrderReturnToStockService, SalesOrderReturnToStockService>();
+builder.Services.AddScoped<IOrderCancelService, OrderCancelService>();
+builder.Services.AddScoped<ISkuMappingService, SkuMappingService>();
+builder.Services.AddScoped<OmsWmsSyncJob>();
+
+// OMS marketplace connectors (Shopee / Lazada / TikTok). Each tenant brings its
+// own developer app; secrets + tokens are encrypted with Data Protection. In
+// production set DataProtection:KeysPath so keys survive restarts and are shared
+// across instances (the platform tokens can't be decrypted without them).
+{
+    var dp = builder.Services.AddDataProtection();
+    var keysPath = builder.Configuration["DataProtection:KeysPath"];
+    if (!string.IsNullOrWhiteSpace(keysPath))
+        dp.PersistKeysToFileSystem(new DirectoryInfo(keysPath));
+}
+builder.Services.AddHttpClient(HttpClientPlatformProvider.ClientName, c =>
+{
+    c.Timeout = TimeSpan.FromSeconds(60);
+    c.DefaultRequestHeaders.UserAgent.ParseAdd("WMS-OMS/1.0");
+});
+builder.Services.AddSingleton<ISecretProtector, DataProtectionSecretProtector>();
+builder.Services.AddSingleton<IPlatformHttpClientProvider, HttpClientPlatformProvider>();
+builder.Services.AddSingleton<IPlatformAdapter, ShopeeAdapter>();
+builder.Services.AddSingleton<IPlatformAdapter, LazadaAdapter>();
+builder.Services.AddSingleton<IPlatformAdapter, TikTokAdapter>();
+builder.Services.AddSingleton<IPlatformAdapterRegistry, PlatformAdapterRegistry>();
+builder.Services.AddScoped<PlatformContextFactory>();
+builder.Services.AddScoped<PlatformOrderIngestor>();
+builder.Services.AddScoped<OmsLabelFileStore>();
+builder.Services.AddScoped<ILabelFileStore>(sp => sp.GetRequiredService<OmsLabelFileStore>());
+builder.Services.AddScoped<IPlatformSyncService, PlatformSyncService>();
+builder.Services.AddScoped<IPlatformConnectService, PlatformConnectService>();
+builder.Services.AddScoped<WMS.BLL.Services.Oms.Stock.IStockSyncService, WMS.BLL.Services.Oms.Stock.StockSyncService>();
+// Carrier APIs register as ICarrierAdapter when a carrier's keys arrive; until then every carrier works without API.
+builder.Services.AddScoped<WMS.BLL.Services.Oms.Carriers.ICarrierShippingService>(sp => new WMS.BLL.Services.Oms.Carriers.CarrierShippingService(
+    sp.GetRequiredService<IOmsRepositoryFactory>(), sp.GetServices<WMS.BLL.Services.Oms.Carriers.ICarrierAdapter>(),
+    sp.GetRequiredService<ISecretProtector>(), sp.GetRequiredService<ILabelFileStore>(),
+    sp.GetRequiredService<ILogger<WMS.BLL.Services.Oms.Carriers.CarrierShippingService>>()));
+// Hand-off to a customer's own warehouse system (OMS-only plan): API /api/oms/v1 + signed webhooks.
+builder.Services.Configure<WMS.BLL.Services.Oms.External.ExternalWmsOptions>(builder.Configuration.GetSection(WMS.BLL.Services.Oms.External.ExternalWmsOptions.SectionName));
+builder.Services.AddHttpClient(WMS.Web.Services.Oms.External.ExternalWmsWebhookSender.ClientName, c =>
+{
+    c.Timeout = TimeSpan.FromSeconds(15);
+    c.DefaultRequestHeaders.UserAgent.ParseAdd("WMS-OMS-Webhook/1.0");
+}).ConfigurePrimaryHttpMessageHandler(WMS.Web.Services.Oms.External.ExternalWmsWebhookSender.CreateHandler);
+builder.Services.AddSingleton<WMS.BLL.Services.Oms.External.IExternalWmsWebhookSender, WMS.Web.Services.Oms.External.ExternalWmsWebhookSender>();
+builder.Services.AddScoped<WMS.BLL.Services.Oms.External.IExternalWmsPushService, WMS.BLL.Services.Oms.External.ExternalWmsPushService>();
+builder.Services.AddScoped<WMS.BLL.Services.Oms.External.IExternalWmsApiService, WMS.BLL.Services.Oms.External.ExternalWmsApiService>();
+builder.Services.AddScoped<WMS.BLL.Services.Oms.External.IExternalWmsSettingsService, WMS.BLL.Services.Oms.External.ExternalWmsSettingsService>();
+builder.Services.AddScoped<WMS.BLL.Services.Oms.Returns.IReturnService, WMS.BLL.Services.Oms.Returns.ReturnService>();
+builder.Services.AddScoped<WMS.BLL.Services.Oms.TaxDocs.ITaxDocService, WMS.BLL.Services.Oms.TaxDocs.TaxDocService>();
+// Item 9: slip + order verification. The AI key (Oms:Ai:AnthropicApiKey) is app-wide; empty = staff type slip values.
+builder.Services.Configure<WMS.BLL.Services.Oms.Verification.OmsAiOptions>(builder.Configuration.GetSection(WMS.BLL.Services.Oms.Verification.OmsAiOptions.SectionName));
+builder.Services.AddSingleton<WMS.BLL.Services.Oms.Verification.IVerificationAi, WMS.BLL.Services.Oms.Verification.ClaudeVerificationAi>();
+builder.Services.AddScoped<WMS.BLL.Services.Oms.Verification.ISlipImageSource, OmsSlipImageSource>();
+builder.Services.AddScoped<WMS.BLL.Services.Oms.Verification.VerificationService>();
+builder.Services.AddScoped<WMS.BLL.Services.Oms.Verification.IVerificationService>(sp => sp.GetRequiredService<WMS.BLL.Services.Oms.Verification.VerificationService>());
+builder.Services.AddScoped<WMS.BLL.Services.Oms.Verification.IOrderVerifier>(sp => sp.GetRequiredService<WMS.BLL.Services.Oms.Verification.VerificationService>());
+builder.Services.AddScoped<OmsVerifyJob>();
+builder.Services.AddScoped<WMS.BLL.Services.Oms.Billing.IBillingService>(sp =>
+    new WMS.BLL.Services.Oms.Billing.BillingService(sp.GetRequiredService<WMS.DAL.Repositories.Oms.IOmsRepositoryFactory>()));
+builder.Services.AddScoped<WMS.BLL.Services.Oms.Carriers.ICodPayoutService>(sp =>
+    new WMS.BLL.Services.Oms.Carriers.CodPayoutService(sp.GetRequiredService<WMS.DAL.Repositories.Oms.IOmsRepositoryFactory>()));
+builder.Services.AddSingleton<IOmsTenantResolver, OmsTenantResolver>();
+builder.Services.AddScoped<OmsPlatformSyncJob>();
+
 // Phase 23 — Reports aggregation surface.
 builder.Services.AddScoped<IReportRepositoryFactory, ReportRepositoryFactory>();
 
@@ -251,6 +333,7 @@ else
 // is shared. TenantValidationMiddleware reads through this on every
 // authenticated request.
 builder.Services.AddSingleton<ITenantStatusReader, TenantStatusReader>();
+builder.Services.AddSingleton<ITenantModuleReader, TenantModuleReader>();
 
 // FluentValidation — server-side validators for Phase 7 admin CRUD
 // view-models. DataAnnotations on the view-models drive jQuery
@@ -394,6 +477,37 @@ app.MapHangfireDashboard("/hangfire", new Hangfire.DashboardOptions
         retentionOptions.JobId,
         job => job.ExecuteAsync(CancellationToken.None),
         retentionOptions.CronSchedule,
+        new RecurringJobOptions { TimeZone = TimeZoneInfo.Utc });
+
+    // OMS: follow WMS sales order statuses every minute (until outbox events exist).
+    RecurringJob.AddOrUpdate<OmsWmsSyncJob>(
+        OmsWmsSyncJob.JobId,
+        job => job.ExecuteAsync(CancellationToken.None),
+        Cron.Minutely(),
+        new RecurringJobOptions { TimeZone = TimeZoneInfo.Utc });
+
+    // OMS marketplace connectors: inbox / polling / label jobs every minute,
+    // tracking every 30 minutes.
+    RecurringJob.AddOrUpdate<OmsPlatformSyncJob>(
+        OmsPlatformSyncJob.SyncJobId,
+        job => job.SyncAsync(CancellationToken.None),
+        Cron.Minutely(),
+        new RecurringJobOptions { TimeZone = TimeZoneInfo.Utc });
+    RecurringJob.AddOrUpdate<OmsPlatformSyncJob>(
+        OmsPlatformSyncJob.TrackingJobId,
+        job => job.TrackingAsync(CancellationToken.None),
+        "*/30 * * * *",
+        new RecurringJobOptions { TimeZone = TimeZoneInfo.Utc });
+    // OMS verification: read new slips, run order rules on orders not yet checked.
+    RecurringJob.AddOrUpdate<OmsVerifyJob>(
+        OmsVerifyJob.JobId,
+        job => job.ExecuteAsync(CancellationToken.None),
+        Cron.Minutely(),
+        new RecurringJobOptions { TimeZone = TimeZoneInfo.Utc });
+    RecurringJob.AddOrUpdate<OmsPlatformSyncJob>(
+        OmsPlatformSyncJob.BillingJobId,
+        job => job.BillingAsync(CancellationToken.None),
+        "7 * * * *",
         new RecurringJobOptions { TimeZone = TimeZoneInfo.Utc });
 }
 

@@ -1,0 +1,6 @@
+@model string
+@{
+    var mode = Context.Request.Form["mode"].ToString() == "update" ? "update" : "import";
+}
+<div style="padding: 14px 14px 0"><div class="alert error" role="alert">@Model</div></div>
+<partial name="_Pick" model="mode" />

@@ -1,0 +1,113 @@
+@using WMS.BLL.Services.Oms.TaxDocs
+@model OmsTaxDocsViewModel
+@{
+    ViewData["Title"] = "ใบกำกับภาษีผู้ซื้อ";
+    (string Key, string Label, int? Count)[] tabs = { ("docs", "เอกสารที่ออก", Model.Counts.Documents), ("requests", "คำขอใบกำกับเต็มรูป", Model.Counts.PendingRequests) };
+    var gridUrl = Url.Action("Grid", new { q = Model.Search, type = Model.DocType, status = Model.Status, page = 1 });
+}
+<div class="oms-head">
+    <div style="min-width: 0; flex: 1 1 auto">
+        <p class="oms-eyebrow mono">OMS · @Model.Owner.Name</p>
+        <h1>ใบเสร็จ / ใบกำกับภาษีผู้ซื้อ</h1>
+        <p style="margin: 0; color: var(--text-dim); font-size: 13px; max-width: 920px">
+            เอกสารออกในนามเจ้าของสินค้า (ผู้ขาย) เลขที่เอกสารรันต่อเดือนแยกตามชนิด ออกจากหน้าออเดอร์ได้เลย
+            ใบเสร็จ / ใบกำกับอย่างย่อที่ใส่กล่องพิมพ์ QR ให้ผู้ซื้อสแกนขอใบกำกับเต็มรูปเองได้
+        </p>
+    </div>
+    <a class="bt" href="@Url.Action("Profile")"><i class="ti ti-settings" aria-hidden="true"></i>ข้อมูลผู้ออกเอกสาร</a>
+</div>
+<partial name="_Flash" />
+@if (!Model.HasProfile)
+{
+    <div class="card" role="alert" style="padding: 10px 14px; border-color: var(--warn); background: var(--warn-bg)">
+        ยังไม่ได้ตั้งค่าข้อมูลผู้ขาย (ชื่อ เลขผู้เสียภาษี ที่อยู่) ของเจ้าของสินค้านี้ <a href="@Url.Action("Profile")">ตั้งค่าก่อนออกเอกสาร</a>
+    </div>
+}
+
+<section class="card" aria-label="เอกสาร" style="flex: 1 1 auto; padding: 0">
+    <div class="filters" style="padding: 12px 16px 0">
+        <div role="tablist" aria-label="มุมมอง" style="display: flex; gap: 6px; flex-wrap: wrap">
+            @foreach (var t in tabs)
+            {
+                <a role="tab" aria-selected="@(Model.Tab == t.Key ? "true" : "false")" class="chip @(Model.Tab == t.Key ? "info" : "")"
+                   href="@Url.Action("Index", new { tab = t.Key })">@t.Label@if (t.Count is { } n) {<span class="mono" style="margin-left: 4px; opacity: .75">@n.ToString("#,0")</span>}</a>
+            }
+        </div>
+    </div>
+    @if (Model.Tab == "docs")
+    {
+        <form class="filters" role="search" style="padding: 8px 16px" hx-get="@Url.Action("Grid")" hx-target="#taxgrid" hx-indicator="#taxgrid"
+              hx-trigger="submit, change, input delay:350ms">
+            <input class="f" type="search" name="q" value="@Model.Search" aria-label="ค้นหา" placeholder="ค้นหาเลขเอกสาร / เลขออเดอร์" style="flex: 1 1 220px; max-width: 320px" />
+            <select class="f" name="type" aria-label="ชนิดเอกสาร">
+                <option value="">ทุกชนิด</option>
+                @foreach (var d in TaxDocCalculator.DocTypes)
+                {
+                    <option value="@d" selected="@(Model.DocType == d)">@TaxDocCalculator.Label(d)</option>
+                }
+            </select>
+            <select class="f" name="status" aria-label="สถานะ">
+                <option value="">ทุกสถานะ</option>
+                <option value="Issued" selected="@(Model.Status == "Issued")">ใช้อยู่</option>
+                <option value="Replaced" selected="@(Model.Status == "Replaced")">ถูกแทนด้วยเต็มรูป</option>
+                <option value="Cancelled" selected="@(Model.Status == "Cancelled")">ยกเลิก</option>
+            </select>
+        </form>
+        <div id="taxgrid" hx-get="@gridUrl" hx-trigger="load" hx-swap="innerHTML">
+            <div class="gload htmx-request" aria-hidden="true"></div>
+            <div class="gw" role="status" aria-label="กำลังโหลด">
+                <table class="g"><tbody>
+                    @for (var i = 0; i < 8; i++)
+                    {
+                        <tr><td style="width: 180px"><span class="skel"></span></td><td style="width: 160px"><span class="skel"></span></td><td><span class="skel" style="width: @(40 + i * 7 % 50)%"></span></td><td style="width: 120px"><span class="skel"></span></td></tr>
+                    }
+                </tbody></table>
+            </div>
+        </div>
+    }
+    else
+    {
+        <div style="padding: 8px 16px; display: flex; gap: 6px">
+            <a class="chip @(Context.Request.Query["status"].ToString() is not ("Issued" or "Rejected") ? "warn" : "")" href="@Url.Action("Index", new { tab = "requests" })">รอออก</a>
+            <a class="chip @(Context.Request.Query["status"] == "Issued" ? "ok" : "")" href="@Url.Action("Index", new { tab = "requests", status = "Issued" })">ออกแล้ว</a>
+            <a class="chip @(Context.Request.Query["status"] == "Rejected" ? "mute" : "")" href="@Url.Action("Index", new { tab = "requests", status = "Rejected" })">ปฏิเสธ</a>
+        </div>
+        @if (Model.Requests.Count == 0)
+        {
+            <div class="empty">
+                <i class="ti ti-inbox" aria-hidden="true"></i>
+                <h3>ไม่มีคำขอ</h3>
+                <p>เมื่อผู้ซื้อสแกน QR บนเอกสารในกล่องแล้วกรอกข้อมูล หรือพนักงานกรอกให้ที่หน้าออเดอร์ คำขอจะขึ้นที่นี่</p>
+            </div>
+        }
+        else
+        {
+            <div class="gw">
+                <table class="g" style="min-width: 960px">
+                    <thead><tr>
+                        <th scope="col" style="width: 170px">ออเดอร์</th>
+                        <th scope="col">ผู้ซื้อ</th>
+                        <th scope="col" style="width: 140px">เลขผู้เสียภาษี</th>
+                        <th scope="col" style="width: 170px">มาจาก</th>
+                        <th scope="col" style="width: 150px">ส่งเมื่อ</th>
+                        <th scope="col" style="width: 110px">สถานะ</th>
+                    </tr></thead>
+                    <tbody>
+                        @foreach (var r in Model.Requests)
+                        {
+                            var (label, kind) = OmsTaxDocsViewModel.RequestStatus(r.Status);
+                            <tr>
+                                <th scope="row"><a class="mono" href="@Url.Action("Order", new { orderId = r.ChannelOrderId })">@r.OrderNumber</a></th>
+                                <td>@r.BuyerName <span style="color: var(--text-dim); font-size: 12px">@(r.BuyerType == "Company" ? "นิติบุคคล" : "บุคคลธรรมดา")</span></td>
+                                <td class="mono">••••@r.BuyerTaxIdLast4</td>
+                                <td>@OmsTaxDocsViewModel.Source(r.Source)</td>
+                                <td class="mono">@OmsText.Time(r.SubmittedAt)</td>
+                                <td><span class="chip @kind">@label</span></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    }
+</section>

@@ -1,0 +1,69 @@
+@model OmsVerifyViewModel
+@{
+    ViewData["Title"] = "ตรวจสลิป / ออเดอร์";
+    (string Key, string Label, int Count)[] tabs = { ("slips", "สลิปรอตรวจ", Model.Counts.SlipsWaiting), ("orders", "ออเดอร์ควรตรวจ", Model.Counts.OrdersFlagged) };
+    (string Key, string Label)[] views = { ("waiting", "รอคนตัดสิน"), ("done", "ตรวจแล้ว"), ("all", "ทั้งหมด") };
+    var slipsUrl = Url.Action("Grid", new { view = Model.View, q = Model.Search, page = 1 });
+    var ordersUrl = Url.Action("Flagged", new { q = Model.Search, page = 1 });
+}
+<div class="oms-head">
+    <div style="min-width: 0; flex: 1 1 auto">
+        <p class="oms-eyebrow mono">OMS · @Model.Owner.Name</p>
+        <h1>ตรวจสลิป / ออเดอร์</h1>
+        <p style="margin: 0; color: var(--text-dim); font-size: 13px; max-width: 920px">
+            ออเดอร์โอนเงินจะพักไว้จนกว่าสลิปผ่าน: ยอดตรง วันเวลาโอนอยู่ในช่วง โอนเข้าบัญชีร้าน และไม่ใช่สลิปที่เคยใช้
+            ผ่านครบทุกข้อระบบปล่อยเข้าคิวเอง ไม่ผ่านข้อใดข้อหนึ่งรอคนตัดสินที่นี่ ออเดอร์ทุกใบยังถูกตรวจที่อยู่ ยอดสูง จำนวนผิดปกติ และผู้รับที่เคยตีกลับ
+        </p>
+    </div>
+    <a class="bt" href="@Url.Action("Settings")"><i class="ti ti-settings" aria-hidden="true"></i>กฎตรวจ / บัญชีรับเงิน</a>
+</div>
+<partial name="_Flash" />
+@if (!Model.AiEnabled)
+{
+    <div class="card" role="status" style="padding: 10px 14px; border-color: var(--info); background: var(--info-bg)">
+        ยังไม่ได้เปิด AI อ่านสลิป พนักงานเปิดสลิปแล้วกรอกยอด วันเวลา และเลขบัญชีผู้รับเอง ระบบตรวจตามกฎให้ทันที
+    </div>
+}
+@if (!Model.HasAccounts)
+{
+    <div class="card" role="alert" style="padding: 10px 14px; border-color: var(--warn); background: var(--warn-bg)">
+        ยังไม่ได้ใส่บัญชีรับเงินของร้าน ข้อ "โอนเข้าบัญชีของร้าน" จะขึ้นว่าควรตรวจทุกสลิป <a href="@Url.Action("Settings")">เพิ่มบัญชี</a>
+    </div>
+}
+
+<section class="card" aria-label="คิวตรวจ" style="flex: 1 1 auto; padding: 0">
+    <div class="filters" style="padding: 12px 16px 0">
+        <div role="tablist" aria-label="มุมมอง" style="display: flex; gap: 6px; flex-wrap: wrap">
+            @foreach (var t in tabs)
+            {
+                <a role="tab" aria-selected="@(Model.Tab == t.Key ? "true" : "false")" class="chip @(Model.Tab == t.Key ? "info" : "")"
+                   href="@Url.Action("Index", new { tab = t.Key })">@t.Label<span class="mono" style="margin-left: 4px; opacity: .75">@t.Count.ToString("#,0")</span></a>
+            }
+        </div>
+    </div>
+    @{ var gridId = Model.Tab == "slips" ? "slipgrid" : "flaggrid"; }
+    <form class="filters" role="search" style="padding: 8px 16px" hx-get="@(Model.Tab == "slips" ? Url.Action("Grid") : Url.Action("Flagged"))" hx-target="#@gridId" hx-indicator="#@gridId"
+          hx-trigger="submit, change, input delay:350ms">
+        <input class="f" type="search" name="q" value="@Model.Search" aria-label="ค้นหา" placeholder="@(Model.Tab == "slips" ? "ค้นหาเลขออเดอร์ / เลขอ้างอิงสลิป" : "ค้นหาเลขออเดอร์")" style="flex: 1 1 220px; max-width: 320px" />
+        @if (Model.Tab == "slips")
+        {
+            <select class="f" name="view" aria-label="สถานะ">
+                @foreach (var v in views)
+                {
+                    <option value="@v.Key" selected="@(Model.View == v.Key)">@v.Label</option>
+                }
+            </select>
+        }
+    </form>
+    <div id="@gridId" hx-get="@(Model.Tab == "slips" ? slipsUrl : ordersUrl)" hx-trigger="load" hx-swap="innerHTML">
+        <div class="gload htmx-request" aria-hidden="true"></div>
+        <div class="gw" role="status" aria-label="กำลังโหลด">
+            <table class="g"><tbody>
+                @for (var i = 0; i < 8; i++)
+                {
+                    <tr><td style="width: 170px"><span class="skel"></span></td><td style="width: 120px"><span class="skel"></span></td><td><span class="skel" style="width: @(40 + i * 7 % 50)%"></span></td><td style="width: 120px"><span class="skel"></span></td></tr>
+                }
+            </tbody></table>
+        </div>
+    </div>
+</section>

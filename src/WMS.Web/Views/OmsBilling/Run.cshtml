@@ -1,0 +1,123 @@
+@model OmsBillingRunViewModel
+@{
+    var r = Model.Run;
+    ViewData["Title"] = r.RunNumber;
+    var unpriced = Model.Detail.Types.Sum(t => t.Unpriced);
+    var hasLiveInvoice = r.InvoiceId is not null && r.InvoiceStatus != "Void";
+}
+<div class="oms-head">
+    <div style="min-width: 0; flex: 1 1 100%">
+        <p class="oms-eyebrow mono"><a href="@Url.Action("Index", new { year = r.PeriodFrom.Year, month = r.PeriodFrom.Month })">ค่าบริการ 3PL</a> · @Model.Owner.Name</p>
+        <h1 class="mono">@r.RunNumber <span class="chip @OmsBillingViewModel.RunChip(r.Status)" style="vertical-align: middle">@BillingLabels.RunStatus(r.Status)</span></h1>
+        <p style="margin: 0; color: var(--text-dim); font-size: 13px">
+            รอบ @OmsBillingViewModel.Period(r.PeriodFrom) (@r.PeriodFrom.ToString("dd/MM/yyyy") – @r.PeriodTo.ToString("dd/MM/yyyy"))
+            @if (r.CalculatedAt is { } c) {<text> · คิดล่าสุด @OmsText.Time(c)</text>}
+        </p>
+    </div>
+    <div style="display: flex; gap: 8px; flex-wrap: wrap">
+        <a class="bt" href="@Url.Action("Export", new { id = r.Id })"><i class="ti ti-file-spreadsheet" aria-hidden="true"></i>Excel</a>
+        @if (Model.CanAuthor && Model.Editable)
+        {
+            <form method="post" action="@Url.Action("Recalculate", new { id = r.Id })">@Html.AntiForgeryToken()
+                <button class="bt" type="submit"><i class="ti ti-refresh" aria-hidden="true"></i>คิดใหม่</button></form>
+        }
+        @if (Model.CanApprove && r.Status == "Calculated")
+        {
+            <form method="post" action="@Url.Action("Confirm", new { id = r.Id })" onsubmit="return confirm('ยืนยันยอดรอบนี้? หลังยืนยันจะแก้ไม่ได้ ต้องยกเลิกรอบแล้วคิดใหม่')">@Html.AntiForgeryToken()
+                <button class="bt pri" type="submit"><i class="ti ti-circle-check" aria-hidden="true"></i>ยืนยันยอด</button></form>
+        }
+        @if (Model.CanAuthor && r.Status is not "Voided" and not "Invoiced" && !hasLiveInvoice)
+        {
+            <form method="post" action="@Url.Action("Void", new { id = r.Id })" onsubmit="return confirm('ยกเลิกรอบนี้? กิจกรรมจะกลับไปรอคิดเงิน')">@Html.AntiForgeryToken()
+                <button class="bt dan" type="submit"><i class="ti ti-x" aria-hidden="true"></i>ยกเลิกรอบ</button></form>
+        }
+        @if (hasLiveInvoice)
+        {
+            <a class="bt pri" href="@Url.Action("InvoiceDoc", new { id = r.InvoiceId })"><i class="ti ti-file-invoice" aria-hidden="true"></i>ใบแจ้งหนี้ @r.InvoiceNumber</a>
+        }
+    </div>
+</div>
+
+<partial name="_Flash" />
+
+@if (unpriced > 0)
+{
+    <div class="card" role="alert" style="padding: 10px 14px; border-color: var(--warn); background: var(--warn-bg)">
+        มี @unpriced.ToString("#,0") กิจกรรมที่เรทการ์ดไม่มีราคา จึงยังไม่ถูกคิดเงิน
+        เพิ่มราคาใน <a style="display: inline" href="@Url.Action("Index", "OmsRateCards")">เรทการ์ด</a> แล้วกด "คิดใหม่"
+        (ค่าขนส่งแบบ "ตามจริง" ต้องมีต้นทุนค่าส่งของพัสดุก่อน)
+    </div>
+}
+
+<section class="card" aria-label="สรุปตามกิจกรรม" style="padding: 0">
+    <div class="gw">
+        <table class="g">
+            <thead><tr>
+                <th scope="col">กิจกรรม</th><th scope="col" class="num">ครั้ง</th><th scope="col" class="num">ปริมาณ</th>
+                <th scope="col" class="num">ไม่มีราคา</th><th scope="col" class="num">ยอด (บาท)</th>
+            </tr></thead>
+            <tbody>
+                @foreach (var t in Model.Detail.Types)
+                {
+                    <tr>
+                        <th scope="row">@BillingLabels.Activity(t.ActivityType)</th>
+                        <td class="num mono">@t.Activities.ToString("#,0")</td>
+                        <td class="num mono">@t.Quantity.ToString("#,0.##")</td>
+                        <td class="num mono">@if (t.Unpriced > 0) {<span class="chip warn">@t.Unpriced.ToString("#,0")</span>} else {<text>—</text>}</td>
+                        <td class="num mono">@t.Amount.ToString("#,0.00")</td>
+                    </tr>
+                }
+                @if (Model.Detail.Types.Count == 0)
+                {
+                    <tr><td colspan="5"><div class="empty" style="padding: 24px"><i class="ti ti-calendar-off" aria-hidden="true"></i><h3>ไม่มีกิจกรรมในเดือนนี้</h3></div></td></tr>
+                }
+            </tbody>
+            <tfoot><tr><th scope="row" colspan="4">รวมก่อน VAT</th><td class="num mono" style="font-weight: 700">@r.Total.ToString("#,0.00")</td></tr></tfoot>
+        </table>
+    </div>
+</section>
+
+@if (Model.CanAuthor && Model.Editable)
+{
+    <section class="card" aria-label="เพิ่มรายการเอง" style="padding: 16px">
+        <h2 style="margin: 0 0 8px; font-size: 15px">เพิ่มรายการเอง</h2>
+        <form method="post" action="@Url.Action("Manual", new { id = r.Id })" style="display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end">
+            @Html.AntiForgeryToken()
+            <label class="fld" style="flex: 1 1 280px"><span>รายละเอียด <span class="req">*</span></span><input class="f" name="description" required maxlength="300" placeholder="เช่น ค่าติดสติกเกอร์พิเศษ" /></label>
+            <label class="fld" style="width: 120px"><span>จำนวน</span><input class="f num mono" name="quantity" type="number" step="0.01" min="0.01" value="1" required /></label>
+            <label class="fld" style="width: 140px"><span>ราคาต่อหน่วย</span><input class="f num mono" name="unitPrice" type="number" step="0.01" required /></label>
+            <button class="bt" type="submit"><i class="ti ti-plus" aria-hidden="true"></i>เพิ่ม</button>
+        </form>
+        <small style="color: var(--text-muted)">ใส่ราคาติดลบเพื่อให้ส่วนลดได้ ระบบจะคิดขั้นต่ำต่อเดือนใหม่ให้เอง</small>
+    </section>
+}
+
+@if (Model.CanAuthor && r.Status == "Confirmed" && !hasLiveInvoice)
+{
+    <section class="card" aria-label="ออกใบแจ้งหนี้" style="padding: 16px">
+        <h2 style="margin: 0 0 8px; font-size: 15px">ออกใบแจ้งหนี้</h2>
+        <form method="post" action="@Url.Action("Invoice", new { id = r.Id })" style="display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end">
+            @Html.AntiForgeryToken()
+            <label class="fld"><span>วันที่ใบแจ้งหนี้</span><input class="f" type="date" name="invoiceDate" value="@DateTime.Today.ToString("yyyy-MM-dd")" /></label>
+            <label class="fld" style="width: 120px"><span>เครดิต (วัน)</span><input class="f num mono" type="number" name="dueDays" min="0" max="365" value="30" /></label>
+            <label class="fld" style="width: 110px"><span>VAT %</span><input class="f num mono" type="number" name="vatRate" step="0.01" min="0" max="30" value="7" /></label>
+            <label class="fld" style="width: 130px"><span>หัก ณ ที่จ่าย %</span><input class="f num mono" type="number" name="whtRate" step="0.01" min="0" max="15" value="3" /></label>
+            <button class="bt pri" type="submit"><i class="ti ti-file-invoice" aria-hidden="true"></i>สร้างใบแจ้งหนี้ (ร่าง)</button>
+        </form>
+    </section>
+}
+
+<section class="card" aria-label="รายการค่าบริการ" style="flex: 1 1 auto; padding: 0">
+    <h2 style="margin: 0; padding: 14px 16px 8px; font-size: 16px">รายการค่าบริการ <span class="mono" style="color: var(--text-muted); font-weight: 400">@Model.Detail.ChargeCount.ToString("#,0")</span></h2>
+    <div id="charges" hx-get="@Url.Action("Charges", new { id = r.Id, page = 1 })" hx-trigger="load" hx-swap="innerHTML">
+        <div class="gload htmx-request" aria-hidden="true"></div>
+        <div class="gw" role="status" aria-label="กำลังโหลด">
+            <table class="g"><tbody>
+                @for (var i = 0; i < 8; i++)
+                {
+                    <tr><td style="width: 110px"><span class="skel"></span></td><td><span class="skel" style="width: @(40 + i * 7 % 50)%"></span></td><td style="width: 120px"><span class="skel"></span></td><td style="width: 120px"><span class="skel"></span></td></tr>
+                }
+            </tbody></table>
+        </div>
+    </div>
+</section>

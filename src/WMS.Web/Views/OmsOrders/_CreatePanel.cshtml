@@ -1,0 +1,17 @@
+@model WMS.DAL.Common.LookupItem
+@{
+    ViewData["FormMode"] = "panel";
+}
+<div class="over" @@click.self="oms.closeOver()" @@keydown.escape.window="oms.closeOver()" x-data>
+    <aside class="over-box slide" aria-label="สร้างออเดอร์" role="dialog" aria-modal="true">
+        <div class="over-head">
+            <i class="ti ti-square-plus" style="color: var(--accent); font-size: 18px" aria-hidden="true"></i>
+            <b style="flex: 1; font-size: 14px">สร้างออเดอร์ <span style="font-weight: 400; color: var(--text-dim)">· รายการออเดอร์ยังอยู่ด้านหลัง ปิดแผงแล้วกลับไปที่เดิม</span></b>
+            <a class="rb" id="omsCreateFull" href="@Url.Action("Create")"><i class="ti ti-arrows-maximize" aria-hidden="true"></i>เปิดเต็มหน้า</a>
+            <button type="button" class="rb" @@click="oms.closeOver()"><i class="ti ti-x" aria-hidden="true"></i>ปิด <span class="mono" style="font-size: 11px; color: var(--text-dim)">Esc</span></button>
+        </div>
+        <div class="over-body">
+            <partial name="_OrderForm" model="Model" />
+        </div>
+    </aside>
+</div>

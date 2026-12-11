@@ -1,0 +1,14 @@
+@model WMS.DAL.Common.LookupItem
+@{
+    ViewData["Title"] = "สร้างออเดอร์";
+    ViewData["FormMode"] = "page";
+}
+<div class="oms-head">
+    <div style="min-width: 0; flex: 1 1 auto">
+        <p class="oms-eyebrow mono"><a href="@Url.Action("Index")">ออเดอร์</a> / สร้างใหม่ · นอกแพลตฟอร์ม</p>
+        <h1>สร้างออเดอร์</h1>
+    </div>
+</div>
+<div style="margin: 0 -24px">
+    <partial name="_OrderForm" model="Model" />
+</div>

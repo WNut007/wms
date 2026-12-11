@@ -1,0 +1,78 @@
+@model OmsShopsViewModel
+@{
+    string Ago(DateTime? t) => t is { } v ? OmsText.Time(v) : "—";
+}
+<div id="omsGrid" hx-get="@Url.Action("List", "OmsShops")" hx-trigger="omsChanged from:body" hx-target="this" hx-swap="outerHTML"
+     data-url="@Url.Action("Index", "OmsShops")" style="display: flex; flex-direction: column; gap: 14px; flex: 1 1 auto">
+    <section class="card" aria-label="ร้านที่เชื่อมต่อ" style="flex: 1 1 auto">
+        <div class="pbar" aria-hidden="true"></div>
+        @if (Model.Shops.Count == 0)
+        {
+            <div class="empty">
+                <i class="ti ti-building-store" aria-hidden="true"></i>
+                <h3>ยังไม่มีร้านที่เชื่อมต่อ</h3>
+                <p>กดปุ่ม "เชื่อมร้าน" ด้านบน แล้วเข้าสู่ระบบด้วยบัญชีผู้ขายเพื่ออนุญาตให้ระบบดึงออเดอร์</p>
+            </div>
+        }
+        else
+        {
+            <div class="gw">
+                <table class="g" style="min-width: 1040px">
+                    <thead><tr>
+                        <th scope="col" style="width: 240px">ร้าน</th>
+                        <th scope="col" style="width: 160px">สถานะ</th>
+                        <th scope="col" style="width: 140px">ดึงล่าสุด</th>
+                        <th scope="col" style="width: 140px">ออเดอร์ล่าสุด</th>
+                        <th scope="col" style="width: 140px">สิทธิ์หมดอายุ</th>
+                        <th scope="col">หมายเหตุ</th>
+                        <th scope="col" style="width: 250px">คำสั่ง</th>
+                    </tr></thead>
+                    <tbody>
+                        @foreach (var s in Model.Shops)
+                        {
+                            var (label, kind) = OmsText.Shop(s.Status, s.CredentialStatus);
+                            var note = s.LastSyncError ?? s.LastRefreshError;
+                            <tr>
+                                <th scope="row">
+                                    <span style="font-weight: 600">@s.ChannelName</span> · @s.ShopName
+                                    <div class="mono" style="color: var(--text-dim); font-size: 12px">@s.ShopCode</div>
+                                </th>
+                                <td><span class="chip @kind">@label</span></td>
+                                <td class="mono">@Ago(s.LastOrderSyncAt)</td>
+                                <td class="mono">@Ago(s.LastOrderReceivedAt)</td>
+                                <td class="mono">@Ago(s.RefreshTokenExpiresAt)</td>
+                                <td style="font-size: 12px; color: var(--text-dim)">
+                                    @if (s.PendingMessages > 0) { <span>รอประมวลผล @s.PendingMessages ข้อความ · </span> }
+                                    @if (s.FailedJobs > 0) { <span style="color: var(--error)">งานผิดพลาด @s.FailedJobs · </span> }
+                                    @note
+                                </td>
+                                <td>
+                                    <div style="display: flex; gap: 6px; flex-wrap: wrap">
+                                        @if (s.Status == "Active")
+                                        {
+                                            <button type="button" class="bt" hx-post="@Url.Action("SyncNow", new { id = s.Id })" hx-swap="none" hx-disabled-elt="this"><i class="ti ti-download" aria-hidden="true"></i>ดึงตอนนี้</button>
+                                            <button type="button" class="bt" hx-post="@Url.Action("Pause", new { id = s.Id })" hx-swap="none"><i class="ti ti-player-pause" aria-hidden="true"></i>พัก</button>
+                                        }
+                                        else if (s.Status == "Paused")
+                                        {
+                                            <button type="button" class="bt" hx-post="@Url.Action("Resume", new { id = s.Id })" hx-swap="none"><i class="ti ti-player-play" aria-hidden="true"></i>ดึงต่อ</button>
+                                        }
+                                        @if (s.Status is "ReauthRequired" or "Disconnected" or "PendingAuth")
+                                        {
+                                            <a class="bt pri" href="@Url.Action("Connect", new { channel = s.ChannelCode.ToLowerInvariant() })"><i class="ti ti-plug-connected" aria-hidden="true"></i>เชื่อมต่อใหม่</a>
+                                        }
+                                        @if (s.Status != "Disconnected")
+                                        {
+                                            <button type="button" class="bt dan" hx-post="@Url.Action("Disconnect", new { id = s.Id })" hx-swap="none"
+                                                    hx-confirm="ยกเลิกการเชื่อมต่อร้าน @s.ShopName? ระบบจะหยุดดึงออเดอร์และลบสิทธิ์ที่เก็บไว้"><i class="ti ti-plug-x" aria-hidden="true"></i>ยกเลิก</button>
+                                        }
+                                    </div>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </section>
+</div>

@@ -1,0 +1,157 @@
+@model OmsExternalWmsEditViewModel
+@{
+    var c = Model.Connection;
+    var isNew = c is null;
+    ViewData["Title"] = isNew ? "เพิ่มการเชื่อมต่อคลังภายนอก" : c!.Name;
+    var secrets = ViewData["Secrets"] as OmsExternalWmsSecretsView;
+    var ro = !Model.CanEdit;
+}
+<div class="oms-head">
+    <div style="min-width: 0; flex: 1 1 auto">
+        <p class="oms-eyebrow mono"><a href="@Url.Action("Index")">คลังภายนอก (API)</a></p>
+        <h1>@(isNew ? "เพิ่มการเชื่อมต่อ" : c!.Name)</h1>
+        @if (!isNew)
+        {
+            <p style="margin: 0; color: var(--text-dim); font-size: 13px">API key ลงท้าย <span class="mono">…@c!.ApiKeyLast4</span>
+                · เรียก API ล่าสุด @(c.LastCallAt is DateTime lc ? WMS.Web.Services.RelativeTime.Format(lc) : "ยังไม่เคย")
+                · รอรับงาน @c.NotTaken · กำลังทำ @c.OpenParts</p>
+        }
+    </div>
+</div>
+
+@if (ViewData["Message"] is string msg) { <div class="alert ok" role="status">@msg</div> }
+@if (Model.Error is not null) { <div class="alert err" role="alert">@Model.Error</div> }
+@if (secrets is not null)
+{
+    <div class="alert warn" role="status" style="display: flex; flex-direction: column; gap: 6px">
+        <strong>คัดลอกเก็บไว้ตอนนี้ ระบบจะไม่แสดงอีก</strong>
+        @if (secrets.ApiKey is not null) { <span>API key: <code class="mono" style="user-select: all">@secrets.ApiKey</code></span> }
+        @if (secrets.WebhookSecret is not null) { <span>Webhook secret: <code class="mono" style="user-select: all">@secrets.WebhookSecret</code></span> }
+    </div>
+}
+
+<form method="post" action="@(isNew ? Url.Action("Create") : Url.Action("Save", new { id = c!.Id }))" class="card"
+      style="padding: 16px; display: flex; flex-direction: column; gap: 14px">
+    @Html.AntiForgeryToken()
+    @if (!isNew) { <input type="hidden" name="version" value="@c!.Version" /> }
+    <div style="display: flex; flex-wrap: wrap; gap: 12px 16px">
+        <label class="fld" style="width: 320px"><span>ชื่อ (เช่น ชื่อระบบคลังของลูกค้า)</span>
+            <input class="f" name="name" maxlength="100" required value="@Model.Name" disabled="@ro" /></label>
+        <label class="fld" style="flex: 1 1 380px"><span>Webhook URL (ไม่ใส่ = ระบบนั้นดึงออเดอร์เอง)</span>
+            <input class="f mono" name="webhookUrl" type="url" maxlength="500" placeholder="https://..." value="@Model.WebhookUrl" disabled="@ro" /></label>
+    </div>
+    @if (!isNew)
+    {
+        <div style="display: flex; flex-wrap: wrap; gap: 8px 24px; font-size: 13px">
+            <label style="display: flex; gap: 8px; align-items: center"><input type="checkbox" name="isActive" value="true" checked="@c!.IsActive" disabled="@ro" />เปิดใช้ (ปิด = API key ใช้ไม่ได้ และไม่ส่งออเดอร์ไปคลังที่ผูก)</label>
+            @if (c!.HasWebhookSecret)
+            {
+                <label style="display: flex; gap: 8px; align-items: center"><input type="checkbox" name="newSecret" value="true" disabled="@ro" />ออก webhook secret ใหม่</label>
+            }
+        </div>
+    }
+
+    <fieldset style="border: 0; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 6px">
+        <legend style="font-size: 13px; font-weight: 600; margin-bottom: 6px">คลังที่ระบบนี้ดูแล และรหัสคลังในระบบของลูกค้า</legend>
+        @if (Model.Warehouses.Count == 0)
+        {
+            <div class="empty"><i class="ti ti-building-warehouse" aria-hidden="true"></i><h3>ยังไม่มีคลัง</h3><p>เพิ่มคลังได้ที่ข้อมูลหลัก &gt; คลังสินค้า</p></div>
+        }
+        else
+        {
+            <div class="gw">
+                <table class="g">
+                    <thead><tr><th scope="col" style="width: 60px">ผูก</th><th scope="col">คลัง</th><th scope="col" style="width: 260px">รหัสคลังในระบบของลูกค้า</th></tr></thead>
+                    <tbody>
+                        @foreach (var w in Model.Warehouses)
+                        {
+                            var other = w.LinkedTo is Guid l && l != c?.Id;
+                            var on = Model.Codes.ContainsKey(w.Id);
+                            <tr style="cursor: default">
+                                <td><input type="checkbox" name="warehouseIds" value="@w.Id" checked="@on" disabled="@(ro || other)" aria-label="ผูกคลัง @w.Code" /></td>
+                                <th scope="row"><span class="mono">@w.Code</span> @w.Name @if (other) { <span class="chip mute">ผูกกับการเชื่อมต่ออื่น</span> }</th>
+                                <td><input class="f mono" name="code_@w.Id.ToString("N")" maxlength="50" value="@(Model.Codes.TryGetValue(w.Id, out var code) ? code : w.Code)"
+                                           aria-label="รหัสคลัง @w.Code ในระบบของลูกค้า" disabled="@(ro || other)" /></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </fieldset>
+    @if (Model.CanEdit)
+    {
+        <div style="display: flex; gap: 8px">
+            <button type="submit" class="bt pri">@(isNew ? "สร้างและออก API key" : "บันทึก")</button>
+            <a class="bt" href="@Url.Action("Index")">กลับ</a>
+        </div>
+    }
+</form>
+
+@if (!isNew)
+{
+    @if (Model.CanEdit)
+    {
+        <form method="post" action="@Url.Action("RotateKey", new { id = c!.Id })" style="margin: 0"
+              onsubmit="return confirm('ออก API key ใหม่? key เดิมจะใช้ไม่ได้ทันที')">
+            @Html.AntiForgeryToken()
+            <button type="submit" class="bt"><i class="ti ti-key" aria-hidden="true"></i>ออก API key ใหม่</button>
+        </form>
+    }
+
+    <section class="card" style="padding: 16px; display: flex; flex-direction: column; gap: 8px" aria-labelledby="pushHead">
+        <h2 id="pushHead" style="margin: 0; font-size: 15px">Webhook ที่ส่งล่าสุด</h2>
+        @if (Model.Outbox.Count == 0)
+        {
+            <div class="empty"><i class="ti ti-send-off" aria-hidden="true"></i><h3>ยังไม่มี</h3><p>@(c!.WebhookUrl is null ? "การเชื่อมต่อนี้ดึงออเดอร์เอง ไม่ใช้ webhook" : "จะมีเมื่อส่งออเดอร์เข้าคลังที่ผูกไว้")</p></div>
+        }
+        else
+        {
+            <div class="gw"><table class="g">
+                <thead><tr><th scope="col">เหตุการณ์</th><th scope="col">เลขงาน</th><th scope="col" style="width: 160px">สถานะ</th><th scope="col">ข้อผิดพลาดล่าสุด</th><th scope="col" style="width: 110px" aria-label="ส่งใหม่"></th></tr></thead>
+                <tbody>
+                    @foreach (var o in Model.Outbox)
+                    {
+                        <tr style="cursor: default">
+                            <td class="mono">@o.EventType</td><td class="mono">@o.FulfillmentNumber</td>
+                            <td>@if (o.SentAt is DateTime st) { <span class="chip ok">ส่งแล้ว</span> <small>@WMS.Web.Services.RelativeTime.Format(st)</small> }
+                                else if (o.GaveUpAt is not null) { <span class="chip error">หยุดลองแล้ว</span> }
+                                else if (o.Attempts > 0) { <span class="chip warn">ลองครั้งที่ @(o.Attempts + 1)</span> }
+                                else { <span class="chip info">รอส่ง</span> }</td>
+                            <td style="color: var(--text-dim)">@o.LastError</td>
+                            <td>@if (Model.CanEdit && o.SentAt is null && (o.GaveUpAt is not null || o.Attempts > 0))
+                                {
+                                    <form method="post" action="@Url.Action("Requeue", new { id = c!.Id, outboxId = o.Id })" style="margin: 0">
+                                        @Html.AntiForgeryToken()<button type="submit" class="bt sm">ส่งใหม่</button></form>
+                                }</td>
+                        </tr>
+                    }
+                </tbody>
+            </table></div>
+        }
+    </section>
+
+    <section class="card" style="padding: 16px; display: flex; flex-direction: column; gap: 8px" aria-labelledby="callHead">
+        <h2 id="callHead" style="margin: 0; font-size: 15px">การเรียก API ล่าสุด</h2>
+        @if (Model.Calls.Count == 0)
+        {
+            <div class="empty"><i class="ti ti-api-off" aria-hidden="true"></i><h3>ยังไม่มีการเรียก</h3><p>ที่อยู่ API: <span class="mono">@Model.ApiBaseUrl</span></p></div>
+        }
+        else
+        {
+            <div class="gw"><table class="g">
+                <thead><tr><th scope="col" style="width: 160px">เวลา</th><th scope="col">คำสั่ง</th><th scope="col">อ้างอิง</th><th scope="col" style="width: 80px">ผล</th><th scope="col">ข้อความ</th></tr></thead>
+                <tbody>
+                    @foreach (var k in Model.Calls)
+                    {
+                        <tr style="cursor: default">
+                            <td>@WMS.Web.Services.RelativeTime.Format(k.CalledAt)</td><td class="mono">@k.Operation</td><td class="mono">@k.Reference</td>
+                            <td><span class="chip @(k.StatusCode < 300 ? "ok" : k.StatusCode < 500 ? "warn" : "error")">@k.StatusCode</span></td>
+                            <td style="color: var(--text-dim)">@k.Message</td>
+                        </tr>
+                    }
+                </tbody>
+            </table></div>
+        }
+    </section>
+}

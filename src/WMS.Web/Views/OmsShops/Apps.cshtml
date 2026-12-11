@@ -1,0 +1,80 @@
+@model OmsPlatformAppsViewModel
+@{
+    ViewData["Title"] = "ตั้งค่า key แพลตฟอร์ม";
+    var msg = TempData["OmsShopMessage"] as string;
+    var err = TempData["OmsShopError"] as string;
+    string KeyLabel(string c) => c == "SHOPEE" ? "Partner ID" : "App Key";
+    string SecretLabel(string c) => c == "SHOPEE" ? "Partner Key" : "App Secret";
+}
+<div class="oms-head">
+    <div style="min-width: 0; flex: 1 1 100%">
+        <p class="oms-eyebrow mono">OMS · ผู้ดูแลระบบ</p>
+        <h1>ตั้งค่า key แพลตฟอร์ม</h1>
+        <p style="margin: 4px 0 0; color: var(--text-dim); font-size: 13px">ใช้ developer app ของบริษัทคุณเองในแต่ละแพลตฟอร์ม key และ secret ถูกเข้ารหัสก่อนบันทึก และไม่แสดงกลับมาอีก ใส่ Redirect URL และ Push URL ด้านล่างลงในหน้าตั้งค่าของ app ในแต่ละแพลตฟอร์ม</p>
+    </div>
+    <div role="toolbar" aria-label="คำสั่งของหน้านี้" class="rbbar">
+        <a class="rb" href="@Url.Action("Index", "OmsShops")"><i class="ti ti-arrow-left" aria-hidden="true"></i>กลับไปหน้าร้านค้า</a>
+    </div>
+</div>
+
+@if (msg is not null) { <div class="alert ok" role="status">@msg</div> }
+@if (err is not null) { <div class="alert error" role="alert">@err</div> }
+
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 14px; align-items: start">
+    @foreach (var a in Model.Apps)
+    {
+        <section class="card" aria-label="@a.ChannelName" style="padding: 16px">
+            <form method="post" action="@Url.Action("Save", "OmsPlatformApps")" style="display: flex; flex-direction: column; gap: 10px">
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="ChannelCode" value="@a.ChannelCode" />
+                <div style="display: flex; align-items: center; gap: 10px">
+                    <i class="ti @OmsShopsViewModel.Icon(a.ChannelCode)" aria-hidden="true" style="font-size: 22px"></i>
+                    <b style="flex: 1">@a.ChannelName</b>
+                    <span class="chip @(a.Configured ? "ok" : "mute")">@(a.Configured ? "ตั้งค่าแล้ว" : "ยังไม่ตั้งค่า")</span>
+                </div>
+                <label class="fld"><span>สภาพแวดล้อม</span>
+                    <select class="f" name="Environment">
+                        <option value="Production" selected="@(a.Environment == "Production")">ใช้งานจริง (Production)</option>
+                        <option value="Sandbox" selected="@(a.Environment == "Sandbox")">ทดสอบ (Sandbox)</option>
+                    </select>
+                </label>
+                <label class="fld"><span>@KeyLabel(a.ChannelCode) <span class="req">*</span></span>
+                    <input class="f mono" name="AppKey" value="@a.AppKey" required maxlength="100" autocomplete="off" /></label>
+                <label class="fld"><span>@SecretLabel(a.ChannelCode) @if (!a.HasSecret) {<span class="req">*</span>}</span>
+                    <input class="f mono" type="password" name="AppSecret" autocomplete="new-password" required="@(!a.HasSecret)"
+                           placeholder="@(a.HasSecret ? "เว้นว่าง = ใช้ค่าเดิม" : "")" maxlength="200" /></label>
+                @if (a.ChannelCode == "TIKTOK")
+                {
+                    <label class="fld"><span>Service ID <span class="req">*</span></span>
+                        <input class="f mono" name="ServiceId" value="@a.ServiceId" maxlength="50" autocomplete="off" />
+                        <small>ใช้สร้างลิงก์ให้ร้านกดอนุญาต (Partner Center → App → Authorization)</small></label>
+                }
+                <label class="fld"><span>Webhook secret</span>
+                    <input class="f mono" type="password" name="WebhookSecret" autocomplete="new-password" maxlength="200"
+                           placeholder="@(a.HasWebhookSecret ? "เว้นว่าง = ใช้ค่าเดิม" : "เว้นว่าง = ใช้ secret ด้านบน")" />
+                    @if (a.HasWebhookSecret)
+                    {
+                        <small><label><input type="checkbox" name="ClearWebhookSecret" value="true" /> ลบ webhook secret และใช้ secret ด้านบนแทน</label></small>
+                    }
+                </label>
+                <details>
+                    <summary style="cursor: pointer; font-size: 13px; color: var(--text-dim)">ตั้งค่าขั้นสูง</summary>
+                    <div style="display: flex; flex-direction: column; gap: 10px; margin-top: 10px">
+                        <label class="fld"><span>API base URL</span>
+                            <input class="f mono" name="ApiBaseUrl" value="@(a.ApiBaseUrl == a.DefaultApiBaseUrl ? "" : a.ApiBaseUrl)" placeholder="@a.DefaultApiBaseUrl" maxlength="200" />
+                            <small>เว้นว่าง = ค่ามาตรฐานของแพลตฟอร์ม (ต้องเป็น https)</small></label>
+                        <label class="fld"><span>จำกัดการเรียก API ต่อนาทีต่อร้าน</span>
+                            <input class="f mono" type="number" name="RateLimitPerMinute" min="1" max="6000" value="@a.RateLimitPerMinute" /></label>
+                    </div>
+                </details>
+                <div style="display: flex; flex-direction: column; gap: 6px; font-size: 12px">
+                    <span style="color: var(--text-dim)">Redirect URL (ใส่ในหน้าตั้งค่า app)</span>
+                    <code class="mono" style="word-break: break-all">@Model.CallbackUrls.GetValueOrDefault(a.ChannelCode)</code>
+                    <span style="color: var(--text-dim)">Push / Webhook URL</span>
+                    <code class="mono" style="word-break: break-all">@Model.WebhookUrls.GetValueOrDefault(a.ChannelCode)</code>
+                </div>
+                <div><button type="submit" class="bt pri"><i class="ti ti-device-floppy" aria-hidden="true"></i>บันทึก</button></div>
+            </form>
+        </section>
+    }
+</div>

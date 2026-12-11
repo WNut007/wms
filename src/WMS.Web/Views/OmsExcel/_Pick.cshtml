@@ -1,0 +1,32 @@
+@model string
+@{
+    var update = Model == "update";
+}
+<ol class="xl-steps" style="list-style: none; margin: 0; padding: 12px 14px 0">
+    <span class="on"><b class="mono">1</b>เลือกไฟล์</span><span><b class="mono">2</b>ตรวจไฟล์</span><span><b class="mono">3</b>ยืนยัน</span>
+</ol>
+<form class="xl-body" hx-post="@Url.Action("Upload")" hx-encoding="multipart/form-data" hx-target="#xlJob" hx-swap="innerHTML" hx-indicator="#xlJob"
+      x-data="{ over: false, name: '' }">
+    <input type="hidden" name="mode" value="@Model" />
+    <div style="display: flex; flex-direction: column; gap: 6px">
+        <b style="font-size: 13px">1 · เทมเพลต</b>
+        <a class="bt" style="justify-content: flex-start" href="@Url.Action("Template", new { mode = Model })"><i class="ti ti-download" aria-hidden="true"></i>@(update ? "ดาวน์โหลดเทมเพลตอัปเดตออเดอร์" : "ดาวน์โหลดเทมเพลตนำเข้าออเดอร์")</a>
+        <span style="font-size: 12px; color: var(--text-dim)">@(update ? "ใส่เลขออเดอร์และเฉพาะช่องที่ต้องการแก้ ช่องว่าง = ไม่แก้" : "หลายแถวเลขออเดอร์เดียวกัน = ออเดอร์เดียวหลายสินค้า · ดูชีตคำอธิบายในไฟล์")</span>
+    </div>
+    <div style="display: flex; flex-direction: column; gap: 6px">
+        <b style="font-size: 13px">2 · อัปโหลดไฟล์</b>
+        <label class="drop" :class="over && 'over-on'" style="position: relative"
+               @@dragover.prevent="over = true" @@dragleave.prevent="over = false"
+               @@drop.prevent="over = false; if ($event.dataTransfer.files.length) { $refs.file.files = $event.dataTransfer.files; name = $refs.file.files[0].name; $el.closest('form').requestSubmit(); }">
+            <input type="file" name="file" accept=".xlsx,.csv" x-ref="file" required
+                   @@change="name = $event.target.files[0]?.name || ''; if (name) $el.closest('form').requestSubmit()" />
+            <i class="ti ti-upload" aria-hidden="true"></i>
+            <b x-text="name || 'ลากไฟล์มาวาง หรือคลิกเพื่อเลือก'">ลากไฟล์มาวาง หรือคลิกเพื่อเลือก</b>
+            <span style="font-size: 12px; color: var(--text-dim)">.xlsx หรือ .csv · สูงสุด 20,000 แถว · 10 MB</span>
+        </label>
+    </div>
+    <span style="font-size: 12px; color: var(--text-dim)">ระบบตรวจทั้งไฟล์ก่อนเสมอ ยังไม่มีอะไรถูกบันทึกจนกว่าจะกดยืนยัน</span>
+    <div class="xl-busy" aria-busy="true" aria-label="กำลังตรวจไฟล์" style="display: none; flex-direction: column; gap: 12px">
+        <div class="sk" style="width: 60%"></div><div class="sk"></div><div class="sk" style="width: 85%"></div>
+    </div>
+</form>

@@ -1,0 +1,143 @@
+@using WMS.BLL.Services.Oms.TaxDocs
+@model OmsTaxDocPrintViewModel
+@{
+    var d = Model.Detail.Doc;
+    ViewData["Title"] = d.DocNumber;
+    var isFull = d.DocType == "FullTaxInvoice";
+    var isCn = d.DocType == "CreditNote";
+    var isTax = d.DocType != "Receipt";
+    var (label, kind) = OmsTaxDocsViewModel.DocStatus(d.Status);
+    var hasBuyer = d.BuyerName is not null;
+    string Branch(string? b) => string.IsNullOrEmpty(b) || b == "00000" ? "สำนักงานใหญ่" : "สาขา " + b;
+}
+<style>
+    .tdoc{max-width:860px;margin:0 auto;padding:32px;background:var(--surface);color:var(--text);position:relative}
+    .tdoc h1{margin:0;font-size:22px}.tdoc table{width:100%;border-collapse:collapse;font-size:13px}
+    .tdoc th,.tdoc td{padding:6px 8px;border-bottom:1px solid var(--border);text-align:left;vertical-align:top}
+    .tdoc .n{text-align:right;font-family:var(--mono,monospace);white-space:nowrap}
+    .tdoc .sum td{border:0;padding:3px 8px;white-space:nowrap}.tdoc .sum .grand td{font-weight:700;font-size:15px;border-top:1px solid var(--border-bright)}
+    .tdoc .party{display:grid;grid-template-columns:1fr 1fr;gap:24px;margin:20px 0;font-size:13px}
+    .tdoc .party h4{margin:0 0 4px;font-size:12px;color:var(--text-dim)}
+    .tdoc .void{position:absolute;top:40%;left:0;right:0;text-align:center;font-size:64px;font-weight:800;color:var(--error);opacity:.18;transform:rotate(-18deg);pointer-events:none}
+    .tdoc .qr{display:flex;gap:12px;align-items:center;margin-top:20px;font-size:12px;color:var(--text-dim)}.tdoc .qr svg{width:96px;height:96px;flex:none}
+    @@media print{body *{visibility:hidden}.tdoc,.tdoc *{visibility:visible}.tdoc{position:absolute;inset:0;padding:12mm;background:#fff;color:#000}.noprint{display:none!important}
+        @@page{size:A4;margin:10mm}}
+</style>
+<div class="oms-head noprint">
+    <div style="flex: 1 1 auto">
+        <p class="oms-eyebrow mono"><a href="@Url.Action("Order", new { orderId = d.ChannelOrderId })">ออเดอร์ @d.OrderNumber</a></p>
+        <h1 class="mono">@d.DocNumber <span class="chip @kind" style="vertical-align: middle">@label</span></h1>
+    </div>
+    <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-start">
+        <button class="bt" type="button" onclick="window.print()"><i class="ti ti-printer" aria-hidden="true"></i>พิมพ์</button>
+        @if (Model.CanApprove && d.Status == "Issued")
+        {
+            @if (d.DocType is "AbbreviatedTaxInvoice" or "FullTaxInvoice")
+            {
+                <a class="bt" href="@Url.Action("CreditNoteForm", new { id = d.Id })"><i class="ti ti-receipt-refund" aria-hidden="true"></i>ออกใบลดหนี้</a>
+            }
+            <form method="post" action="@Url.Action("Cancel", new { id = d.Id })" onsubmit="var r=prompt('เหตุผลที่ยกเลิกเอกสารนี้');if(!r)return false;this.reason.value=r;return true">
+                @Html.AntiForgeryToken()<input type="hidden" name="reason" />
+                <button class="bt dan" type="submit"><i class="ti ti-x" aria-hidden="true"></i>ยกเลิกเอกสาร</button></form>
+        }
+    </div>
+</div>
+<div class="noprint"><partial name="_Flash" /></div>
+
+<article class="tdoc card" aria-label="@TaxDocCalculator.Label(d.DocType)">
+    @if (d.Status == "Cancelled") {<div class="void" aria-hidden="true">ยกเลิก</div>}
+    <div style="display: flex; justify-content: space-between; gap: 16px; align-items: flex-start">
+        <div style="font-size: 13px">
+            <div style="font-weight: 700; font-size: 15px">@d.SellerLegalName</div>
+            @if (!string.IsNullOrWhiteSpace(d.SellerAddress)) {<div style="white-space: pre-line">@d.SellerAddress</div>}
+            @if (!string.IsNullOrWhiteSpace(d.SellerTaxId)) {<div>เลขประจำตัวผู้เสียภาษี <span class="mono">@d.SellerTaxId</span> (@Branch(d.SellerBranchCode))</div>}
+        </div>
+        <div style="text-align: right">
+            <h1>@TaxDocCalculator.Label(d.DocType)@(d.DocType == "FullTaxInvoice" ? " / ใบเสร็จรับเงิน" : "")</h1>
+            <div style="font-size: 12px; color: var(--text-dim)">@(d.DocType switch { "Receipt" => "Receipt", "AbbreviatedTaxInvoice" => "Abbreviated tax invoice", "FullTaxInvoice" => "Tax invoice / Receipt", _ => "Credit note" })</div>
+            <table style="width: auto; font-size: 13px; margin-left: auto">
+                <tr><th>เลขที่</th><td class="mono">@d.DocNumber</td></tr>
+                <tr><th>วันที่</th><td class="mono">@d.IssueDate.ToString("dd/MM/yyyy")</td></tr>
+                <tr><th>ออเดอร์</th><td class="mono">@d.OrderNumber</td></tr>
+            </table>
+        </div>
+    </div>
+
+    @if (isFull || isCn || hasBuyer)
+    {
+        <div class="party">
+            <div>
+                <h4>ผู้ซื้อ</h4>
+                @if (hasBuyer)
+                {
+                    <div style="font-weight: 600">@d.BuyerName</div>
+                    <div style="white-space: pre-line">@d.BuyerAddress</div>
+                    <div>เลขประจำตัวผู้เสียภาษี <span class="mono">@(Model.BuyerTaxId ?? "•••••••••" + d.BuyerTaxIdLast4)</span>
+                        @if (d.BuyerType == "Company") {<span>(@Branch(d.BuyerBranchCode))</span>}</div>
+                }
+                else
+                {
+                    <div>@d.RecipientName</div><div style="color: var(--text-dim)">@d.RecipientAddress</div>
+                }
+            </div>
+            <div>
+                @if (isCn)
+                {
+                    <h4>อ้างอิงเอกสารเดิม</h4>
+                    <div>@TaxDocCalculator.Label(d.ReplacesDocType ?? "") <span class="mono">@d.ReplacesNumber</span></div>
+                    <div>เหตุผล: @d.Reason</div>
+                }
+                else if (d.ReplacesNumber is not null)
+                {
+                    <h4>ออกแทน</h4>
+                    <div>@TaxDocCalculator.Label(d.ReplacesDocType ?? "") <span class="mono">@d.ReplacesNumber</span></div>
+                }
+            </div>
+        </div>
+    }
+    else
+    {
+        <div style="height: 16px"></div>
+    }
+
+    <table>
+        <thead><tr><th style="width: 40px">#</th><th>รายการ</th><th class="n">จำนวน</th><th class="n">ราคา/หน่วย</th><th class="n">ส่วนลด</th><th class="n">จำนวนเงิน</th></tr></thead>
+        <tbody>
+            @foreach (var l in Model.Detail.Lines)
+            {
+                <tr><td class="n">@l.LineNo</td><td>@l.Description @if (!string.IsNullOrEmpty(l.Sku)) {<span class="mono" style="color: var(--text-muted); font-size: 11px">@l.Sku</span>}</td>
+                    <td class="n">@l.Quantity.ToString("#,0.##")</td><td class="n">@l.UnitPrice.ToString("#,0.00")</td>
+                    <td class="n">@(l.Discount == 0 ? "" : l.Discount.ToString("#,0.00"))</td><td class="n">@l.Amount.ToString("#,0.00")</td></tr>
+            }
+        </tbody>
+    </table>
+    <table class="sum" style="width: auto; margin: 12px 0 0 auto">
+        @if (d.ShippingFee != 0) {<tr><td>ค่าส่ง</td><td class="n">@d.ShippingFee.ToString("#,0.00")</td></tr>}
+        @if (d.Discount != 0) {<tr><td>ส่วนลดท้ายบิล</td><td class="n">-@d.Discount.ToString("#,0.00")</td></tr>}
+        @if (isCn)
+        {
+            // Revenue Code s.86/10: original value, correct value, the difference (before VAT).
+            var orig = Model.CreditOriginalSubTotal ?? d.SubTotal;
+            var earlier = Model.CreditBeforeSubTotal ?? 0;
+            <tr><td>มูลค่าตามเอกสารเดิม</td><td class="n">@orig.ToString("#,0.00")</td></tr>
+            @if (earlier != 0) {<tr><td>ลดหนี้ไปก่อนหน้า</td><td class="n">-@earlier.ToString("#,0.00")</td></tr>}
+            <tr><td>มูลค่าที่ถูกต้อง</td><td class="n">@((orig - earlier - d.SubTotal).ToString("#,0.00"))</td></tr>
+            <tr><td>ผลต่าง</td><td class="n">@d.SubTotal.ToString("#,0.00")</td></tr>
+        }
+        else if (isTax)
+        {
+            <tr><td>มูลค่าสินค้า/บริการ (ไม่รวม VAT)</td><td class="n">@d.SubTotal.ToString("#,0.00")</td></tr>
+        }
+        @if (isTax) {<tr><td>ภาษีมูลค่าเพิ่ม @d.VatRate.ToString("0.##")%</td><td class="n">@d.VatAmount.ToString("#,0.00")</td></tr>}
+        <tr class="grand"><td>@(isCn ? "รวมลดหนี้" : "รวมทั้งสิ้น")</td><td class="n">@d.GrandTotal.ToString("#,0.00")</td></tr>
+    </table>
+    @if (d.DocType == "AbbreviatedTaxInvoice") {<p style="font-size: 12px; color: var(--text-dim); margin: 8px 0 0">ราคารวมภาษีมูลค่าเพิ่มแล้ว (VAT included)</p>}
+    @if (d.Status == "Cancelled") {<p style="font-size: 12px; color: var(--error); margin: 8px 0 0">ยกเลิก: @d.CancelReason</p>}
+    @if (Model.QrUrl is { } qr)
+    {
+        <div class="qr">
+            @Html.Raw(OmsQr.Svg(qr))
+            <div>ต้องการใบกำกับภาษีเต็มรูป สแกน QR นี้แล้วกรอกชื่อ ที่อยู่ และเลขประจำตัวผู้เสียภาษี<br /><span class="mono" style="word-break: break-all">@qr</span></div>
+        </div>
+    }
+</article>

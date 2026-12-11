@@ -1,0 +1,133 @@
+@model OmsCodPayoutViewModel
+@{
+    var p = Model.Payout;
+    ViewData["Title"] = p.PayoutNumber;
+    var (label, kind) = OmsCodPayoutsViewModel.Status(p.Status);
+    var issuer = Model.Issuer;
+    var today = DateTime.UtcNow.AddHours(7).ToString("yyyy-MM-dd");
+}
+<style>
+    .inv{max-width:900px;margin:0 auto;padding:32px;background:var(--surface);color:var(--text);position:relative}
+    .inv h1{margin:0;font-size:22px}.inv table{width:100%;border-collapse:collapse;font-size:13px}
+    .inv th,.inv td{padding:6px 8px;border-bottom:1px solid var(--border);text-align:left;vertical-align:top}
+    .inv .n{text-align:right;font-family:var(--mono,monospace);white-space:nowrap}
+    .inv .sum td{border:0;padding:3px 8px;white-space:nowrap}.inv .sum .grand td{font-weight:700;font-size:15px;border-top:1px solid var(--border-bright)}
+    .inv .party{display:grid;grid-template-columns:1fr 1fr;gap:24px;margin:20px 0;font-size:13px}
+    .inv .party h4{margin:0 0 4px;font-size:12px;color:var(--text-dim)}
+    .inv .void{position:absolute;top:30%;left:0;right:0;text-align:center;font-size:64px;font-weight:800;color:var(--error);opacity:.18;transform:rotate(-18deg);pointer-events:none}
+    @@media print{body *{visibility:hidden}.inv,.inv *{visibility:visible}.inv{position:absolute;inset:0;padding:12mm;background:#fff;color:#000}.noprint{display:none!important}
+        @@page{size:A4;margin:10mm}}
+</style>
+<div class="oms-head noprint">
+    <div style="flex: 1 1 auto">
+        <p class="oms-eyebrow mono"><a href="@Url.Action("Payouts")">จ่ายเงิน COD</a> · @Model.Owner.Name</p>
+        <h1 class="mono">@p.PayoutNumber <span class="chip @kind" style="vertical-align: middle">@label</span></h1>
+    </div>
+    <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center">
+        @if (Model.All)
+        {
+            <button class="bt" type="button" onclick="window.print()"><i class="ti ti-printer" aria-hidden="true"></i>พิมพ์</button>
+        }
+        else
+        {
+            <a class="bt" href="@Url.Action("Payout", new { id = p.Id, all = true })"><i class="ti ti-printer" aria-hidden="true"></i>พิมพ์ (ทุกรายการ)</a>
+        }
+        <a class="bt" href="@Url.Action("PayoutExcel", new { id = p.Id })"><i class="ti ti-file-spreadsheet" aria-hidden="true"></i>Excel</a>
+        @if (Model.CanApprove && p.Status == "Draft")
+        {
+            <form method="post" action="@Url.Action("ApprovePayout", new { id = p.Id })" onsubmit="return confirm('อนุมัติรายการจ่ายนี้?')">@Html.AntiForgeryToken()
+                <button class="bt pri" type="submit"><i class="ti ti-check" aria-hidden="true"></i>อนุมัติ</button></form>
+        }
+        @if (Model.CanApprove && p.Status is "Draft" or "Approved")
+        {
+            <form method="post" action="@Url.Action("VoidPayout", new { id = p.Id })" onsubmit="var r=prompt('เหตุผลที่ยกเลิกรายการจ่ายนี้');if(!r)return false;this.reason.value=r;return true">
+                @Html.AntiForgeryToken()<input type="hidden" name="reason" />
+                <button class="bt dan" type="submit"><i class="ti ti-x" aria-hidden="true"></i>ยกเลิก</button></form>
+        }
+    </div>
+</div>
+<div class="noprint"><partial name="_CodFlash" /></div>
+
+@if (Model.CanApprove && p.Status == "Approved")
+{
+    <section class="card noprint" aria-label="บันทึกการโอน" style="max-width: 900px; margin: 0 auto; padding: 16px">
+        <form method="post" action="@Url.Action("PayoutPaid", new { id = p.Id })" style="display: grid; grid-template-columns: 180px 1fr auto; gap: 12px; align-items: end; font-size: 13px">
+            @Html.AntiForgeryToken()
+            <label>วันที่โอน<input class="f" type="date" name="paidAt" value="@today" max="@today" required /></label>
+            <label>เลขที่อ้างอิงการโอน<input class="f mono" name="paymentRef" maxlength="100" required placeholder="เช่น เลขที่รายการธนาคาร" /></label>
+            <button class="bt pri" type="submit"><i class="ti ti-cash-banknote" aria-hidden="true"></i>บันทึกว่าโอนแล้ว @p.NetAmount.ToString("#,0.00") บาท</button>
+        </form>
+    </section>
+}
+
+<article class="inv card" aria-label="ใบแจ้งยอดโอนเงิน COD">
+    @if (p.Status == "Void") {<div class="void" aria-hidden="true">ยกเลิก</div>}
+    @if (issuer is not null)
+    {
+        <div style="font-size: 13px; padding-bottom: 14px; margin-bottom: 16px; border-bottom: 1px solid var(--border)">
+            <div style="font-weight: 700; font-size: 15px">@issuer.LegalName</div>
+            @if (!string.IsNullOrWhiteSpace(issuer.Address)) {<div style="white-space: pre-line">@issuer.Address</div>}
+            @if (!string.IsNullOrWhiteSpace(issuer.TaxId)) {<div>เลขประจำตัวผู้เสียภาษี <span class="mono">@issuer.TaxId</span></div>}
+        </div>
+    }
+    <div style="display: flex; justify-content: space-between; gap: 16px; align-items: flex-start">
+        <div>
+            <h1>ใบแจ้งยอดโอนเงิน COD</h1>
+            <div style="color: var(--text-dim); font-size: 13px">เงินเก็บปลายทางที่ขนส่งโอนให้เรา ช่วง <span class="mono">@p.PeriodFrom.ToString("dd/MM/yyyy") – @p.PeriodTo.ToString("dd/MM/yyyy")</span></div>
+        </div>
+        <table style="width: auto; font-size: 13px">
+            <tr><th>เลขที่</th><td class="mono">@p.PayoutNumber</td></tr>
+            <tr><th>วันที่</th><td class="mono">@p.CreatedAt.AddHours(7).ToString("dd/MM/yyyy")</td></tr>
+            @if (p.PaidAt is { } paid) {<tr><th>โอนเมื่อ</th><td class="mono">@paid.ToString("dd/MM/yyyy")</td></tr>}
+        </table>
+    </div>
+    <div class="party">
+        <div>
+            <h4>จ่ายให้</h4>
+            <div style="font-weight: 600">@Model.Owner.Name</div>
+            <div class="mono" style="color: var(--text-dim)">@Model.Owner.Code</div>
+        </div>
+        <div>
+            @if (p.PaymentRef is not null) {<h4>อ้างอิงการโอน</h4><div class="mono">@p.PaymentRef</div>}
+            @if (p.Notes is not null) {<h4 style="margin-top: 8px">หมายเหตุ</h4><div>@p.Notes</div>}
+            @if (p.Status == "Void") {<div style="color: var(--error)">ยกเลิก: @p.VoidReason</div>}
+        </div>
+    </div>
+    <table class="sum" style="width: auto; margin-left: auto">
+        <tr><td>ยอด COD @p.ItemCount.ToString("#,0") พัสดุ</td><td class="n">@p.GrossCod.ToString("#,0.00")</td></tr>
+        @if (p.Deductions > 0) {<tr><td>หัก @p.DeductionNote</td><td class="n">(@p.Deductions.ToString("#,0.00"))</td></tr>}
+        <tr class="grand"><td>ยอดโอนสุทธิ</td><td class="n">@p.NetAmount.ToString("#,0.00")</td></tr>
+    </table>
+    @if (Model.All)
+    {
+        <table style="margin-top: 20px">
+            <thead><tr><th>#</th><th>เลขออเดอร์</th><th>ผู้รับ</th><th>เลขพัสดุ</th><th>วันที่ขนส่งโอน</th><th class="n">ยอด COD</th></tr></thead>
+            <tbody>
+                @{ var n = 0; }
+                @foreach (var l in Model.Lines)
+                {
+                    <tr><td class="n">@(++n)</td><td class="mono">@l.OrderNumber</td><td>@l.RecipientName</td><td class="mono">@l.TrackingNumber</td>
+                        <td class="mono">@l.RemittedAt?.ToString("dd/MM/yyyy")</td><td class="n">@l.Amount.ToString("#,0.00")</td></tr>
+                }
+            </tbody>
+        </table>
+    }
+</article>
+
+@if (!Model.All)
+{
+    <section class="card noprint" aria-label="พัสดุในรายการจ่าย" style="max-width: 900px; margin: 12px auto 0; padding: 0">
+        <h2 style="margin: 0; padding: 14px 16px 8px; font-size: 16px">พัสดุในรายการจ่าย <span class="mono" style="color: var(--text-muted); font-weight: 400">@p.ItemCount.ToString("#,0")</span></h2>
+        <div id="payoutLines" hx-get="@Url.Action("PayoutLines", new { id = p.Id, page = 1 })" hx-trigger="load" hx-swap="innerHTML">
+            <div class="gload htmx-request" aria-hidden="true"></div>
+            <div class="gw" role="status" aria-label="กำลังโหลด">
+                <table class="g"><tbody>
+                    @for (var i = 0; i < 6; i++)
+                    {
+                        <tr><td style="width: 150px"><span class="skel"></span></td><td><span class="skel" style="width: @(40 + i * 7 % 50)%"></span></td><td style="width: 160px"><span class="skel"></span></td><td style="width: 110px"><span class="skel"></span></td></tr>
+                    }
+                </tbody></table>
+            </div>
+        </div>
+    </section>
+}
