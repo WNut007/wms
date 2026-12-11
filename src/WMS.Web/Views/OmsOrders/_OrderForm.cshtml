@@ -109,7 +109,7 @@
         </h2>
         <span class="err" x-text="err.Lines" style="padding: 8px 16px 0; display: block; color: var(--error); font-size: 12px"></span>
 
-        <div class="dg">
+        <div class="dg" :class="edit ? 'editing' : ''">
             <template x-teleport="body">
                 <div class="ac" id="omsAcList" x-show="e.open && e.q.trim()" x-cloak role="listbox" :style="e.pos" @@mousedown.prevent>
                     <div class="ac-list" x-show="e.hits.length">
