@@ -1,4 +1,4 @@
-@model OmsBillingRunViewModel
+@model BillingRunViewModel
 @{
     var r = Model.Run;
     ViewData["Title"] = r.RunNumber;
@@ -8,9 +8,9 @@
 <div class="oms-head">
     <div style="min-width: 0; flex: 1 1 100%">
         <p class="oms-eyebrow mono"><a href="@Url.Action("Index", new { year = r.PeriodFrom.Year, month = r.PeriodFrom.Month })">ค่าบริการ 3PL</a> · @Model.Owner.Name</p>
-        <h1 class="mono">@r.RunNumber <span class="chip @OmsBillingViewModel.RunChip(r.Status)" style="vertical-align: middle">@BillingLabels.RunStatus(r.Status)</span></h1>
+        <h1 class="mono">@r.RunNumber <span class="chip @BillingViewModel.RunChip(r.Status)" style="vertical-align: middle">@BillingLabels.RunStatus(r.Status)</span></h1>
         <p style="margin: 0; color: var(--text-dim); font-size: 13px">
-            รอบ @OmsBillingViewModel.Period(r.PeriodFrom) (@r.PeriodFrom.ToString("dd/MM/yyyy") – @r.PeriodTo.ToString("dd/MM/yyyy"))
+            รอบ @BillingViewModel.Period(r.PeriodFrom) (@r.PeriodFrom.ToString("dd/MM/yyyy") – @r.PeriodTo.ToString("dd/MM/yyyy"))
             @if (r.CalculatedAt is { } c) {<text> · คิดล่าสุด @OmsText.Time(c)</text>}
         </p>
     </div>
@@ -44,7 +44,7 @@
 {
     <div class="card" role="alert" style="padding: 10px 14px; border-color: var(--warn); background: var(--warn-bg)">
         มี @unpriced.ToString("#,0") กิจกรรมที่เรทการ์ดไม่มีราคา จึงยังไม่ถูกคิดเงิน
-        เพิ่มราคาใน <a style="display: inline" href="@Url.Action("Index", "OmsRateCards")">เรทการ์ด</a> แล้วกด "คิดใหม่"
+        เพิ่มราคาใน <a style="display: inline" href="@Url.Action("Index", "RateCards")">เรทการ์ด</a> แล้วกด "คิดใหม่"
         (ค่าขนส่งแบบ "ตามจริง" ต้องมีต้นทุนค่าส่งของพัสดุก่อน)
     </div>
 }

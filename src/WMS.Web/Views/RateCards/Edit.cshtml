@@ -3,8 +3,10 @@
 @{
     var c = Model.Card.Card;
     ViewData["Title"] = c.Code;
-    var (label, kind) = OmsRateCardsViewModel.Status(c.Status);
+    var (label, kind) = RateCardsViewModel.Status(c.Status);
     var ed = Model.Editable;
+    // Only the activities this tenant's plan feeds into billing (WMS → warehouse work, OMS → order work).
+    var offered = BillingLabels.ActivityTypesFor(BillingService.SourcesFor(WMS.Web.Filters.TenantModulesHttpExtensions.TenantModules(Context)));
     var lines = Model.Card.Lines.Where(l => l.IsActive).OrderBy(l => Array.IndexOf(BillingLabels.ActivityTypes, l.ActivityType)).ToList();
     var lineJson = JsonSerializer.Serialize(lines.Select(l => new
     {
@@ -133,7 +135,7 @@
             @Html.AntiForgeryToken()
             <label class="fld" style="width: 220px"><span>กิจกรรม</span>
                 <select class="f" name="activityType" x-model="f.activityType" @@change="pick(f.activityType)">
-                    @foreach (var a in BillingLabels.ActivityTypes) {<option value="@a">@BillingLabels.Activity(a)</option>}
+                    @foreach (var a in offered) {<option value="@a">@BillingLabels.Activity(a)</option>}
                 </select></label>
             <label class="fld" style="width: 200px"><span>คิดแบบ</span>
                 <select class="f" name="basis" x-model="f.basis">
@@ -203,7 +205,7 @@
             <label class="fld" style="width: 120px"><span>รหัส</span><input class="f mono" name="code" required maxlength="30" placeholder="HEAVY" /></label>
             <label class="fld" style="width: 180px"><span>ชื่อ</span><input class="f" name="name" required maxlength="200" placeholder="พัสดุหนัก" /></label>
             <label class="fld" style="width: 170px"><span>ใช้กับ</span>
-                <select class="f" name="appliesTo">@foreach (var a in BillingLabels.ActivityTypes.Where(a => a != "MonthlyFee")) {<option value="@a" selected="@(a == "Shipping")">@BillingLabels.Activity(a)</option>}</select></label>
+                <select class="f" name="appliesTo">@foreach (var a in offered.Where(a => a != "MonthlyFee")) {<option value="@a" selected="@(a == "Shipping")">@BillingLabels.Activity(a)</option>}</select></label>
             <label class="fld" style="width: 200px"><span>เงื่อนไข</span>
                 <select class="f" name="measure" x-model="m">@foreach (var m in BillingLabels.SurchargeMeasures) {<option value="@m">@BillingLabels.Measure(m)</option>}</select></label>
             <label class="fld" style="width: 130px" x-show="m === 'ParcelWeightKg'"><span>น้ำหนักแบบ</span>

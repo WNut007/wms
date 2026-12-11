@@ -45,6 +45,10 @@ public sealed class TenantCreateViewModel
 
     [Display(Name = "OMS (orders)")]
     public bool ModuleOms { get; set; } = true;
+
+    // Add-on: the shared 3PL billing module (rate cards, invoices). Works with OMS, WMS or both.
+    [Display(Name = "Billing (3PL invoices)")]
+    public bool ModuleBilling { get; set; } = true;
 }
 
 public sealed class TenantCreateSuccessViewModel
@@ -70,6 +74,7 @@ public sealed class TenantDetailViewModel
     public string? AdminEmail { get; set; }
     public bool ModuleWms { get; set; }
     public bool ModuleOms { get; set; }
+    public bool ModuleBilling { get; set; }
 }
 
 public sealed class SuspendTenantViewModel

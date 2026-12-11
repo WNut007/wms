@@ -260,8 +260,12 @@ builder.Services.AddScoped<WMS.BLL.Services.Oms.Verification.VerificationService
 builder.Services.AddScoped<WMS.BLL.Services.Oms.Verification.IVerificationService>(sp => sp.GetRequiredService<WMS.BLL.Services.Oms.Verification.VerificationService>());
 builder.Services.AddScoped<WMS.BLL.Services.Oms.Verification.IOrderVerifier>(sp => sp.GetRequiredService<WMS.BLL.Services.Oms.Verification.VerificationService>());
 builder.Services.AddScoped<OmsVerifyJob>();
-builder.Services.AddScoped<WMS.BLL.Services.Oms.Billing.IBillingService>(sp =>
-    new WMS.BLL.Services.Oms.Billing.BillingService(sp.GetRequiredService<WMS.DAL.Repositories.Oms.IOmsRepositoryFactory>()));
+// Shared Billing module (any plan with the Billing add-on): WMS and OMS feed activities, one set of rate cards / invoices.
+builder.Services.AddScoped<WMS.DAL.Repositories.Billing.IBillingRepositoryFactory, WMS.DAL.Repositories.Billing.BillingRepositoryFactory>();
+builder.Services.AddScoped<WMS.BLL.Services.Billing.IBillingService>(sp =>
+    new WMS.BLL.Services.Billing.BillingService(sp.GetRequiredService<WMS.DAL.Repositories.Billing.IBillingRepositoryFactory>(),
+        sp.GetRequiredService<WMS.Common.Multitenancy.ITenantModuleReader>()));
+builder.Services.AddScoped<WMS.Web.Services.Billing.BillingCollectJob>();
 builder.Services.AddScoped<WMS.BLL.Services.Oms.Carriers.ICodPayoutService>(sp =>
     new WMS.BLL.Services.Oms.Carriers.CodPayoutService(sp.GetRequiredService<WMS.DAL.Repositories.Oms.IOmsRepositoryFactory>()));
 builder.Services.AddSingleton<IOmsTenantResolver, OmsTenantResolver>();
@@ -504,9 +508,11 @@ app.MapHangfireDashboard("/hangfire", new Hangfire.DashboardOptions
         job => job.ExecuteAsync(CancellationToken.None),
         Cron.Minutely(),
         new RecurringJobOptions { TimeZone = TimeZoneInfo.Utc });
-    RecurringJob.AddOrUpdate<OmsPlatformSyncJob>(
-        OmsPlatformSyncJob.BillingJobId,
-        job => job.BillingAsync(CancellationToken.None),
+    // Shared Billing: collect activities hourly for tenants with the Billing add-on (old OMS job id removed).
+    RecurringJob.RemoveIfExists(WMS.Web.Services.Billing.BillingCollectJob.LegacyJobId);
+    RecurringJob.AddOrUpdate<WMS.Web.Services.Billing.BillingCollectJob>(
+        WMS.Web.Services.Billing.BillingCollectJob.JobId,
+        job => job.ExecuteAsync(CancellationToken.None),
         "7 * * * *",
         new RecurringJobOptions { TimeZone = TimeZoneInfo.Utc });
 }

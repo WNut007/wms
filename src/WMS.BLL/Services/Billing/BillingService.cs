@@ -1,11 +1,14 @@
-using WMS.DAL.Repositories.Oms;
+using WMS.Common.Multitenancy;
+using WMS.DAL.Repositories.Billing;
 
-namespace WMS.BLL.Services.Oms.Billing;
+namespace WMS.BLL.Services.Billing;
 
 public interface IBillingService
 {
     // Collect activities from the last ~70 days and today's storage count (idempotent).
     Task<BillingCollectResult> CollectAsync(Guid tenantId, CancellationToken ct = default);
+    // Which modules feed this tenant's billing (from its plan).
+    Task<BillingSources> GetSourcesAsync(Guid tenantId, CancellationToken ct = default);
     // Collect, then (re)price the owner's run for the month. Returns the run id.
     Task<(Guid RunId, BillingCalcOutcome Outcome)> CalculateMonthAsync(Guid tenantId, Guid ownerId, int year, int month, Guid? userId,
         CancellationToken ct = default);
@@ -29,19 +32,33 @@ public interface IBillingService
 public sealed class BillingService : IBillingService
 {
     private static readonly TimeSpan Bangkok = TimeSpan.FromHours(7);
-    private readonly IOmsRepositoryFactory _repos;
+    private readonly IBillingRepositoryFactory _repos;
+    private readonly ITenantModuleReader? _modules;
     private readonly TimeProvider _clock;
 
-    public BillingService(IOmsRepositoryFactory repos, TimeProvider? clock = null)
+    // modules null = every source (tests, tools); the app passes the tenant's plan reader.
+    public BillingService(IBillingRepositoryFactory repos, ITenantModuleReader? modules = null, TimeProvider? clock = null)
     {
         _repos = repos;
+        _modules = modules;
         _clock = clock ?? TimeProvider.System;
     }
 
     public static DateTime TodayBangkok(TimeProvider clock) => clock.GetUtcNow().ToOffset(Bangkok).Date;
 
-    public Task<BillingCollectResult> CollectAsync(Guid tenantId, CancellationToken ct = default) =>
-        _repos.Billing(tenantId).CollectAsync(_clock.GetUtcNow().UtcDateTime.AddDays(-70), TodayBangkok(_clock), ct);
+    // Billing is shared by both products: WMS feeds warehouse activities, OMS feeds order activities.
+    public static BillingSources SourcesFor(TenantModules m) =>
+        (m.Wms ? BillingSources.Warehouse : BillingSources.None) | (m.Oms ? BillingSources.Orders : BillingSources.None);
+
+    public async Task<BillingSources> GetSourcesAsync(Guid tenantId, CancellationToken ct = default) =>
+        _modules is null ? BillingSources.All : SourcesFor(await _modules.GetAsync(tenantId, ct));
+
+    private async Task CollectSinceAsync(Guid tenantId, IBillingRepository repo, DateTime sinceUtc, CancellationToken ct) =>
+        await repo.CollectAsync(sinceUtc, TodayBangkok(_clock), await GetSourcesAsync(tenantId, ct), ct);
+
+    public async Task<BillingCollectResult> CollectAsync(Guid tenantId, CancellationToken ct = default) =>
+        await _repos.Billing(tenantId).CollectAsync(_clock.GetUtcNow().UtcDateTime.AddDays(-70), TodayBangkok(_clock),
+            await GetSourcesAsync(tenantId, ct), ct);
 
     public async Task<(Guid RunId, BillingCalcOutcome Outcome)> CalculateMonthAsync(Guid tenantId, Guid ownerId, int year, int month,
         Guid? userId, CancellationToken ct = default)
@@ -54,7 +71,7 @@ public sealed class BillingService : IBillingService
         var repo = _repos.Billing(tenantId);
         // Pick up anything from the period that the hourly job has not collected yet.
         var since = new DateTime(Math.Min(from.AddDays(-1).Ticks, _clock.GetUtcNow().UtcDateTime.AddDays(-70).Ticks), DateTimeKind.Utc);
-        await repo.CollectAsync(since, TodayBangkok(_clock), ct);
+        await CollectSinceAsync(tenantId, repo, since, ct);
         var runId = await repo.GetOrCreateRunAsync(ownerId, from, to, userId, ct);
         var outcome = await repo.CalculateAsync(ownerId, runId, userId, BillingCalculator.Price, ct)
             ?? throw new InvalidOperationException("รอบนี้ยืนยันแล้ว คำนวณใหม่ไม่ได้ ถ้าต้องแก้ ให้ยกเลิกรอบก่อน");
@@ -66,7 +83,7 @@ public sealed class BillingService : IBillingService
         var repo = _repos.Billing(tenantId);
         var run = await repo.GetRunAsync(ownerId, runId, 0, ct) ?? throw new KeyNotFoundException();
         var since = new DateTime(Math.Min(run.Run.PeriodFrom.AddDays(-1).Ticks, _clock.GetUtcNow().UtcDateTime.AddDays(-70).Ticks), DateTimeKind.Utc);
-        await repo.CollectAsync(since, TodayBangkok(_clock), ct);
+        await CollectSinceAsync(tenantId, repo, since, ct);
         return await repo.CalculateAsync(ownerId, runId, userId, BillingCalculator.Price, ct)
             ?? throw new InvalidOperationException("รอบนี้ยืนยันแล้ว คำนวณใหม่ไม่ได้");
     }

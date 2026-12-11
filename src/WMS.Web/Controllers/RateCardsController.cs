@@ -1,39 +1,40 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using WMS.BLL.Services.Auth;
-using WMS.BLL.Services.Oms.Billing;
+using WMS.BLL.Services.Billing;
+using WMS.DAL.Repositories.Billing;
 using WMS.Common.Auth;
 using WMS.Common.Multitenancy;
 using WMS.DAL.Repositories.Oms;
 using WMS.Web.Filters;
 using WMS.Web.Services.Oms;
-using WMS.Web.ViewModels.Oms;
+using WMS.Web.ViewModels.Billing;
 
 namespace WMS.Web.Controllers;
 
 // Rate cards of the current owner (BILLING.RATE_CARDS: MANAGER views, ADMIN edits).
-//   GET  /Oms/Billing/RateCards               list + new card
-//   POST /Oms/Billing/RateCards               create (Draft)
-//   GET  /Oms/Billing/RateCards/{id}          editor
-//   POST /Oms/Billing/RateCards/{id}          header
-//   POST /Oms/Billing/RateCards/{id}/Status   activate / expire / back to draft
-//   POST /Oms/Billing/RateCards/{id}/Delete   draft never used
-//   POST /Oms/Billing/RateCards/{id}/Lines, /Lines/{lineId}/Delete, /Surcharges, /Surcharges/{ruleId}/Delete
+//   GET  /Billing/RateCards               list + new card
+//   POST /Billing/RateCards               create (Draft)
+//   GET  /Billing/RateCards/{id}          editor
+//   POST /Billing/RateCards/{id}          header
+//   POST /Billing/RateCards/{id}/Status   activate / expire / back to draft
+//   POST /Billing/RateCards/{id}/Delete   draft never used
+//   POST /Billing/RateCards/{id}/Lines, /Lines/{lineId}/Delete, /Surcharges, /Surcharges/{ruleId}/Delete
 [Authorize]
-[Route("Oms/Billing/RateCards")]
+[Route("Billing/RateCards")]
 [RequirePermission("BILLING.RATE_CARDS", PermissionAction.View)]
-// Needs both modules: 3PL rate cards.
-[RequireModule(ProductModule.Both)]
-public sealed class OmsRateCardsController : Controller
+// Shared Billing module: any plan (OMS, WMS or both) with the Billing add-on.
+[RequireModule(ProductModule.Billing)]
+public sealed class RateCardsController : Controller
 {
-    private readonly IOmsRepositoryFactory _repos;
+    private readonly IBillingRepositoryFactory _repos;
     private readonly IBillingService _billing;
     private readonly IOmsOwnerContext _owner;
     private readonly ITenantContext _tenant;
     private readonly ICurrentUser _user;
     private readonly IPermissionService _perms;
 
-    public OmsRateCardsController(IOmsRepositoryFactory repos, IBillingService billing, IOmsOwnerContext owner, ITenantContext tenant,
+    public RateCardsController(IBillingRepositoryFactory repos, IBillingService billing, IOmsOwnerContext owner, ITenantContext tenant,
         ICurrentUser user, IPermissionService perms)
     {
         _repos = repos;
@@ -54,8 +55,8 @@ public sealed class OmsRateCardsController : Controller
     {
         var owner = await _owner.GetCurrentAsync(ct);
         if (owner is null) return View("~/Views/OmsOrders/NoOwner.cshtml");
-        ViewData["OmsNav"] = "billing";
-        return View(new OmsRateCardsViewModel
+        ViewData["OmsNav"] = "ratecards";
+        return View(new RateCardsViewModel
         {
             Owner = owner,
             Cards = await _repos.Billing(Tenant).GetRateCardsAsync(owner.Id, ct),
@@ -79,7 +80,7 @@ public sealed class OmsRateCardsController : Controller
     {
         var owner = await _owner.GetCurrentAsync(ct);
         if (owner is null) return RedirectToAction(nameof(Index));
-        ViewData["OmsNav"] = "billing";
+        ViewData["OmsNav"] = "ratecards";
         var card = await _repos.Billing(Tenant).GetRateCardAsync(owner.Id, id, ct);
         if (card is null) return NotFound();
         return View(new OmsRateCardViewModel { Owner = owner, Card = card, CanEdit = await CanEditAsync(ct) });

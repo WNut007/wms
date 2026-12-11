@@ -2,7 +2,7 @@ using System.Data;
 using System.Text.Json;
 using Dapper;
 
-namespace WMS.DAL.Repositories.Oms;
+namespace WMS.DAL.Repositories.Billing;
 
 // Billing runs (one per owner and period) and the service invoice made from a confirmed run.
 // Pricing and invoice grouping are passed in so the whole step runs in one transaction on one connection.

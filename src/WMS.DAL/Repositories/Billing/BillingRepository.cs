@@ -2,7 +2,7 @@ using System.Data;
 using System.Transactions;
 using Dapper;
 
-namespace WMS.DAL.Repositories.Oms;
+namespace WMS.DAL.Repositories.Billing;
 
 // 3PL billing. Activities are facts collected from what the warehouse did (receipts, WMS shipments,
 // parcels, return receipts, a daily storage count); rate cards price them inside a billing run.
@@ -17,12 +17,26 @@ internal sealed partial class BillingRepository : IBillingRepository
 
     // Set-based and idempotent (unique IdempotencyKey). One collector at a time (app lock).
     // sinceUtc bounds the scan of source tables; snapshotDate is the day the storage count is for.
-    public Task<BillingCollectResult> CollectAsync(DateTime sinceUtc, DateTime snapshotDate, CancellationToken ct = default) =>
-        InTxAsync(async tx => await _db.QuerySingleAsync<BillingCollectResult>(new CommandDefinition(
-            $@"EXEC sp_getapplock @Resource = 'billing-collect', @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 60000;
+    // Billing is shared: each product module feeds its own activities, and the caller passes the
+    // sources the tenant's plan includes (WMS → warehouse work, OMS → order work).
+    public Task<BillingCollectResult> CollectAsync(DateTime sinceUtc, DateTime snapshotDate, BillingSources sources,
+        CancellationToken ct = default)
+    {
+        var sql = new System.Text.StringBuilder(
+            @"EXEC sp_getapplock @Resource = 'billing-collect', @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 60000;
               DECLARE @added INT = 0, @updated INT = 0, @dropped INT = 0;
 
-              -- Receiving: one activity per posted receipt and owner.
+");
+        if (sources.HasFlag(BillingSources.Warehouse)) sql.Append(WarehouseSql);
+        if (sources.HasFlag(BillingSources.Orders)) sql.Append(OrdersSql);
+        sql.Append("              SELECT @added AS Added, @updated AS Updated, @dropped AS Dropped;");
+        return InTxAsync(async tx => await _db.QuerySingleAsync<BillingCollectResult>(new CommandDefinition(
+            sql.ToString(), new { sinceUtc, snapshotDate = snapshotDate.Date }, tx, commandTimeout: 300, cancellationToken: ct)), ct);
+    }
+
+    // WMS feeds: posted receipts, shipped WMS sales orders (pick per order / per piece, pack per carton),
+    // and the daily storage count.
+    private static readonly string WarehouseSql = $@"              -- Receiving: one activity per posted receipt and owner.
               INSERT INTO billing.BillableActivities (OwnerId, WarehouseId, ActivityType, ActivityDate, OccurredAt, Quantity, Unit,
                      PieceCount, LineCount, SourceType, SourceId, SourceNumber, IdempotencyKey)
               SELECT x.OwnerId, x.WarehouseId, 'Receiving', {Bkk("x.ReceivedAt")}, x.ReceivedAt, x.Qty, 'Piece', x.Qty, x.Lines,
@@ -63,6 +77,43 @@ internal sealed partial class BillingRepository : IBillingRepository
               CROSS JOIN (VALUES ('PickOrder'), ('PickPiece'), ('Pack')) t (ActivityType)
               WHERE NOT EXISTS (SELECT 1 FROM billing.BillableActivities a
                                 WHERE a.IdempotencyKey = CONCAT('Shipment:', x.Id, ':', x.OwnerId, ':', t.ActivityType));
+              SET @added += @@ROWCOUNT;
+
+              -- Storage: what each owner occupies on the snapshot day (locations, pallets). First count of the day wins.
+              INSERT INTO billing.BillableActivities (OwnerId, WarehouseId, ActivityType, ActivityDate, Quantity, Unit,
+                     SourceType, SourceNumber, IdempotencyKey)
+              SELECT x.OwnerId, x.WarehouseId, 'Storage', @snapshotDate, x.Qty, x.Unit, 'StorageSnapshot',
+                     FORMAT(@snapshotDate, 'yyyy-MM-dd'), x.K
+              FROM (SELECT s.OwnerId, loc.WarehouseId, u.Unit,
+                           CASE u.Unit WHEN 'Location' THEN COUNT(DISTINCT s.LocationId) ELSE COUNT(DISTINCT s.PalletId) END Qty,
+                           CONCAT('Storage:', s.OwnerId, ':', loc.WarehouseId, ':', FORMAT(@snapshotDate, 'yyyyMMdd'), ':', u.Unit) K
+                    FROM inventory.Stock s
+                    JOIN master.Locations loc ON loc.Id = s.LocationId
+                    CROSS JOIN (VALUES ('Location'), ('Pallet')) u (Unit)
+                    WHERE s.QuantityOnHand > 0
+                    GROUP BY s.OwnerId, loc.WarehouseId, u.Unit) x
+              WHERE x.Qty > 0 AND NOT EXISTS (SELECT 1 FROM billing.BillableActivities a WHERE a.IdempotencyKey = x.K);
+              SET @added += @@ROWCOUNT;
+
+";
+
+    // OMS feeds: order handling per fulfillment order, parcels that left (shipping, COD, surcharges),
+    // and return receipts.
+    private static readonly string OrdersSql = $@"              -- OMS order handling: one activity per fulfillment order that left a warehouse (ours or the
+              -- customer's own WMS over the API), so an OMS-only plan has something to bill per order.
+              INSERT INTO billing.BillableActivities (OwnerId, WarehouseId, ActivityType, ActivityDate, OccurredAt, Quantity, Unit,
+                     PieceCount, LineCount, CodAmount, SourceType, SourceId, SourceNumber, IdempotencyKey)
+              SELECT fo.OwnerId, fo.WarehouseId, 'OrderHandling', {Bkk("fo.ShippedAt")}, fo.ShippedAt, 1, 'Order',
+                     (SELECT SUM(l.Quantity) FROM oms.FulfillmentOrderLines l WHERE l.FulfillmentOrderId = fo.Id),
+                     (SELECT COUNT(*) FROM oms.FulfillmentOrderLines l WHERE l.FulfillmentOrderId = fo.Id),
+                     NULLIF(fo.CodAmount, 0), 'FulfillmentOrder', fo.Id,
+                     LEFT(COALESCE(co.ExternalOrderNumber, co.ExternalOrderId, fo.FulfillmentNumber), 50),
+                     CONCAT('FulfillmentOrder:', fo.Id, ':OrderHandling')
+              FROM oms.FulfillmentOrders fo
+              JOIN oms.ChannelOrders co ON co.Id = fo.ChannelOrderId
+              WHERE fo.ShippedAt >= @sinceUtc AND fo.Status IN ('Shipped', 'Delivered', 'Returned')
+                AND NOT EXISTS (SELECT 1 FROM billing.BillableActivities a
+                                WHERE a.IdempotencyKey = CONCAT('FulfillmentOrder:', fo.Id, ':OrderHandling'));
               SET @added += @@ROWCOUNT;
 
               -- Shipping: one activity per parcel that left (weight, size, COD, province, cost for surcharges/pass-through).
@@ -116,24 +167,7 @@ internal sealed partial class BillingRepository : IBillingRepository
               WHERE x.Qty > 0 AND NOT EXISTS (SELECT 1 FROM billing.BillableActivities a WHERE a.IdempotencyKey = x.K);
               SET @added += @@ROWCOUNT;
 
-              -- Storage: what each owner occupies on the snapshot day (locations, pallets). First count of the day wins.
-              INSERT INTO billing.BillableActivities (OwnerId, WarehouseId, ActivityType, ActivityDate, Quantity, Unit,
-                     SourceType, SourceNumber, IdempotencyKey)
-              SELECT x.OwnerId, x.WarehouseId, 'Storage', @snapshotDate, x.Qty, x.Unit, 'StorageSnapshot',
-                     FORMAT(@snapshotDate, 'yyyy-MM-dd'), x.K
-              FROM (SELECT s.OwnerId, loc.WarehouseId, u.Unit,
-                           CASE u.Unit WHEN 'Location' THEN COUNT(DISTINCT s.LocationId) ELSE COUNT(DISTINCT s.PalletId) END Qty,
-                           CONCAT('Storage:', s.OwnerId, ':', loc.WarehouseId, ':', FORMAT(@snapshotDate, 'yyyyMMdd'), ':', u.Unit) K
-                    FROM inventory.Stock s
-                    JOIN master.Locations loc ON loc.Id = s.LocationId
-                    CROSS JOIN (VALUES ('Location'), ('Pallet')) u (Unit)
-                    WHERE s.QuantityOnHand > 0
-                    GROUP BY s.OwnerId, loc.WarehouseId, u.Unit) x
-              WHERE x.Qty > 0 AND NOT EXISTS (SELECT 1 FROM billing.BillableActivities a WHERE a.IdempotencyKey = x.K);
-              SET @added += @@ROWCOUNT;
-
-              SELECT @added AS Added, @updated AS Updated, @dropped AS Dropped;",
-            new { sinceUtc, snapshotDate = snapshotDate.Date }, tx, commandTimeout: 300, cancellationToken: ct)), ct);
+";
 
     public async Task<IReadOnlyList<UnbilledSummaryRow>> GetUnbilledSummaryAsync(Guid ownerId, DateTime from, DateTime to,
         CancellationToken ct = default) =>

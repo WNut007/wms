@@ -1,8 +1,8 @@
-using WMS.BLL.Services.Oms.Billing;
-using WMS.DAL.Repositories.Oms;
+using WMS.BLL.Services.Billing;
+using WMS.DAL.Repositories.Billing;
 using Xunit;
 
-namespace WMS.UnitTests.Services.Oms;
+namespace WMS.UnitTests.Services;
 
 public class BillingCalculatorTests
 {

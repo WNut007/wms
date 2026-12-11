@@ -121,7 +121,7 @@ FROM [master].[Tenants];", cancellationToken: ct));
                 ipAddress: HttpContext.Connection.RemoteIpAddress?.ToString(),
                 userAgent: Request.Headers.UserAgent.ToString(),
                 ct,
-                new WMS.Common.Multitenancy.TenantModules(model.ModuleWms, model.ModuleOms));
+                new WMS.Common.Multitenancy.TenantModules(model.ModuleWms, model.ModuleOms, model.ModuleBilling));
 
             // TempData carries the temp password through the redirect.
             // Displayed ONCE on the success page; never logged.
@@ -171,7 +171,7 @@ FROM [master].[Tenants];", cancellationToken: ct));
         var row = await conn.QuerySingleOrDefaultAsync<TenantDetailViewModel>(
             new CommandDefinition(@"
 SELECT
-    t.Id, t.Code, t.Name, t.DatabaseName, t.Status, t.CreatedAt, t.UpdatedAt, t.ModuleWms, t.ModuleOms,
+    t.Id, t.Code, t.Name, t.DatabaseName, t.Status, t.CreatedAt, t.UpdatedAt, t.ModuleWms, t.ModuleOms, t.ModuleBilling,
     (SELECT COUNT(*) FROM [master].[UserTenantMap] m WHERE m.TenantId = t.Id) AS UserCount,
     (SELECT TOP 1 m.UserEmail FROM [master].[UserTenantMap] m
        WHERE m.TenantId = t.Id AND m.IsDefault = 1) AS AdminEmail
@@ -231,18 +231,18 @@ WHERE t.Id = @id;",
         return RedirectToAction(nameof(TenantDetail), new { id });
     }
 
-    // Product modules: OMS only / WMS only / both. A bundle-only offer is just
-    // both boxes ticked for every tenant.
+    // Product modules: OMS only / WMS only / both, plus the Billing add-on. A
+    // bundle-only offer is just the boxes ticked the same for every tenant.
     [HttpPost("Tenants/{id:guid}/Modules")]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> Modules(Guid id, bool moduleWms, bool moduleOms, CancellationToken ct = default)
+    public async Task<IActionResult> Modules(Guid id, bool moduleWms, bool moduleOms, bool moduleBilling, CancellationToken ct = default)
     {
         if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var actorId))
             return RedirectToAction("Login", "SuperAdminAuth");
 
         try
         {
-            await _provisioning.SetModulesAsync(id, new WMS.Common.Multitenancy.TenantModules(moduleWms, moduleOms), actorId,
+            await _provisioning.SetModulesAsync(id, new WMS.Common.Multitenancy.TenantModules(moduleWms, moduleOms, moduleBilling), actorId,
                 HttpContext.Connection.RemoteIpAddress?.ToString(),
                 Request.Headers.UserAgent.ToString(), ct);
             TempData["SuperAdminMessage"] = "Modules updated.";

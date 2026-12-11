@@ -65,8 +65,9 @@
     <h2 style="font-size: 16px; margin: 24px 0 12px;">Modules (plan)</h2>
     <div class="sa-card">
         <p style="margin: 0 0 12px; color: var(--sa-text-muted, #9CA3AF); font-size: 13px;">
-            Current: <strong>@(new WMS.Common.Multitenancy.TenantModules(Model.ModuleWms, Model.ModuleOms).Label)</strong>.
-            Sending orders from our OMS to our WMS (allocation, two-step cancel, status sync, 3PL billing) needs both.
+            Current: <strong>@(new WMS.Common.Multitenancy.TenantModules(Model.ModuleWms, Model.ModuleOms, Model.ModuleBilling).Label)</strong>.
+            Sending orders from our OMS to our WMS (allocation, two-step cancel, status sync) needs both.
+            Billing (3PL rate cards and invoices) is an add-on for any plan: WMS feeds warehouse charges, OMS feeds order charges.
             OMS only hands orders to the customer's own WMS over an API.
         </p>
         <form asp-action="Modules" asp-route-id="@Model.Id" method="post" style="display: flex; gap: 18px; align-items: center; flex-wrap: wrap;">
@@ -75,6 +76,9 @@
             </label>
             <label style="display: inline-flex; gap: 6px; align-items: center;">
                 <input type="checkbox" name="moduleOms" value="true" @(Model.ModuleOms ? "checked" : "") /> OMS (orders)
+            </label>
+            <label style="display: inline-flex; gap: 6px; align-items: center;">
+                <input type="checkbox" name="moduleBilling" value="true" @(Model.ModuleBilling ? "checked" : "") /> Billing (3PL invoices)
             </label>
             <button type="submit" class="sa-btn sa-btn-secondary"><i class="ti ti-device-floppy"></i> Save modules</button>
         </form>

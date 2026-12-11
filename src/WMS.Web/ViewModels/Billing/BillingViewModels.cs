@@ -1,9 +1,9 @@
 using WMS.DAL.Common;
-using WMS.DAL.Repositories.Oms;
+using WMS.DAL.Repositories.Billing;
 
-namespace WMS.Web.ViewModels.Oms;
+namespace WMS.Web.ViewModels.Billing;
 
-public sealed class OmsBillingViewModel
+public sealed class BillingViewModel
 {
     public required LookupItem Owner { get; init; }
     public required int Year { get; init; }
@@ -27,7 +27,7 @@ public sealed class OmsBillingViewModel
     };
 }
 
-public sealed class OmsBillingRunViewModel
+public sealed class BillingRunViewModel
 {
     public required LookupItem Owner { get; init; }
     public required BillingRunDetail Detail { get; init; }
@@ -37,7 +37,7 @@ public sealed class OmsBillingRunViewModel
     public bool Editable => Run.Status is "Draft" or "Calculated";
 }
 
-public sealed class OmsChargeGridViewModel
+public sealed class ChargeGridViewModel
 {
     public required Guid RunId { get; init; }
     public required IReadOnlyList<ChargeLineRow> Rows { get; init; }
@@ -53,7 +53,7 @@ public sealed class OmsChargeGridViewModel
     };
 }
 
-public sealed class OmsRateCardsViewModel
+public sealed class RateCardsViewModel
 {
     public required LookupItem Owner { get; init; }
     public required IReadOnlyList<RateCardRow> Cards { get; init; }
@@ -73,7 +73,7 @@ public sealed class OmsRateCardViewModel
     public bool Editable => CanEdit && Card.Card.Status != "Expired";
 }
 
-public sealed class OmsBillingCreditNoteViewModel
+public sealed class BillingCreditNoteViewModel
 {
     public required BillingCreditNoteRow Note { get; init; }
     public required InvoiceDetail Invoice { get; init; }

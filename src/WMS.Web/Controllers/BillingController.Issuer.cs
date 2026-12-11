@@ -2,22 +2,23 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Mvc;
 using WMS.BLL.Services.Oms.TaxDocs;
 using WMS.Common.Auth;
+using WMS.DAL.Repositories.Billing;
 using WMS.DAL.Repositories.Oms;
 using WMS.Web.Filters;
 
 namespace WMS.Web.Controllers;
 
 // Our company (the 3PL) as printed on billing invoices.
-//   GET  /Oms/Billing/Issuer
-//   POST /Oms/Billing/Issuer
-public sealed partial class OmsBillingController
+//   GET  /Billing/Issuer
+//   POST /Billing/Issuer
+public sealed partial class BillingController
 {
     [HttpGet("Issuer")]
     public async Task<IActionResult> Issuer(CancellationToken ct)
     {
         ViewData["OmsNav"] = "billing";
         ViewData["CanEdit"] = await CanAsync("BILLING.INVOICES", PermissionAction.Approve, ct);
-        var p = await _repos.TaxDocs(Tenant).GetIssuerAsync(ct) ?? new IssuerProfileRow("", null, "00000", null, null, null, null, 0);
+        var p = await _oms.TaxDocs(Tenant).GetIssuerAsync(ct) ?? new IssuerProfileRow("", null, "00000", null, null, null, null, 0);
         return View("Issuer", p);
     }
 
@@ -53,6 +54,6 @@ public sealed partial class OmsBillingController
             }
             catch (JsonException) { }
         }
-        return inv.Status == "Draft" || string.IsNullOrEmpty(inv.IssuerJson) ? await _repos.TaxDocs(Tenant).GetIssuerAsync(ct) : null;
+        return inv.Status == "Draft" || string.IsNullOrEmpty(inv.IssuerJson) ? await _oms.TaxDocs(Tenant).GetIssuerAsync(ct) : null;
     }
 }

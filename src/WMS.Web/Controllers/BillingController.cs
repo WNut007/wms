@@ -1,43 +1,47 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using WMS.BLL.Services.Auth;
-using WMS.BLL.Services.Oms.Billing;
+using WMS.BLL.Services.Billing;
+using WMS.DAL.Repositories.Billing;
 using WMS.Common.Auth;
 using WMS.Common.Multitenancy;
 using WMS.DAL.Repositories.Oms;
 using WMS.Web.Filters;
+using WMS.Web.Services.Billing;
 using WMS.Web.Services.Oms;
-using WMS.Web.ViewModels.Oms;
+using WMS.Web.ViewModels.Billing;
 
 namespace WMS.Web.Controllers;
 
 // 3PL billing for the current owner. Authoring (calculate, manual charges, invoice, void) needs
 // BILLING.INVOICES Add; confirming and issuing need Approve (MANAGER approves, ADMIN authors).
-//   GET  /Oms/Billing?year=&month=          unbilled activities for the month + runs
-//   POST /Oms/Billing/Calculate             collect + price the month → run
-//   GET  /Oms/Billing/Runs/{id}             run: totals by activity, charges (server paged), actions
-//   GET  /Oms/Billing/Runs/{id}/Charges     charges grid page (htmx)
-//   GET  /Oms/Billing/Runs/{id}/Export      all charges as .xlsx
-//   POST /Oms/Billing/Runs/{id}/{Recalculate|Confirm|Void|Manual|Manual/{chargeId}/Delete|Invoice}
+//   GET  /Billing?year=&month=          unbilled activities for the month + runs
+//   POST /Billing/Calculate             collect + price the month → run
+//   GET  /Billing/Runs/{id}             run: totals by activity, charges (server paged), actions
+//   GET  /Billing/Runs/{id}/Charges     charges grid page (htmx)
+//   GET  /Billing/Runs/{id}/Export      all charges as .xlsx
+//   POST /Billing/Runs/{id}/{Recalculate|Confirm|Void|Manual|Manual/{chargeId}/Delete|Invoice}
 [Authorize]
-[Route("Oms/Billing")]
+[Route("Billing")]
 [RequirePermission("BILLING.INVOICES", PermissionAction.View)]
-// Needs both modules: 3PL billing of our warehouse work.
-[RequireModule(ProductModule.Both)]
-public sealed partial class OmsBillingController : Controller
+// Shared Billing module: any plan (OMS, WMS or both) with the Billing add-on.
+[RequireModule(ProductModule.Billing)]
+public sealed partial class BillingController : Controller
 {
     private const int PageSize = 100;
-    private readonly IOmsRepositoryFactory _repos;
+    private readonly IBillingRepositoryFactory _repos;
+    private readonly IOmsRepositoryFactory _oms;
     private readonly IBillingService _billing;
     private readonly IOmsOwnerContext _owner;
     private readonly ITenantContext _tenant;
     private readonly ICurrentUser _user;
     private readonly IPermissionService _perms;
 
-    public OmsBillingController(IOmsRepositoryFactory repos, IBillingService billing, IOmsOwnerContext owner, ITenantContext tenant,
+    public BillingController(IBillingRepositoryFactory repos, IOmsRepositoryFactory oms, IBillingService billing, IOmsOwnerContext owner, ITenantContext tenant,
         ICurrentUser user, IPermissionService perms)
     {
         _repos = repos;
+        _oms = oms;
         _billing = billing;
         _owner = owner;
         _tenant = tenant;
@@ -60,7 +64,7 @@ public sealed partial class OmsBillingController : Controller
         var (y, m) = year is >= 2000 and <= 2100 && month is >= 1 and <= 12 ? (year.Value, month.Value) : (today.Year, today.Month);
         var from = new DateTime(y, m, 1);
         var repo = _repos.Billing(Tenant);
-        return View(new OmsBillingViewModel
+        return View(new BillingViewModel
         {
             Owner = owner,
             Year = y,
@@ -100,7 +104,7 @@ public sealed partial class OmsBillingController : Controller
         ViewData["OmsNav"] = "billing";
         var detail = await _repos.Billing(Tenant).GetRunAsync(owner.Id, id, 0, ct); // charge lines come by htmx, one page at a time
         if (detail is null) return NotFound();
-        return View(new OmsBillingRunViewModel
+        return View(new BillingRunViewModel
         {
             Owner = owner,
             Detail = detail,
@@ -120,7 +124,7 @@ public sealed partial class OmsBillingController : Controller
         if (detail is null) return NotFound();
         var pages = Math.Max(1, (detail.ChargeCount + PageSize - 1) / PageSize);
         var p = Math.Clamp(page, 1, pages);
-        return PartialView("_Charges", new OmsChargeGridViewModel
+        return PartialView("_Charges", new ChargeGridViewModel
         {
             RunId = id,
             Rows = await repo.GetChargeLinesAsync(owner.Id, id, (p - 1) * PageSize, PageSize, ct),

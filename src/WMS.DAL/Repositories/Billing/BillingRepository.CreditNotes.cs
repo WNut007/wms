@@ -1,7 +1,7 @@
 using System.Data;
 using Dapper;
 
-namespace WMS.DAL.Repositories.Oms;
+namespace WMS.DAL.Repositories.Billing;
 
 internal sealed partial class BillingRepository
 {

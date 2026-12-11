@@ -1,20 +1,21 @@
 using Microsoft.AspNetCore.Mvc;
-using WMS.BLL.Services.Oms.Billing;
+using WMS.BLL.Services.Billing;
 using WMS.Common.Auth;
+using WMS.DAL.Repositories.Billing;
 using WMS.DAL.Repositories.Oms;
 using WMS.Web.Filters;
-using WMS.Web.ViewModels.Oms;
+using WMS.Web.ViewModels.Billing;
 
 namespace WMS.Web.Controllers;
 
 // Service invoice to the owner from a confirmed run.
-//   POST /Oms/Billing/Runs/{id}/Invoice          draft invoice (VAT, withholding, due date)
-//   GET  /Oms/Billing/Invoices/{id}              printable A4 invoice
-//   POST /Oms/Billing/Invoices/{id}/{Issue|Paid|Void}   (void: draft only; an issued invoice needs a credit note)
-//   POST /Oms/Billing/Invoices/{id}/CreditNote   amount before VAT, optional invoice line, reason
-//   GET  /Oms/Billing/CreditNotes/{id}           printable A4 credit note
-//   POST /Oms/Billing/CreditNotes/{id}/Void
-public sealed partial class OmsBillingController
+//   POST /Billing/Runs/{id}/Invoice          draft invoice (VAT, withholding, due date)
+//   GET  /Billing/Invoices/{id}              printable A4 invoice
+//   POST /Billing/Invoices/{id}/{Issue|Paid|Void}   (void: draft only; an issued invoice needs a credit note)
+//   POST /Billing/Invoices/{id}/CreditNote   amount before VAT, optional invoice line, reason
+//   GET  /Billing/CreditNotes/{id}           printable A4 credit note
+//   POST /Billing/CreditNotes/{id}/Void
+public sealed partial class BillingController
 {
     [HttpPost("Runs/{id:guid}/Invoice")]
     [ValidateAntiForgeryToken]
@@ -85,7 +86,7 @@ public sealed partial class OmsBillingController
         ViewData["OmsNav"] = "billing";
         ViewData["CanApprove"] = await CanAsync("BILLING.INVOICES", PermissionAction.Approve, ct);
         ViewData["Issuer"] = await IssuerForAsync(inv.Invoice, ct);
-        return View("CreditNote", new OmsBillingCreditNoteViewModel
+        return View("CreditNote", new BillingCreditNoteViewModel
         {
             Note = cn,
             Invoice = inv,

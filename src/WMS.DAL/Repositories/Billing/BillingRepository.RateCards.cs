@@ -1,7 +1,7 @@
 using System.Data;
 using Dapper;
 
-namespace WMS.DAL.Repositories.Oms;
+namespace WMS.DAL.Repositories.Billing;
 
 // Rate cards: header, one line per activity type (with tiers), surcharge rules.
 internal sealed partial class BillingRepository

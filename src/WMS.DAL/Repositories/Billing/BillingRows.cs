@@ -1,4 +1,4 @@
-namespace WMS.DAL.Repositories.Oms;
+namespace WMS.DAL.Repositories.Billing;
 
 // 3PL billing read/write shapes. DATE columns come back as DateTime (Dapper records need exact types).
 
@@ -73,10 +73,6 @@ public sealed record InvoiceRow(
     decimal SubTotal, decimal VatRate, decimal VatAmount, decimal WhtRate, decimal WhtAmount, decimal GrandTotal,
     decimal NetPayable, string Status, string RunNumber, DateTime PeriodFrom, DateTime PeriodTo,
     string OwnerCode, string OwnerName, string? OwnerLegalName, string? OwnerTaxId, string? OwnerAddress, string? IssuerJson = null);
-
-// Our own company (the 3PL running this tenant), printed on billing invoices. One row per tenant.
-public sealed record IssuerProfileRow(string LegalName, string? TaxId, string? BranchCode, string? Address, string? Phone,
-    string? Email, string? BankDetails, int Version);
 
 public sealed record InvoiceLineRow(int LineNumber, string? ActivityType, string Description, decimal? Quantity,
     decimal? UnitPrice, decimal Amount);

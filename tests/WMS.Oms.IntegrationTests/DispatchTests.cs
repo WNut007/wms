@@ -383,7 +383,7 @@ public sealed class DispatchTests
         var salesOrders = new SalesOrderService(new SalesOrderRepositoryFactory(tc), new NoopAllocation(),
             new PickTaskRepositoryFactory(tc), NullLogger<SalesOrderService>.Instance);
         var omsOnly = new OrderReleaseService(_db.Repos, salesOrders, _orders, NullLogger<OrderReleaseService>.Instance,
-            modules: new FixedModules(new TenantModules(Wms: false, Oms: true)));
+            modules: new FixedModules(new TenantModules(Wms: false, Oms: true, Billing: false)));
 
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => omsOnly.ReleaseAsync(T, owner, orderId, null, null));
         Assert.Equal(OrderReleaseService.NoWmsMessage, ex.Message);

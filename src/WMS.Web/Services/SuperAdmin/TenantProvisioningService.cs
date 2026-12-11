@@ -171,16 +171,16 @@ public sealed class TenantProvisioningService : ITenantProvisioningService
 
         using (var conn = _masterFactory.CreateConnection())
         {
-            var before = await conn.QuerySingleOrDefaultAsync<(bool Wms, bool Oms)?>(new CommandDefinition(
-                "SELECT ModuleWms, ModuleOms FROM [master].[Tenants] WHERE Id = @tenantId",
+            var before = await conn.QuerySingleOrDefaultAsync<(bool Wms, bool Oms, bool Billing)?>(new CommandDefinition(
+                "SELECT ModuleWms, ModuleOms, ModuleBilling FROM [master].[Tenants] WHERE Id = @tenantId",
                 new { tenantId }, cancellationToken: ct))
                 ?? throw new InvalidOperationException("Tenant not found.");
-            if (before.Wms == modules.Wms && before.Oms == modules.Oms) return;
+            if (before.Wms == modules.Wms && before.Oms == modules.Oms && before.Billing == modules.Billing) return;
 
             await conn.ExecuteAsync(new CommandDefinition(
-                @"UPDATE [master].[Tenants] SET ModuleWms = @wms, ModuleOms = @oms, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @actorSuperAdminId
+                @"UPDATE [master].[Tenants] SET ModuleWms = @wms, ModuleOms = @oms, ModuleBilling = @billing, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @actorSuperAdminId
                   WHERE Id = @tenantId",
-                new { tenantId, wms = modules.Wms, oms = modules.Oms, actorSuperAdminId }, cancellationToken: ct));
+                new { tenantId, wms = modules.Wms, oms = modules.Oms, billing = modules.Billing, actorSuperAdminId }, cancellationToken: ct));
 
             await _audit.AppendAsync(new SystemAuditLogEntry(
                 Id: Guid.NewGuid(),
@@ -188,7 +188,7 @@ public sealed class TenantProvisioningService : ITenantProvisioningService
                 Severity: SystemAuditEventTypes.SeverityInfo,
                 UserId: actorSuperAdminId, UserEmail: null,
                 TenantId: tenantId, EntityType: SystemAuditEventTypes.EntityTenant, EntityId: tenantId,
-                Details: JsonSerializer.Serialize(new { from = new { wms = before.Wms, oms = before.Oms }, to = new { wms = modules.Wms, oms = modules.Oms } }),
+                Details: JsonSerializer.Serialize(new { from = new { wms = before.Wms, oms = before.Oms, billing = before.Billing }, to = new { wms = modules.Wms, oms = modules.Oms, billing = modules.Billing } }),
                 IpAddress: ipAddress, Timestamp: DateTime.UtcNow), ct);
         }
         _moduleReader.Invalidate(tenantId);
@@ -414,10 +414,10 @@ WHERE u.Email = @adminEmail AND u.IsActive = 1;",
         using var conn = _masterFactory.CreateConnection();
         await conn.ExecuteAsync(new CommandDefinition(@"
 INSERT INTO [master].[Tenants]
-    (Id, Code, Name, DatabaseName, Status, ModuleWms, ModuleOms, CreatedAt, CreatedBy)
+    (Id, Code, Name, DatabaseName, Status, ModuleWms, ModuleOms, ModuleBilling, CreatedAt, CreatedBy)
 VALUES
-    (@tenantId, @code, @name, @dbName, 'Active', @wms, @oms, SYSUTCDATETIME(), @actorSuperAdminId);",
-            new { tenantId, code, name, dbName, actorSuperAdminId, wms = modules.Wms, oms = modules.Oms }, cancellationToken: ct));
+    (@tenantId, @code, @name, @dbName, 'Active', @wms, @oms, @billing, SYSUTCDATETIME(), @actorSuperAdminId);",
+            new { tenantId, code, name, dbName, actorSuperAdminId, wms = modules.Wms, oms = modules.Oms, billing = modules.Billing }, cancellationToken: ct));
     }
 
     private async Task CreateDatabaseAsync(string dbName, CancellationToken ct)

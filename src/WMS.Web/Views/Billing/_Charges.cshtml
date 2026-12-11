@@ -1,4 +1,4 @@
-@model OmsChargeGridViewModel
+@model ChargeGridViewModel
 @{
     var target = "#charges";
 }
@@ -30,7 +30,7 @@ else
                 {
                     <tr>
                         <td class="mono">@(c.ActivityDate?.ToString("dd/MM/yyyy") ?? "—")</td>
-                        <td><span class="chip @(c.ChargeType switch { "Surcharge" => "warn", "Manual" => "info", "MinimumTopUp" => "mute", _ => "" })">@OmsChargeGridViewModel.ChargeType(c.ChargeType)</span></td>
+                        <td><span class="chip @(c.ChargeType switch { "Surcharge" => "warn", "Manual" => "info", "MinimumTopUp" => "mute", _ => "" })">@ChargeGridViewModel.ChargeType(c.ChargeType)</span></td>
                         <td class="mono">@(c.SourceNumber ?? "—")</td>
                         <td>@c.Description</td>
                         <td class="num mono">@c.Quantity.ToString("#,0.##")</td>

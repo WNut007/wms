@@ -1,10 +1,10 @@
-@model OmsRateCardsViewModel
+@model RateCardsViewModel
 @{
     ViewData["Title"] = "เรทการ์ด";
 }
 <div class="oms-head">
     <div style="min-width: 0; flex: 1 1 100%">
-        <p class="oms-eyebrow mono"><a href="@Url.Action("Index", "OmsBilling")">ค่าบริการ 3PL</a> · @Model.Owner.Name</p>
+        <p class="oms-eyebrow mono"><a href="@Url.Action("Index", "Billing")">ค่าบริการ 3PL</a> · @Model.Owner.Name</p>
         <h1>เรทการ์ด</h1>
         <p style="margin: 0; color: var(--text-dim); font-size: 13px; max-width: 920px">
             ราคาค่าบริการของเจ้าของสินค้านี้ ใช้ได้ทีละใบตามวันที่เริ่มใช้ ถ้าจะขึ้นราคา ให้สร้างใบใหม่ที่เริ่มใช้เดือนหน้า ใบเดิมยังใช้คิดเดือนก่อนๆ ได้
@@ -50,7 +50,7 @@
                 <tbody>
                     @foreach (var c in Model.Cards)
                     {
-                        var (label, kind) = OmsRateCardsViewModel.Status(c.Status);
+                        var (label, kind) = RateCardsViewModel.Status(c.Status);
                         <tr>
                             <th scope="row"><a class="mono" href="@Url.Action("Edit", new { id = c.Id })">@c.Code</a></th>
                             <td>@c.Name</td>

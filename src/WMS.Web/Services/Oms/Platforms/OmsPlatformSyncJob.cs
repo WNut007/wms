@@ -11,28 +11,24 @@ namespace WMS.Web.Services.Oms.Platforms;
 //   oms-platform-sync      every minute  — token refresh, polling, inbox, label / ship jobs, stock push,
 //                                          carrier booking for off-platform orders (+ COD follow-up)
 //   oms-platform-tracking  every 30 min  — tracking for parcels on the road
-//   oms-billing-collect    hourly        — 3PL billable activities + the day's storage count
 // A tenant that fails is logged and skipped so the others still run. Tenants
 // with no platform app configured cost one small query each.
 public sealed class OmsPlatformSyncJob
 {
     public const string SyncJobId = "oms-platform-sync";
     public const string TrackingJobId = "oms-platform-tracking";
-    public const string BillingJobId = "oms-billing-collect";
 
     private readonly IConfiguration _config;
     private readonly IPlatformSyncService _sync;
     private readonly IStockSyncService _stock;
     private readonly ICarrierShippingService _carriers;
     private readonly WMS.BLL.Services.Oms.Returns.IReturnService _returns;
-    private readonly WMS.BLL.Services.Oms.Billing.IBillingService _billing;
     private readonly ILogger<OmsPlatformSyncJob> _logger;
 
     public OmsPlatformSyncJob(IConfiguration config, IPlatformSyncService sync, IStockSyncService stock, ICarrierShippingService carriers,
-        WMS.BLL.Services.Oms.Returns.IReturnService returns, WMS.BLL.Services.Oms.Billing.IBillingService billing,
+        WMS.BLL.Services.Oms.Returns.IReturnService returns,
         ILogger<OmsPlatformSyncJob> logger)
     {
-        _billing = billing;
         _returns = returns;
         _carriers = carriers;
         _config = config;
@@ -80,18 +76,7 @@ public sealed class OmsPlatformSyncJob
         if (n > 0) _logger.LogInformation("OMS tracking tenant {TenantId}: {Count} parcels checked", t, n);
     }, ct);
 
-    [DisableConcurrentExecution(timeoutInSeconds: 900)]
-    [AutomaticRetry(Attempts = 0)]
-    public Task BillingAsync(CancellationToken ct) => ForEachTenantAsync("billing", bothModules: true, async (t, _, c) =>
-    {
-        var r = await _billing.CollectAsync(t, c);
-        if (r.Added + r.Updated + r.Dropped > 0)
-            _logger.LogInformation("OMS billing tenant {TenantId}: activities added {Added}, updated {Updated}, dropped {Dropped}",
-                t, r.Added, r.Updated, r.Dropped);
-    }, ct);
-
-    // Marketplace work runs for tenants with OMS; 3PL billing collects warehouse
-    // activities, so it needs our WMS too.
+    // Marketplace work runs for tenants with OMS (billing has its own job: Services/Billing/BillingCollectJob).
     private async Task ForEachTenantAsync(string what, bool bothModules, Func<Guid, bool, CancellationToken, Task> run, CancellationToken ct)
     {
         var master = _config.GetConnectionString("MasterDb")

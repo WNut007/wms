@@ -10,6 +10,8 @@
     var active = ViewData["OmsNav"] as string ?? "orders";
     // Plan: links to the OMS ↔ WMS interface only when the tenant has both.
     var modules = WMS.Web.Filters.TenantModulesHttpExtensions.TenantModules(Context);
+    // Billing is a shared module that also uses this shell (for WMS-only tenants too).
+    var onBilling = active is "billing" or "ratecards";
     string Cur(string key) => key == active ? "page" : "false";
     var userName = User.FindFirst(ClaimTypes.Name)?.Value ?? User.Identity?.Name ?? "";
     var initials = string.Concat(userName.Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(2).Select(p => p[0]));
@@ -45,6 +47,8 @@
             <span class="oms-brand-mark"><i class="ti ti-package" aria-hidden="true"></i></span>
             <span><b>WMS <span style="color: var(--accent)">OMS</span></b><small>คลังสินค้า + จัดการออเดอร์</small></span>
         </a>
+        @if (modules.Oms)
+        {
         <div class="oms-group">
             <span class="oms-glabel">ออเดอร์</span>
             <a class="oms-link" aria-current="@Cur("orders")" href="@Url.Action("Index", "OmsOrders")" title="ออเดอร์ทั้งหมด"><i class="ti ti-package" aria-hidden="true"></i><span class="oms-text">ออเดอร์ทั้งหมด</span></a>
@@ -67,12 +71,17 @@
             <a class="oms-link" aria-current="@Cur("returns")" href="@Url.Action("Index", "OmsReturns")" title="รับคืนสินค้า / พัสดุตีกลับ"><i class="ti ti-arrow-back-up" aria-hidden="true"></i><span class="oms-text">รับคืนสินค้า</span></a>
             <a class="oms-link" aria-current="@Cur("verify")" href="@Url.Action("Index", "OmsVerify")" title="ตรวจสลิปโอนเงินและออเดอร์ผิดปกติ"><i class="ti ti-shield-check" aria-hidden="true"></i><span class="oms-text">ตรวจสลิป / ออเดอร์</span></a>
             <a class="oms-link" aria-current="@Cur("taxdocs")" href="@Url.Action("Index", "OmsTaxDocs")" title="ใบเสร็จ / ใบกำกับภาษีให้ผู้ซื้อ"><i class="ti ti-file-invoice" aria-hidden="true"></i><span class="oms-text">ใบกำกับภาษี</span></a>
-            @if (modules.Both)
-            {
-                <a class="oms-link" aria-current="@Cur("billing")" href="@Url.Action("Index", "OmsBilling")" title="ค่าบริการคลัง (3PL) และใบแจ้งหนี้"><i class="ti ti-receipt-2" aria-hidden="true"></i><span class="oms-text">ค่าบริการ 3PL</span></a>
-            }
             <a class="oms-link" aria-current="@Cur("excel")" href="@Url.Action("Index", "OmsExcel")" title="นำเข้าและอัปเดตด้วย Excel"><i class="ti ti-file-spreadsheet" aria-hidden="true"></i><span class="oms-text">Excel</span></a>
         </div>
+        }
+        @if (modules.HasBilling)
+        {
+        <div class="oms-group">
+            <span class="oms-glabel">ค่าบริการ</span>
+            <a class="oms-link" aria-current="@Cur("billing")" href="@Url.Action("Index", "Billing")" title="ค่าบริการ 3PL และใบแจ้งหนี้"><i class="ti ti-receipt-2" aria-hidden="true"></i><span class="oms-text">ค่าบริการ 3PL</span></a>
+            <a class="oms-link" aria-current="@Cur("ratecards")" href="@Url.Action("Index", "RateCards")" title="เรทการ์ดของเจ้าของสินค้า"><i class="ti ti-file-dollar" aria-hidden="true"></i><span class="oms-text">เรทการ์ด</span></a>
+        </div>
+        }
         @if (modules.Wms)
         {
         <div class="oms-group">
@@ -96,7 +105,7 @@
                     <span class="lbl">เปลี่ยนเจ้าของสินค้า</span>
                     @foreach (var o in owners)
                     {
-                        <form method="post" action="@Url.Action("SelectOwner", "OmsOrders")" style="margin: 0">
+                        <form method="post" action="@(onBilling ? Url.Action("Select", "OwnerContext") : Url.Action("SelectOwner", "OmsOrders"))" style="margin: 0">
                             @Html.AntiForgeryToken()
                             <input type="hidden" name="ownerId" value="@o.Id" />
                             <input type="hidden" name="returnUrl" value="@(Context.Request.Path + Context.Request.QueryString)" />
@@ -108,11 +117,14 @@
                 </div>
             </div>
 
+            @if (modules.Oms)
+            {
             <form method="get" action="@Url.Action("Index", "OmsOrders")" role="search" style="flex: 1 1 260px; max-width: 460px; display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 14px; background: var(--bg); border-radius: 2px; color: var(--text-dim)">
                 <i class="ti ti-search" aria-hidden="true"></i>
                 <label class="vh" for="omsTopSearch">ค้นหา</label>
                 <input id="omsTopSearch" name="q" type="search" placeholder="ค้นหาเลขออเดอร์, ผู้รับ, เบอร์โทร…  ( / )" style="flex: 1; min-width: 0; border: 0; background: transparent; font: inherit; color: var(--text); outline: none" />
             </form>
+            }
 
             <div style="margin-left: auto; position: relative" x-data="{ open: false, theme: document.documentElement.getAttribute('data-theme') }" @@keydown.escape.window="open = false" @@click.outside="open = false">
                 <button type="button" class="oms-user" @@click="open = !open" :aria-expanded="open" aria-haspopup="menu" aria-label="เมนูผู้ใช้">

@@ -326,3 +326,7 @@ internal sealed class TaxDocRepository : ITaxDocRepository
         }
     }
 }
+
+// Our own company (the tenant's operator), printed on Billing invoices and buyer tax documents. One row per tenant.
+public sealed record IssuerProfileRow(string LegalName, string? TaxId, string? BranchCode, string? Address, string? Phone,
+    string? Email, string? BankDetails, int Version);

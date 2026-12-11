@@ -1,4 +1,4 @@
-@model OmsBillingViewModel
+@model BillingViewModel
 @{
     ViewData["Title"] = "ค่าบริการ 3PL";
     var first = new DateTime(Model.Year, Model.Month, 1);
@@ -16,7 +16,7 @@
         </p>
     </div>
     <a class="bt" href="@Url.Action("Issuer")"><i class="ti ti-building" aria-hidden="true"></i>ข้อมูลบริษัทเรา</a>
-    <a class="bt" href="@Url.Action("Index", "OmsRateCards")"><i class="ti ti-file-dollar" aria-hidden="true"></i>เรทการ์ด</a>
+    <a class="bt" href="@Url.Action("Index", "RateCards")"><i class="ti ti-file-dollar" aria-hidden="true"></i>เรทการ์ด</a>
 </div>
 
 <partial name="_Flash" />
@@ -25,14 +25,14 @@
 {
     <div class="card" role="alert" style="padding: 10px 14px; border-color: var(--warn); background: var(--warn-bg)">
         เจ้าของสินค้านี้ยังไม่มีเรทการ์ดที่ใช้งานอยู่ คิดค่าบริการได้แต่ทุกรายการจะเป็น "ไม่มีราคา"
-        <a href="@Url.Action("Index", "OmsRateCards")">ไปตั้งเรทการ์ด</a>
+        <a href="@Url.Action("Index", "RateCards")">ไปตั้งเรทการ์ด</a>
     </div>
 }
 
 <section class="card" aria-label="เดือนที่คิดเงิน" style="padding: 16px; display: flex; flex-direction: column; gap: 12px">
     <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap">
         <a class="bt" href="@Url.Action("Index", new { year = prev.Year, month = prev.Month })" aria-label="เดือนก่อน"><i class="ti ti-chevron-left" aria-hidden="true"></i></a>
-        <h2 style="margin: 0; font-size: 18px; min-width: 170px; text-align: center">@OmsBillingViewModel.Period(first)</h2>
+        <h2 style="margin: 0; font-size: 18px; min-width: 170px; text-align: center">@BillingViewModel.Period(first)</h2>
         <a class="bt" href="@Url.Action("Index", new { year = next.Year, month = next.Month })" aria-label="เดือนถัดไป"><i class="ti ti-chevron-right" aria-hidden="true"></i></a>
         <span style="flex: 1"></span>
         @if (runThisMonth is not null)
@@ -103,8 +103,8 @@
                     {
                         <tr>
                             <th scope="row"><a class="mono" href="@Url.Action("Run", new { id = r.Id })">@r.RunNumber</a></th>
-                            <td>@OmsBillingViewModel.Period(r.PeriodFrom)</td>
-                            <td><span class="chip @OmsBillingViewModel.RunChip(r.Status)">@BillingLabels.RunStatus(r.Status)</span></td>
+                            <td>@BillingViewModel.Period(r.PeriodFrom)</td>
+                            <td><span class="chip @BillingViewModel.RunChip(r.Status)">@BillingLabels.RunStatus(r.Status)</span></td>
                             <td class="num mono">@r.ActivityCount.ToString("#,0")</td>
                             <td class="num mono">@r.Total.ToString("#,0.00")</td>
                             <td>@if (r.InvoiceId is { } inv) {<a class="mono" href="@Url.Action("InvoiceDoc", new { id = inv })">@r.InvoiceNumber</a> <span class="chip">@BillingLabels.InvoiceStatus(r.InvoiceStatus)</span>} else {<span style="color: var(--text-muted)">—</span>}</td>

@@ -12,25 +12,33 @@ namespace WMS.Common.Multitenancy;
 //   * Both — the interface between our OMS and our WMS: sending orders to
 //            our warehouse, allocation, two-step cancel, status sync,
 //            returns put back into our stock.
+//   * Billing — the shared 3PL billing module (rate cards, runs, invoices,
+//            credit notes). An add-on to OMS, WMS or both: WMS feeds it
+//            warehouse activities, OMS feeds it order activities.
 public enum ProductModule
 {
     Wms,
     Oms,
     Both,
+    Billing,
 }
 
-public sealed record TenantModules(bool Wms, bool Oms)
+public sealed record TenantModules(bool Wms, bool Oms, bool Billing)
 {
-    public static readonly TenantModules All = new(true, true);
-    public static readonly TenantModules None = new(false, false);
+    public static readonly TenantModules All = new(true, true, true);
+    public static readonly TenantModules None = new(false, false, false);
 
     public bool Both => Wms && Oms;
+
+    // Billing needs something to bill: it rides on OMS and/or WMS.
+    public bool HasBilling => Billing && (Wms || Oms);
 
     public bool Has(ProductModule module) => module switch
     {
         ProductModule.Wms => Wms,
         ProductModule.Oms => Oms,
         ProductModule.Both => Both,
+        ProductModule.Billing => HasBilling,
         _ => false,
     };
 
@@ -40,7 +48,7 @@ public sealed record TenantModules(bool Wms, bool Oms)
         (true, false) => "WMS",
         (false, true) => "OMS",
         _ => "-",
-    };
+    } + (HasBilling ? " + Billing" : "");
 }
 
 // Read on every request by the module gate, so implementations cache.

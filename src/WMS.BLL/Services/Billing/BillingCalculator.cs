@@ -1,6 +1,6 @@
-using WMS.DAL.Repositories.Oms;
+using WMS.DAL.Repositories.Billing;
 
-namespace WMS.BLL.Services.Oms.Billing;
+namespace WMS.BLL.Services.Billing;
 
 // Prices billable activities with the owner's rate cards. Pure: no I/O, same input → same lines.
 //

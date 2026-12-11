@@ -49,7 +49,7 @@ public sealed class ExternalWmsTests
             NullLogger<AllocationService>.Instance);
         var salesOrders = new SalesOrderService(soRepos, allocation, pickRepos, NullLogger<SalesOrderService>.Instance);
         _omsOnly = new OrderReleaseService(db.Repos, salesOrders, _orders, NullLogger<OrderReleaseService>.Instance,
-            allocation: allocation, modules: new FixedModules(new TenantModules(Wms: false, Oms: true)));
+            allocation: allocation, modules: new FixedModules(new TenantModules(Wms: false, Oms: true, Billing: false)));
         _both = new OrderReleaseService(db.Repos, salesOrders, _orders, NullLogger<OrderReleaseService>.Instance,
             allocation: allocation, modules: new FixedModules(TenantModules.All));
         var returnToStock = new SalesOrderReturnToStockService(soRepos, pickRepos, new PackTaskRepositoryFactory(tc),

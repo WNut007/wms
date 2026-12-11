@@ -76,22 +76,29 @@ public sealed class SidebarMenuViewComponent : ViewComponent
             .Where(m => InPlan(m, plan))
             .OrderBy(OrderIndex)
             .ThenBy(m => m, StringComparer.OrdinalIgnoreCase)
-            .Select(m => new ModuleItem(m, ToTitleCase(m), "#", IconOf(m)))
+            .Select(m => new ModuleItem(m, ToTitleCase(m), UrlOf(m), IconOf(m)))
             .ToArray();
 
         return View(modules);
     }
 
     // Menu groups by product module: master data / security / config are
-    // shared; OMS needs OMS; 3PL billing needs both; the rest is warehouse work.
+    // shared; OMS needs OMS; Billing is its own add-on (any plan); the rest is warehouse work.
     private static bool InPlan(string moduleCode, WMS.Common.Multitenancy.TenantModules plan) =>
         moduleCode.ToUpperInvariant() switch
         {
             "MASTER" or "SECURITY" or "CONFIG" => true,
             "OMS" => plan.Oms,
-            "BILLING" => plan.Both,
+            "BILLING" => plan.HasBilling,
             _ => plan.Wms,
         };
+
+    // Modules with a single landing page; the others expand in the view or are placeholders.
+    private string UrlOf(string moduleCode) => moduleCode.ToUpperInvariant() switch
+    {
+        "BILLING" => Url.Action("Index", "Billing") ?? "#",
+        _ => "#",
+    };
 
     private static string? ModuleOf(string functionCode)
     {

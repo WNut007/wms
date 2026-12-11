@@ -37,7 +37,11 @@ public class ModuleGateFilterTests
         new object?[] { Action<OmsOrdersController>("CancelReturn"), ProductModule.Both },
         new object?[] { Action<OmsExternalWmsController>("Index"), ProductModule.Oms },
         new object?[] { Action<OmsStockController>("Index"), ProductModule.Both },
-        new object?[] { Action<OmsBillingController>("Index"), ProductModule.Both },
+        // Billing is a shared add-on module, not part of OMS.
+        new object?[] { Action<BillingController>("Index"), ProductModule.Billing },
+        new object?[] { Action<RateCardsController>("Index"), ProductModule.Billing },
+        new object?[] { Action<OwnerContextController>("Select"), null },
+        new object?[] { Action<LegacyBillingRedirectController>("Get"), null },
         new object?[] { Action<OmsReturnsController>("Index"), ProductModule.Oms },
         new object?[] { Action<OmsReturnsController>("Receive"), ProductModule.Both },
         new object?[] { Action<OmsVerifyController>("Index"), ProductModule.Oms },
@@ -61,7 +65,17 @@ public class ModuleGateFilterTests
     [InlineData(false, true, ProductModule.Wms, false)]
     [InlineData(true, false, ProductModule.Wms, true)]
     public void TenantModules_Has(bool wms, bool oms, ProductModule needed, bool expected) =>
-        Assert.Equal(expected, new TenantModules(wms, oms).Has(needed));
+        Assert.Equal(expected, new TenantModules(wms, oms, false).Has(needed));
+
+    // Billing works with OMS only, WMS only or both, as long as the add-on is on.
+    [Theory]
+    [InlineData(true, true, true, true)]
+    [InlineData(true, false, true, true)]
+    [InlineData(false, true, true, true)]
+    [InlineData(true, true, false, false)]
+    [InlineData(false, false, true, false)]
+    public void TenantModules_HasBilling(bool wms, bool oms, bool billing, bool expected) =>
+        Assert.Equal(expected, new TenantModules(wms, oms, billing).Has(ProductModule.Billing));
 
     private static AuthorizationFilterContext Context(ControllerActionDescriptor action, bool authenticated = true, bool htmx = false)
     {
@@ -88,7 +102,7 @@ public class ModuleGateFilterTests
     public async Task OmsOnly_WarehousePage_RefusedWithPlanPage()
     {
         var ctx = Context(Action<PickTasksController>("Index"));
-        await Gate(new TenantModules(false, true)).OnAuthorizationAsync(ctx);
+        await Gate(new TenantModules(false, true, false)).OnAuthorizationAsync(ctx);
 
         var view = Assert.IsType<ViewResult>(ctx.Result);
         Assert.Equal("ModuleUnavailable", view.ViewName);
@@ -100,7 +114,7 @@ public class ModuleGateFilterTests
     public async Task OmsOnly_ReturnToOurStock_HtmxGets403Text()
     {
         var ctx = Context(Action<OmsOrdersController>("CancelReturn"), htmx: true);
-        await Gate(new TenantModules(false, true)).OnAuthorizationAsync(ctx);
+        await Gate(new TenantModules(false, true, false)).OnAuthorizationAsync(ctx);
 
         var r = Assert.IsType<ContentResult>(ctx.Result);
         Assert.Equal(StatusCodes.Status403Forbidden, r.StatusCode);
@@ -111,14 +125,14 @@ public class ModuleGateFilterTests
     public async Task OmsOnly_Dashboard_RedirectsToOrders()
     {
         var ctx = Context(Action<HomeController>("Index"));
-        await Gate(new TenantModules(false, true)).OnAuthorizationAsync(ctx);
+        await Gate(new TenantModules(false, true, false)).OnAuthorizationAsync(ctx);
         Assert.Equal("/Oms/Orders", Assert.IsType<RedirectResult>(ctx.Result).Url);
     }
 
     [Fact]
     public async Task WmsOnly_OmsPage_Refused_SharedPageAllowed()
     {
-        var gate = Gate(new TenantModules(true, false));
+        var gate = Gate(new TenantModules(true, false, false));
         var oms = Context(Action<OmsOrdersController>("Index"));
         await gate.OnAuthorizationAsync(oms);
         Assert.IsType<ViewResult>(oms.Result);
@@ -126,7 +140,7 @@ public class ModuleGateFilterTests
         var shared = Context(Action<ProductsController>("Index"));
         await gate.OnAuthorizationAsync(shared);
         Assert.Null(shared.Result);
-        Assert.Equal(new TenantModules(true, false), shared.HttpContext.TenantModules());
+        Assert.Equal(new TenantModules(true, false, false), shared.HttpContext.TenantModules());
     }
 
     [Fact]

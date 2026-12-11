@@ -26,11 +26,11 @@ public sealed class TenantModuleReader : ITenantModuleReader
             return cached;
 
         using var conn = _master.CreateConnection();
-        var row = await conn.QuerySingleOrDefaultAsync<(bool Wms, bool Oms)?>(new CommandDefinition(
-            "SELECT ModuleWms, ModuleOms FROM master.Tenants WHERE Id = @id",
+        var row = await conn.QuerySingleOrDefaultAsync<(bool Wms, bool Oms, bool Billing)?>(new CommandDefinition(
+            "SELECT ModuleWms, ModuleOms, ModuleBilling FROM master.Tenants WHERE Id = @id",
             new { id = tenantId },
             cancellationToken: ct));
-        var modules = row is { } r ? new TenantModules(r.Wms, r.Oms) : TenantModules.None;
+        var modules = row is { } r ? new TenantModules(r.Wms, r.Oms, r.Billing) : TenantModules.None;
         _cache.Set(key, modules, CacheTtl);
         return modules;
     }

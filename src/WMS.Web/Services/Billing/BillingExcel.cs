@@ -1,9 +1,9 @@
 using ClosedXML.Excel;
-using WMS.BLL.Services.Oms.Billing;
-using WMS.DAL.Repositories.Oms;
-using WMS.Web.ViewModels.Oms;
+using WMS.BLL.Services.Billing;
+using WMS.DAL.Repositories.Billing;
+using WMS.Web.ViewModels.Billing;
 
-namespace WMS.Web.Services.Oms;
+namespace WMS.Web.Services.Billing;
 
 // Charge lines of a billing run as a workbook the owner can check against.
 public static class BillingExcel
@@ -12,7 +12,7 @@ public static class BillingExcel
     {
         using var wb = new XLWorkbook();
         var ws = wb.Worksheets.Add("ค่าบริการ");
-        ws.Cell(1, 1).Value = $"{run.RunNumber} · {OmsBillingViewModel.Period(run.PeriodFrom)} · {BillingLabels.RunStatus(run.Status)}";
+        ws.Cell(1, 1).Value = $"{run.RunNumber} · {BillingViewModel.Period(run.PeriodFrom)} · {BillingLabels.RunStatus(run.Status)}";
         ws.Cell(1, 1).Style.Font.Bold = true;
         string[] head = { "วันที่", "กิจกรรม", "ประเภท", "อ้างอิง", "รายละเอียด", "จำนวน", "ราคาต่อหน่วย", "จำนวนเงิน" };
         for (var i = 0; i < head.Length; i++) ws.Cell(3, i + 1).Value = head[i];
@@ -22,7 +22,7 @@ public static class BillingExcel
         {
             if (c.ActivityDate is { } d) { ws.Cell(r, 1).Value = d; ws.Cell(r, 1).Style.DateFormat.Format = "dd/MM/yyyy"; }
             ws.Cell(r, 2).Value = BillingLabels.Activity(c.ActivityType ?? c.ChargeType);
-            ws.Cell(r, 3).Value = OmsChargeGridViewModel.ChargeType(c.ChargeType);
+            ws.Cell(r, 3).Value = ChargeGridViewModel.ChargeType(c.ChargeType);
             ws.Cell(r, 4).Value = c.SourceNumber ?? "";
             ws.Cell(r, 5).Value = c.Description;
             ws.Cell(r, 6).Value = c.Quantity;

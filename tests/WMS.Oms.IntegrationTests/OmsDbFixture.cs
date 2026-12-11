@@ -40,6 +40,7 @@ public sealed class OmsDbFixture : IDisposable
     public Guid ProductId { get; private set; }
     public Guid SubDistrictId { get; private set; }
     public IOmsRepositoryFactory Repos { get; }
+    public WMS.DAL.Repositories.Billing.IBillingRepositoryFactory BillingRepos { get; }
     public ITenantConnectionFactory TenantConnections { get; }
 
     private readonly string? _server;
@@ -49,6 +50,7 @@ public sealed class OmsDbFixture : IDisposable
         _server = Environment.GetEnvironmentVariable(EnvVar);
         TenantConnections = new Connections(this);
         Repos = new OmsRepositoryFactory(TenantConnections);
+        BillingRepos = new WMS.DAL.Repositories.Billing.BillingRepositoryFactory(TenantConnections);
         if (string.IsNullOrWhiteSpace(_server)) return;
 
         using (var c = new SqlConnection(_server))

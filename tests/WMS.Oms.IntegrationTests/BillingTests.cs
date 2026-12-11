@@ -2,10 +2,11 @@ using Dapper;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
 using WMS.BLL.Services.Oms;
-using WMS.BLL.Services.Oms.Billing;
+using WMS.BLL.Services.Billing;
 using WMS.BLL.Services.Oms.Carriers;
 using WMS.BLL.Services.Oms.Platforms;
 using WMS.BLL.Services.Outbound;
+using WMS.DAL.Repositories.Billing;
 using WMS.DAL.Repositories.Oms;
 using WMS.DAL.Repositories.Outbound;
 using Xunit;
@@ -34,7 +35,7 @@ public sealed class BillingTests
         _release = new OrderReleaseService(db.Repos, salesOrders, _orders, NullLogger<OrderReleaseService>.Instance);
         _carriers = new CarrierShippingService(db.Repos, Array.Empty<ICarrierAdapter>(), new NoProtector(), new NoLabels(),
             NullLogger<CarrierShippingService>.Instance);
-        _billing = new BillingService(db.Repos);
+        _billing = new BillingService(db.BillingRepos);
     }
 
     private sealed record World(Guid Owner, string Tag, Guid Warehouse, Guid Location);
@@ -115,15 +116,45 @@ public sealed class BillingTests
         await _billing.SaveRateLineAsync(T, w.Owner, id, "Storage", "PerDay", 2m, null, "Location", null, null, null, null);
         await _billing.SaveSurchargeAsync(T, w.Owner, id,
             new SurchargeInput("cod", "ค่าธรรมเนียม COD", "Shipping", "CodAmount", "Actual", "PerParcel", 0.01m, null, null, "Percent", 2m), null);
-        Assert.True(await _db.Repos.Billing(T).SetRateCardStatusAsync(w.Owner, id, "Draft", "Active", null));
+        Assert.True(await _db.BillingRepos.Billing(T).SetRateCardStatusAsync(w.Owner, id, "Draft", "Active", null));
         return id;
+    }
+
+    // Billing is shared: the tenant's plan decides which module feeds it. OMS → order work, WMS → warehouse work.
+    [SqlFact]
+    public async Task Collect_FollowsPlan_OmsFeedsOrders_WmsFeedsWarehouse()
+    {
+        var w = await NewWorldAsync();
+        Receipt(w, 4, "GRP-" + w.Tag);
+        await ShippedOrderAsync(w, 2);
+
+        var omsOnly = new BillingService(_db.BillingRepos, new FixedModules(new WMS.Common.Multitenancy.TenantModules(false, true, true)));
+        Assert.Equal(BillingSources.Orders, await omsOnly.GetSourcesAsync(T));
+        await omsOnly.CollectAsync(T);
+        var acts = Activities(w);
+        Assert.Equal(1, acts["OrderHandling"]);
+        Assert.Equal(1, acts["Shipping"]);
+        Assert.False(acts.ContainsKey("Receiving") || acts.ContainsKey("PickOrder") || acts.ContainsKey("Storage"));
+
+        var wmsOnly = new BillingService(_db.BillingRepos, new FixedModules(new WMS.Common.Multitenancy.TenantModules(true, false, true)));
+        Assert.Equal(BillingSources.Warehouse, await wmsOnly.GetSourcesAsync(T));
+        await wmsOnly.CollectAsync(T);
+        acts = Activities(w);
+        Assert.Equal((1, 1, 1, 1), (acts["Receiving"], acts["PickOrder"], acts["Pack"], acts["Storage"]));
+        Assert.Equal(1, acts["OrderHandling"]);   // nothing doubled
+    }
+
+    private sealed class FixedModules(WMS.Common.Multitenancy.TenantModules m) : WMS.Common.Multitenancy.ITenantModuleReader
+    {
+        public Task<WMS.Common.Multitenancy.TenantModules> GetAsync(Guid tenantId, CancellationToken ct = default) => Task.FromResult(m);
+        public void Invalidate(Guid tenantId) { }
     }
 
     [SqlFact]
     public async Task CollectPriceConfirmInvoice_EndToEnd()
     {
         var w = await NewWorldAsync();
-        var repo = _db.Repos.Billing(T);
+        var repo = _db.BillingRepos.Billing(T);
         Receipt(w, 10, "GR-" + w.Tag);
         var cancelled = Receipt(w, 50, "GRX-" + w.Tag);
         await ShippedOrderAsync(w, 3);   // COD 300
@@ -132,6 +163,7 @@ public sealed class BillingTests
         var acts = Activities(w);
         Assert.Equal(2, acts["Receiving"]);
         Assert.Equal((1, 1, 1, 1, 1), (acts["PickOrder"], acts["PickPiece"], acts["Pack"], acts["Shipping"], acts["Storage"]));
+        Assert.Equal(1, acts["OrderHandling"]);   // OMS feed: one per fulfillment order that left
         await _billing.CollectAsync(T);                       // idempotent
         Assert.Equal(acts, Activities(w));
 
@@ -154,7 +186,8 @@ public sealed class BillingTests
         Assert.Equal("Calculated", run.Run.Status);
         Assert.Equal(97m, run.Charges.Single(c => c.ChargeType == "MinimumTopUp").Amount);
         Assert.Equal(1, run.Types.Single(t => t.ActivityType == "PickPiece").Unpriced);   // not on the card
-        Assert.All(run.Types.Where(t => t.ActivityType != "PickPiece"), t => Assert.Equal(0, t.Unpriced));
+        Assert.Equal(1, run.Types.Single(t => t.ActivityType == "OrderHandling").Unpriced);
+        Assert.All(run.Types.Where(t => t.ActivityType is not ("PickPiece" or "OrderHandling")), t => Assert.Equal(0, t.Unpriced));
 
         // Manual charge: total moves, top-up shrinks.
         await _billing.AddManualChargeAsync(T, w.Owner, runId, "ค่าแรงนับสต็อก", 2, 30, null);
@@ -222,7 +255,7 @@ public sealed class BillingTests
     {
         var w = await NewWorldAsync();
         var other = await NewWorldAsync();
-        var repo = _db.Repos.Billing(T);
+        var repo = _db.BillingRepos.Billing(T);
         Receipt(w, 4, "GR-" + w.Tag);
         await CardAsync(w);
         var today = BillingService.TodayBangkok(TimeProvider.System);

@@ -1,14 +1,25 @@
 using System.Globalization;
-using WMS.DAL.Repositories.Oms;
+using WMS.DAL.Repositories.Billing;
 
-namespace WMS.BLL.Services.Oms.Billing;
+namespace WMS.BLL.Services.Billing;
 
 // Names shown to the operator and on the owner's invoice, plus the allowed codes for rate cards.
 public static class BillingLabels
 {
     // Activity types the collector produces, plus Flat-only fees.
     public static readonly string[] ActivityTypes =
-        { "Receiving", "Storage", "PickOrder", "PickPiece", "Pack", "Shipping", "ReturnHandling", "MonthlyFee" };
+        { "Receiving", "Storage", "PickOrder", "PickPiece", "Pack", "OrderHandling", "Shipping", "ReturnHandling", "MonthlyFee" };
+
+    // Which module feeds each activity (WMS → warehouse work, OMS → order work). MonthlyFee is for any plan.
+    public static readonly IReadOnlySet<string> WarehouseActivities = new HashSet<string> { "Receiving", "Storage", "PickOrder", "PickPiece", "Pack" };
+    public static readonly IReadOnlySet<string> OrderActivities = new HashSet<string> { "OrderHandling", "Shipping", "ReturnHandling" };
+
+    // Activity types a rate card can price for a tenant fed by these sources.
+    public static IReadOnlyList<string> ActivityTypesFor(BillingSources sources) => ActivityTypes
+        .Where(t => (WarehouseActivities.Contains(t) && sources.HasFlag(BillingSources.Warehouse))
+                 || (OrderActivities.Contains(t) && sources.HasFlag(BillingSources.Orders))
+                 || (!WarehouseActivities.Contains(t) && !OrderActivities.Contains(t)))
+        .ToList();
 
     public static readonly string[] Bases = { "PerEach", "PerOrder", "PerOrderTiered", "PerParcel", "PerDay", "Flat", "PassThrough" };
     public static readonly string[] TierMeasures = { "PiecesPerOrder", "LinesPerOrder" };
@@ -23,6 +34,7 @@ public static class BillingLabels
         "PickOrder" => "ค่าหยิบสินค้า (ต่อออเดอร์)",
         "PickPiece" => "ค่าหยิบสินค้า (ต่อชิ้น)",
         "Pack" => "ค่าแพ็กสินค้า",
+        "OrderHandling" => "ค่าจัดการออเดอร์ (OMS)",
         "Shipping" => "ค่าขนส่ง",
         "ReturnHandling" => "ค่ารับคืนสินค้า",
         "MonthlyFee" => "ค่าบริการรายเดือน",

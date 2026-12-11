@@ -275,15 +275,19 @@ between owners); receipts run per tenant per day (`RR-yymmdd-nnnn`).
 Not done yet: platform return/refund APIs (waits for keys), receiving a box that matches no return
 ("Unmatched"), refund status, restoring the original lot (returns go back with no lot).
 
-## 3PL billing (built 2026-12-10)
+## 3PL billing (built 2026-12-10; shared module since 2026-12-11)
 
-`/Oms/Billing` (perm `BILLING.INVOICES`) and `/Oms/Billing/RateCards` (perm `BILLING.RATE_CARDS`). Migration `_027`.
+> Billing is now its own module, not part of OMS: see [../billing/README.md](../billing/README.md).
+> Pages moved to `/Billing` and `/Billing/RateCards` (old `/Oms/Billing/*` links redirect).
 
-- **Collecting work.** Hangfire job `oms-billing-collect` (hourly, minute 7) turns WMS and OMS events into
-  `billing.BillableActivities`, one row per source and owner, idempotent:
-  receiving (posted receipts), pick per order + pick per piece + pack (shipped SOs), shipping (parcels that left,
-  with weight, cost, COD, province), returns (return receipts), and a daily storage snapshot (locations or pallets
-  in use per owner). Unbilled rows follow their source (a cancelled receipt drops its row); rows already in a run do not change.
+`/Billing` (perm `BILLING.INVOICES`) and `/Billing/RateCards` (perm `BILLING.RATE_CARDS`). Migration `_027`.
+
+- **Collecting work.** Hangfire job `billing-collect` (hourly, minute 7) turns WMS and OMS events into
+  `billing.BillableActivities`, one row per source and owner, idempotent. WMS feeds (plan has WMS):
+  receiving (posted receipts), pick per order + pick per piece + pack (shipped SOs), and a daily storage snapshot
+  (locations or pallets in use per owner). OMS feeds (plan has OMS): order handling (one per fulfillment order
+  that left, our WMS or an external one), shipping (parcels that left, with weight, cost, COD, province),
+  returns (return receipts). Unbilled rows follow their source (a cancelled receipt drops its row); rows already in a run do not change.
 - **Rate cards.** One Active card per owner per date. Bases: per unit, per order, tiered per order (pieces or lines,
   typed as `1-2=25` / `3+=20`), per parcel, per day (storage), flat monthly fee, pass-through cost + markup %.
   Surcharges by parcel weight (actual / volumetric / greater), longest side, COD amount (%), or province text.
@@ -364,7 +368,7 @@ Approve = cancel / credit note. Migration `_029`.
 
 ### 3PL company header on billing invoices
 
-`/Oms/Billing/Issuer` (BILLING.INVOICES Approve) holds our company name, tax ID, branch, address,
+`/Billing/Issuer` (BILLING.INVOICES Approve) holds our company name, tax ID, branch, address,
 phone, email and bank details. Issuing an invoice freezes it into `billing.Invoices.IssuerJson`;
 drafts (and invoices issued before the profile existed) show the current profile.
 
@@ -407,13 +411,15 @@ payloads, partial payments across several slips (a person approves the last one)
   `Oms*` controllers need OMS, warehouse controllers need WMS, account / users / roles / audit / master
   data (products, customers, warehouses) are shared. `[RequireModule(ProductModule.Both)]` marks the
   OMS ↔ WMS interface: send to warehouse, routing / split / dispatch settings, two-step cancel buttons,
-  returns put back into stock, parcels / labels, carriers, platform stock push, 3PL billing and rate cards.
+  returns put back into stock, parcels / labels, carriers, platform stock push.
+- Billing is a separate add-on flag `ModuleBilling` (master migration _014, 2026-12-11): any plan can have it,
+  `[RequireModule(ProductModule.Billing)]`. Existing tenants kept what they had (on only where both).
   A refused page shows "not in your plan" (403); htmx calls get a 403 text.
 - The rule (Nut007): warehouse work never runs inside OMS. OMS only = order capture, checks, routing and
   hand-off to the customer's own WMS over an API, otherwise nobody would need our WMS.
 - Also enforced below the UI: `OrderReleaseService` sends to our WMS only with both modules (OMS only
   hands parts to an external WMS, below); jobs pick tenants by
-  module (WMS sync / billing need both; platform sync needs OMS and skips stock push, carrier booking and
+  module (WMS sync needs both; billing needs the Billing add-on; platform sync needs OMS and skips stock push, carrier booking and
   restocking without WMS; verify needs OMS); marketplace webhooks need OMS.
 - Menus: WMS sidebar groups and OMS nav links follow the plan; an OMS-only tenant lands on `/Oms/Orders`.
 
