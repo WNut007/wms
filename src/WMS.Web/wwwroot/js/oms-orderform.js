@@ -219,7 +219,7 @@
                 var self = this;
                 if (!this.fold && !this.unfolded && this.hdrOk()) {
                     this.fold = true;
-                    this.$nextTick(function () { var b = self._root.querySelector('.addbar'); if (b) b.scrollIntoView({ block: 'nearest' }); });
+                    this.$nextTick(function () { var b = self._root.querySelector('tr.ent'); if (b) b.scrollIntoView({ block: 'nearest' }); });
                 }
                 if (this.e.hits.length) { this.e.open = true; this.$nextTick(function () { self.ePlace(); }); }
             },
