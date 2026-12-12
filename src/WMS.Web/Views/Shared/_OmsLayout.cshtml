@@ -1,6 +1,9 @@
 @using System.Security.Claims
 @inject WMS.Web.Services.Oms.IOmsOwnerContext OwnerContext
 @inject Microsoft.AspNetCore.Antiforgery.IAntiforgery Antiforgery
+@inject WMS.Common.Multitenancy.ITenantContext TenantContext
+@inject WMS.BLL.Services.Oms.IChannelOrderService Orders
+@using Nav = WMS.Web.Services.Oms.OmsNavHtml
 @{
     // OMS shell — own layout and design tokens (wwwroot/css/oms.css). WMS
     // pages keep _OfficeLayout; nothing here restyles them.
@@ -13,7 +16,23 @@
     string Cur(string key) => key == active ? "page" : "false";
     var userName = User.FindFirst(ClaimTypes.Name)?.Value ?? User.Identity?.Name ?? "";
     var initials = string.Concat(userName.Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(2).Select(p => p[0]));
-    var themes = new[] { ("light", "Paper (สว่าง)", "#f6f5f1", "#1f4d2b"), ("midnight", "Midnight (มืด)", "#0e1116", "#5fd49a"), ("slate", "Slate", "#eef1f4", "#2e4d6b"), ("purple", "ม่วง WMS", "#f5f4fa", "#534ab7") };
+    var themes = new[] { ("light", "Light Paper", "สว่าง โทนกระดาษ", "#f6f5f1", "#1f4d2b"), ("midnight", "Midnight", "มืด เน้นเขียว", "#0e1116", "#5fd49a"), ("slate", "Slate", "เทาเย็น เน้นน้ำเงิน", "#eef1f4", "#2e4d6b"), ("purple", "ม่วง WMS", "โทนเดียวกับหน้า WMS", "#f5f4fa", "#534ab7") };
+    var userEmail = User.FindFirst(ClaimTypes.Email)?.Value ?? "";
+    var tenantCode = User.FindFirst(WMS.Common.Auth.WmsClaimTypes.TenantCode)?.Value ?? "";
+    // Menu counts (cached 30 s per owner in ChannelOrderService).
+    var counts = owner is null || TenantContext.CurrentTenantId is not { } tid
+        ? new Dictionary<string, int>()
+        : await Orders.GetTabCountsAsync(tid, owner.Id);
+    // Breadcrumb: group › page, from the active menu key.
+    var navMap = new Dictionary<string, (string? Group, string Label)>
+    {
+        ["orders"] = ("ออเดอร์", "ออเดอร์ทั้งหมด"), ["hold"] = ("ออเดอร์", "คิวรอตรวจสอบ"), ["create"] = ("ออเดอร์", "สร้างออเดอร์"),
+        ["shops"] = ("ช่องทางขาย", "ร้านค้าออนไลน์"), ["skus"] = ("ช่องทางขาย", "จับคู่ SKU"), ["stock"] = ("ช่องทางขาย", "สต็อกบนแพลตฟอร์ม"), ["excel"] = ("ช่องทางขาย", "นำเข้า / อัปเดต Excel"),
+        ["dispatch"] = ("ส่งเข้าคลังและจัดส่ง", "ตั้งค่าส่งเข้าคลัง"), ["points"] = ("ส่งเข้าคลังและจัดส่ง", "จุดส่ง"), ["carriers"] = ("ส่งเข้าคลังและจัดส่ง", "ขนส่ง"), ["returns"] = ("ส่งเข้าคลังและจัดส่ง", "รับคืนสินค้า"), ["external"] = ("ส่งเข้าคลังและจัดส่ง", "คลังภายนอก (API)"),
+        ["cod"] = ("การเงินและเอกสาร", "ติดตาม COD"), ["verify"] = ("การเงินและเอกสาร", "ตรวจสลิป / ออเดอร์"), ["taxdocs"] = ("การเงินและเอกสาร", "ใบกำกับภาษี"),
+        ["billing"] = ("บริการคลัง 3PL", "ค่าบริการ 3PL"),
+    };
+    var (groupLabel, activeLabel) = navMap.TryGetValue(active, out var nm) ? nm : ((string?)null, (string?)null);
 }
 <!DOCTYPE html>
 <html lang="th" data-theme="light">
@@ -30,9 +49,10 @@
         })();
     </script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@@400;500;700&family=Roboto+Mono:wght@@400;500;600&family=IBM+Plex+Sans+Thai:wght@@400;500;600;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Anuphan:wght@@400;500;600;700&family=Roboto:wght@@400;500;700&family=Roboto+Mono:wght@@400;500;600&family=IBM+Plex+Sans+Thai:wght@@400;500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@@tabler/icons-webfont@@3.19.0/dist/tabler-icons.min.css" />
     <link rel="stylesheet" href="~/css/oms.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/oms-shell.css" asp-append-version="true" />
     <script defer src="https://cdn.jsdelivr.net/npm/htmx.org@@2.0.4/dist/htmx.min.js"></script>
     <script defer src="~/js/oms.js" asp-append-version="true"></script>
     <script defer src="~/js/oms-orderform.js" asp-append-version="true"></script>
@@ -40,60 +60,75 @@
     <meta name="csrf" content="@csrf" />
 </head>
 <body class="oms" hx-headers='{"RequestVerificationToken": "@csrf"}'>
-    <nav class="oms-nav" aria-label="เมนูหลัก">
-        <a class="oms-brand" href="@Url.Action("Index", "Home")" aria-label="WMS หน้าแรก">
-            <span class="oms-brand-mark"><i class="ti ti-package" aria-hidden="true"></i></span>
-            <span><b>WMS <span style="color: var(--accent)">OMS</span></b><small>คลังสินค้า + จัดการออเดอร์</small></span>
-        </a>
-        <div class="oms-group">
-            <span class="oms-glabel">ออเดอร์</span>
-            <a class="oms-link" aria-current="@Cur("orders")" href="@Url.Action("Index", "OmsOrders")" title="ออเดอร์ทั้งหมด"><i class="ti ti-package" aria-hidden="true"></i><span class="oms-text">ออเดอร์ทั้งหมด</span></a>
-            <a class="oms-link" aria-current="@Cur("hold")" href="@Url.Action("Index", "OmsOrders", new { tab = "hold" })" title="คิวรอตรวจสอบ"><i class="ti ti-alert-triangle" aria-hidden="true"></i><span class="oms-text">คิวรอตรวจสอบ</span></a>
-            <a class="oms-link" aria-current="@Cur("create")" href="@Url.Action("Create", "OmsOrders")" title="สร้างออเดอร์"><i class="ti ti-square-plus" aria-hidden="true"></i><span class="oms-text">สร้างออเดอร์</span></a>
-            <a class="oms-link" aria-current="@Cur("points")" href="@Url.Action("Index", "OmsDeliveryPoints")" title="จุดส่งของเจ้าของสินค้า (ภาค › สาขา)"><i class="ti ti-map-pin" aria-hidden="true"></i><span class="oms-text">จุดส่ง</span></a>
-            <a class="oms-link" aria-current="@Cur("dispatch")" href="@Url.Action("Dispatch", "OmsOrders")" title="แยกส่งเมื่อคลังเดียวไม่พอ และการจองสต็อก"><i class="ti ti-arrows-split-2" aria-hidden="true"></i><span class="oms-text">ตั้งค่าส่งเข้าคลัง</span></a>
-            <a class="oms-link" aria-current="@Cur("external")" href="@Url.Action("Index", "OmsExternalWms")" title="เชื่อมระบบคลังของลูกค้าเองผ่าน API"><i class="ti ti-plug-connected" aria-hidden="true"></i><span class="oms-text">คลังภายนอก (API)</span></a>
-            <a class="oms-link" aria-current="@Cur("skus")" href="@Url.Action("Index", "OmsSkus")" title="จับคู่ SKU กับสินค้าในคลัง"><i class="ti ti-link" aria-hidden="true"></i><span class="oms-text">จับคู่ SKU</span></a>
-            <a class="oms-link" aria-current="@Cur("shops")" href="@Url.Action("Index", "OmsShops")" title="เชื่อมร้าน Shopee / Lazada / TikTok"><i class="ti ti-building-store" aria-hidden="true"></i><span class="oms-text">ร้านค้า</span></a>
-            @if (modules.Both)
-            {
-                <a class="oms-link" aria-current="@Cur("stock")" href="@Url.Action("Index", "OmsStock")" title="ส่งยอดสต็อกขึ้นแพลตฟอร์ม"><i class="ti ti-stack-2" aria-hidden="true"></i><span class="oms-text">สต็อกบนแพลตฟอร์ม</span></a>
-            }
-            @if (modules.Both)
-            {
-                <a class="oms-link" aria-current="@Cur("carriers")" href="@Url.Action("Index", "OmsCarriers")" title="บัญชีขนส่งและกฎเลือกขนส่ง"><i class="ti ti-truck" aria-hidden="true"></i><span class="oms-text">ขนส่ง</span></a>
-            }
-            <a class="oms-link" aria-current="@Cur("cod")" href="@Url.Action("Index", "OmsCod")" title="ติดตามเงิน COD"><i class="ti ti-cash" aria-hidden="true"></i><span class="oms-text">ติดตาม COD</span></a>
-            <a class="oms-link" aria-current="@Cur("returns")" href="@Url.Action("Index", "OmsReturns")" title="รับคืนสินค้า / พัสดุตีกลับ"><i class="ti ti-arrow-back-up" aria-hidden="true"></i><span class="oms-text">รับคืนสินค้า</span></a>
-            <a class="oms-link" aria-current="@Cur("verify")" href="@Url.Action("Index", "OmsVerify")" title="ตรวจสลิปโอนเงินและออเดอร์ผิดปกติ"><i class="ti ti-shield-check" aria-hidden="true"></i><span class="oms-text">ตรวจสลิป / ออเดอร์</span></a>
-            <a class="oms-link" aria-current="@Cur("taxdocs")" href="@Url.Action("Index", "OmsTaxDocs")" title="ใบเสร็จ / ใบกำกับภาษีให้ผู้ซื้อ"><i class="ti ti-file-invoice" aria-hidden="true"></i><span class="oms-text">ใบกำกับภาษี</span></a>
-            @if (modules.Both)
-            {
-                <a class="oms-link" aria-current="@Cur("billing")" href="@Url.Action("Index", "OmsBilling")" title="ค่าบริการคลัง (3PL) และใบแจ้งหนี้"><i class="ti ti-receipt-2" aria-hidden="true"></i><span class="oms-text">ค่าบริการ 3PL</span></a>
-            }
-            <a class="oms-link" aria-current="@Cur("excel")" href="@Url.Action("Index", "OmsExcel")" title="นำเข้าและอัปเดตด้วย Excel"><i class="ti ti-file-spreadsheet" aria-hidden="true"></i><span class="oms-text">Excel</span></a>
+    <aside class="sx-side" id="sxSide" aria-label="เมนูหลัก">
+        <div class="sx-brand">
+            <a href="@Url.Action("Index", "OmsOrders")" title="Ship Code OMS">
+                <img class="sx-logo" src="~/img/oms/shipcode-oms-logo-white.svg" alt="Ship Code OMS" />
+                <img class="sx-mark" src="~/img/oms/shipcode-oms-mark-white.svg" alt="" />
+            </a>
         </div>
         @if (modules.Wms)
         {
-        <div class="oms-group">
-            <span class="oms-glabel">คลังสินค้า</span>
-            <a class="oms-link" href="@Url.Action("Index", "Home")" title="กลับไปหน้า WMS"><i class="ti ti-building-warehouse" aria-hidden="true"></i><span class="oms-text">กลับไปหน้า WMS</span></a>
-        </div>
+            <div class="sx-switch" role="group" aria-label="สลับระบบ">
+                <a class="on" href="@Url.Action("Index", "OmsOrders")" aria-current="true" title="OMS จัดการออเดอร์"><i class="ti ti-shopping-cart" aria-hidden="true"></i><span>OMS</span></a>
+                <a href="@Url.Action("Index", "Home")" title="WMS คลังสินค้า"><i class="ti ti-building-warehouse" aria-hidden="true"></i><span>WMS</span></a>
+            </div>
         }
-    </nav>
+        <nav class="sx-nav">
+            @Nav.Item(active, "orders", Url.Action("Index", "OmsOrders"), "ti-package", "ออเดอร์ทั้งหมด", null, counts.GetValueOrDefault("all"), "")
+            @Nav.Item(active, "hold", Url.Action("Index", "OmsOrders", new { tab = "hold" }), "ti-alert-triangle", "คิวรอตรวจสอบ", null, counts.GetValueOrDefault("hold"), "warn")
+            @Nav.Item(active, "create", Url.Action("Create", "OmsOrders"), "ti-square-plus", "สร้างออเดอร์", null, 0, "")
+
+            <div class="sx-cap">งานออเดอร์</div>
+            @Nav.GroupOpen(active, "channels", "ti-building-store", "ช่องทางขาย", new[] { "shops", "skus", "stock", "excel" })
+                    @Nav.Item(active, "shops", Url.Action("Index", "OmsShops"), "ti-building-store", "ร้านค้าออนไลน์", "เชื่อมร้าน Shopee / Lazada / TikTok", 0, "")
+                    @Nav.Item(active, "skus", Url.Action("Index", "OmsSkus"), "ti-link", "จับคู่ SKU", "จับคู่ SKU กับสินค้าในคลัง", 0, "")
+                    @if (modules.Both) { @Nav.Item(active, "stock", Url.Action("Index", "OmsStock"), "ti-stack-2", "สต็อกบนแพลตฟอร์ม", "ส่งยอดสต็อกขึ้นแพลตฟอร์ม", 0, "") }
+                    @Nav.Item(active, "excel", Url.Action("Index", "OmsExcel"), "ti-file-spreadsheet", "นำเข้า / อัปเดต Excel", null, 0, "")
+            @Nav.GroupClose()
+            @Nav.GroupOpen(active, "ship", "ti-truck", "ส่งเข้าคลังและจัดส่ง", new[] { "dispatch", "points", "carriers", "returns", "external" })
+                    @Nav.Item(active, "dispatch", Url.Action("Dispatch", "OmsOrders"), "ti-arrows-split-2", "ตั้งค่าส่งเข้าคลัง", "แยกส่งเมื่อคลังเดียวไม่พอ และการจองสต็อก", 0, "")
+                    @Nav.Item(active, "points", Url.Action("Index", "OmsDeliveryPoints"), "ti-map-pin", "จุดส่ง", "จุดส่งของเจ้าของสินค้า (ภาค › สาขา)", 0, "")
+                    @if (modules.Both) { @Nav.Item(active, "carriers", Url.Action("Index", "OmsCarriers"), "ti-truck", "ขนส่ง", "บัญชีขนส่งและกฎเลือกขนส่ง", 0, "") }
+                    @Nav.Item(active, "returns", Url.Action("Index", "OmsReturns"), "ti-arrow-back-up", "รับคืนสินค้า", "รับคืนสินค้า / พัสดุตีกลับ", 0, "")
+                    @Nav.Item(active, "external", Url.Action("Index", "OmsExternalWms"), "ti-plug-connected", "คลังภายนอก (API)", "เชื่อมระบบคลังของลูกค้าเองผ่าน API", 0, "")
+            @Nav.GroupClose()
+            @Nav.GroupOpen(active, "money", "ti-cash", "การเงินและเอกสาร", new[] { "cod", "verify", "taxdocs" })
+                    @Nav.Item(active, "cod", Url.Action("Index", "OmsCod"), "ti-cash", "ติดตาม COD", null, 0, "")
+                    @Nav.Item(active, "verify", Url.Action("Index", "OmsVerify"), "ti-shield-check", "ตรวจสลิป / ออเดอร์", "ตรวจสลิปโอนเงินและออเดอร์ผิดปกติ", 0, "")
+                    @Nav.Item(active, "taxdocs", Url.Action("Index", "OmsTaxDocs"), "ti-file-invoice", "ใบกำกับภาษี", "ใบเสร็จ / ใบกำกับภาษีให้ผู้ซื้อ", 0, "")
+            @Nav.GroupClose()
+            @if (modules.Both)
+            {
+                <div class="sx-cap">บริการคลัง 3PL</div>
+                @Nav.Item(active, "billing", Url.Action("Index", "OmsBilling"), "ti-receipt-2", "ค่าบริการ 3PL", "ค่าบริการคลัง (3PL) และใบแจ้งหนี้", 0, "")
+            }
+        </nav>
+    </aside>
 
     <div class="oms-col">
-        <header class="oms-top">
-            <button type="button" class="ib" style="width: 40px; height: 36px; font-size: 22px" onclick="oms.toggleNav()" aria-label="ย่อ/ขยายเมนู" title="ย่อ/ขยายเมนู"><i class="ti ti-layout-sidebar" aria-hidden="true"></i></button>
+        <header class="sx-top">
+            <button type="button" class="sx-size" onclick="oms.toggleNav()" title="ย่อ / ขยายเมนู" aria-label="ย่อหรือขยายเมนู"><span class="grip"></span><i class="ti ti-chevron-left" aria-hidden="true"></i></button>
+            <div class="sx-crumbs">
+                @if (groupLabel is not null) { <span>@groupLabel</span><i class="ti ti-chevron-right" aria-hidden="true"></i> }
+                <strong>@(activeLabel ?? ViewData["Title"])</strong>
+                @if (activeLabel is not null && ViewData["Title"] is string t && t != activeLabel && t != groupLabel) { <i class="ti ti-chevron-right" aria-hidden="true"></i><span>@t</span> }
+            </div>
+            <div class="sx-spacer"></div>
+
+            <form method="get" action="@Url.Action("Index", "OmsOrders")" role="search" class="sx-search">
+                <i class="ti ti-search" aria-hidden="true"></i>
+                <label class="vh" for="omsTopSearch">ค้นหา</label>
+                <input id="omsTopSearch" name="q" type="search" placeholder="ค้นหาเลขออเดอร์, ผู้รับ, เบอร์โทร…" />
+                <kbd>/</kbd>
+            </form>
 
             <div style="position: relative" x-data="{ open: false }" @@keydown.escape.window="open = false" @@click.outside="open = false">
-                <button type="button" class="oms-owner" @@click="open = !open" :aria-expanded="open" aria-haspopup="menu" aria-label="เลือกเจ้าของสินค้า">
-                    <span class="av">@(owner?.Code.Length > 3 ? owner.Code[..3] : owner?.Code ?? "—")</span>
-                    <span style="min-width: 0"><b>เจ้าของสินค้า: @(owner?.Name ?? "ยังไม่มี")</b><small>@owners.Count เจ้าในระบบ · ออเดอร์ทุกหน้าในโมดูลนี้ใช้เจ้านี้</small></span>
-                    <i class="ti ti-chevron-down" aria-hidden="true"></i>
+                <button type="button" class="sx-owner" @@click="open = !open" :aria-expanded="open" aria-haspopup="menu" title="เจ้าของสินค้า · ออเดอร์ทุกหน้าในโมดูลนี้ใช้เจ้านี้">
+                    <span class="oc">@(owner?.Code.Length > 3 ? owner.Code[..3] : owner?.Code ?? "—")</span><span class="on">@(owner?.Name ?? "ยังไม่มีเจ้าของสินค้า")</span><i class="ti ti-chevron-down" aria-hidden="true"></i>
                 </button>
-                <div class="oms-menu" role="menu" x-show="open" x-cloak style="left: 0">
-                    <span class="lbl">เปลี่ยนเจ้าของสินค้า</span>
+                <div class="oms-menu" role="menu" x-show="open" x-cloak style="right: 0">
+                    <span class="lbl">เปลี่ยนเจ้าของสินค้า (@owners.Count เจ้า)</span>
                     @foreach (var o in owners)
                     {
                         <form method="post" action="@Url.Action("SelectOwner", "OmsOrders")" style="margin: 0">
@@ -108,29 +143,30 @@
                 </div>
             </div>
 
-            <form method="get" action="@Url.Action("Index", "OmsOrders")" role="search" style="flex: 1 1 260px; max-width: 460px; display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 14px; background: var(--bg); border-radius: 2px; color: var(--text-dim)">
-                <i class="ti ti-search" aria-hidden="true"></i>
-                <label class="vh" for="omsTopSearch">ค้นหา</label>
-                <input id="omsTopSearch" name="q" type="search" placeholder="ค้นหาเลขออเดอร์, ผู้รับ, เบอร์โทร…  ( / )" style="flex: 1; min-width: 0; border: 0; background: transparent; font: inherit; color: var(--text); outline: none" />
-            </form>
-
-            <div style="margin-left: auto; position: relative" x-data="{ open: false, theme: document.documentElement.getAttribute('data-theme') }" @@keydown.escape.window="open = false" @@click.outside="open = false">
-                <button type="button" class="oms-user" @@click="open = !open" :aria-expanded="open" aria-haspopup="menu" aria-label="เมนูผู้ใช้">
-                    <span class="av">@initials</span><span style="font-size: 13px; font-weight: 600; white-space: nowrap">@userName</span><i class="ti ti-chevron-down" aria-hidden="true"></i>
+            <div class="sx-profile" x-data="{ open: false, sub: '', theme: document.documentElement.getAttribute('data-theme') }" @@keydown.escape.window="open = false" @@click.outside="open = false">
+                <button type="button" class="sx-ptrig" @@click="open = !open" :aria-expanded="open" aria-haspopup="menu">
+                    <span class="sx-av">@initials</span><span class="who">@userName<small>@userEmail</small></span><i class="ti ti-chevron-down chev" aria-hidden="true"></i>
                 </button>
-                <div class="oms-menu" role="menu" x-show="open" x-cloak style="right: 0">
-                    <span class="lbl">ธีม</span>
-                    @foreach (var (key, label, bg, accent) in themes)
-                    {
-                        <button type="button" class="mi" role="menuitemradio" :aria-checked="theme === '@key'" @@click="theme = '@key'; oms.setTheme('@key')">
-                            <span class="swatch" style="background: linear-gradient(135deg, @bg 50%, @accent 50%)"></span><span style="flex: 1">@label</span><i class="ti ti-check" x-show="theme === '@key'" aria-hidden="true"></i>
-                        </button>
-                    }
+                <div class="sx-pmenu" role="menu" x-show="open" x-cloak>
+                    <div class="sx-pcard">
+                        <div class="nr"><span class="sx-av lg">@initials</span><div><div class="nb">@userName</div><div class="sub">@userEmail</div></div></div>
+                        <div class="ml"><span>Tenant</span><span>@tenantCode</span></div>
+                        <div class="ml"><span>เจ้าของสินค้า</span><span>@(owner?.Name ?? "—")</span></div>
+                    </div>
+                    <a class="pm" role="menuitem" href="@Url.Action("ChangePassword", "Account")"><i class="ti ti-key" aria-hidden="true"></i>เปลี่ยนรหัสผ่าน</a>
+                    <button type="button" class="pm tg" @@click="sub = sub === 'theme' ? '' : 'theme'" :aria-expanded="sub === 'theme'"><i class="ti ti-palette" aria-hidden="true"></i>ธีม<span class="cur" x-text="({light:'Light Paper',midnight:'Midnight',slate:'Slate',purple:'ม่วง WMS'})[theme]"></span><i class="ti ti-chevron-right sc" aria-hidden="true"></i></button>
+                    <div class="sx-sub" x-show="sub === 'theme'">
+                        @foreach (var (key, label, hint, bg, accent) in themes)
+                        {
+                            <button type="button" class="opt" :class="{ on: theme === '@key' }" role="menuitemradio" :aria-checked="theme === '@key'" @@click="theme = '@key'; oms.setTheme('@key')">
+                                <span class="sw" style="background: linear-gradient(135deg, @bg 50%, @accent 50%)"></span><span class="label">@label<small>@hint</small></span><i class="ti ti-check ck" aria-hidden="true"></i>
+                            </button>
+                        }
+                    </div>
                     <span class="sep"></span>
-                    <a class="mi" role="menuitem" href="@Url.Action("ChangePassword", "Account")">เปลี่ยนรหัสผ่าน</a>
                     <form method="post" action="@Url.Action("Logout", "Auth")" style="margin: 0">
                         @Html.AntiForgeryToken()
-                        <button type="submit" class="mi" role="menuitem" style="color: var(--error)!important">ออกจากระบบ</button>
+                        <button type="submit" class="pm danger" role="menuitem"><i class="ti ti-logout" aria-hidden="true"></i>ออกจากระบบ</button>
                     </form>
                 </div>
             </div>
@@ -141,6 +177,27 @@
         </main>
     </div>
     <div id="omsToast" class="toast" role="status" aria-live="polite" hidden></div>
+    <script>
+        // Menu groups open/close like QMS; remembered per browser. The group holding the
+        // current page always opens.
+        (function () {
+            var KEY = 'oms.nav.collapsed', saved;
+            try { saved = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { saved = null; }
+            var groups = document.querySelectorAll('.sx-group');
+            groups.forEach(function (g) {
+                var closed = saved ? saved.indexOf(g.dataset.group) >= 0 : !g.classList.contains('has-active');
+                if (closed && !g.classList.contains('has-active')) g.classList.add('collapsed');
+                var b = g.querySelector('.sx-gbtn');
+                b.setAttribute('aria-expanded', String(!g.classList.contains('collapsed')));
+                b.addEventListener('click', function () {
+                    g.classList.toggle('collapsed');
+                    b.setAttribute('aria-expanded', String(!g.classList.contains('collapsed')));
+                    var list = [].filter.call(groups, function (x) { return x.classList.contains('collapsed'); }).map(function (x) { return x.dataset.group; });
+                    try { localStorage.setItem(KEY, JSON.stringify(list)); } catch (e) { }
+                });
+            });
+        })();
+    </script>
     @await RenderSectionAsync("Scripts", required: false)
 </body>
 </html>
