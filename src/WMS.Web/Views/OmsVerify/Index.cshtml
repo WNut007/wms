@@ -57,7 +57,7 @@
     </form>
     <div id="@gridId" hx-get="@(Model.Tab == "slips" ? slipsUrl : ordersUrl)" hx-trigger="load" hx-swap="innerHTML">
         <div class="gload htmx-request" aria-hidden="true"></div>
-        <div class="gw gfix" role="status" aria-label="กำลังโหลด">
+        <div class="gw gfix gfull" role="status" aria-label="กำลังโหลด">
             <table class="g"><tbody>
                 @for (var i = 0; i < 10; i++)
                 {

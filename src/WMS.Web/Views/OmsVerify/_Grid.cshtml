@@ -6,7 +6,7 @@
 <div class="gload" aria-hidden="true"></div>
 @if (Model.Total == 0)
 {
-    <div class="empty gfix">
+    <div class="empty gfix gfull">
         @if (Model.Search is not null)
         {
             <i class="ti ti-search-off" aria-hidden="true"></i>
@@ -29,7 +29,7 @@
 }
 else
 {
-    <div class="gw gbody gfix">
+    <div class="gw gbody gfix gfull">
         <table class="g" style="min-width: 1000px">
             <thead><tr>
                 <th scope="col" style="width: 170px">ออเดอร์</th>

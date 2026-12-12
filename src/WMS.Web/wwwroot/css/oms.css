@@ -321,3 +321,14 @@ tr.drag-over td{box-shadow:inset 0 2px 0 var(--accent)}
 .of:not(.of-panel) .dg .gs thead th,.dg .gs.dg-s thead th{position:sticky;top:0;z-index:5}
 .dg .gs.dg-s tr.ent td{position:sticky;top:40px;z-index:4}
 .dg tr.emp td .empty{min-height:556px;display:flex;flex-direction:column;align-items:center;justify-content:center}
+/* Full-height single-grid pages (owner request 2026-12-12): a page whose only grid carries .gfull fills the
+   window — no page scrollbar, the grid takes every pixel left and scrolls inside, pager sits at the bottom.
+   Every ancestor of the grid inside .oms-main becomes a shrinkable flex column; other blocks keep their size. */
+.oms:has(.gfull) .oms-col{height:100vh;min-height:0}
+.oms:has(.gfull) .oms-main{flex:1 1 auto;min-height:0;padding-bottom:16px}
+.oms:has(.gfull) .oms-main :has(.gfull){display:flex;flex-direction:column;flex:1 1 auto;min-height:0}
+.oms:has(.gfull) .oms-main :has(.gfull)>:not(:has(.gfull)):not(.gfull){flex-shrink:0}
+.oms-main>:not(:has(.gfull)):not(.gfull){flex-shrink:0}
+.gw.gfix.gfull,.empty.gfix.gfull{height:auto;flex:1 1 0;min-height:160px}
+.gw.gfix.gfull>.empty{height:calc(100% - 41px);min-height:120px}
+.card:has(.gfull){flex-grow:1!important}

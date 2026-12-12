@@ -37,7 +37,7 @@
         </form>
         @if (Model.Rows.Count == 0)
         {
-            <div class="empty gfix">
+            <div class="empty gfix@(Model.Remittances.Count == 0 ? " gfull" : "")">
                 <i class="ti ti-cash" aria-hidden="true"></i>
                 <h3>ไม่มีรายการ COD</h3>
                 <p>พัสดุ COD จะขึ้นที่นี่เมื่อออเดอร์นอกแพลตฟอร์มที่เก็บเงินปลายทางถูกจองขนส่งแล้ว</p>
@@ -45,7 +45,7 @@
         }
         else
         {
-            <div class="gw gfix">
+            <div class="gw gfix@(Model.Remittances.Count == 0 ? " gfull" : "")">
                 <table class="g" style="min-width: 1280px">
                     <thead><tr>
                         <th scope="col" style="width: 170px">ออเดอร์</th>
