@@ -39,11 +39,11 @@
         <h2>งานล่าสุด</h2>
         @if (Model.Recent.Count == 0)
         {
-            <p style="margin: 0; padding: 24px 14px; color: var(--text-dim); font-size: 13px">ยังไม่มีงาน Excel ของเจ้าของสินค้านี้</p>
+            <p class="empty gfix" style="margin: 0; padding: 24px 14px; color: var(--text-dim); font-size: 13px">ยังไม่มีงาน Excel ของเจ้าของสินค้านี้</p>
         }
         else
         {
-            <div class="gw"><table class="g">
+            <div class="gw gfix"><table class="g">
                 <thead><tr><th>ไฟล์</th><th>ประเภท</th><th style="text-align: right">แถว</th><th>สถานะ</th><th>เมื่อ</th></tr></thead>
                 <tbody>
                 @foreach (var j in Model.Recent)

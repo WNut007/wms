@@ -5,7 +5,7 @@
 <div class="gload" aria-hidden="true"></div>
 @if (Model.Total == 0)
 {
-    <div class="empty">
+    <div class="empty gfix">
         <i class="ti ti-receipt-off" aria-hidden="true"></i>
         <h3>ยังไม่มีรายการค่าบริการ</h3>
         <p>กด "คิดใหม่" หลังตั้งเรทการ์ด หรือเพิ่มรายการเอง</p>
@@ -13,7 +13,7 @@
 }
 else
 {
-    <div class="gw gbody">
+    <div class="gw gbody gfix">
         <table class="g" style="min-width: 1000px">
             <thead><tr>
                 <th scope="col" style="width: 110px">วันที่</th>

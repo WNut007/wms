@@ -38,11 +38,11 @@
     <div class="card" style="flex: 2 1 560px; min-width: 0">
         @if (Model.Points.Count == 0)
         {
-            <div class="empty"><i class="ti ti-map-pin-off" aria-hidden="true"></i><h3>ยังไม่มีจุดส่ง</h3><p>เพิ่มสาขาแรกจากแบบฟอร์มด้านขวา</p></div>
+            <div class="empty gfix"><i class="ti ti-map-pin-off" aria-hidden="true"></i><h3>ยังไม่มีจุดส่ง</h3><p>เพิ่มสาขาแรกจากแบบฟอร์มด้านขวา</p></div>
         }
         else
         {
-            <div class="gw">
+            <div class="gw gfix">
                 <table class="g">
                     <thead><tr><th style="width: 120px">ภาค</th><th style="width: 26%">สาขา</th><th style="width: 90px">รหัส</th><th>ผู้รับ / ที่อยู่</th><th style="width: 90px">สถานะ</th><th style="width: 60px"><span class="vh">แก้ไข</span></th></tr></thead>
                     <tbody>

@@ -21,7 +21,7 @@
         </form>
         @if (Model.Rows.Count == 0)
         {
-            <div class="empty">
+            <div class="empty gfix">
                 <i class="ti ti-stack-2" aria-hidden="true"></i>
                 <h3>ยังไม่มีสินค้าของร้าน</h3>
                 <p>กด "ดึงรายการสินค้า" ที่การ์ดร้านด้านบน ระบบจะดึงสินค้าในร้านมาและจับคู่ SKU ที่ตรงกับรหัสสินค้าในคลังให้เอง</p>
@@ -29,7 +29,7 @@
         }
         else
         {
-            <div class="gw">
+            <div class="gw gfix">
                 <table class="g" style="min-width: 1360px">
                     <thead><tr>
                         <th scope="col" style="width: 260px">สินค้าบนแพลตฟอร์ม</th>

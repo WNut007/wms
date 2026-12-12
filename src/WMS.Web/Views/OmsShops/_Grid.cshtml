@@ -8,7 +8,7 @@
         <div class="pbar" aria-hidden="true"></div>
         @if (Model.Shops.Count == 0)
         {
-            <div class="empty">
+            <div class="empty gfix">
                 <i class="ti ti-building-store" aria-hidden="true"></i>
                 <h3>ยังไม่มีร้านที่เชื่อมต่อ</h3>
                 <p>กดปุ่ม "เชื่อมร้าน" ด้านบน แล้วเข้าสู่ระบบด้วยบัญชีผู้ขายเพื่ออนุญาตให้ระบบดึงออเดอร์</p>
@@ -16,7 +16,7 @@
         }
         else
         {
-            <div class="gw">
+            <div class="gw gfix">
                 <table class="g" style="min-width: 1040px">
                     <thead><tr>
                         <th scope="col" style="width: 240px">ร้าน</th>

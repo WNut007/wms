@@ -55,9 +55,9 @@
         </form>
         <div id="taxgrid" hx-get="@gridUrl" hx-trigger="load" hx-swap="innerHTML">
             <div class="gload htmx-request" aria-hidden="true"></div>
-            <div class="gw" role="status" aria-label="กำลังโหลด">
+            <div class="gw gfix" role="status" aria-label="กำลังโหลด">
                 <table class="g"><tbody>
-                    @for (var i = 0; i < 8; i++)
+                    @for (var i = 0; i < 10; i++)
                     {
                         <tr><td style="width: 180px"><span class="skel"></span></td><td style="width: 160px"><span class="skel"></span></td><td><span class="skel" style="width: @(40 + i * 7 % 50)%"></span></td><td style="width: 120px"><span class="skel"></span></td></tr>
                     }
@@ -74,7 +74,7 @@
         </div>
         @if (Model.Requests.Count == 0)
         {
-            <div class="empty">
+            <div class="empty gfix">
                 <i class="ti ti-inbox" aria-hidden="true"></i>
                 <h3>ไม่มีคำขอ</h3>
                 <p>เมื่อผู้ซื้อสแกน QR บนเอกสารในกล่องแล้วกรอกข้อมูล หรือพนักงานกรอกให้ที่หน้าออเดอร์ คำขอจะขึ้นที่นี่</p>
@@ -82,7 +82,7 @@
         }
         else
         {
-            <div class="gw">
+            <div class="gw gfix">
                 <table class="g" style="min-width: 960px">
                     <thead><tr>
                         <th scope="col" style="width: 170px">ออเดอร์</th>

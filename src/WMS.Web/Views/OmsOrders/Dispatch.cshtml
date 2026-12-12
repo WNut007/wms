@@ -56,11 +56,11 @@
     <p style="margin: 0; color: var(--text-dim); font-size: 13px">เปิด "ร้านรับการแยกส่ง" เฉพาะร้านที่แพลตฟอร์มยอมให้ออเดอร์เดียวมีหลายพัสดุ ออเดอร์ที่สร้างเองหรือนำเข้าจาก Excel แยกส่งได้เสมอ</p>
     @if (s.Shops.Count == 0)
     {
-        <div class="empty"><i class="ti ti-building-store" aria-hidden="true"></i><h3>ยังไม่มีร้าน</h3><p>เชื่อมร้านได้ที่หน้าร้านค้า</p></div>
+        <div class="empty gfix"><i class="ti ti-building-store" aria-hidden="true"></i><h3>ยังไม่มีร้าน</h3><p>เชื่อมร้านได้ที่หน้าร้านค้า</p></div>
     }
     else
     {
-        <div class="gw">
+        <div class="gw gfix">
             <table class="g">
                 <thead><tr><th scope="col">ร้าน</th><th scope="col" style="width: 260px">ไม่มีคลังเดียวที่มีครบ</th><th scope="col" style="width: 190px">ร้านรับการแยกส่ง</th><th scope="col" style="width: 110px" aria-label="บันทึก"></th></tr></thead>
                 <tbody>

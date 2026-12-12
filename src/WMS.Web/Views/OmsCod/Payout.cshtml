@@ -120,9 +120,9 @@
         <h2 style="margin: 0; padding: 14px 16px 8px; font-size: 16px">พัสดุในรายการจ่าย <span class="mono" style="color: var(--text-muted); font-weight: 400">@p.ItemCount.ToString("#,0")</span></h2>
         <div id="payoutLines" hx-get="@Url.Action("PayoutLines", new { id = p.Id, page = 1 })" hx-trigger="load" hx-swap="innerHTML">
             <div class="gload htmx-request" aria-hidden="true"></div>
-            <div class="gw" role="status" aria-label="กำลังโหลด">
+            <div class="gw gfix" role="status" aria-label="กำลังโหลด">
                 <table class="g"><tbody>
-                    @for (var i = 0; i < 6; i++)
+                    @for (var i = 0; i < 10; i++)
                     {
                         <tr><td style="width: 150px"><span class="skel"></span></td><td><span class="skel" style="width: @(40 + i * 7 % 50)%"></span></td><td style="width: 160px"><span class="skel"></span></td><td style="width: 110px"><span class="skel"></span></td></tr>
                     }

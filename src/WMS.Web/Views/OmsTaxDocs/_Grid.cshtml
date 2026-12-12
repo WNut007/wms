@@ -7,7 +7,7 @@
 <div class="gload" aria-hidden="true"></div>
 @if (Model.Total == 0)
 {
-    <div class="empty">
+    <div class="empty gfix">
         @if (Model.Search is not null || Model.DocType is not null || Model.Status is not null)
         {
             <i class="ti ti-search-off" aria-hidden="true"></i>
@@ -24,7 +24,7 @@
 }
 else
 {
-    <div class="gw gbody">
+    <div class="gw gbody gfix">
         <table class="g" style="min-width: 1040px">
             <thead><tr>
                 <th scope="col" style="width: 170px">เลขที่</th>

@@ -305,3 +305,18 @@ tr.drag-over td{box-shadow:inset 0 2px 0 var(--accent)}
 .dg .g td.e{border-left:0;padding-left:6px!important;padding-right:6px!important}
 .dg .g tbody tr[data-id] td.e>.in,.dg .g td.e .in{height:32px;margin:-6px 0 -6px;padding:0 8px;border:1px solid color-mix(in srgb,var(--accent) 40%,var(--border-bright));border-radius:2px;background:var(--surface);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 10%,transparent)}
 .dg .g td.e .in:focus{box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 10%,transparent)}
+
+/* Reserved grid height (owner request 2026-12-12): list grids keep a fixed box about 10 rows tall,
+   the header sticks and rows scroll inside, so the pager / buttons below never move while data loads,
+   tabs change or rows are added/removed. Empty states and loading skeletons take the same box. */
+.gw.gfix,.empty.gfix{height:441px}
+.gw.gfix{overflow:auto;scrollbar-width:thin}
+.gw.gfix thead th{position:sticky;top:0;z-index:3}
+.gw.gfix thead th.fz{z-index:5}
+.gw.gfix>.empty{height:400px}
+.empty.gfix,.gw.gfix>.empty{display:flex;flex-direction:column;align-items:center;justify-content:center;padding-top:16px;padding-bottom:16px}
+/* Order entry grid: header + entry row stay on top, 10 product rows (56px) visible, rest scrolls */
+.dg .gs.dg-s{height:658px;overflow:auto;scrollbar-width:thin}
+.of:not(.of-panel) .dg .gs thead th,.dg .gs.dg-s thead th{position:sticky;top:0;z-index:5}
+.dg .gs.dg-s tr.ent td{position:sticky;top:40px;z-index:4}
+.dg tr.emp td .empty{min-height:500px;display:flex;flex-direction:column;align-items:center;justify-content:center}

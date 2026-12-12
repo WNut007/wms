@@ -51,7 +51,7 @@
     <h3 style="margin: 0; font-size: 14px">งานที่ยังไม่ได้คิดเงิน (ทุกเดือน)</h3>
     @if (Model.Unbilled.Count == 0)
     {
-        <div class="empty" style="padding: 24px 16px">
+        <div class="empty gfix" style="padding: 24px 16px">
             <i class="ti ti-checks" aria-hidden="true"></i>
             <h3>ไม่มีงานค้างคิดเงิน</h3>
             <p>งานใหม่จะเข้ามาเองทุกชั่วโมง</p>
@@ -59,7 +59,7 @@
     }
     else
     {
-        <div class="gw">
+        <div class="gw gfix">
             <table class="g">
                 <thead><tr>
                     <th scope="col">กิจกรรม</th><th scope="col" class="num">จำนวนครั้ง</th><th scope="col" class="num">ปริมาณ</th><th scope="col">ช่วงวันที่</th>
@@ -84,7 +84,7 @@
     <h2 style="margin: 0; padding: 14px 16px 8px; font-size: 16px">รอบบิล</h2>
     @if (Model.Runs.Count == 0)
     {
-        <div class="empty">
+        <div class="empty gfix">
             <i class="ti ti-receipt-off" aria-hidden="true"></i>
             <h3>ยังไม่มีรอบบิล</h3>
             <p>เลือกเดือนแล้วกด "คิดค่าบริการเดือนนี้"</p>
@@ -92,7 +92,7 @@
     }
     else
     {
-        <div class="gw">
+        <div class="gw gfix">
             <table class="g" style="min-width: 900px">
                 <thead><tr>
                     <th scope="col" style="width: 230px">รอบ</th><th scope="col" style="width: 160px">เดือน</th><th scope="col" style="width: 140px">สถานะ</th>

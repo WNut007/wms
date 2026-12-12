@@ -5,7 +5,7 @@
 <div class="gload" aria-hidden="true"></div>
 @if (Model.Total == 0)
 {
-    <div class="empty">
+    <div class="empty gfix">
         <i class="ti ti-package-off" aria-hidden="true"></i>
         <h3>ไม่มีพัสดุในรายการจ่ายนี้</h3>
         <p>รายการที่ยกเลิกแล้วจะคืนพัสดุกลับไปรอจ่ายรอบถัดไป</p>
@@ -13,7 +13,7 @@
 }
 else
 {
-    <div class="gw gbody">
+    <div class="gw gbody gfix">
         <table class="g" style="min-width: 860px">
             <thead><tr>
                 <th scope="col" style="width: 150px">เลขออเดอร์</th><th scope="col">ผู้รับ</th><th scope="col" style="width: 130px">ขนส่ง</th>
