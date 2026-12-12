@@ -19,11 +19,11 @@
         </div>
         @if (Model.Accounts.Count == 0)
         {
-            <p class="empty gfix" style="margin: 0; color: var(--text-dim); font-size: 13px">ยังไม่มีบัญชีขนส่ง ออเดอร์ที่ส่งด้วยขนส่งจะรอจนกว่าจะเพิ่มบัญชี</p>
+            <p style="margin: 0; color: var(--text-dim); font-size: 13px">ยังไม่มีบัญชีขนส่ง ออเดอร์ที่ส่งด้วยขนส่งจะรอจนกว่าจะเพิ่มบัญชี</p>
         }
         else
         {
-            <div class="gw gfix">
+            <div class="gw">
                 <table class="g" style="min-width: 960px">
                     <thead><tr>
                         <th scope="col" style="width: 230px">บัญชี</th>
@@ -76,11 +76,11 @@
         <p style="margin: 0; color: var(--text-dim); font-size: 13px">เงื่อนไขที่เว้นว่างแปลว่า "ทุกค่า" น้ำหนัก "ถึง" ไม่รวมค่านั้น (เช่น 0 ถึง 5 = น้อยกว่า 5 กก.) กฎที่ระบุน้ำหนักใช้ได้เมื่อรู้น้ำหนักสินค้าเท่านั้น</p>
         @if (Model.Rules.Count == 0)
         {
-            <p class="empty gfix" style="margin: 0; color: var(--text-dim); font-size: 13px">ยังไม่มีกฎ ทุกออเดอร์จะใช้บัญชีค่าเริ่มต้น</p>
+            <p style="margin: 0; color: var(--text-dim); font-size: 13px">ยังไม่มีกฎ ทุกออเดอร์จะใช้บัญชีค่าเริ่มต้น</p>
         }
         else
         {
-            <div class="gw gfix">
+            <div class="gw">
                 <table class="g" style="min-width: 1000px">
                     <thead><tr>
                         <th scope="col" class="num" style="width: 70px">ลำดับ</th>

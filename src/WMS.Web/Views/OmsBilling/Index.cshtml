@@ -51,7 +51,7 @@
     <h3 style="margin: 0; font-size: 14px">งานที่ยังไม่ได้คิดเงิน (ทุกเดือน)</h3>
     @if (Model.Unbilled.Count == 0)
     {
-        <div class="empty gfix" style="padding: 24px 16px">
+        <div class="empty" style="padding: 24px 16px">
             <i class="ti ti-checks" aria-hidden="true"></i>
             <h3>ไม่มีงานค้างคิดเงิน</h3>
             <p>งานใหม่จะเข้ามาเองทุกชั่วโมง</p>
@@ -59,7 +59,7 @@
     }
     else
     {
-        <div class="gw gfix">
+        <div class="gw">
             <table class="g">
                 <thead><tr>
                     <th scope="col">กิจกรรม</th><th scope="col" class="num">จำนวนครั้ง</th><th scope="col" class="num">ปริมาณ</th><th scope="col">ช่วงวันที่</th>
