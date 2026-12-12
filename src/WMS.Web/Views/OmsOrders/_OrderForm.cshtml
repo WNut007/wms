@@ -26,11 +26,22 @@
 }
 <script type="application/json" id="omsOrderFormCfg-@mode">@Html.Raw(System.Text.Json.JsonSerializer.Serialize(cfg))</script>
 <form class="of" :class="cfg.mode === 'panel' ? 'of-panel' : ''" x-data="omsOrderForm(JSON.parse(document.getElementById('omsOrderFormCfg-@mode').textContent))" @@submit.prevent="submit()" @@keydown.ctrl.s.prevent="submit()" novalidate>
-    <div x-show="resumeList.length && !draftId" x-cloak class="alert info" role="status" style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center">
-        <i class="ti ti-history" aria-hidden="true"></i><b>มีใบร่างที่คีย์ค้างไว้</b>
-        <template x-for="d in resumeList" :key="d.id">
-            <button type="button" class="bt" @@click="resume(d.id)" x-text="(d.recipient || 'ไม่มีชื่อผู้รับ') + ' · ' + d.lines + ' รายการ · ' + new Date(d.at + (/Z$/.test(d.at) ? '' : 'Z')).toLocaleString('th-TH', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })"></button>
+    <!-- Unsaved drafts: one compact strip (latest 2 + "ดูทั้งหมด" list) so many drafts never push the form down. -->
+    <div x-show="resumeList.length && !draftId" x-cloak class="alert info of-drafts" role="status"
+         x-data="{ dopen: false, lbl(d) { return (d.recipient || 'ไม่มีชื่อผู้รับ') + ' · ' + d.lines + ' รายการ · ' + new Date(d.at + (/Z$/.test(d.at) ? '' : 'Z')).toLocaleString('th-TH', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) } }"
+         @@click.outside="dopen = false" @@keydown.escape="dopen = false">
+        <i class="ti ti-history" aria-hidden="true"></i><b>มีใบร่างค้างไว้ <span x-text="resumeList.length"></span> ใบ</b>
+        <template x-for="d in resumeList.slice(0, 2)" :key="d.id">
+            <button type="button" class="bt" @@click="resume(d.id)" x-text="lbl(d)"></button>
         </template>
+        <span class="of-dmore" x-show="resumeList.length > 2">
+            <button type="button" class="bt" @@click="dopen = !dopen" :aria-expanded="dopen" aria-haspopup="menu">ดูทั้งหมด <span x-text="resumeList.length"></span> ใบ<i class="ti ti-chevron-down" aria-hidden="true"></i></button>
+            <div class="of-dlist" role="menu" x-show="dopen" x-cloak>
+                <template x-for="d in resumeList" :key="d.id">
+                    <button type="button" role="menuitem" @@click="dopen = false; resume(d.id)" x-text="lbl(d)"></button>
+                </template>
+            </div>
+        </span>
     </div>
     <div x-show="formError" x-cloak class="alert error" role="alert">
         <span x-text="formError"></span>
@@ -156,7 +167,7 @@
                 <button type="button" class="x" @@click="clearSel()"><i class="ti ti-x" aria-hidden="true"></i>ยกเลิกเลือก</button>
             </div>
 
-            <div class="gs dg-s" :class="loading ? 'is-loading' : ''">
+            <div class="gs dg-s@(mode == "page" ? " dg-fit" : "")" :class="loading ? 'is-loading' : ''">
                 <div class="gload" :style="loading ? 'opacity:1' : ''"></div>
                 <table class="g">
                     <colgroup>
@@ -328,3 +339,21 @@
         <button type="submit" class="bt pri" :disabled="saving"><span x-show="saving" class="spn"></span>ยืนยันออเดอร์ <span class="mono" style="font-size: 11px; opacity: .8">Ctrl+S</span></button>
     </div>
 </form>
+@if (mode == "page")
+{
+    <script>
+        // Create-order page: the line grid takes the height the window has left under sections 1-4 (header open or
+        // folded), never less than 300px; the empty state sits inside it, so nothing hides under the sticky footer.
+        (function () {
+            var g = document.querySelector('.dg-s.dg-fit'); if (!g) return;
+            var fit = function () {
+                var f = g.closest('form'), r = g.getBoundingClientRect();
+                var below = f.getBoundingClientRect().bottom - r.bottom;   // pager, section edge, sticky footer, padding
+                var h = Math.max(300, Math.floor(window.innerHeight - (r.top + window.scrollY) - below));
+                if (g.style.height !== h + 'px') { g.style.height = h + 'px'; g.style.setProperty('--dg-h', h + 'px'); }
+            };
+            new ResizeObserver(fit).observe(g.closest('form'));
+            window.addEventListener('resize', fit); fit();
+        })();
+    </script>
+}

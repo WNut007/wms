@@ -321,6 +321,16 @@ tr.drag-over td{box-shadow:inset 0 2px 0 var(--accent)}
 .of:not(.of-panel) .dg .gs thead th,.dg .gs.dg-s thead th{position:sticky;top:0;z-index:5}
 .dg .gs.dg-s tr.ent td{position:sticky;top:40px;z-index:4}
 .dg tr.emp td .empty{min-height:556px;display:flex;flex-direction:column;align-items:center;justify-content:center}
+/* Create-order page: grid height set by script to the room left in the window; empty state fills it */
+.dg .gs.dg-s.dg-fit tr.emp td .empty{min-height:max(140px,calc(var(--dg-h,658px) - 110px))}
+/* Unsaved drafts strip: one line, the rest in a list */
+.of-drafts{display:flex;flex-wrap:nowrap;gap:8px;align-items:center;white-space:nowrap}
+.of-drafts>.bt{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.of-dmore{position:relative;flex:none}
+.of-dmore .bt i{margin-left:4px}
+.of-dlist{position:absolute;top:calc(100% + 4px);left:0;z-index:40;width:360px;max-height:320px;overflow:auto;padding:4px;background:var(--surface);border:1px solid var(--border-bright);box-shadow:0 12px 32px rgba(0,0,0,.18)}
+.of-dlist button{all:unset;box-sizing:border-box;display:block;width:100%;padding:8px 10px;font-size:13px;color:var(--text);cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.of-dlist button:hover,.of-dlist button:focus-visible{background:var(--surface-2)}
 /* Full-height single-grid pages (owner request 2026-12-12): a page whose only grid carries .gfull fills the
    window — no page scrollbar, the grid takes every pixel left and scrolls inside, pager sits at the bottom.
    Every ancestor of the grid inside .oms-main becomes a shrinkable flex column; other blocks keep their size. */

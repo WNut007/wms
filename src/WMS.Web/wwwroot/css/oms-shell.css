@@ -174,3 +174,11 @@
 .sx-ptrig { box-sizing: border-box; height: 34px; padding: 0 8px 0 3px; gap: 8px; }
 .sx-ptrig .sx-av { width: 26px; height: 26px; font-size: 11px; }
 .sx-apps .sx-app, .sx-apps .sx-at, .sx-apps .sx-at small { font-family: 'Anuphan', sans-serif; letter-spacing: normal; text-transform: none; }
+
+/* Space under the top bar now the page title block is gone (owner: KPI cards touched the top bar) */
+.oms .oms-main { padding-top: 16px; }
+.oms .oms-head.no-title { margin-top: -16px; }
+.oms .oms-main > div > .of { padding-top: 0; }
+.card > .rbbar.page-tools { flex: 0 0 auto; border: 0; box-shadow: none; border-bottom: 1px solid var(--border); }
+.oms .oms-head.no-title { position: static; border-bottom: 0; background: transparent; padding: 0; margin: 0; }
+.oms .oms-main > #omsOver:empty { display: none; }

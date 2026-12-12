@@ -192,7 +192,43 @@
                 var t = h.firstElementChild, h1 = t && t.querySelector('h1');
                 if (!h1 || h1.children.length) return;
                 t.remove();
-                if (!h.children.length) h.remove(); else h.classList.add('no-title');
+                if (!h.children.length) { h.remove(); return; }
+                h.classList.add('no-title');
+                // Left-over page actions (owner: "มีเส้นมาทำไม"): no separate strip; they join the toolbar at the head
+                // of the page's main card (first top-level card with a table, else the first card), like Orders.
+                if (h.querySelector('[role=tablist]')) return;
+                var bar = h.querySelector(':scope > .rbbar');
+                if (!bar) {
+                    bar = document.createElement('div');
+                    bar.className = 'rbbar'; bar.setAttribute('role', 'toolbar'); bar.setAttribute('aria-label', 'คำสั่งของหน้านี้');
+                    Array.prototype.slice.call(h.children).forEach(function (c) { bar.appendChild(c); });
+                }
+                bar.classList.add('page-tools');
+                var place = function () {
+                    var cards = Array.prototype.filter.call(document.querySelectorAll('.oms-main .card'), function (c) {
+                        return !c.parentElement.closest('.card') && !c.matches('[role=status],[role=alert]');
+                    });
+                    var card = cards.filter(function (c) { return c.querySelector('table'); })[0] || cards[0];
+                    if (!card) return false;
+                    var own = card.querySelector(':scope > .rbbar:not(.page-tools)');
+                    if (own) {
+                        var d = document.createElement('span'); d.className = 'div'; d.setAttribute('aria-hidden', 'true');
+                        own.appendChild(d);
+                        Array.prototype.slice.call(bar.children).forEach(function (c) { own.appendChild(c); });
+                        return 'merged';
+                    }
+                    var cs = getComputedStyle(card), pt = cs.paddingTop, pl = cs.paddingLeft, pr = cs.paddingRight;
+                    bar.style.margin = '-' + pt + ' -' + pr + ' ' + (parseFloat(pt) ? pt : '0') + ' -' + pl;
+                    var pb = card.querySelector(':scope > .pbar');
+                    if (pb) pb.after(bar); else card.prepend(bar);
+                    return true;
+                };
+                var r = place();
+                if (!r) { h.classList.add('tools-only'); return; }
+                h.remove();
+                if (r === 'merged') return;
+                // htmx can swap the card out (refresh / filters): put the toolbar back after each swap.
+                document.body.addEventListener('htmx:afterSettle', function () { if (!document.contains(bar)) place(); });
             });
         })();
         // Menu groups open/close like QMS; remembered per browser. The group holding the
