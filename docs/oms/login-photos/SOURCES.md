@@ -12,3 +12,9 @@ Downloaded at 2000px width, JPEG q80.
 | wms-aisle-1.jpg | WMS login — warehouse racking aisle | https://unsplash.com/photos/a-large-warehouse-filled-with-lots-of-shelves-h3pVxOIpnzk | @carmendis |
 | wms-aisle-2.jpg | WMS login — warehouse racking aisle | https://unsplash.com/photos/industrial-storage-racks-in-warehouse-aisle-Np2H-wRj1FA | @diosming |
 | wms-aisle-3.jpg | WMS login — warehouse racking aisle | https://unsplash.com/photos/shelves-filled-with-merchandise-in-a-storage-room--_Vml8v1mQo | @wutianlei |
+| wms-new-1.jpg | WMS login — option set 2 (forklift, pallets) | https://unsplash.com/photos/a-forklift-driving-through-a-warehouse-filled-with-pallets-F2C_mSrb6iM | @hdbernd |
+| wms-new-2.jpg | WMS login — option set 2 (scanning product) | https://unsplash.com/photos/man-scanning-product-in-warehouse-QyFMymchZDE | @covasoftware |
+| wms-new-3.jpg | WMS login — option set 2 (shelves + boxes) | https://unsplash.com/photos/a-warehouse-is-filled-with-shelves-and-boxes-M7G_m5XJ-go | @russmurray |
+| wms-new-4.jpg | WMS login — option set 2 (pallet warehouse) | https://unsplash.com/photos/a-large-warehouse-filled-with-lots-of-pallets-OnbSOhz0oig | @afinisgroup |
+
+Skipped (Unsplash+, paid licence): MtOz_hRaw2U, t6Gt6Amw1E8.
