@@ -332,3 +332,22 @@ tr.drag-over td{box-shadow:inset 0 2px 0 var(--accent)}
 .gw.gfix.gfull,.empty.gfix.gfull{height:auto;flex:1 1 0;min-height:160px}
 .gw.gfix.gfull>.empty{height:calc(100% - 41px);min-height:120px}
 .card:has(.gfull){flex-grow:1!important}
+/* KPI filter cards above a list grid (replace the status tabs). Line-art colours follow the theme. */
+.kstrip{--il-line:color-mix(in srgb,var(--text-muted) 70%,transparent);--il-t:var(--surface);--il-l:var(--surface-2);--il-r:var(--surface-3);--il-sh:color-mix(in srgb,var(--text) 6%,transparent);
+ display:grid;grid-template-columns:repeat(var(--kn,5),minmax(0,1fr));background:var(--surface);border:1px solid var(--border);border-radius:2px;margin-bottom:-4px;flex:0 0 auto}
+.kc{container-type:inline-size;position:relative;display:flex;flex-direction:column;justify-content:flex-start;align-items:stretch;text-align:left;font:inherit;color:inherit;background:none;border:0;border-left:1px solid var(--border);padding:14px 18px;min-height:118px;cursor:pointer;overflow:hidden;transition:background .12s}
+.kc:first-child{border-left:0}
+.kc:hover{background:var(--surface-2)}
+.kc:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.kc.on{background:var(--surface-2);box-shadow:inset 0 -2px 0 var(--kc)}
+.kc .kt{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;color:var(--text-dim)}
+.kc .pill{font-size:11px;font-weight:600;padding:2px 7px;border-radius:2px;background:var(--kbg);color:var(--kc)}
+.kc b{display:block;font-size:38px;font-weight:700;line-height:1.15;margin-top:6px;color:var(--text);letter-spacing:-.5px;position:relative;z-index:1}
+.kc b u{text-decoration:none;font-size:14px;font-weight:500;color:var(--text-muted);margin-left:6px;letter-spacing:0}
+.kc small{display:block;font-size:12px;color:var(--text-muted);margin-top:2px;max-width:62%;line-height:1.35}
+.kc .kart{position:absolute;right:8px;bottom:4px;width:104px;height:87px;pointer-events:none}
+@container (max-width:210px){.kc .kart{width:66px;height:56px;right:6px;bottom:6px}.kc b{font-size:30px}.kc b u{display:none}.kc small{max-width:calc(100% - 70px)}}
+.kc.err{--kc:var(--error);--kbg:var(--error-bg)}.kc.warn{--kc:var(--warn);--kbg:var(--warn-bg)}.kc.ok{--kc:var(--ok);--kbg:var(--ok-bg)}.kc.info{--kc:var(--info);--kbg:var(--info-bg)}.kc.acc{--kc:var(--accent);--kbg:var(--accent-bg)}
+/* page toolbar placed at the head of the grid card */
+.card>.rbbar{flex:0 0 auto;border:0;box-shadow:none;border-bottom:1px solid var(--border)}
+@media (max-width:900px){.kstrip{grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}.kc{border-top:1px solid var(--border)}}

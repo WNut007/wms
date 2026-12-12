@@ -10,17 +10,30 @@
 }
 <div id="omsGrid" hx-get="@ListUrl(q)" hx-trigger="omsChanged from:body" hx-target="this" hx-swap="outerHTML"
      data-url="@Url.Action("Index", "OmsSkus", q.Route())" style="display: flex; flex-direction: column; gap: 14px; flex: 1 1 auto">
-    <div role="tablist" aria-label="สถานะการจับคู่" class="tabs">
-        @foreach (var (key, label) in OmsSkuListViewModel.Tabs)
+    @{
+        OmsKpiCard Card(string key, string label, string pill, string tone, string caption, string art) =>
+            new(label, pill, tone, Model.Counts.GetValueOrDefault(key), "รายการ", caption, art, ListUrl(Reset(x => x.Tab = key)), q.Tab == key);
+        var cards = new List<OmsKpiCard>
         {
-            <button type="button" role="tab" class="tab" aria-selected="@(q.Tab == key ? "true" : "false")" hx-get="@ListUrl(Reset(x => x.Tab = key))">
-                @label<span class="n">@Model.Counts.GetValueOrDefault(key).ToString("N0")</span>
-            </button>
-        }
-    </div>
+            Card("Unmapped", "รอจับคู่", "ต้องทำ", "err", "ออเดอร์จะค้างจนกว่าจะจับคู่", "unlink"),
+            Card("Mapped", "จับคู่แล้ว", "ดี", "ok", "ผูกกับสินค้าในคลังแล้ว", "link"),
+            Card("Ignored", "ไม่ต้องจับคู่", "ข้าม", "info", "ไม่ตัดสต็อก เช่น ของแถม / ค่าบริการ", "ignore"),
+            Card("all", "ทั้งหมด", "รวม", "acc", "สินค้าทุกรายการในทุกช่องทาง", "skuall"),
+        };
+    }
+    <partial name="_OmsKpiStrip" model="cards" />
 
     <section class="card" aria-label="รายการสินค้าในช่องทาง" style="flex: 1 1 auto">
         <div class="pbar" aria-hidden="true"></div>
+        <div role="toolbar" aria-label="คำสั่งของหน้านี้" class="rbbar">
+            <button type="button" class="bt pri" hx-get="@Url.Action("NewPanel")" hx-target="#omsPanelHost" hx-swap="innerHTML"><i class="ti ti-plus" aria-hidden="true"></i>สร้าง SKU แพ็ก / ชุด</button>
+            <form hx-post="@Url.Action("AutoMatch")" hx-swap="none" hx-disabled-elt="find button" style="margin: 0">
+                <input type="hidden" name="shop" value="@Model.Query.Shop" />
+                <button type="submit" class="rb" title="จับคู่รายการที่ SKU ตรงกับรหัสสินค้า / SKU ลูกค้า / บาร์โค้ด (1 ชิ้น = 1 หน่วยฐาน)"><i class="ti ti-wand" aria-hidden="true"></i>จับคู่อัตโนมัติจาก SKU</button>
+            </form>
+            <span class="div" aria-hidden="true"></span>
+            <button type="button" class="rb" onclick="htmx.trigger(document.body, 'omsChanged')"><i class="ti ti-refresh" aria-hidden="true"></i>รีเฟรช</button>
+        </div>
         <form class="filters" hx-get="@Url.Action("List")" hx-trigger="input changed delay:350ms, change, submit" role="search">
             <input type="hidden" name="tab" value="@q.Tab" />
             <input class="f" type="search" name="q" value="@q.Q" aria-label="ค้นหา" placeholder="ค้นหา SKU / ชื่อสินค้า / รหัสสินค้าในคลัง" style="flex: 1 1 220px; max-width: 340px" />

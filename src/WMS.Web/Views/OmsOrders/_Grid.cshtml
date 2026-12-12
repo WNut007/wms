@@ -13,23 +13,44 @@
 }
 <div id="omsGrid" hx-get="@ListUrl(q)" hx-trigger="omsChanged from:body" hx-target="this" hx-swap="outerHTML" hx-indicator="#omsGrid"
      data-url="@PageUrl(q)" style="display: flex; flex-direction: column; gap: 14px; flex: 1 1 auto">
-    <div role="tablist" aria-label="สถานะออเดอร์" class="tabs">
-        @foreach (var (key, label) in OmsText.Tabs)
+    @{
+        var mainTabs = new[] { "all", "hold", "new", "wip", "ship" };
+        OmsKpiCard Card(string key, string label, string pill, string tone, string caption, string art) =>
+            new(label, pill, tone, Model.Counts.GetValueOrDefault(key), "ออเดอร์", caption, art, ListUrl(Reset(x => x.Tab = key)), q.Tab == key);
+        var cards = new List<OmsKpiCard>
         {
-            <button type="button" role="tab" class="tab" aria-selected="@(q.Tab == key ? "true" : "false")"
-                    hx-get="@ListUrl(Reset(x => x.Tab = key))">
-                @label<span class="n">@Model.Counts.GetValueOrDefault(key).ToString("N0")</span>
-            </button>
-        }
-    </div>
+            Card("all", "ทั้งหมด", "รวม", "acc", "ทุกสถานะของเจ้าของนี้", "all"),
+            Card("hold", "ค้างตรวจสอบ", "ต้องแก้", "err", "ที่อยู่ไม่ครบ · ยังไม่ชำระ", "chk"),
+            Card("new", "รอส่งเข้าคลัง", "รอทำ", "warn", "ออเดอร์ใหม่ ยังไม่ส่งให้คลัง", "new"),
+            Card("wip", "กำลังดำเนินการ", "ในคลัง", "info", "คลังกำลังหยิบ / แพ็ก", "run"),
+            Card("ship", "จัดส่งแล้ว", "ดี", "ok", "ส่งออกจากคลังแล้ว", "ship"),
+        };
+    }
+    <partial name="_OmsKpiStrip" model="cards" />
 
     <section class="card" aria-label="รายการออเดอร์" style="flex: 1 1 auto">
         <div class="pbar" aria-hidden="true"></div>
+        <div role="toolbar" aria-label="คำสั่งของหน้านี้" class="rbbar" x-data>
+            <button type="button" class="bt pri" hx-get="@Url.Action("CreatePanel")" hx-target="#omsOver" hx-swap="innerHTML"><i class="ti ti-plus" aria-hidden="true"></i>สร้างออเดอร์</button>
+            <a class="rb" href="@Url.Action("Index", "OmsExcel", new { mode = "import" })"><i class="ti ti-file-upload" aria-hidden="true"></i>นำเข้า Excel</a>
+            <a class="rb" href="@Url.Action("Index", "OmsExcel", new { mode = "update" })"><i class="ti ti-file-pencil" aria-hidden="true"></i>อัปเดตด้วย Excel</a>
+            <span class="div" aria-hidden="true"></span>
+            <button type="button" class="rb" :disabled="$store.oms.sel.length === 0" @@click="oms.bulk('send')" title="ส่งออเดอร์ใหม่ที่เลือกเข้าคลัง"><i class="ti ti-building-warehouse" aria-hidden="true"></i>ส่งเข้าคลัง</button>
+            <button type="button" class="rb" :disabled="$store.oms.sel.length === 0" @@click="oms.bulk('hold')" title="พักออเดอร์ที่เลือก"><i class="ti ti-player-pause" aria-hidden="true"></i>พัก</button>
+            <button type="button" class="rb dan" :disabled="$store.oms.sel.length === 0" @@click="oms.bulk('cancel')" title="ยกเลิกออเดอร์ที่เลือก"><i class="ti ti-ban" aria-hidden="true"></i>ยกเลิก</button>
+            <span class="div" aria-hidden="true"></span>
+            <button type="button" class="rb" @@click="htmx.trigger(document.body, 'omsChanged')"><i class="ti ti-refresh" aria-hidden="true"></i>รีเฟรช</button>
+            <span class="sel" x-text="$store.oms.sel.length ? 'เลือก ' + $store.oms.sel.length + ' รายการ' : 'ยังไม่ได้เลือก'"></span>
+        </div>
         <form class="filters" hx-get="@Url.Action("List")" hx-trigger="input changed delay:350ms, change, submit" role="search">
-            <input type="hidden" name="tab" value="@q.Tab" />
             <input type="hidden" name="sort" value="@q.Sort" />
             <input type="hidden" name="size" value="@q.Size" />
             <input class="f" type="search" name="q" value="@q.Q" aria-label="ค้นหาในรายการ" placeholder="ค้นหาเลขออเดอร์ / ผู้รับ / เบอร์โทร" style="flex: 1 1 220px; max-width: 320px" />
+            <select class="f" name="tab" aria-label="สถานะอื่น" style="max-width: 190px">
+                <option value="@(mainTabs.Contains(q.Tab) ? q.Tab : "all")">สถานะอื่น: ไม่เลือก</option>
+                <option value="cancel" selected="@(q.Tab == "cancel")">ยกเลิก (@Model.Counts.GetValueOrDefault("cancel").ToString("N0"))</option>
+                <option value="ret" selected="@(q.Tab == "ret")">คืน (@Model.Counts.GetValueOrDefault("ret").ToString("N0"))</option>
+            </select>
             <select class="f" name="channel" aria-label="ช่องทาง" style="max-width: 200px">
                 <option value="">ทุกช่องทาง</option>
                 @foreach (var c in Model.Channels)

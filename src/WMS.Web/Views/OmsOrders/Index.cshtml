@@ -7,18 +7,6 @@
         <p class="oms-eyebrow mono">OMS · @Model.Owner.Name · อัปเดตล่าสุด @OmsText.Local(DateTime.UtcNow).ToString("d MMM HH:mm", new System.Globalization.CultureInfo("th-TH"))</p>
         <h1>ออเดอร์</h1>
     </div>
-    <div role="toolbar" aria-label="คำสั่งของหน้านี้" class="rbbar" x-data>
-        <button type="button" class="bt pri" hx-get="@Url.Action("CreatePanel")" hx-target="#omsOver" hx-swap="innerHTML"><i class="ti ti-plus" aria-hidden="true"></i>สร้างออเดอร์</button>
-        <a class="rb" href="@Url.Action("Index", "OmsExcel", new { mode = "import" })"><i class="ti ti-file-upload" aria-hidden="true"></i>นำเข้า Excel</a>
-        <a class="rb" href="@Url.Action("Index", "OmsExcel", new { mode = "update" })"><i class="ti ti-file-pencil" aria-hidden="true"></i>อัปเดตด้วย Excel</a>
-        <span class="div" aria-hidden="true"></span>
-        <button type="button" class="rb" :disabled="$store.oms.sel.length === 0" @@click="oms.bulk('send')" title="ส่งออเดอร์ใหม่ที่เลือกเข้าคลัง"><i class="ti ti-building-warehouse" aria-hidden="true"></i>ส่งเข้าคลัง</button>
-        <button type="button" class="rb" :disabled="$store.oms.sel.length === 0" @@click="oms.bulk('hold')" title="พักออเดอร์ที่เลือก"><i class="ti ti-player-pause" aria-hidden="true"></i>พัก</button>
-        <button type="button" class="rb dan" :disabled="$store.oms.sel.length === 0" @@click="oms.bulk('cancel')" title="ยกเลิกออเดอร์ที่เลือก"><i class="ti ti-ban" aria-hidden="true"></i>ยกเลิก</button>
-        <span class="div" aria-hidden="true"></span>
-        <button type="button" class="rb" @@click="htmx.trigger(document.body, 'omsChanged')"><i class="ti ti-refresh" aria-hidden="true"></i>รีเฟรช</button>
-        <span class="sel" x-text="$store.oms.sel.length ? 'เลือก ' + $store.oms.sel.length + ' รายการ' : 'ยังไม่ได้เลือก'"></span>
-    </div>
 </div>
 
 <aside id="omsPanelHost" class="fla" aria-label="รายละเอียดออเดอร์" data-panel-url="@Url.Action("Panel", new { id = Guid.Empty })"></aside>

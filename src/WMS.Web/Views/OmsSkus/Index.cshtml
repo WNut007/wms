@@ -8,15 +8,6 @@
         <h1>จับคู่ SKU</h1>
         <p style="margin: 4px 0 0; color: var(--text-dim); font-size: 13px">สินค้าที่ขายในแต่ละช่องทาง 1 ชิ้น = สินค้าในคลังกี่ชิ้น หรือเป็นชุดที่มีหลายสินค้า ออเดอร์ที่มีสินค้ายังไม่จับคู่จะค้างไว้ และปล่อยกลับเข้าคิวเองเมื่อจับคู่ครบ</p>
     </div>
-    <div role="toolbar" aria-label="คำสั่งของหน้านี้" class="rbbar">
-        <button type="button" class="bt pri" hx-get="@Url.Action("NewPanel")" hx-target="#omsPanelHost" hx-swap="innerHTML"><i class="ti ti-plus" aria-hidden="true"></i>สร้าง SKU แพ็ก / ชุด</button>
-        <form hx-post="@Url.Action("AutoMatch")" hx-swap="none" hx-disabled-elt="find button" style="margin: 0">
-            <input type="hidden" name="shop" value="@Model.Query.Shop" />
-            <button type="submit" class="rb" title="จับคู่รายการที่ SKU ตรงกับรหัสสินค้า / SKU ลูกค้า / บาร์โค้ด (1 ชิ้น = 1 หน่วยฐาน)"><i class="ti ti-wand" aria-hidden="true"></i>จับคู่อัตโนมัติจาก SKU</button>
-        </form>
-        <span class="div" aria-hidden="true"></span>
-        <button type="button" class="rb" onclick="htmx.trigger(document.body, 'omsChanged')"><i class="ti ti-refresh" aria-hidden="true"></i>รีเฟรช</button>
-    </div>
 </div>
 
 <aside id="omsPanelHost" class="fla" aria-label="รายละเอียดการจับคู่" data-panel-url="@Url.Action("Panel", new { id = Guid.Empty })"></aside>
