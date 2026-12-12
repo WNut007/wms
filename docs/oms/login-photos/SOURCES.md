@@ -16,5 +16,8 @@ Downloaded at 2000px width, JPEG q80.
 | wms-new-2.jpg | WMS login — option set 2 (scanning product) | https://unsplash.com/photos/man-scanning-product-in-warehouse-QyFMymchZDE | @covasoftware |
 | wms-new-3.jpg | WMS login — option set 2 (shelves + boxes) | https://unsplash.com/photos/a-warehouse-is-filled-with-shelves-and-boxes-M7G_m5XJ-go | @russmurray |
 | wms-new-4.jpg | WMS login — option set 2 (pallet warehouse) | https://unsplash.com/photos/a-large-warehouse-filled-with-lots-of-pallets-OnbSOhz0oig | @afinisgroup |
+| wms-robot-1.jpg | WMS login — option set 3 (automated warehouse) | https://unsplash.com/photos/a-warehouse-with-several-machines-xoSw4kQMgbk | @albertorodriguez |
+| wms-robot-2.jpg | WMS login — option set 3 (automated warehouse) | https://unsplash.com/photos/a-factory-filled-with-lots-of-machines-and-boxes-h2rWePLKxvs | @hyundaimotorgroup |
+| wms-robot-3.jpg | WMS login — option set 3 (robotic system, blue crates) — **Pexels License** (https://www.pexels.com/license/) | https://www.pexels.com/photo/automated-warehouse-robotic-system-with-blue-crates-36522028/ | Peter Xie (@peter-xie-371876898) |
 
 Skipped (Unsplash+, paid licence): MtOz_hRaw2U, t6Gt6Amw1E8.
