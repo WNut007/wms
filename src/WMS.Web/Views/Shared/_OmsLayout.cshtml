@@ -74,7 +74,12 @@
                 <a href="@Url.Action("Index", "Home")" title="WMS คลังสินค้า"><i class="ti ti-building-warehouse" aria-hidden="true"></i><span>WMS</span></a>
             </div>
         }
-        <nav class="sx-nav">
+        <div class="sx-find" role="search">
+            <i class="ti ti-search" aria-hidden="true"></i>
+            <input type="search" id="sxFind" autocomplete="off" spellcheck="false" placeholder="ค้นหาเมนู" aria-label="ค้นหาเมนู" />
+            <span class="nf-count" hidden></span>
+        </div>
+        <nav class="sx-nav" id="sxNav">
             @Nav.Item(active, "orders", Url.Action("Index", "OmsOrders"), "ti-package", "ออเดอร์ทั้งหมด", null, counts.GetValueOrDefault("all"), "")
             @Nav.Item(active, "hold", Url.Action("Index", "OmsOrders", new { tab = "hold" }), "ti-alert-triangle", "คิวรอตรวจสอบ", null, counts.GetValueOrDefault("hold"), "warn")
             @Nav.Item(active, "create", Url.Action("Create", "OmsOrders"), "ti-square-plus", "สร้างออเดอร์", null, 0, "")
@@ -178,6 +183,16 @@
     </div>
     <div id="omsToast" class="toast" role="status" aria-live="polite" hidden></div>
     <script>
+        // Page title block: the breadcrumb already names the page (owner 2026-12-13), so a plain-text title
+        // (list pages) is dropped with its eyebrow + description. Record pages (title with number/chip) keep theirs.
+        (function () {
+            document.querySelectorAll('.oms-main > .oms-head').forEach(function (h) {
+                var t = h.firstElementChild, h1 = t && t.querySelector('h1');
+                if (!h1 || h1.children.length) return;
+                t.remove();
+                if (!h.children.length) h.remove(); else h.classList.add('no-title');
+            });
+        })();
         // Menu groups open/close like QMS; remembered per browser. The group holding the
         // current page always opens.
         (function () {
@@ -195,6 +210,56 @@
                     var list = [].filter.call(groups, function (x) { return x.classList.contains('collapsed'); }).map(function (x) { return x.dataset.group; });
                     try { localStorage.setItem(KEY, JSON.stringify(list)); } catch (e) { }
                 });
+            });
+        })();
+        // Menu filter (like QMS): typing hides non-matching items, opens their groups and highlights the match.
+        // Enter opens the selected item, arrows move, Esc clears. Hidden while the menu is collapsed.
+        (function () {
+            var input = document.getElementById('sxFind'), nav = document.getElementById('sxNav');
+            if (!input || !nav) return;
+            var count = input.parentElement.querySelector('.nf-count');
+            var items = [].slice.call(nav.querySelectorAll('a.sx-item'));
+            items.forEach(function (a) { var l = a.querySelector('.lbl'); l.dataset.txt = l.textContent; });
+            var esc = function (s) { return s.replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
+            var groupOf = function (a) { var g = a.closest('.sx-group'); return g ? g.querySelector('.sx-gbtn .lbl').textContent.toLowerCase() : ''; };
+            var hay = function (a) { return (a.querySelector('.lbl').dataset.txt + ' ' + (a.title || '') + ' ' + (a.getAttribute('href') || '')).toLowerCase(); };
+            var hits = [], sel = 0;
+            function apply() {
+                var q = input.value.trim().toLowerCase();
+                nav.classList.toggle('filtering', !!q);
+                nav.querySelectorAll('.nf-msg').forEach(function (e) { e.remove(); });
+                hits = [];
+                // item names first; only when none match, a group name lists that whole group
+                var direct = !q || items.some(function (a) { return hay(a).indexOf(q) >= 0; });
+                items.forEach(function (a) {
+                    var l = a.querySelector('.lbl'), t = l.dataset.txt;
+                    var hit = !q || (direct ? hay(a).indexOf(q) >= 0 : groupOf(a).indexOf(q) >= 0);
+                    a.classList.toggle('nf-hide', !hit);
+                    var i = q ? t.toLowerCase().indexOf(q) : -1;
+                    l.innerHTML = i >= 0 ? esc(t.slice(0, i)) + '<mark>' + esc(t.slice(i, i + q.length)) + '</mark>' + esc(t.slice(i + q.length)) : esc(t);
+                    if (hit && q) hits.push(a);
+                });
+                nav.querySelectorAll('.sx-group').forEach(function (g) { g.classList.toggle('nf-hide', !!q && !g.querySelector('a.sx-item:not(.nf-hide)')); });
+                nav.querySelectorAll('.sx-cap').forEach(function (cap) {
+                    var e = cap.nextElementSibling, any = false;
+                    while (e && !e.classList.contains('sx-cap')) { if (e.matches('.sx-group:not(.nf-hide), a.sx-item:not(.nf-hide)')) any = true; e = e.nextElementSibling; }
+                    cap.classList.toggle('nf-hide', !!q && !any);
+                });
+                count.hidden = !q; count.classList.toggle('zero', !hits.length); count.textContent = hits.length;
+                if (q) {
+                    var m = document.createElement('div');
+                    if (hits.length) { m.className = 'nf-msg'; m.textContent = 'Enter เปิด · ↑↓ เลือก · Esc ล้าง'; }
+                    else { m.className = 'nf-msg empty'; m.innerHTML = 'ไม่พบเมนู “<b>' + esc(input.value.trim()) + '</b>”<br>ลองคำอื่น เช่น cod, sku, ขนส่ง'; }
+                    nav.prepend(m);
+                }
+                sel = 0; mark();
+            }
+            function mark() { items.forEach(function (a) { a.classList.remove('nf-on'); }); var a = hits[sel]; if (a) { a.classList.add('nf-on'); a.scrollIntoView({ block: 'nearest' }); } }
+            input.addEventListener('input', apply);
+            input.addEventListener('keydown', function (e) {
+                if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { if (hits.length) { sel = (sel + (e.key === 'ArrowDown' ? 1 : hits.length - 1)) % hits.length; mark(); } e.preventDefault(); }
+                else if (e.key === 'Enter') { if (hits[sel]) location.href = hits[sel].href; e.preventDefault(); }
+                else if (e.key === 'Escape') { input.value = ''; apply(); input.blur(); }
             });
         })();
     </script>

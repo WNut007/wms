@@ -140,3 +140,28 @@
 
 .oms .oms-head { top: 56px; }
 @media (max-width: 1280px) { .sx-ptrig .who { display: none; } .sx-search { flex-basis: 220px; } }
+
+/* Menu filter (QMS 2026-12-13): dashed box under the logo; hidden in the icon rail */
+.sx-find { position: relative; margin: 12px 14px 2px; flex: none; }
+.sx-find input { width: 100%; height: 38px; padding: 0 40px 0 34px; background: rgba(255,255,255,.05); border: 1px dashed rgba(255,255,255,.28);
+  color: #fff; font-size: 14px; font-weight: 500; font-family: inherit; outline: none; border-radius: 0; -webkit-appearance: none; appearance: none; }
+.sx-find input::-webkit-search-cancel-button { display: none; }
+.sx-find input::placeholder { color: var(--sx-dim); }
+.sx-find input:focus { border-style: solid; border-color: var(--sx-hi); background: rgba(255,255,255,.08); }
+.sx-find > i { position: absolute; left: 11px; top: 11px; color: var(--sx-dim); font-size: 16px; pointer-events: none; }
+.sx-find .nf-count { position: absolute; right: 8px; top: 9px; min-width: 22px; height: 20px; padding: 0 6px; display: grid; place-items: center;
+  font: 600 11.5px 'Roboto Mono', monospace; color: #fff; background: var(--sx-brand); }
+.sx-find .nf-count.zero { background: rgba(255,255,255,.16); }
+.sx-find .nf-count[hidden] { display: none; }
+.oms.nav-collapsed .sx-find { display: none; }
+.sx-nav.filtering .nf-hide { display: none !important; }
+.sx-nav.filtering .sx-group .sx-items { display: block !important; }
+.sx-nav.filtering .sx-gbtn .chev { transform: none !important; }
+.sx-item .lbl mark { background: color-mix(in srgb, var(--sx-hi) 32%, transparent); color: #fff; padding: 0 1px; }
+.sx-nav.filtering .sx-item.nf-on { background: var(--sx-hover); box-shadow: inset 2px 0 0 var(--sx-hi); color: #fff !important; }
+.nf-msg { padding: 2px 16px 8px; font-size: 12px; color: var(--sx-dim); }
+.nf-msg.empty { padding: 16px 20px; font-size: 13px; line-height: 1.6; }
+.nf-msg b { color: #fff; }
+
+/* page heads without their title block (list pages): just the page toolbar */
+.oms .oms-head.no-title { padding-top: 10px; }
