@@ -67,13 +67,6 @@
                 <img class="sx-mark" src="~/img/oms/shipcode-oms-mark-white.svg" alt="" />
             </a>
         </div>
-        @if (modules.Wms)
-        {
-            <div class="sx-switch" role="group" aria-label="สลับระบบ">
-                <a class="on" href="@Url.Action("Index", "OmsOrders")" aria-current="true" title="OMS จัดการออเดอร์"><i class="ti ti-shopping-cart" aria-hidden="true"></i><span>OMS</span></a>
-                <a href="@Url.Action("Index", "Home")" title="WMS คลังสินค้า"><i class="ti ti-building-warehouse" aria-hidden="true"></i><span>WMS</span></a>
-            </div>
-        }
         <div class="sx-find" role="search">
             <i class="ti ti-search" aria-hidden="true"></i>
             <input type="search" id="sxFind" autocomplete="off" spellcheck="false" placeholder="ค้นหาเมนู" aria-label="ค้นหาเมนู" />
@@ -150,7 +143,7 @@
 
             <div class="sx-profile" x-data="{ open: false, sub: '', theme: document.documentElement.getAttribute('data-theme') }" @@keydown.escape.window="open = false" @@click.outside="open = false">
                 <button type="button" class="sx-ptrig" @@click="open = !open" :aria-expanded="open" aria-haspopup="menu">
-                    <span class="sx-av">@initials</span><span class="who">@userName<small>@userEmail</small></span><i class="ti ti-chevron-down chev" aria-hidden="true"></i>
+                    <span class="sx-av">@initials</span><span class="who">@userName</span><i class="ti ti-chevron-down chev" aria-hidden="true"></i>
                 </button>
                 <div class="sx-pmenu" role="menu" x-show="open" x-cloak>
                     <div class="sx-pcard">
@@ -158,6 +151,15 @@
                         <div class="ml"><span>Tenant</span><span>@tenantCode</span></div>
                         <div class="ml"><span>เจ้าของสินค้า</span><span>@(owner?.Name ?? "—")</span></div>
                     </div>
+                    @if (modules.Wms)
+                    {
+                        <div class="sx-apps" role="group" aria-label="สลับระบบ">
+                            <div class="sec">สลับระบบ</div>
+                            <a class="sx-app cur" role="menuitem" aria-current="true" href="@Url.Action("Index", "OmsOrders")"><span class="sx-aic is-oms"><i class="ti ti-shopping-cart" aria-hidden="true"></i></span><span class="sx-at">OMS<small>จัดการออเดอร์</small></span><i class="ti ti-check ck" aria-hidden="true"></i></a>
+                            <a class="sx-app" role="menuitem" href="@Url.Action("Index", "Home")"><span class="sx-aic is-wms"><i class="ti ti-building-warehouse" aria-hidden="true"></i></span><span class="sx-at">WMS<small>คลังสินค้า</small></span></a>
+                        </div>
+                        <span class="sep"></span>
+                    }
                     <a class="pm" role="menuitem" href="@Url.Action("ChangePassword", "Account")"><i class="ti ti-key" aria-hidden="true"></i>เปลี่ยนรหัสผ่าน</a>
                     <button type="button" class="pm tg" @@click="sub = sub === 'theme' ? '' : 'theme'" :aria-expanded="sub === 'theme'"><i class="ti ti-palette" aria-hidden="true"></i>ธีม<span class="cur" x-text="({light:'Light Paper',midnight:'Midnight',slate:'Slate',purple:'ม่วง WMS'})[theme]"></span><i class="ti ti-chevron-right sc" aria-hidden="true"></i></button>
                     <div class="sx-sub" x-show="sub === 'theme'">

@@ -24,11 +24,6 @@
 .sx-logo { height: 32px; width: auto; display: block; }
 .sx-mark { display: none; width: 32px; height: 32px; margin: 0 auto; }
 
-.sx-switch { display: grid; grid-template-columns: 1fr 1fr; margin: 12px 14px 2px; border: 1px solid rgba(255,255,255,.14); }
-.sx-switch a { display: flex; align-items: center; justify-content: center; gap: 6px; height: 30px; font: 600 12px/1 'Roboto Mono', monospace; letter-spacing: .08em; color: var(--sx-dim) !important; }
-.sx-switch a i { font-size: 15px; }
-.sx-switch a.on { background: rgba(255,255,255,.1); color: #fff !important; box-shadow: inset 0 -2px 0 var(--sx-hi); }
-.sx-switch a:not(.on):hover { color: #fff !important; background: var(--sx-hover); }
 
 .sx-nav { padding: 10px 0 24px; flex: 1; }
 .sx-cap { padding: 18px 18px 4px; font-size: 13px; font-weight: 600; line-height: 1.1; color: var(--sx-text); opacity: .7; white-space: nowrap; }
@@ -62,8 +57,6 @@
 .oms.nav-collapsed .sx-brand { padding: 14px 0; }
 .oms.nav-collapsed .sx-logo { display: none; }
 .oms.nav-collapsed .sx-mark { display: block; }
-.oms.nav-collapsed .sx-switch { grid-template-columns: 1fr; margin: 10px 12px 0; }
-.oms.nav-collapsed .sx-switch span { display: none; }
 .oms.nav-collapsed .sx-side .lbl, .oms.nav-collapsed .sx-cap, .oms.nav-collapsed .sx-gbtn { display: none; }
 .oms.nav-collapsed .sx-group { margin-top: 8px; padding-top: 8px; border-top: 1px solid rgba(255,255,255,.08); }
 .oms.nav-collapsed .sx-group.collapsed .sx-items { display: block; }
@@ -107,7 +100,6 @@
 .sx-ptrig { all: unset; cursor: pointer; display: flex; align-items: center; gap: 10px; padding: 4px 8px 4px 4px; border: 1px solid transparent; }
 .sx-ptrig:hover, .sx-ptrig[aria-expanded="true"] { background: var(--surface-2); border-color: var(--border); }
 .sx-ptrig .who { line-height: 1.2; font-size: 13px; color: var(--text); white-space: nowrap; }
-.sx-ptrig .who small { display: block; color: var(--text-muted); font-size: 11px; }
 .sx-ptrig .chev { color: var(--text-muted); font-size: 12px; transition: transform .15s; }
 .sx-ptrig[aria-expanded="true"] .chev { transform: rotate(180deg); color: var(--accent); }
 .sx-av { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; flex: none; background: #0b1f3a; color: #fff; font: 600 12px/1 inherit; font-family: inherit; }
@@ -165,3 +157,20 @@
 
 /* page heads without their title block (list pages): just the page toolbar */
 .oms .oms-head.no-title { padding-top: 10px; }
+
+/* OMS / WMS switch inside the profile menu (owner pick B, 2026-12-12) */
+.sx-apps { padding: 2px 0 0; }
+.sx-apps .sec { font-size: 11px; color: var(--text-muted); padding: 6px 10px 4px; }
+.sx-apps .sx-app { display: flex; align-items: center; gap: 10px; padding: 7px 10px; font-size: 13px; color: var(--text) !important; }
+.sx-apps .sx-app:hover { background: var(--surface-2); }
+.sx-apps .sx-app.cur { background: color-mix(in srgb, #db2777 7%, var(--surface)); box-shadow: inset 2px 0 0 #db2777; }
+.sx-apps .sx-aic { width: 28px; height: 28px; display: grid; place-items: center; color: #fff; font-size: 16px; flex: none; }
+.sx-apps .sx-aic.is-oms { background: #db2777; }
+.sx-apps .sx-aic.is-wms { background: #7c3aed; }
+.sx-apps .sx-at { font-weight: 600; line-height: 1.2; }
+.sx-apps .sx-at small { display: block; font-weight: 400; font-size: 11px; color: var(--text-muted); }
+.sx-apps .ck { margin-left: auto; color: #db2777; }
+/* profile trigger = same 34px height as the other top-bar controls (owner 2026-12-12) */
+.sx-ptrig { box-sizing: border-box; height: 34px; padding: 0 8px 0 3px; gap: 8px; }
+.sx-ptrig .sx-av { width: 26px; height: 26px; font-size: 11px; }
+.sx-apps .sx-app, .sx-apps .sx-at, .sx-apps .sx-at small { font-family: 'Anuphan', sans-serif; letter-spacing: normal; text-transform: none; }
