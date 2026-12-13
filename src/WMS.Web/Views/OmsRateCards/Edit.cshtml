@@ -77,7 +77,7 @@
     @if (lines.Count == 0)
     {
         <div class="empty" style="padding: 28px 16px">
-            <i class="ti ti-tag-off" aria-hidden="true"></i>
+            <i class="ti ti-box-off" aria-hidden="true"></i>
             <h3>ยังไม่มีราคา</h3>
             <p>เลือกกิจกรรมด้านล่างแล้วใส่ราคา</p>
         </div>
@@ -165,7 +165,7 @@
     <p style="margin: 0; padding: 0 16px 8px; color: var(--text-dim); font-size: 13px">เช่น พัสดุหนักเกิน 5 กก. บวก 20 บาท, เก็บเงินปลายทาง บวก 3% ของยอด COD, ส่งพื้นที่ห่างไกล</p>
     @if (Model.Card.Surcharges.Count(s => s.IsActive) == 0)
     {
-        <div class="empty" style="padding: 24px 16px"><i class="ti ti-plus-minus" aria-hidden="true"></i><h3>ไม่มีค่าบวกเพิ่ม</h3></div>
+        <div class="empty" style="padding: 24px 16px"><i class="ti ti-box-off" aria-hidden="true"></i><h3>ไม่มีค่าบวกเพิ่ม</h3></div>
     }
     else
     {

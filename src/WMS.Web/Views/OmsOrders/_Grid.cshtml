@@ -130,7 +130,7 @@
             {
                 var filtered = q.Tab != "all" || !string.IsNullOrEmpty(q.Q) || q.Channel is not null || q.Pay is not null || q.From is not null || q.To is not null;
                 <div class="empty">
-                    <i class="ti ti-package-off" aria-hidden="true"></i>
+                    <i class="ti ti-box-off" aria-hidden="true"></i>
                     <h3>@(filtered ? "ไม่มีออเดอร์ตามตัวกรองนี้" : "ยังไม่มีออเดอร์ของ " + Model.Owner.Name)</h3>
                     <p>@(filtered ? "ลองเปลี่ยนแท็บ ช่วงวันที่ หรือคำค้นหา" : "สร้างออเดอร์เอง หรือนำเข้าจากไฟล์ Excel")</p>
                     @if (filtered)

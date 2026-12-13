@@ -361,3 +361,39 @@ tr.drag-over td{box-shadow:inset 0 2px 0 var(--accent)}
 /* page toolbar placed at the head of the grid card */
 .card>.rbbar{flex:0 0 auto;border:0;box-shadow:none;border-bottom:1px solid var(--border)}
 @media (max-width:900px){.kstrip{grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}.kc{border-top:1px solid var(--border)}}
+
+/* ---- Grid row actions: compact like QMS .btn.sm (owner 2026-12-13: buttons inside grids too big).
+   Any .bt / .rb inside a table cell gets 30px height, 12.5px text. The order-entry row (td.go) keeps its own size. */
+:is(td,th) :is(.bt,.rb){min-height:0;height:30px;padding:0 10px;gap:5px;font-size:12.5px;font-weight:500}
+:is(td,th) :is(.bt,.rb) i{font-size:15px}
+:is(td,th) .rb i{color:var(--accent)}:is(td,th) .rb.dan i{color:var(--error)}
+
+/* ---- Checkbox + radio, QMS design A "solid" (copied from shipcode-qms app.css 2026-12-13).
+   :where() keeps specificity 0 so component rules still win. Add data-native to opt out. */
+:where(input[type=checkbox],input[type=radio]):where(:not([data-native])){appearance:none;-webkit-appearance:none;margin:0;width:18px;height:18px;flex:none;vertical-align:-4px;display:inline-grid;place-content:center;cursor:pointer;border:1.5px solid var(--text-muted);background:var(--surface);border-radius:0;transition:background .12s,border-color .12s}
+:where(input[type=radio]):where(:not([data-native])){border-radius:50%}
+:where(input[type=checkbox],input[type=radio]):where(:not([data-native]))::before{content:"";width:12px;height:12px;transform:scale(0);transition:transform .12s;background:var(--accent-fg);clip-path:polygon(14% 52%,0 66%,38% 100%,100% 22%,86% 9%,37% 72%)}
+:where(input[type=checkbox],input[type=radio]):where(:not([data-native])):hover:not(:disabled){border-color:var(--accent)}
+:where(input[type=checkbox],input[type=radio]):where(:not([data-native])):focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+:where(input[type=checkbox]):where(:not([data-native])):is(:checked,:indeterminate){background:var(--accent);border-color:var(--accent)}
+:where(input[type=checkbox]):where(:not([data-native])):checked::before{transform:scale(1)}
+:where(input[type=checkbox]):where(:not([data-native])):indeterminate::before{clip-path:none;width:9px;height:2px;transform:scale(1)}
+:where(input[type=radio]):where(:not([data-native]))::before{clip-path:none;width:8px;height:8px;border-radius:50%;background:var(--accent)}
+:where(input[type=radio]):where(:not([data-native])):checked{border-color:var(--accent)}
+:where(input[type=radio]):where(:not([data-native])):checked::before{transform:scale(1)}
+:where(input[type=checkbox],input[type=radio]):where(:not([data-native])):disabled{cursor:not-allowed;background:var(--surface-2);border-color:var(--border-bright)}
+:where(input[type=checkbox]):where(:not([data-native])):disabled:is(:checked,:indeterminate){background:var(--border-bright);border-color:var(--border-bright)}
+:where(input[type=radio]):where(:not([data-native])):disabled::before{background:var(--text-muted)}
+
+/* ---- Inputs / combos inside grid cells: compact 30px like QMS grids (owner 2026-12-13). Order-entry row keeps 36px. */
+tr:not(.ent)>td :is(select.f,input.f:not([type=checkbox]):not([type=radio])){height:30px;padding:0 8px;font-size:13px}
+tr:not(.ent)>td select.f{padding-right:24px}
+
+/* ---- Standard empty state (owner 2026-12-13): one empty-box icon on every OMS list, boxed like QMS .es-icon */
+.empty>i.ti{display:inline-grid;place-items:center;width:56px;height:56px;border:1px solid var(--border);border-radius:2px;background:var(--surface-2);font-size:28px;color:var(--text-muted)}
+
+/* ---- Grid filter bar: compact controls (owner 2026-12-13: combos in grids too big) + QMS chevron on every select.f */
+.filters :is(.f,select.f){height:32px;font-size:13px;padding:0 10px}
+.filters .bt{min-height:0;height:32px;font-size:13px}
+select.f{appearance:none;-webkit-appearance:none;padding-right:30px;background-image:linear-gradient(45deg,transparent 50%,var(--text-muted) 50%),linear-gradient(135deg,var(--text-muted) 50%,transparent 50%);background-position:calc(100% - 15px) 50%,calc(100% - 10px) 50%;background-size:5px 5px;background-repeat:no-repeat}
+.filters select.f,tr:not(.ent)>td select.f{padding-right:28px}
