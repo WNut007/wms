@@ -128,13 +128,17 @@
     var wsInput = $('#Workspace'), idInput = $('#Email'), wsField = $('[data-ws-field]');
     // select-v2: the workspace field opens only for an employee code (WMS). An email picks the
     // company on the next page.
-    function syncWs() {
+    // Opens when the ID field is left holding an employee code (not while typing, so an email
+    // being typed doesn't flash the field open before its '@').
+    function syncWs(open) {
         var v = idInput.value.trim(), need = app !== 'oms' && v.length > 0 && v.indexOf('@') < 0;
         if (!need && !wsField.classList.contains('err')) wsField.classList.add('sl-hide');
-        if (need) wsField.classList.remove('sl-hide');
+        if (need && open) wsField.classList.remove('sl-hide');
     }
-    idInput.addEventListener('input', function () { wsField.classList.remove('err'); syncWs(); });
-    syncWs();
+    idInput.addEventListener('input', function () { wsField.classList.remove('err'); syncWs(false); });
+    idInput.addEventListener('change', function () { syncWs(true); });
+    idInput.addEventListener('blur', function () { syncWs(true); });
+    syncWs(true);
     idInput.focus();
 
     form.addEventListener('submit', function (e) {
