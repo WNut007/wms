@@ -1,6 +1,7 @@
 /* Shared WMS / OMS login (2026-12-13).
-   Left: white form panel (password form · badge scan · PIN). Right: navy panel with the
-   animated isometric scene (js/auth-scene.js). Brand colours come from [data-app] on .sl-page.
+   Scene on the LEFT (navy panel with the animated isometric scene, js/auth-scene.js),
+   white form panel on the RIGHT (password form · badge scan · PIN) — owner asked 2026-12-13.
+   DOM order stays form-first (keyboard/screen-reader order); CSS `order` puts the scene first. Brand colours come from [data-app] on .sl-page.
    Class namespace .sl-* (shared login) so nothing clashes with wms-custom.css. */
 .sl-page {
     --sl-c: #6D28D9; --sl-c2: #A78BFA; --sl-ring: rgba(124, 58, 237, .18); --sl-soft: #F5F3FF;
@@ -96,7 +97,7 @@
 @keyframes sl-shake { 25% { transform: translateX(-4px); } 75% { transform: translateX(4px); } }
 
 /* ── right panel ────────────────────────────────────────── */
-.sl-right { flex: 1; position: relative; overflow: hidden; min-height: 100vh; background: radial-gradient(120% 90% at 60% 45%, #16294A 0%, #0C1830 55%, #08111F 100%); }
+.sl-right { order: -1; flex: 1; position: relative; overflow: hidden; min-height: 100vh; background: radial-gradient(120% 90% at 60% 45%, #16294A 0%, #0C1830 55%, #08111F 100%); }
 .sl-right svg.sl-scene { position: absolute; inset: 0; width: 100%; height: 100%; }
 .sl-brand { position: absolute; left: 48px; top: 40px; color: #fff; z-index: 2; }
 .sl-brand .g { font-family: 'Plus Jakarta Sans', sans-serif; font-weight: 800; font-size: 64px; line-height: .9; letter-spacing: -2px; display: flex; align-items: flex-end; }
