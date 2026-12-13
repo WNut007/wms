@@ -370,7 +370,7 @@ tr.drag-over td{box-shadow:inset 0 2px 0 var(--accent)}
 
 /* ---- Checkbox + radio, QMS design A "solid" (copied from shipcode-qms app.css 2026-12-13).
    :where() keeps specificity 0 so component rules still win. Add data-native to opt out. */
-:where(input[type=checkbox],input[type=radio]):where(:not([data-native])){appearance:none;-webkit-appearance:none;margin:0;width:18px;height:18px;flex:none;vertical-align:-4px;display:inline-grid;place-content:center;cursor:pointer;border:1.5px solid var(--text-muted);background:var(--surface);border-radius:0;transition:background .12s,border-color .12s}
+:where(input[type=checkbox],input[type=radio]):where(:not([data-native])){appearance:none;-webkit-appearance:none;margin:0;width:18px;height:18px;flex:none;vertical-align:-4px;display:inline-grid;place-content:center;cursor:pointer;border:1px solid var(--text-muted);background:var(--surface);border-radius:0;transition:background .12s,border-color .12s}
 :where(input[type=radio]):where(:not([data-native])){border-radius:50%}
 :where(input[type=checkbox],input[type=radio]):where(:not([data-native]))::before{content:"";width:12px;height:12px;transform:scale(0);transition:transform .12s;background:var(--accent-fg);clip-path:polygon(14% 52%,0 66%,38% 100%,100% 22%,86% 9%,37% 72%)}
 :where(input[type=checkbox],input[type=radio]):where(:not([data-native])):hover:not(:disabled){border-color:var(--accent)}
