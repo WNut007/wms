@@ -166,4 +166,6 @@
             </details>
         }
     </div>
+
+    @await Component.InvokeAsync("UserBadge", new { userId = Model.Id })
 </div>

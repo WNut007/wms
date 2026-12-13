@@ -1,0 +1,63 @@
+@model WMS.Web.ViewComponents.UserBadgeCardModel
+@* Users → Detail: badge + PIN login settings (2026-12-13). *@
+<div class="rp-chart-card">
+    <p class="rp-chart-title"><i class="ti ti-id-badge-2" aria-hidden="true"></i> บัตรพนักงานและ PIN</p>
+    @if (Model.Info is null)
+    {
+        <p class="rp-empty" style="text-align:left;padding:0">
+            <i class="ti ti-alert-triangle" aria-hidden="true"></i>
+            ฐานข้อมูลของ tenant นี้ยังไม่ได้อัปเดต (migration 20261213_035) จึงยังตั้งบัตรพนักงานไม่ได้
+        </p>
+    }
+    else
+    {
+        var i = Model.Info;
+        <p style="font-size:12px;color:var(--wms-text-secondary);margin:0 0 12px">
+            ใช้เข้าระบบได้ 2 แบบ: พิมพ์รหัสพนักงานแทนอีเมล (คู่กับรหัสผ่าน) หรือสแกนบัตรแล้วใส่ PIN
+            ถ้าไม่ใส่รหัสบัตร ระบบจะใช้รหัสพนักงานเป็นรหัสบัตร (เช่น บาร์โค้ดที่พิมพ์รหัสพนักงาน)
+        </p>
+        <form method="post" action="/Users/Badge/@Model.UserId" style="display:grid;gap:8px">
+            @Html.AntiForgeryToken()
+            <label style="font-size:12px;font-weight:600">รหัสพนักงาน
+                <input name="employeeCode" class="wms-input" value="@i.EmployeeCode" maxlength="50" placeholder="เช่น EMP-004127" style="font-family:'JetBrains Mono',monospace" />
+            </label>
+            <label style="font-size:12px;font-weight:600">รหัสบัตร (RFID / บาร์โค้ด / QR)
+                <input name="badgeCode" class="wms-input" value="@i.BadgeCode" maxlength="100" placeholder="สแกนบัตรใส่ช่องนี้ได้เลย" autocomplete="off" style="font-family:'JetBrains Mono',monospace" />
+            </label>
+            <button type="submit" class="wms-btn wms-btn-purple" style="width:100%">บันทึกรหัส</button>
+        </form>
+
+        <div style="margin-top:14px;padding-top:12px;border-top:1px solid #E5E7EB">
+            <p style="font-size:12px;margin:0 0 8px">
+                PIN:
+                @if (i.HasPin)
+                {
+                    <span class="wms-badge s-success">ตั้งแล้ว</span>
+                    @if (i.PinSetAt is { } at) { <span style="color:var(--wms-text-secondary)"> · @at.ToLocalTime().ToString("yyyy-MM-dd HH:mm")</span> }
+                }
+                else
+                {
+                    <span class="wms-badge s-neutral">ยังไม่ตั้ง (สแกนบัตรเข้าระบบไม่ได้)</span>
+                }
+            </p>
+            <form method="post" action="/Users/Pin/@Model.UserId" style="display:grid;gap:6px">
+                @Html.AntiForgeryToken()
+                <input type="password" name="pin" class="wms-input" inputmode="numeric" pattern="[0-9]{4,6}" maxlength="6" placeholder="PIN ใหม่ 4–6 หลัก" autocomplete="new-password" required />
+                <input type="password" name="confirmPin" class="wms-input" inputmode="numeric" pattern="[0-9]{4,6}" maxlength="6" placeholder="ยืนยัน PIN" autocomplete="new-password" required />
+                <button type="submit" class="wms-btn" style="width:100%"><i class="ti ti-key" aria-hidden="true"></i> @(i.HasPin ? "เปลี่ยน PIN" : "ตั้ง PIN")</button>
+            </form>
+            @if (i.HasPin)
+            {
+                <details style="margin-top:6px">
+                    <summary class="wms-btn" style="width:100%;cursor:pointer;text-align:center;color:#DC2626">ลบ PIN (ปิดการสแกนบัตร)</summary>
+                    <form method="post" action="/Users/Pin/@Model.UserId" style="margin-top:8px;padding:10px;border:1px solid #FECACA;border-radius:8px;background:#FEF2F2">
+                        @Html.AntiForgeryToken()
+                        <input type="hidden" name="clear" value="true" />
+                        <p style="font-size:12px;margin:0 0 8px;color:#991B1B">ผู้ใช้นี้จะสแกนบัตรเข้าระบบไม่ได้จนกว่าจะตั้ง PIN ใหม่ ยืนยันลบ?</p>
+                        <button type="submit" class="wms-btn" style="width:100%;background:#DC2626;border-color:#DC2626;color:#fff">ยืนยันลบ PIN</button>
+                    </form>
+                </details>
+            }
+        </div>
+    }
+</div>

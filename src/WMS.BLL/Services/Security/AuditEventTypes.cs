@@ -24,6 +24,9 @@ public static class AuditEventTypes
     public const string AccountLockout       = "AccountLockout";
     public const string PasswordChangedSelf  = "PasswordChangedSelf";
     public const string PasswordResetAdmin   = "PasswordResetAdmin";
+    // 2026-12-13 — badge / employee-code login.
+    public const string BadgeCodesChangedAdmin = "BadgeCodesChangedAdmin";
+    public const string PinSetAdmin            = "PinSetAdmin";
 
     // EntityType values
     public const string EntityUser = "User";

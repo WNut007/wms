@@ -7,7 +7,7 @@
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>@ViewData["Title"] - WMS</title>
+    <title>@ViewData["Title"] - @(ViewData["Product"] ?? "WMS")</title>
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@@400;500;600&family=JetBrains+Mono:wght@@400;500&display=swap" rel="stylesheet">
@@ -29,6 +29,7 @@
        don't need it but the cost is tiny and keeps _AuthLayout
        uniform across the 3 auth steps. *@
     <script defer src="https://unpkg.com/alpinejs@@3.14.1/dist/cdn.min.js"></script>
+    @await RenderSectionAsync("Head", required: false)
 </head>
 <body>
     @RenderBody()

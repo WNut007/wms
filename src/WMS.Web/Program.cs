@@ -79,6 +79,20 @@ builder.Services
         opts.AccessDeniedPath = "/Auth/Forbidden";
         opts.ExpireTimeSpan = TimeSpan.FromHours(8);
         opts.SlidingExpiration = true;
+        // Shared login: an OMS page asking for sign-in sends the user to the OMS-branded page.
+        opts.Events.OnRedirectToLogin = ctx =>
+        {
+            if (ctx.Request.Headers.XRequestedWith == "XMLHttpRequest")
+            {
+                ctx.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                return Task.CompletedTask;
+            }
+            var uri = ctx.RedirectUri;
+            if (ctx.Request.Path.StartsWithSegments("/Oms", StringComparison.OrdinalIgnoreCase))
+                uri = uri.Replace("/Auth/Login", "/oms/login", StringComparison.OrdinalIgnoreCase);
+            ctx.Response.Redirect(uri);
+            return Task.CompletedTask;
+        };
     })
     .AddCookie(SuperAdminAuthScheme.Name, opts =>
     {
@@ -127,6 +141,8 @@ builder.Services.AddSingleton<IMasterConnectionFactory>(sp =>
 });
 
 builder.Services.AddScoped<IUserRepositoryFactory, UserRepositoryFactory>();
+builder.Services.AddScoped<IUserBadgeRepositoryFactory, UserBadgeRepositoryFactory>();
+builder.Services.AddScoped<WMS.Web.Services.Auth.BadgeLoginService>();
 builder.Services.AddScoped<IUserTenantMapRepository, UserTenantMapRepository>();
 builder.Services.AddScoped<IWarehouseRepositoryFactory, WarehouseRepositoryFactory>();
 builder.Services.AddScoped<IPermissionRepositoryFactory, PermissionRepositoryFactory>();
