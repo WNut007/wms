@@ -146,7 +146,7 @@
                Group section is hidden when its region isn't selected; rows
                within the section are individually hidden by search match. *@
 
-            <form asp-action="SelectWarehouse" method="post" style="display: contents;">
+            <form asp-action="SelectWarehouse" asp-route-returnUrl="@(ViewData["ReturnUrl"] as string)" method="post" style="display: contents;">
                 @Html.AntiForgeryToken()
 
                 <div style="display: flex; flex-direction: column; gap: 16px;">

@@ -71,7 +71,22 @@ public sealed class ModuleGateFilter : IAsyncAuthorizationFilter
             return;
         }
 
-        if (Required(action) is not { } needed || modules.Has(needed)) return;
+        var required = Required(action);
+
+        // WMS pages work inside one warehouse. A session that started in OMS has none yet
+        // (OMS skips the warehouse step), so ask for it the first time WMS is opened.
+        var wmsPage = required == ProductModule.Wms
+            || (action.ControllerName == "Home" && action.ActionName == "Index");
+        if (wmsPage && modules.Wms && HttpMethods.IsGet(http.Request.Method)
+            && string.IsNullOrEmpty(http.User.FindFirstValue(WmsClaimTypes.WarehouseId))
+            && !http.Request.Headers.ContainsKey("HX-Request"))
+        {
+            var back = http.Request.Path + http.Request.QueryString;
+            context.Result = new RedirectResult("/Auth/SelectWarehouse?returnUrl=" + Uri.EscapeDataString(back));
+            return;
+        }
+
+        if (required is not { } needed || modules.Has(needed)) return;
 
         var isAjax = http.Request.Headers.ContainsKey("HX-Request")
             || http.Request.Headers.Accept.Any(a => a?.Contains("application/json") == true);

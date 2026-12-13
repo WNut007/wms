@@ -440,13 +440,22 @@ public sealed partial class AuthController : BaseController
     }
 
     [HttpGet]
-    public async Task<IActionResult> SelectWarehouse(CancellationToken ct)
+    public async Task<IActionResult> SelectWarehouse(string? returnUrl, CancellationToken ct)
     {
         if (User.Identity?.IsAuthenticated != true)
             return RedirectToAction(nameof(Login));
 
         if (!TryGetTenantId(out var tenantId))
             return RedirectToAction(nameof(Login));
+
+        // OMS works per owner (owner switcher in the OMS menu), not per warehouse. A login that
+        // lands in OMS skips the warehouse step; WMS pages ask for it later (ModuleGateFilter
+        // sends a session without a warehouse here with ?returnUrl=…).
+        returnUrl = Url.IsLocalUrl(returnUrl) ? returnUrl : null;
+        if (returnUrl is null && (await LandingUrlAsync()).StartsWith("/Oms", StringComparison.Ordinal))
+            return await FinishWithoutWarehouseAsync();
+
+        ViewData["ReturnUrl"] = returnUrl;
 
         var repo = _warehouseRepoFactory.For(tenantId);
 
@@ -469,7 +478,7 @@ public sealed partial class AuthController : BaseController
         if (lightInfo.Count == 1)
         {
             // Smart-skip — single warehouse, no picker.
-            return await CompleteWarehouseSelectionAsync(lightInfo[0]);
+            return await CompleteWarehouseSelectionAsync(lightInfo[0], returnUrl);
         }
 
         var items = await repo.GetPickerItemsAsync(ct);
@@ -482,7 +491,7 @@ public sealed partial class AuthController : BaseController
 
     [HttpPost]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> SelectWarehouse(WarehouseSelectViewModel model, CancellationToken ct)
+    public async Task<IActionResult> SelectWarehouse(WarehouseSelectViewModel model, string? returnUrl, CancellationToken ct)
     {
         if (User.Identity?.IsAuthenticated != true)
             return RedirectToAction(nameof(Login));
@@ -498,6 +507,7 @@ public sealed partial class AuthController : BaseController
             // Authoritative check — re-fetch and confirm. Never trust the
             // posted Id alone.
             ModelState.AddModelError(string.Empty, "Please select a warehouse.");
+            ViewData["ReturnUrl"] = Url.IsLocalUrl(returnUrl) ? returnUrl : null;
             var items = await repo.GetPickerItemsAsync(ct);
             return View(new WarehouseSelectViewModel
             {
@@ -506,7 +516,7 @@ public sealed partial class AuthController : BaseController
             });
         }
 
-        return await CompleteWarehouseSelectionAsync(selected);
+        return await CompleteWarehouseSelectionAsync(selected, Url.IsLocalUrl(returnUrl) ? returnUrl : null);
     }
 
     // POST + antiforgery so a cross-site link can't sign someone out.
@@ -529,7 +539,7 @@ public sealed partial class AuthController : BaseController
     // *replaces* the principal, so existing claims must be carried
     // forward explicitly; any prior WarehouseId claim is dropped before
     // the new one is appended.
-    private async Task<IActionResult> CompleteWarehouseSelectionAsync(WarehouseInfo warehouse)
+    private async Task<IActionResult> CompleteWarehouseSelectionAsync(WarehouseInfo warehouse, string? returnUrl = null)
     {
         // SignInAsync replaces the principal — carry every existing claim
         // forward, drop any prior Warehouse* claims (covers re-pick), and
@@ -553,6 +563,17 @@ public sealed partial class AuthController : BaseController
             new ClaimsPrincipal(identity),
             authProps);
 
+        return Redirect(returnUrl ?? await LandingUrlAsync());
+    }
+
+    // OMS landing: finalise the session (Remember Me) without a warehouse claim.
+    private async Task<IActionResult> FinishWithoutWarehouseAsync()
+    {
+        var identity = new ClaimsIdentity(User.Claims, CookieAuthenticationDefaults.AuthenticationScheme);
+        var authProps = BuildAuthProperties();
+        ClearRememberMeCookie();
+        await HttpContext.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme,
+            new ClaimsPrincipal(identity), authProps);
         return Redirect(await LandingUrlAsync());
     }
 
