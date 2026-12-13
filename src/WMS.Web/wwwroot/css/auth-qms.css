@@ -1,0 +1,74 @@
+/* QMS-style login (shipcode-qms Login v4): QMS fonts + type scale on all sizes; phone banner + one-bar compact mode.
+   Loaded after auth-login-v2.css (+ auth-select.css). Fonts are the QMS self-hosted woff2 in /fonts/qms. */
+.sl-h1 { font-size: 26px !important; font-weight: 600 !important; letter-spacing: -.2px; }
+.sl-select .sl-h1 { font-size: 24px !important; }
+.sl-lock { display: none; }
+@media (max-width: 900px) {
+  .sl-page { flex-direction: column; }
+  .sl-right { display: flex !important; flex-direction: column; order: -1; flex: none; min-height: 0 !important; height: auto !important; position: relative; top: auto; padding: 22px 20px 0; transition: padding .3s ease; }
+  .sl-right #sl-scene { position: relative; height: 176px; margin: 4px -20px 0; overflow: hidden; transition: height .3s ease, opacity .2s; opacity: 1 !important; transform: none !important; }
+  .sl-right #sl-scene svg, .sl-right #sl-scene svg.sl-scene { inset: auto; right: auto; bottom: auto; position: absolute; left: 50%; top: 50%; width: 66%; height: auto; max-width: 300px; transform: translate(-49.4%, -60.5%); }
+  .sl-brand { position: static !important; display: block !important; transform: none !important; }
+  .sl-brand .g { font-size: 44px !important; letter-spacing: -1.5px !important; }
+  .sl-brand .g svg { width: 36px !important; height: 36px !important; }
+  .sl-brand .th { font-size: 17px !important; font-weight: 600 !important; margin-top: 12px !important; color: #fff !important; }
+  .sl-brand .en { display: block !important; font: 500 10px/1 'JetBrains Mono', monospace !important; letter-spacing: .16em !important; margin-top: 8px !important; color: #94A3B8; transition: all .3s; overflow: hidden; max-height: 20px; }
+  .sl-brand .sl-lockup { display: none; }
+  .sl-status { display: none; }
+  /* language: QMS segmented control under the banner */
+  .sl-lang { position: static !important; align-self: flex-end; margin: 0 0 10px auto !important; border-radius: 0 !important; border: 1px solid #CBD5E1 !important; background: #fff !important; height: 34px; padding: 0 !important; gap: 0 !important; font: 700 12px/1 'JetBrains Mono', monospace !important; letter-spacing: .08em; }
+  .sl-lang i { color: #64748B !important; margin: 0 8px 0 10px !important; }
+  .sl-lang button { border-radius: 0 !important; height: 100%; padding: 0 11px !important; color: #64748B !important; border-left: 1px solid #CBD5E1 !important; font: inherit !important; }
+  .sl-lang button.on { background: var(--sl-c) !important; color: #fff !important; border-color: var(--sl-c) !important; }
+  .sl-left { padding: 16px 20px 28px !important; width: 100%; }
+  .sl-left .sl-body { padding-top: 0 !important; }
+  .sl-left .sl-logo { display: none; }
+  .sl-h1 { font-size: 22px !important; margin-top: 2px !important; }
+  .sl-select .sl-h1 { font-size: 22px !important; }
+  .sl-sub { font-size: 13.5px !important; margin-top: 4px !important; }
+  .sl-f { margin-top: 14px !important; } .sl-f > label { font-size: 13px !important; margin-bottom: 6px !important; }
+  .sl-in { height: 42px !important; }
+  .sl-btn { height: 44px !important; font-size: 15px !important; margin-top: 16px !important; }
+  .sl-btn2 { height: 44px !important; }
+  .sl-gbtn { display: none; }
+  /* typing: slim bar = Ship Code lockup | Thai name, globe button on the right */
+  .sl-compact .sl-right { flex-direction: row; align-items: center; padding: 10px 20px !important; height: 58px !important; }
+  .sl-compact .sl-brand { display: flex !important; align-items: center; gap: 12px; flex: 1; min-width: 0; }
+  .sl-compact .sl-brand .g { display: none !important; }
+  .sl-compact .sl-brand .sl-lockup { display: block; flex: none; }
+  .sl-compact .sl-brand .th { margin: 0 !important; font-size: 15px !important; white-space: nowrap; border-left: 1px solid rgba(203,213,225,.35); padding-left: 12px; line-height: 38px; }
+  .sl-compact .sl-brand .en { max-height: 0; margin: 0 !important; opacity: 0; }
+  .sl-compact #sl-scene { height: 0 !important; opacity: 0 !important; position: absolute !important; }
+  .sl-compact .sl-lang { display: none !important; }
+  .sl-compact .sl-gbtn { display: grid; place-items: center; flex: none; width: 38px; height: 38px; border: 1px solid rgba(203,213,225,.35); background: rgba(255,255,255,.06); color: #E2E8F0; cursor: pointer; position: relative; }
+  .sl-gmenu { display: none; position: absolute; right: 12px; top: 54px; z-index: 50; background: #fff; border: 1px solid #E2E8F0; box-shadow: 0 12px 30px rgba(15,23,42,.18); min-width: 168px; }
+  .sl-gmenu.open { display: block; }
+  .sl-gmenu button { display: flex; align-items: center; gap: 12px; width: 100%; border: 0; background: #fff; padding: 12px 16px; font: 500 14.5px Anuphan, sans-serif; color: #0B1F3A; cursor: pointer; border-bottom: 1px solid #F1F5F9; }
+  .sl-gmenu button b { font: 700 12px 'JetBrains Mono', monospace; color: #94A3B8; width: 20px; }
+  .sl-gmenu button.on { background: var(--sl-soft); } .sl-gmenu button.on b { color: var(--sl-c); }
+  .sl-gmenu button i { margin-left: auto; color: var(--sl-c); }
+  .sw-step { margin-top: 0 !important; } .sl-select .sw-me { margin-top: 10px !important; }
+}
+@media (max-width:900px){ .sl-page.sl-compact .sl-sub { display:block !important; } .sl-right .sl-brand { order:-1; } .sl-right #sl-scene { order:0; } }
+
+/* QMS typography (shipcode-qms app.css: Anuphan UI, Roboto Mono, h 600, labels 12-13px/500) */
+@font-face { font-family: "Roboto Mono"; font-weight: 500; src: url(/fonts/qms/roboto-mono-latin-500-normal.woff2) format("woff2"); }
+@font-face { font-family: "Roboto Mono"; font-weight: 700; src: url(/fonts/qms/roboto-mono-latin-500-normal.woff2) format("woff2"); }
+@font-face { font-family: "Anuphan QMS"; font-weight: 400; src: url(/fonts/qms/anuphan-thai-400-normal.woff2) format("woff2"); unicode-range: U+0E01-0E5B,U+200C-200D,U+25CC; }
+@font-face { font-family: "Anuphan QMS"; font-weight: 500; src: url(/fonts/qms/anuphan-thai-500-normal.woff2) format("woff2"); unicode-range: U+0E01-0E5B,U+200C-200D,U+25CC; }
+@font-face { font-family: "Anuphan QMS"; font-weight: 600; src: url(/fonts/qms/anuphan-thai-600-normal.woff2) format("woff2"); unicode-range: U+0E01-0E5B,U+200C-200D,U+25CC; }
+@font-face { font-family: "Anuphan QMS"; font-weight: 700; src: url(/fonts/qms/anuphan-thai-700-normal.woff2) format("woff2"); unicode-range: U+0E01-0E5B,U+200C-200D,U+25CC; }
+@font-face { font-family: "Anuphan QMS"; font-weight: 400; src: url(/fonts/qms/anuphan-latin-400-normal.woff2) format("woff2"); unicode-range: U+0000-00FF,U+2000-206F; }
+@font-face { font-family: "Anuphan QMS"; font-weight: 500; src: url(/fonts/qms/anuphan-latin-500-normal.woff2) format("woff2"); unicode-range: U+0000-00FF,U+2000-206F; }
+@font-face { font-family: "Anuphan QMS"; font-weight: 600; src: url(/fonts/qms/anuphan-latin-600-normal.woff2) format("woff2"); unicode-range: U+0000-00FF,U+2000-206F; }
+@font-face { font-family: "Anuphan QMS"; font-weight: 700; src: url(/fonts/qms/anuphan-latin-700-normal.woff2) format("woff2"); unicode-range: U+0000-00FF,U+2000-206F; }
+.sl-page { font: 14px/1.5 "Anuphan QMS", "IBM Plex Sans Thai", system-ui, sans-serif !important; -webkit-font-smoothing: antialiased; }
+.sl-page .sl-h1 { font-family: inherit !important; letter-spacing: -0.01em !important; color: #1a1d20; }
+.sl-page .sl-sub { color: #8a8f97 !important; font-size: 14px !important; }
+.sl-page .sl-f > label { font-size: 13px !important; font-weight: 500 !important; color: #4a5058 !important; }
+.sl-page .sl-in input, .sl-page .sl-btn, .sl-page .sl-btn2, .sl-page .sl-chk, .sl-page .sl-row a, .sl-page .sl-help { font-family: inherit !important; }
+.sl-page .sl-chk { font-size: 13.5px !important; }
+.sl-page .sl-btn { font-size: 14px !important; font-weight: 500 !important; }
+.sl-page .sl-brand .th { font-family: inherit !important; }
+.sl-page .sl-brand .en, .sl-page .sl-lang, .sl-page .sl-gmenu b, .sl-page .mono, .sl-page .sw-r .c, .sl-page code { font-family: "Roboto Mono", ui-monospace, monospace !important; }
+@media (min-width:901px){ .sl-gbtn, .sl-gmenu, .sl-right .sl-lockup { display:none !important; } }
