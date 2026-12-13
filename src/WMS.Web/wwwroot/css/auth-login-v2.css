@@ -108,9 +108,37 @@
 .sl-status i { width: 8px; height: 8px; border-radius: 50%; background: #34D399; box-shadow: 0 0 8px #34D399; display: inline-block; }
 
 @media (max-width: 1100px) { .sl-left { width: 540px; } .sl-brand .g { font-size: 52px; } }
+/* Phones / small screens (owner-approved 2026-12-13, mockups/login/mobile-banner): the scene becomes
+   a 290px banner on top; tapping a field collapses it to one 60px bar so the form sits above the
+   keyboard (sl-compact is set by auth-banner.js). Used by the login and the select page. */
 @media (max-width: 900px) {
-    .sl-right { display: none; }
-    .sl-left { width: 100%; }
+  .sl-left { width: 100%; }
+  .sl-page { flex-direction: column; }
+  .sl-right { display: block; order: -1; flex: none; min-height: 0; height: 290px; transition: height .38s cubic-bezier(.2,.8,.2,1); position: sticky; top: 0; z-index: 30; }
+  .sl-right #sl-scene { transition: opacity .38s, transform .38s; transform-origin: 70% 40%; }
+  .sl-brand { left: 22px; top: auto; bottom: 22px; transition: bottom .38s, transform .38s; transform-origin: left bottom; }
+  .sl-brand .g { font-size: 46px; transition: font-size .38s; }
+  .sl-brand .g svg { width: 38px; height: 38px; transition: width .38s, height .38s; }
+  .sl-brand .th { font-size: 17px; margin-top: 8px; transition: font-size .38s, margin .38s; }
+  .sl-brand .en { font-size: 11px; transition: opacity .25s; }
+  .sl-status { display: none; }
+  .sl-left { padding: 18px 20px 28px; }
+  .sl-left .sl-body { padding-top: 6px; }
+  .sl-left .sl-logo { display: none; }
+  .sl-lang { position: fixed; top: 12px; right: 12px; z-index: 40; background: rgba(15,28,50,.6); border-color: rgba(148,163,184,.3); transition: top .38s; }
+  .sl-lang button { color: #CBD5E1; } .sl-lang button.on { background: rgba(255,255,255,.14); color: #fff; } .sl-lang i { color: #94A3B8; }
+
+  /* compact: one 60px bar — logo mark + product name + Thai name */
+  .sl-page.sl-compact .sl-right { height: 60px; }
+  .sl-page.sl-compact #sl-scene { opacity: .18; transform: scale(1.6) translateY(-14%); }
+  .sl-page.sl-compact .sl-brand { bottom: 12px; display: flex; align-items: center; gap: 12px; }
+  .sl-page.sl-compact .sl-brand .g { font-size: 26px; letter-spacing: -1px; }
+  .sl-page.sl-compact .sl-brand .g svg { width: 22px; height: 22px; }
+  .sl-page.sl-compact .sl-brand .th { font-size: 13.5px; margin: 0; font-weight: 500; color: #CBD5E1; }
+  .sl-page.sl-compact .sl-brand .en { display: none; }
+  .sl-page.sl-compact .sl-lang { top: 12px; }
+  .sl-page.sl-compact .sl-h1 { font-size: 22px; }
+  .sl-page.sl-compact .sl-sub { display: none; }
 }
 @media (max-width: 480px) {
     .sl-left { padding: 20px; }
