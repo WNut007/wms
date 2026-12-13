@@ -122,6 +122,11 @@ public sealed partial class AuthController : BaseController
 
         model.App = ResolveApp(model.App);
         var identifier = model.Email.Trim();
+        // select-v2 (2026-12-13): an email never needs a workspace — the company is picked on the
+        // next page. OMS signs in by email only (no employee codes / badges).
+        if (identifier.Contains('@')) model.Workspace = null;
+        else if (model.App == "oms")
+            return FieldFailure(model, wantsJson, nameof(model.Email), "เข้าระบบ OMS ด้วยอีเมลเท่านั้น");
         WorkspaceInfo? workspace = null;
         if (BadgeLoginService.Clean(model.Workspace) is { } wsCode)
         {
@@ -407,15 +412,12 @@ public sealed partial class AuthController : BaseController
             return await CompleteTenantSelectionAsync(token!, preAuth, picked, ct);
         }
 
-        if (tenants.Count == 1)
-        {
-            // Smart-skip — single tenant, no picker. GET-with-side-effect
-            // is acceptable here because pre-auth tokens are one-shot
-            // anyway: re-running the GET wouldn't re-issue anything.
-            return await CompleteTenantSelectionAsync(token!, preAuth, tenants[0], ct);
-        }
-
-        return View(new TenantSelectViewModel { Tenants = tenants });
+        // Login v2 (2026-12-13): no separate company picker any more. Enter the company used last
+        // on this device (else the user's default) and let the select page switch companies
+        // next to the warehouse / owner list. GET-with-side-effect is fine: pre-auth tokens are one-shot.
+        var last = Guid.TryParse(Request.Cookies[LastTenantCookieName], out var lastId)
+            ? tenants.FirstOrDefault(t => t.TenantId == lastId) : null;
+        return await CompleteTenantSelectionAsync(token!, preAuth, last ?? tenants[0], ct);
     }
 
     [HttpPost]
@@ -437,86 +439,6 @@ public sealed partial class AuthController : BaseController
         }
 
         return await CompleteTenantSelectionAsync(token!, preAuth, selected, ct);
-    }
-
-    [HttpGet]
-    public async Task<IActionResult> SelectWarehouse(string? returnUrl, CancellationToken ct)
-    {
-        if (User.Identity?.IsAuthenticated != true)
-            return RedirectToAction(nameof(Login));
-
-        if (!TryGetTenantId(out var tenantId))
-            return RedirectToAction(nameof(Login));
-
-        // OMS works per owner (owner switcher in the OMS menu), not per warehouse. A login that
-        // lands in OMS skips the warehouse step; WMS pages ask for it later (ModuleGateFilter
-        // sends a session without a warehouse here with ?returnUrl=…).
-        returnUrl = Url.IsLocalUrl(returnUrl) ? returnUrl : null;
-        if (returnUrl is null && (await LandingUrlAsync()).StartsWith("/Oms", StringComparison.Ordinal))
-            return await FinishWithoutWarehouseAsync();
-
-        ViewData["ReturnUrl"] = returnUrl;
-
-        var repo = _warehouseRepoFactory.For(tenantId);
-
-        // Phase 8.5 picker uses the richer projection (Code, Name,
-        // Address, Type) for region grouping. The 0-warehouse + 1-
-        // warehouse smart-skip branches still drive off the lighter
-        // GetActiveAsync — those paths don't render the picker UI
-        // and the projection difference is noise.
-        var lightInfo = await repo.GetActiveAsync(ct);
-
-        if (lightInfo.Count == 0)
-        {
-            // Defensive: tenant has no active warehouses configured. Sign
-            // the user out so they're not stuck holding a half-good cookie,
-            // and render an explicit "ask your admin" page.
-            await HttpContext.SignOutAsync();
-            return View("NoWarehouseAccess");
-        }
-
-        if (lightInfo.Count == 1)
-        {
-            // Smart-skip — single warehouse, no picker.
-            return await CompleteWarehouseSelectionAsync(lightInfo[0], returnUrl);
-        }
-
-        var items = await repo.GetPickerItemsAsync(ct);
-        return View(new WarehouseSelectViewModel
-        {
-            Items = items,
-            TenantCode = User.FindFirst(WmsClaimTypes.TenantCode)?.Value ?? "",
-        });
-    }
-
-    [HttpPost]
-    [ValidateAntiForgeryToken]
-    public async Task<IActionResult> SelectWarehouse(WarehouseSelectViewModel model, string? returnUrl, CancellationToken ct)
-    {
-        if (User.Identity?.IsAuthenticated != true)
-            return RedirectToAction(nameof(Login));
-
-        if (!TryGetTenantId(out var tenantId))
-            return RedirectToAction(nameof(Login));
-
-        var repo = _warehouseRepoFactory.For(tenantId);
-        var warehouses = await repo.GetActiveAsync(ct);
-        var selected = warehouses.FirstOrDefault(w => w.Id == model.SelectedWarehouseId);
-        if (selected is null)
-        {
-            // Authoritative check — re-fetch and confirm. Never trust the
-            // posted Id alone.
-            ModelState.AddModelError(string.Empty, "Please select a warehouse.");
-            ViewData["ReturnUrl"] = Url.IsLocalUrl(returnUrl) ? returnUrl : null;
-            var items = await repo.GetPickerItemsAsync(ct);
-            return View(new WarehouseSelectViewModel
-            {
-                Items = items,
-                TenantCode = User.FindFirst(WmsClaimTypes.TenantCode)?.Value ?? "",
-            });
-        }
-
-        return await CompleteWarehouseSelectionAsync(selected, Url.IsLocalUrl(returnUrl) ? returnUrl : null);
     }
 
     // POST + antiforgery so a cross-site link can't sign someone out.
@@ -563,6 +485,7 @@ public sealed partial class AuthController : BaseController
             new ClaimsPrincipal(identity),
             authProps);
 
+        RememberPick("wh", warehouse.Id, warehouse.Code, warehouse.Name);
         return Redirect(returnUrl ?? await LandingUrlAsync());
     }
 
@@ -656,7 +579,7 @@ public sealed partial class AuthController : BaseController
     // Issues the tenant-scoped session cookie (no warehouse yet — Step 3 adds it). Shared by the
     // password flow and the badge + PIN flow.
     private async Task SignInTenantSessionAsync(Guid userId, string email, string? fullName, bool mustChangePassword,
-        Guid tenantId, string tenantCode)
+        Guid tenantId, string tenantCode, bool workspaceLocked = false)
     {
         var claims = new List<Claim>
         {
@@ -674,6 +597,8 @@ public sealed partial class AuthController : BaseController
         // for the rare race where the User row's flag isn't yet cleared
         // when we re-read it (e.g. read replica lag in a future hot path) —
         // MustChangePasswordMiddleware then catches the next request.
+        if (workspaceLocked)
+            claims.Add(new Claim(WorkspaceLockClaim, "1"));
         if (mustChangePassword)
             claims.Add(new Claim(WMS.Web.Multitenancy.MustChangePasswordMiddleware.ClaimType,
                 WMS.Web.Multitenancy.MustChangePasswordMiddleware.TrueValue));

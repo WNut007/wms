@@ -31,7 +31,8 @@
         eIdNeeded: 'Enter your email or employee ID', ePwNeeded: 'Enter your password', eBadge: 'Badge not found in this workspace. Scan again or use your password.',
         eNoPin: 'This badge has no PIN yet. Contact your administrator.', ePin: 'Wrong PIN', eExpired: 'Time ran out. Please scan your badge again.',
         left1: 'attempt left', leftN: 'attempts left', tryIn: 'Try again in', forgotInfo: 'Ask your administrator to reset your password (Users → Reset password).',
-        noCam: 'Camera QR scanning is not supported in this browser'
+        noCam: 'Camera QR scanning is not supported in this browser', email: 'Email',
+        eOmsEmail: 'OMS sign-in uses your email address only'
     };
     var TH = {
         eInvalid: 'อีเมล/รหัสพนักงาน หรือรหัสผ่านไม่ถูกต้อง', eRate: 'ลองเข้าระบบบ่อยเกินไป กรุณารอสักครู่แล้วลองใหม่',
@@ -41,7 +42,8 @@
         eNoPin: 'บัตรนี้ยังไม่ได้ตั้ง PIN ติดต่อผู้ดูแลระบบ', ePin: 'PIN ไม่ถูกต้อง', eExpired: 'หมดเวลายืนยัน กรุณาสแกนบัตรอีกครั้ง',
         left1: 'ครั้ง', leftN: 'ครั้ง', leftPre: 'เหลืออีก', tryIn: 'ลองใหม่ได้ในอีก', reading: 'กำลังอ่านบัตร…', readOk: 'อ่านบัตรสำเร็จ',
         camStop: 'ปิดกล้อง', cam: 'ใช้กล้องสแกน QR', signingIn: 'กำลังเข้าสู่ระบบ…', ready: 'พร้อมรับการสแกน',
-        forgotInfo: 'ให้ผู้ดูแลระบบรีเซ็ตรหัสผ่านให้ (เมนูผู้ใช้ → รีเซ็ตรหัสผ่าน)', noCam: 'เบราว์เซอร์นี้ยังสแกน QR ด้วยกล้องไม่ได้'
+        forgotInfo: 'ให้ผู้ดูแลระบบรีเซ็ตรหัสผ่านให้ (เมนูผู้ใช้ → รีเซ็ตรหัสผ่าน)', noCam: 'เบราว์เซอร์นี้ยังสแกน QR ด้วยกล้องไม่ได้',
+        eOmsEmail: 'เข้าระบบ OMS ด้วยอีเมลเท่านั้น'
     };
     var thDefaults = {};
     $$('[data-i18n]').forEach(function (el) { thDefaults[el.getAttribute('data-i18n')] = el.textContent; });
@@ -114,7 +116,7 @@
     var form = $('#sl-form'), pwBanner = $('[data-view="pw"] [data-banner]'), submit = $('[data-submit]', form);
     function fieldErr(name, msg) {
         var f = $('[data-field="' + name + '"]', form); if (!f) return;
-        f.classList.toggle('err', !!msg);
+        f.classList.toggle('err', !!msg); if (msg) f.classList.remove('sl-hide');
         var m = $('[data-msg]', f); if (m) m.textContent = msg || '';
     }
     $$('input', form).forEach(function (inp) { inp.addEventListener('input', function () { fieldErr(inp.name, ''); }); });
@@ -123,8 +125,17 @@
         this.querySelector('i').className = 'ti ' + (showIt ? 'ti-eye-off' : 'ti-eye');
     });
     $('[data-forgot]').addEventListener('click', function (e) { e.preventDefault(); banner(pwBanner, tr('forgotInfo'), { warn: true, icon: 'ti-info-circle' }); });
-    var wsInput = $('#Workspace'), idInput = $('#Email');
-    (wsInput.value ? idInput : wsInput).focus();
+    var wsInput = $('#Workspace'), idInput = $('#Email'), wsField = $('[data-ws-field]');
+    // select-v2: the workspace field opens only for an employee code (WMS). An email picks the
+    // company on the next page.
+    function syncWs() {
+        var v = idInput.value.trim(), need = app !== 'oms' && v.length > 0 && v.indexOf('@') < 0;
+        if (!need && !wsField.classList.contains('err')) wsField.classList.add('sl-hide');
+        if (need) wsField.classList.remove('sl-hide');
+    }
+    idInput.addEventListener('input', function () { wsField.classList.remove('err'); syncWs(); });
+    syncWs();
+    idInput.focus();
 
     form.addEventListener('submit', function (e) {
         e.preventDefault();
@@ -132,6 +143,7 @@
         var id = idInput.value.trim(), pw = $('#Password').value, ws = wsInput.value.trim();
         var bad = false;
         if (!id) { fieldErr('Email', tr('eIdNeeded')); bad = true; }
+        else if (app === 'oms' && id.indexOf('@') < 0) { fieldErr('Email', tr('eOmsEmail')); bad = true; }
         else if (id.indexOf('@') < 0 && !ws) { fieldErr('Workspace', tr('eWsNeeded')); bad = true; }
         if (!pw) { fieldErr('Password', tr('ePwNeeded')); bad = true; }
         if (bad) return;

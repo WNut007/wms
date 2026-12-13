@@ -86,7 +86,8 @@ public sealed partial class AuthController
 
         ClearBadgeCookie();
         var u = r.User!;
-        await SignInTenantSessionAsync(u.Id, u.Email, u.FullName, u.MustChangePassword, tenantId, tenantCode);
+        await SignInTenantSessionAsync(u.Id, u.Email, u.FullName, u.MustChangePassword, tenantId, tenantCode,
+            workspaceLocked: true); // a badge + PIN proves identity in this company only
         WriteLoginContextCookies(app, new WorkspaceInfo(tenantId, tenantCode, tenantCode));
         return Json(new
         {

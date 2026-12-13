@@ -13,6 +13,21 @@ public interface IOmsLookupRepository
     Task<LookupItem?> GetOwnerAsync(Guid ownerId, CancellationToken ct = default);
     Task<IReadOnlyList<ShopOption>> GetShopsAsync(Guid ownerId, CancellationToken ct = default);
     Task<IReadOnlyList<LookupItem>> GetChannelsAsync(CancellationToken ct = default);
+
+    // Login "choose owner" step: active owners with their shop count, channel names and
+    // orders that still need someone (Received / OnHold / CancelRequested / ReturnRequested).
+    Task<IReadOnlyList<OwnerPickerRow>> GetOwnerPickerAsync(CancellationToken ct = default);
+}
+
+public sealed class OwnerPickerRow
+{
+    public Guid Id { get; set; }
+    public string Code { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string OwnerType { get; set; } = "";
+    public int ShopCount { get; set; }
+    public string? Channels { get; set; }
+    public int PendingOrders { get; set; }
 }
 
 public interface IShopRepository

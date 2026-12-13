@@ -1,216 +1,241 @@
 @using WMS.Web.Services.Auth
-@model WMS.Web.Models.Auth.WarehouseSelectViewModel
+@model WMS.Web.Models.Auth.SelectContextViewModel
 @{
-    ViewData["Title"] = "Select warehouse";
+    // Login v2 select page (2026-12-13, owner-approved mockup mockups/login/v9): ONE page after
+    // sign-in picks the company (workspace) and then a warehouse (WMS) or an owner (OMS).
+    var oms = Model.Mode == "oms";
+    var product = oms ? "OMS" : "WMS";
+    var c = oms ? "#DB2777" : "#6D28D9";
+    var c2 = oms ? "#F472B6" : "#A78BFA";
+    var thName = oms ? "ระบบจัดการออเดอร์" : "ระบบจัดการคลังสินค้า";
+    var enName = oms ? "Order Management System" : "Warehouse Management System";
+    ViewData["Title"] = oms ? "เลือกเจ้าของสินค้า" : "เลือกคลังสินค้า";
+    ViewData["Product"] = "Ship Code " + product;
+    const string sPath = "M14 10 L54 10 L47 19 L23 19 L23 24 L50 35 L50 38.5 L34.5 54 L10 54 L17 45 L41 45 L41 40 L14 29 Z";
+    const string sCut = "M50 42.2 L50 54 L38.2 54 Z";
 
-    // Group warehouses by region for the rendered output. Counts feed
-    // the chip badges; the Alpine filter just hides items that don't
-    // match the current search/region without needing the server data
-    // grouped a second time.
-    var grouped = Model.Items
-        .Select(w => new
-        {
-            Item = w,
-            Region = WarehouseRegionResolver.Resolve(w.Address),
-            City = WarehouseRegionResolver.City(w.Address),
-        })
-        .GroupBy(x => x.Region)
-        .ToDictionary(g => g.Key, g => g.ToList());
+    string[] palette = { "#6D28D9", "#0EA5E9", "#F59E0B", "#10B981", "#DB2777", "#6366F1", "#EF4444", "#14B8A6" };
+    string Colour(string code) { var h = 0; foreach (var ch in code) h = (h * 31 + ch) & 0x7fffffff; return palette[h % palette.Length]; }
+    string Mono(string code)
+    {
+        var letters = new string(code.Where(char.IsLetterOrDigit).ToArray());
+        return (letters.Length >= 2 ? letters[..2] : letters.PadRight(2, '·')).ToUpperInvariant();
+    }
+    string Initials(string name)
+    {
+        var parts = name.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length == 0) return "?";
+        return parts.Length == 1 ? parts[0][..Math.Min(2, parts[0].Length)].ToUpperInvariant()
+                                 : string.Concat(parts[0][0], parts[1][0]).ToUpperInvariant();
+    }
 
-    var regionOrder = WarehouseRegionResolver.RegionDisplayOrder
-        .Where(grouped.ContainsKey)
-        .ToList();
-    var totalCount = Model.Items.Count;
-    var initialAlpineState = "{ search: '', region: 'All' }";
+    var regionTh = new Dictionary<string, string>
+    {
+        ["Bangkok"] = "กรุงเทพฯ", ["North"] = "ภาคเหนือ", ["Northeast"] = "ภาคอีสาน", ["Central"] = "ภาคกลาง",
+        ["East"] = "ภาคตะวันออก", ["South"] = "ภาคใต้", [WarehouseRegionResolver.OtherRegion] = "อื่นๆ",
+    };
+    var typeTh = new Dictionary<string, (string Label, string Css)>(StringComparer.OrdinalIgnoreCase)
+    {
+        ["Main"] = ("คลังหลัก", "main"), ["Branch"] = ("สาขา", "branch"), ["Satellite"] = ("คลังย่อย", "sat"),
+    };
+    var ownerGroupTh = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+    {
+        ["Customer3PL"] = "ลูกค้า 3PL", ["Supplier"] = "ซัพพลายเออร์", ["VMI"] = "ฝากขาย (VMI)", ["Self"] = "ของบริษัท",
+    };
+    string[] ownerOrder = { "Customer3PL", "VMI", "Supplier", "Self" };
+
+    var current = Model.Current;
+    var multiWs = !Model.WorkspaceLocked && Model.Workspaces.Count > 1;
+    var count = oms ? Model.Owners.Count : Model.Warehouses.Count;
+}
+@section Head {
+    <link href="https://fonts.googleapis.com/css2?family=Anuphan:wght@@400;500;600;700&family=Plus+Jakarta+Sans:wght@@600;700;800&family=JetBrains+Mono:wght@@500;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="~/css/auth-login-v2.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/auth-select.css" asp-append-version="true" />
+    <meta name="theme-color" content="@c" />
 }
 
-@*
-    Phase 8.5 (patch) — restored split-screen layout to match
-    /Auth/Login + /Auth/SelectTenant. Brand panel (purple gradient)
-    on the left; picker UI (search + chips + groups) on the right.
+<div class="sl-page sl-select" data-app="@Model.App" id="sl-page" data-mode="@Model.Mode">
+    <section class="sl-left">
+        <div class="sl-lang" role="group" aria-label="Language">
+            <i class="ti ti-world" aria-hidden="true"></i>
+            <button type="button" data-lang="th" class="on">TH</button>
+            <button type="button" data-lang="en">EN</button>
+        </div>
 
-    The full-bleed .wmsp-page / .wmsp-header wrappers from the
-    initial Phase 8.5 ship are gone — they were a layout choice the
-    user reversed. The picker's interior classes (.wmsp-search /
-    .wmsp-chip / .wmsp-group / .wmsp-row / .wmsp-empty) are reused
-    as-is inside .wms-login-form's inner container.
-*@
-
-<div class="wms-login-page" x-data="@initialAlpineState">
-
-    @* === Left: brand panel (matches SelectTenant pattern) === *@
-    <aside class="wms-login-hero">
-        <div class="wms-login-hero-content">
-            <div class="wms-login-logo">
-                <div class="wms-login-logo-icon">
-                    <i class="ti ti-package" style="font-size: 22px; color: white;"></i>
-                </div>
-                <span class="wms-login-logo-text">WMS</span>
-            </div>
-
-            @* Phase 8.5 patch — Back button on the dark panel so the
-               white text stays readable. The earlier right-panel
-               placement sat on the white form background where it was
-               hard to see (user feedback "ปุ่ม back เห็นไม่ชัด"). *@
-            <a asp-controller="Auth" asp-action="SelectTenant"
-               class="wmsp-header-back"
-               style="margin-bottom: 24px;"
-               title="Back to tenant select">
-                <i class="ti ti-arrow-left" aria-hidden="true"></i> Back
+        <div class="sl-body">
+            <a class="sl-logo" href="@(oms ? "/oms/login" : Url.Action("Login"))">
+                <svg viewBox="8 8 48 48" width="40" height="40" aria-hidden="true"><path d="@sPath" fill="#0B1F3A" /><path d="@sCut" fill="@c" /></svg>
+                <span class="t">Ship Code <span>@product</span><small data-i18n="@(oms ? "omsName" : "wmsName")">@thName</small></span>
             </a>
 
-            <p style="font-size: 11px; opacity: 0.7; text-transform: uppercase; letter-spacing: 0.4px; font-weight: 500; margin: 0 0 8px;">
-                @if (!string.IsNullOrEmpty(Model.TenantCode))
-                {
-                    @Model.TenantCode<text> · </text>
-                }
-                Step 3 of 3
-            </p>
-            <h1 class="wms-login-tagline">Choose warehouse</h1>
-            <p style="font-size: 14px; opacity: 0.7; color: var(--wms-hero-text); margin: 0;">
-                Pick the warehouse you'll be working from. You can switch later from the topbar.
-            </p>
-        </div>
+            <div class="sw-step"><i class="ti ti-circle-check"></i> <span data-i18n="step">เข้าสู่ระบบแล้ว · ขั้นสุดท้าย</span></div>
+            <h1 class="sl-h1" data-i18n="@(oms ? "titleOms" : "titleWms")">@(oms ? "เลือกบริษัทและเจ้าของสินค้า" : "เลือกบริษัทและคลังสินค้า")</h1>
 
-        <div class="wms-login-stats">
-            <div class="wms-login-stat">
-                <p class="wms-login-stat-value">@totalCount</p>
-                <p class="wms-login-stat-label">Active warehouses</p>
-            </div>
-            <div class="wms-login-stat">
-                <p class="wms-login-stat-value">@regionOrder.Count</p>
-                <p class="wms-login-stat-label">Regions</p>
-            </div>
-            <div class="wms-login-stat">
-                <p class="wms-login-stat-value">3PL+</p>
-                <p class="wms-login-stat-label">Multi-tenant</p>
-            </div>
-        </div>
-    </aside>
-
-    @* === Right: picker form === *@
-    <main class="wms-login-form">
-        <div class="wms-login-form-inner wms-login-form-inner-picker">
-
-            @* Heading — Back button moved to left brand panel for
-               contrast (Phase 8.5 patch). *@
-            <div style="margin-bottom: 18px;">
-                <h2 class="wms-login-form-title" style="margin: 0;">Choose your warehouse</h2>
-                <p class="wms-login-form-subtitle" style="margin: 4px 0 0;">
-                    Search by code, name, or city — or filter by region.
-                </p>
+            <div class="sw-me">
+                <div class="sl-av">@Initials(Model.UserName)</div>
+                <div><div class="n">@Model.UserName</div>@if (Model.UserEmail != Model.UserName) {<div class="r">@Model.UserEmail</div>}</div>
+                <form asp-action="Logout" method="post">
+                    <button type="submit"><i class="ti ti-logout"></i><span data-i18n="notYou">ไม่ใช่คุณ?</span></button>
+                </form>
             </div>
 
-            @if (ViewData.ModelState.ErrorCount > 0)
+            @if (!string.IsNullOrEmpty(Model.Error))
             {
-                <div asp-validation-summary="ModelOnly" class="wmsp-form-error" style="margin-bottom: 14px;"></div>
+                <div class="sl-banner"><i class="ti ti-alert-triangle"></i><span>@Model.Error</span></div>
             }
 
-            @* Search === *@
-            <div class="wmsp-search-wrap" style="margin-bottom: 12px;">
-                <i class="ti ti-search wmsp-search-icon" aria-hidden="true"></i>
-                <input type="search"
-                       class="wmsp-search"
-                       placeholder="Search by code, name, or city..."
-                       x-model="search"
-                       x-ref="search"
-                       x-init="$nextTick(() => $refs.search.focus())"
-                       autocomplete="off" />
-                <span class="wmsp-kbd" aria-hidden="true">⌘K</span>
-            </div>
+            @if (Model.Recent.Count > 0)
+            {
+                <div class="sw-rec">
+                    <div class="lb"><i class="ti ti-history"></i> <span data-i18n="recent">ใช้ล่าสุด · กดทีเดียวเข้าเลย</span></div>
+                    <div class="row">
+                        @foreach (var r in Model.Recent)
+                        {
+                            <form asp-action="SwitchWorkspace" method="post">
+                                <input type="hidden" name="tenantId" value="@r.T" />
+                                <input type="hidden" name="pickId" value="@r.I" />
+                                <input type="hidden" name="returnUrl" value="@Model.ReturnUrl" />
+                                <button type="submit" data-recent>
+                                    <span class="sw-ic"><i class="ti @(oms ? "ti-building-store" : "ti-building-warehouse")"></i></span>
+                                    <span><b>@r.C</b><small>@r.W · @r.N</small></span>
+                                </button>
+                            </form>
+                        }
+                    </div>
+                </div>
+            }
 
-            @* Region chips === *@
-            <div class="wmsp-chips" role="tablist" style="margin-bottom: 16px;">
-                <button type="button"
-                        class="wmsp-chip"
-                        :class="{ 'is-active': region === 'All' }"
-                        @@click="region = 'All'">
-                    All <span class="wmsp-chip-count">@totalCount</span>
-                </button>
-                @foreach (var region in regionOrder)
+            @* ── 1. company ───────────────────────────────────────── *@
+            <div class="sw-sec"><span class="n">1</span><span data-i18n="secWs">พื้นที่ทำงาน (บริษัท)</span><small>@(multiWs ? $"{Model.Workspaces.Count} บริษัท" : "")</small></div>
+            <div class="sw-wsb" data-ws>
+                @if (multiWs)
                 {
-                    <button type="button"
-                            class="wmsp-chip"
-                            :class="{ 'is-active': region === '@region' }"
-                            @@click="region = '@region'">
-                        @region <span class="wmsp-chip-count">@grouped[region].Count</span>
+                    <button type="button" class="sw-wsbtn" data-ws-toggle aria-haspopup="listbox">
+                        <span class="sw-lg" style="background:@Colour(current?.TenantCode ?? "")">@Mono(current?.TenantCode ?? "")</span>
+                        <span class="t"><b>@(current?.TenantName ?? "")</b><small><code>@(current?.TenantCode ?? "")</code> · <span data-i18n="tapChange">กดเพื่อเปลี่ยน</span></small></span>
+                        <i class="ti ti-selector"></i>
                     </button>
+                    <div class="sw-wsp" role="listbox">
+                        <div class="sl-in"><i class="ti ti-search"></i><input data-ws-q placeholder="ค้นหาบริษัท" data-i18n-ph="wsSearch" autocomplete="off" /></div>
+                        <form asp-action="SwitchWorkspace" method="post">
+                            <input type="hidden" name="returnUrl" value="@Model.ReturnUrl" />
+                            @foreach (var w in Model.Workspaces.OrderBy(w => w.TenantName))
+                            {
+                                var on = w.TenantId == Model.CurrentTenantId;
+                                <button type="submit" name="tenantId" value="@w.TenantId" class="it @(on ? "on" : "")" data-h="@((w.TenantCode + " " + w.TenantName).ToLowerInvariant())">
+                                    <span class="sw-lg" style="background:@Colour(w.TenantCode)">@Mono(w.TenantCode)</span>
+                                    <span class="t"><b>@w.TenantName</b><small>@w.TenantCode</small></span>
+                                    @if (on) {<i class="ti ti-check"></i>}
+                                </button>
+                            }
+                        </form>
+                    </div>
+                }
+                else
+                {
+                    <div class="sw-wsbtn fixed">
+                        <span class="sw-lg" style="background:@Colour(current?.TenantCode ?? "")">@Mono(current?.TenantCode ?? "")</span>
+                        <span class="t"><b>@(current?.TenantName ?? "")</b><small><code>@(current?.TenantCode ?? "")</code></small></span>
+                        <span class="sw-auto"><i class="ti @(Model.WorkspaceLocked ? "ti-id-badge-2" : "ti-check")"></i><span data-i18n="@(Model.WorkspaceLocked ? "wsBadge" : "wsSingle")">@(Model.WorkspaceLocked ? "ตามบัตรพนักงาน" : "มีบริษัทเดียว เลือกให้แล้ว")</span></span>
+                    </div>
                 }
             </div>
 
-            @* Region groups + warehouse rows ===
-
-               Filter logic — both per-row x-show:
-                 - search (case-insensitive substring against Code+Name+City)
-                 - region (chip selection; 'All' = no region filter)
-               Group section is hidden when its region isn't selected; rows
-               within the section are individually hidden by search match. *@
-
-            <form asp-action="SelectWarehouse" asp-route-returnUrl="@(ViewData["ReturnUrl"] as string)" method="post" style="display: contents;">
-                @Html.AntiForgeryToken()
-
-                <div style="display: flex; flex-direction: column; gap: 16px;">
-                    @foreach (var region in regionOrder)
+            @* ── 2. warehouse / owner ─────────────────────────────── *@
+            <div class="sw-sec"><span class="n">2</span><span data-i18n="@(oms ? "secOw" : "secWh")">@(oms ? "เจ้าของสินค้า / แบรนด์" : "คลังสินค้า")</span><small data-count data-unit="@(oms ? "เจ้า" : "คลัง")">@count @(oms ? "เจ้า" : "คลัง")</small></div>
+            <div class="sl-f sw-search"><div class="sl-in"><i class="ti ti-search"></i>
+                <input data-q placeholder="@(oms ? "ค้นหารหัส ชื่อแบรนด์ หรือร้านค้า" : "ค้นหารหัสคลัง ชื่อ หรือจังหวัด")" data-i18n-ph="@(oms ? "qOw" : "qWh")" autocomplete="off" spellcheck="false" /><kbd>/</kbd></div></div>
+            <div class="sw-chips" data-chips>
+                <button type="button" class="on" data-r=""><span data-i18n="all">ทั้งหมด</span> <span data-n></span></button>
+                @if (oms)
+                {
+                    <button type="button" data-r="pend"><span data-i18n="pending">มีออเดอร์รอจัดการ</span> <span data-n></span></button>
+                    @foreach (var g in ownerOrder.Where(t => Model.Owners.Any(o => o.OwnerType == t)))
                     {
-                        <section class="wmsp-group"
-                                 x-show="region === 'All' || region === '@region'">
-                            <div class="wmsp-group-head">
-                                <i class="ti ti-map-pin" aria-hidden="true"></i>
-                                <span>@region</span>
-                                <span class="wmsp-group-count">@grouped[region].Count</span>
-                            </div>
-
-                            @foreach (var entry in grouped[region])
-                            {
-                                var w = entry.Item;
-                                var typeClass = w.Type.ToLowerInvariant() switch
-                                {
-                                    "main"      => "t-main",
-                                    "satellite" => "t-satellite",
-                                    "branch"    => "t-branch",
-                                    _           => "t-satellite",
-                                };
-                                var haystack = $"{w.Code} {w.Name} {entry.City}".ToLowerInvariant();
-
-                                <button type="submit"
-                                        name="SelectedWarehouseId"
-                                        value="@w.Id"
-                                        class="wmsp-row"
-                                        x-show="!search.trim() || '@haystack'.indexOf(search.toLowerCase().trim()) !== -1">
-                                    <div class="wmsp-row-icon" aria-hidden="true">
-                                        <i class="ti ti-building-warehouse"></i>
-                                    </div>
-                                    <span class="wmsp-row-code">@w.Code</span>
-                                    <div class="wmsp-row-text">
-                                        <p class="wmsp-row-name">@w.Name</p>
-                                        <p class="wmsp-row-meta">@entry.City · @w.Type</p>
-                                    </div>
-                                    <span class="wmsp-row-badge @typeClass">@w.Type</span>
-                                    <i class="ti ti-chevron-right wmsp-row-chevron" aria-hidden="true"></i>
-                                </button>
-                            }
-                        </section>
+                        <button type="button" data-r="@g">@ownerGroupTh[g] <span data-n></span></button>
                     }
+                }
+                else
+                {
+                    @foreach (var g in WarehouseRegionResolver.RegionDisplayOrder.Where(r => Model.Warehouses.Any(w => WarehouseRegionResolver.Resolve(w.Address) == r)))
+                    {
+                        <button type="button" data-r="@g">@regionTh[g] <span data-n></span></button>
+                    }
+                }
+            </div>
+
+            <form asp-action="SelectWarehouse" asp-route-returnUrl="@Model.ReturnUrl" method="post" class="sw-list" data-list>
+                @if (oms)
+                {
+                    @foreach (var g in ownerOrder.Concat(Model.Owners.Select(o => o.OwnerType).Distinct().Except(ownerOrder)))
+                    {
+                        var rows = Model.Owners.Where(o => o.OwnerType == g).ToList();
+                        if (rows.Count == 0) continue;
+                        <div class="sw-g" data-g="@g"><i class="ti ti-tag"></i>@(ownerGroupTh.GetValueOrDefault(g, g))<span>@rows.Count</span></div>
+                        @foreach (var o in rows)
+                        {
+                            <button type="submit" name="SelectedOwnerId" value="@o.Id" class="sw-r" data-row data-g="@g" data-p="@(o.PendingOrders > 0 ? 1 : 0)"
+                                    data-code="@o.Code.ToLowerInvariant()" data-h="@((o.Code + " " + o.Name + " " + o.Channels).ToLowerInvariant())">
+                                <span class="sw-ic"><i class="ti ti-building-store"></i></span>
+                                <span class="c" data-hl>@o.Code</span>
+                                <span class="m"><b data-hl>@o.Name</b><small>@(o.ShopCount > 0 ? $"{o.ShopCount} ร้าน · " : "")<span data-hl>@(string.IsNullOrEmpty(o.Channels) ? "ยังไม่ผูกร้านค้า" : o.Channels)</span></small></span>
+                                @if (o.PendingOrders > 0)
+                                {
+                                    <span class="sw-b pend">@o.PendingOrders รอจัดการ</span>
+                                }
+                                else
+                                {
+                                    <span class="sw-b none" data-i18n="noPending">ไม่มีค้าง</span>
+                                }
+                                <i class="ti ti-chevron-right"></i>
+                            </button>
+                        }
+                    }
+                }
+                else
+                {
+                    @foreach (var g in WarehouseRegionResolver.RegionDisplayOrder)
+                    {
+                        var rows = Model.Warehouses.Where(w => WarehouseRegionResolver.Resolve(w.Address) == g).ToList();
+                        if (rows.Count == 0) continue;
+                        <div class="sw-g" data-g="@g"><i class="ti ti-map-pin"></i>@regionTh[g]<span>@rows.Count</span></div>
+                        @foreach (var w in rows)
+                        {
+                            var city = WarehouseRegionResolver.City(w.Address);
+                            var t = typeTh.TryGetValue(w.Type ?? "", out var tt) ? tt : (Label: w.Type ?? "-", Css: "sat");
+                            <button type="submit" name="SelectedWarehouseId" value="@w.Id" class="sw-r" data-row data-g="@g" data-p="0"
+                                    data-code="@w.Code.ToLowerInvariant()" data-h="@((w.Code + " " + w.Name + " " + city).ToLowerInvariant())">
+                                <span class="sw-ic"><i class="ti ti-building-warehouse"></i></span>
+                                <span class="c" data-hl>@w.Code</span>
+                                <span class="m"><b data-hl>@w.Name</b><small><span data-hl>@city</span> · @t.Label</small></span>
+                                <span class="sw-b @t.Css">@t.Label</span>
+                                <i class="ti ti-chevron-right"></i>
+                            </button>
+                        }
+                    }
+                }
+                <div class="sw-empty" data-empty @(count == 0 ? "" : "hidden")>
+                    <i class="ti @(oms ? "ti-building-store" : "ti-building-off")"></i>
+                    <span data-empty-text>@(count == 0 ? (oms ? "บริษัทนี้ยังไม่มีเจ้าของสินค้า" : "บริษัทนี้ยังไม่มีคลังที่คุณเข้าได้") : "")</span>
                 </div>
             </form>
-
-            @* Empty state === *@
-            <div class="wmsp-empty"
-                 x-show="search.trim() && document.querySelectorAll('.wmsp-row[style*=\'display: none\']').length === @totalCount"
-                 x-cloak
-                 style="margin-top: 16px;">
-                <div class="wmsp-empty-icon" aria-hidden="true">
-                    <i class="ti ti-mood-empty"></i>
-                </div>
-                <p class="wmsp-empty-title">No warehouses match</p>
-                <p class="wmsp-empty-text">Try a different search term or reset the filters.</p>
-                <button type="button" class="wmsp-empty-reset"
-                        @@click="search = ''; region = 'All'; $refs.search.focus()">
-                    <i class="ti ti-refresh" aria-hidden="true"></i> Reset filters
-                </button>
-            </div>
+            <div class="sw-hint"><span><kbd>↑</kbd><kbd>↓</kbd> <span data-i18n="hMove">เลื่อน</span></span><span><kbd>Enter</kbd> <span data-i18n="@(oms ? "hPick" : "hEnter")">@(oms ? "เลือก" : "เข้าคลัง")</span></span><span data-i18n="@(oms ? "hOne" : "hScan")">@(oms ? "ถ้ามีเจ้าของเดียว ข้ามขั้นนี้อัตโนมัติ" : "สแกนบาร์โค้ดคลังได้")</span></div>
         </div>
-    </main>
+    </section>
+
+    <section class="sl-right" aria-hidden="true">
+        <div id="sl-scene"></div>
+        <div class="sl-brand">
+            <div class="g">@product.Substring(0, product.Length - 1)<svg viewBox="8 8 48 48" width="52" height="52"><path d="@sPath" fill="#fff" /><path d="@sCut" fill="@c2" /></svg></div>
+            <div class="th">@thName</div>
+            <div class="en">@enName</div>
+        </div>
+        <div class="sl-status"><i></i><span data-i18n="status">ระบบพร้อมใช้งาน</span></div>
+    </section>
 </div>
 
-<style>[x-cloak] { display: none !important; }</style>
+@section Scripts {
+    <script src="~/js/auth-scene.js" asp-append-version="true"></script>
+    <script src="~/js/auth-select.js" asp-append-version="true"></script>
+}

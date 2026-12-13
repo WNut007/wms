@@ -55,23 +55,36 @@
                     <input type="hidden" asp-for="ReturnUrl" />
                     <input type="hidden" asp-for="App" />
 
-                    <div class="sl-f @(FieldError("Workspace") is null ? "" : "err")" data-field="Workspace">
+                    <div class="sl-f @(FieldError("Email") is null ? "" : "err")" data-field="Email">
+                        @if (oms)
+                        {
+                            <label for="Email" data-i18n="email">อีเมล</label>
+                            <div class="sl-in"><i class="ti ti-mail" aria-hidden="true"></i>
+                                <input asp-for="Email" type="email" autocomplete="username" spellcheck="false" autocapitalize="off"
+                                       placeholder="name@company.com" />
+                            </div>
+                        }
+                        else
+                        {
+                            <label for="Email" data-i18n="id">อีเมล หรือรหัสพนักงาน</label>
+                            <div class="sl-in"><i class="ti ti-id-badge-2" aria-hidden="true"></i>
+                                <input asp-for="Email" type="text" autocomplete="username" spellcheck="false" autocapitalize="off"
+                                       placeholder="ใส่อีเมล หรือรหัสพนักงาน" data-i18n-ph="idPh" />
+                                <button type="button" class="ib" data-go-badge title="สแกนบัตรพนักงาน" data-i18n-title="scanTitle"><i class="ti ti-scan"></i></button>
+                            </div>
+                        }
+                        <div class="sl-msg" data-msg>@FieldError("Email")</div>
+                    </div>
+
+                    @* select-v2: the workspace is picked after sign-in. This field only opens (WMS) when an
+                       employee code is typed — codes are per company. Remembered per device. *@
+                    <div class="sl-f @(FieldError("Workspace") is null ? "sl-hide" : "err")" data-field="Workspace" data-ws-field>
                         <label for="Workspace"><span data-i18n="ws">รหัสพื้นที่ทำงาน</span> <small>(Workspace)</small></label>
                         <div class="sl-in"><i class="ti ti-building-warehouse" aria-hidden="true"></i>
                             <input asp-for="Workspace" class="mono" autocomplete="organization" spellcheck="false"
                                    placeholder="เช่น SHIPCODE-BKK" data-i18n-ph="wsPh" />
                         </div>
                         <div class="sl-msg" data-msg>@FieldError("Workspace")</div>
-                    </div>
-
-                    <div class="sl-f @(FieldError("Email") is null ? "" : "err")" data-field="Email">
-                        <label for="Email" data-i18n="id">อีเมล หรือรหัสพนักงาน</label>
-                        <div class="sl-in"><i class="ti ti-id-badge-2" aria-hidden="true"></i>
-                            <input asp-for="Email" type="text" autocomplete="username" spellcheck="false" autocapitalize="off"
-                                   placeholder="ใส่อีเมล หรือรหัสพนักงาน" data-i18n-ph="idPh" />
-                            <button type="button" class="ib" data-go-badge title="สแกนบัตรพนักงาน" data-i18n-title="scanTitle"><i class="ti ti-scan"></i></button>
-                        </div>
-                        <div class="sl-msg" data-msg>@FieldError("Email")</div>
                     </div>
 
                     <div class="sl-f @(FieldError("Password") is null ? "" : "err")" data-field="Password">
@@ -94,10 +107,13 @@
                     </button>
                 </form>
 
-                <div class="sl-or" data-i18n="or">หรือ</div>
-                <button type="button" class="sl-btn2" data-go-badge>
-                    <i class="ti ti-id-badge-2" aria-hidden="true"></i> <span data-i18n="scanBtn">สแกนบัตรพนักงานเพื่อเข้าสู่ระบบ</span>
-                </button>
+                @if (!oms)
+                {
+                    <div class="sl-or" data-i18n="or">หรือ</div>
+                    <button type="button" class="sl-btn2" data-go-badge>
+                        <i class="ti ti-id-badge-2" aria-hidden="true"></i> <span data-i18n="scanBtn">สแกนบัตรพนักงานเพื่อเข้าสู่ระบบ</span>
+                    </button>
+                }
                 <p class="sl-help"><span data-i18n="help">ต้องการความช่วยเหลือ?</span> <b data-i18n="contactAdmin">ติดต่อผู้ดูแลระบบ</b></p>
             </div>
 
