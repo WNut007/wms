@@ -207,15 +207,61 @@ internal static class AdminTools
         }
         var (code, dbName) = tenants[0];
 
+        var bulk = args.Any(a => a.Equals("--bulk", StringComparison.OrdinalIgnoreCase));
+        var conn = BuildTenantConnection(template, dbName);
+
+        var (result, wh) = await RunSeedScriptAsync("oms_sample.sql", conn, whCode);
+        switch (result)
+        {
+            case "created":
+                Console.WriteLine($"Tenant {code}: sample data created in warehouse {wh}.");
+                Console.WriteLine("  Owner SAMPLE, 12 SKUs SMP-001..SMP-012 with stock (SMP-010 low, SMP-012 none),");
+                Console.WriteLine("  shop SMP-SHOPEE with 7 listings: 5 single mappings, 1 bundle, 1 unmapped.");
+                break;
+            case "exists":
+                Console.WriteLine($"Tenant {code}: sample data already there (warehouse {wh}). Nothing changed.");
+                break;
+            case "no-warehouse":
+                Console.Error.WriteLine($"Tenant {code}: no active warehouse {(whCode ?? "")}. Nothing changed.");
+                return 1;
+            default:
+                Console.Error.WriteLine("Unexpected result from the seed script.");
+                return 1;
+        }
+        if (!bulk) return 0;
+
+        // --bulk: about 50 rows for every OMS screen (orders, parcels, COD, returns,
+        // tax docs, billing, ...). Script: Seeds/Demo/oms_sample_bulk.sql (idempotent).
+        (result, _) = await RunSeedScriptAsync("oms_sample_bulk.sql", conn, whCode);
+        switch (result)
+        {
+            case "created":
+                Console.WriteLine($"Tenant {code}: bulk sample created for owner SAMPLE (about 50 rows per OMS screen,");
+                Console.WriteLine("  orders SB-2001..SB-2075, shops SMP-LAZADA/TIKTOK/WEB/LINE).");
+                return 0;
+            case "exists":
+                Console.WriteLine($"Tenant {code}: bulk sample already there. Nothing changed.");
+                return 0;
+            case "no-sample":
+                Console.Error.WriteLine($"Tenant {code}: owner SAMPLE missing. Nothing changed.");
+                return 1;
+            default:
+                Console.Error.WriteLine("Unexpected result from the bulk seed script.");
+                return 1;
+        }
+    }
+
+    static async Task<(string? Result, string? Warehouse)> RunSeedScriptAsync(string file, string conn, string? whCode)
+    {
         string sql;
-        await using (var res = typeof(AdminTools).Assembly.GetManifestResourceStream("WMS.Migrate.Seeds.Demo.oms_sample.sql")
-                         ?? throw new InvalidOperationException("embedded oms_sample.sql missing"))
+        await using (var res = typeof(AdminTools).Assembly.GetManifestResourceStream("WMS.Migrate.Seeds.Demo." + file)
+                         ?? throw new InvalidOperationException($"embedded {file} missing"))
         using (var reader = new StreamReader(res))
             sql = await reader.ReadToEndAsync();
 
-        await using var t = new SqlConnection(BuildTenantConnection(template, dbName));
+        await using var t = new SqlConnection(conn);
         await t.OpenAsync();
-        await using var cmd = new SqlCommand(sql, t) { CommandTimeout = 120 };
+        await using var cmd = new SqlCommand(sql, t) { CommandTimeout = 300 };
         cmd.Parameters.AddWithValue("@whCode", (object?)whCode ?? DBNull.Value);
         await using var r = await cmd.ExecuteReaderAsync();
         string? result = null, wh = null;
@@ -230,24 +276,7 @@ internal static class AdminTools
                 }
             }
         } while (await r.NextResultAsync());
-
-        switch (result)
-        {
-            case "created":
-                Console.WriteLine($"Tenant {code}: sample data created in warehouse {wh}.");
-                Console.WriteLine("  Owner SAMPLE, 12 SKUs SMP-001..SMP-012 with stock (SMP-010 low, SMP-012 none),");
-                Console.WriteLine("  shop SMP-SHOPEE with 7 listings: 5 single mappings, 1 bundle, 1 unmapped.");
-                return 0;
-            case "exists":
-                Console.WriteLine($"Tenant {code}: sample data already there (warehouse {wh}). Nothing changed.");
-                return 0;
-            case "no-warehouse":
-                Console.Error.WriteLine($"Tenant {code}: no active warehouse {(whCode ?? "")}. Nothing changed.");
-                return 1;
-            default:
-                Console.Error.WriteLine("Unexpected result from the seed script.");
-                return 1;
-        }
+        return (result, wh);
     }
 
     // Mirrors WMS.BLL PasswordPolicy (kept here so the migrator stays free of BLL references).

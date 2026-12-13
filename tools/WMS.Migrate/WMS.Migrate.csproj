@@ -26,6 +26,7 @@
     <EmbeddedResource Include="Seeds\Tenant\Geo\th_geo.csv" />
     <!-- Sample data for trying OMS (seed-oms-sample command, AdminTools.cs). -->
     <EmbeddedResource Include="Seeds\Demo\oms_sample.sql" />
+    <EmbeddedResource Include="Seeds\Demo\oms_sample_bulk.sql" />
   </ItemGroup>
 
   <ItemGroup>
