@@ -242,7 +242,13 @@
         {
             <button type="button" class="bt" @@click="act = 'return'"><i class="ti ti-arrow-back-up" aria-hidden="true"></i>รับคืนสินค้า</button>
         }
-        <a class="bt" href="@Url.Action("Order", "OmsTaxDocs", new { orderId = h.Id })"><i class="ti ti-file-invoice" aria-hidden="true"></i>ใบเสร็จ / ใบกำกับภาษี</a>
-        <button type="button" class="bt" disabled title="ใบปะหน้าพิมพ์ได้หลังคลังรับออเดอร์">พิมพ์ใบปะหน้า</button>
+        @* Documents live in one menu so the footer always stays on one row. *@
+        <span class="fmore" x-data="{ m: false }" @@click.outside="m = false" @@keydown.escape.stop="m = false">
+            <button type="button" class="bt" :aria-expanded="m" aria-haspopup="menu" @@click="m = !m"><i class="ti ti-file-text" aria-hidden="true"></i>เอกสาร<i class="ti ti-chevron-up" aria-hidden="true" style="font-size: 14px"></i></button>
+            <span class="fmenu" role="menu" x-show="m" x-cloak x-transition.opacity.duration.100ms>
+                <a role="menuitem" href="@Url.Action("Order", "OmsTaxDocs", new { orderId = h.Id })"><i class="ti ti-file-invoice" aria-hidden="true"></i>ใบเสร็จ / ใบกำกับภาษี</a>
+                <button type="button" role="menuitem" disabled title="ใบปะหน้าพิมพ์ได้หลังคลังรับออเดอร์"><i class="ti ti-printer" aria-hidden="true"></i>พิมพ์ใบปะหน้า<small>หลังคลังรับออเดอร์</small></button>
+            </span>
+        </span>
     </div>
 </div>

@@ -114,20 +114,32 @@ textarea.f{height:auto;padding:8px 12px;resize:vertical}
 
 /* Floating detail panel + slide-over */
 .fla{height:0;margin-bottom:-14px;position:sticky;top:60px;z-index:30}
-.flt{position:absolute;top:0;right:-24px;width:min(540px,calc(100% + 48px));height:calc(100vh - 60px);overflow:auto;display:flex;flex-direction:column;background:var(--surface);border-left:1px solid var(--border-bright);box-shadow:-18px 0 48px rgba(15,20,25,.24)}
+.flt{position:absolute;top:0;right:-24px;width:min(640px,calc(100% + 48px));height:calc(100vh - 60px);overflow:auto;display:flex;flex-direction:column;background:var(--surface);border-left:1px solid var(--border-bright);box-shadow:-18px 0 48px rgba(15,20,25,.24)}
 .flt-head{display:flex;align-items:center;gap:8px;padding:10px 10px 10px 16px;border-bottom:1px solid var(--border);position:sticky;top:0;background:var(--surface);z-index:2}
 .flt-body{display:flex;flex-direction:column;gap:14px;padding:14px 16px}
-.flt-foot{margin-top:auto;display:flex;flex-wrap:wrap;gap:8px;padding:12px 16px;border-top:1px solid var(--border);background:var(--surface-2);position:sticky;bottom:0}
+.flt-foot{margin-top:auto;display:flex;flex-wrap:nowrap;align-items:center;gap:8px;padding:12px 16px;border-top:1px solid var(--border);background:var(--surface-2);position:sticky;bottom:0}
 .dl{margin:0;display:grid;grid-template-columns:120px 1fr;gap:8px 12px;font-size:13px}.dl dt{color:var(--text-dim)}.dl dd{margin:0;font-weight:500}
 .item{display:flex;justify-content:space-between;gap:10px;padding:8px 10px;border:1px solid var(--border);border-radius:2px;font-size:13px}
 .steps{display:flex;flex-direction:column;gap:6px}.step{display:flex;align-items:center;gap:10px;font-size:13px}.step .dot{width:10px;height:10px;border-radius:50%;background:var(--border-bright);flex:none}.step.on .dot{background:var(--accent)}.step .at{margin-left:auto;font-size:12px;color:var(--text-muted)}
+.flt-foot .bt{min-height:34px;padding:0 12px;font-size:13px}.flt-foot>form{flex:none}
+.oms-head h1 .bt.back{min-height:32px;padding:0 12px;font-size:13px;font-weight:600}
+.fmore{position:relative;margin-left:auto;flex:none}
+.fmenu{position:absolute;right:0;bottom:calc(100% + 6px);z-index:5;min-width:240px;display:flex;flex-direction:column;padding:4px;background:var(--surface);border:1px solid var(--border-bright);border-radius:2px;box-shadow:0 12px 32px rgba(15,20,25,.18)}
+.fmenu a,.fmenu button{display:flex;align-items:center;gap:8px;width:100%;padding:8px 10px;border:0;background:none;color:var(--text)!important;font:inherit;font-size:13px;text-align:left;text-decoration:none;cursor:pointer;border-radius:2px}
+.fmenu a:hover,.fmenu button:not([disabled]):hover{background:var(--surface-3)}.fmenu [disabled]{opacity:.5;cursor:not-allowed}.fmenu small{margin-left:auto;color:var(--text-muted);font-size:11px}
+/* Pane stays put while the next order loads (QMS-style): thin bar under the head, old content dims, shimmer after 150 ms. */
+.flt.loading .flt-head::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:2px;background:var(--accent);animation:gload 1s ease-in-out infinite}
+.flt.loading .flt-head>span,.flt.loading .flt-body,.flt.loading .flt-foot{opacity:.35;pointer-events:none;transition:opacity .12s .15s}
+.flt.loading .flt-body{position:relative}
+.flt.loading .flt-body::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent 0%,var(--surface) 50%,transparent 100%) 0 0/50% 100% no-repeat;animation:fltsh 1.1s .15s linear infinite}
+@keyframes fltsh{from{background-position:-100% 0}to{background-position:200% 0}}
 .slide{animation:slidein .22s ease-out both}@keyframes slidein{from{transform:translateX(48px);opacity:0}}
 .over{position:fixed;inset:60px 0 0 0;z-index:35;display:flex;justify-content:flex-end;background:var(--shade)}
 .over-box{width:min(1180px,94%);height:100%;display:flex;flex-direction:column;background:var(--bg);border-left:1px solid var(--border-bright);box-shadow:-18px 0 48px rgba(15,20,25,.28)}
 .over-head{flex:none;display:flex;align-items:center;gap:8px;height:48px;padding:0 10px 0 16px;background:var(--surface);border-bottom:1px solid var(--border)}
 .over-body{flex:1 1 auto;min-height:0;overflow:auto}
 .toast{position:fixed;right:24px;bottom:24px;z-index:60;max-width:420px;padding:12px 16px;border-radius:2px;background:var(--hero);color:#fff;box-shadow:0 12px 32px rgba(0,0,0,.25);font-size:13px}
-@media(prefers-reduced-motion:reduce){.slide,.sk,.pbar::after,.spn{animation:none}}
+@media(prefers-reduced-motion:reduce){.flt.loading .flt-head::after,.flt.loading .flt-body::after,.slide,.sk,.pbar::after,.spn{animation:none}}
 
 /* Order form */
 .of{display:flex;flex-direction:column;gap:14px;padding:16px 24px 24px}

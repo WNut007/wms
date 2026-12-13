@@ -95,7 +95,8 @@
         openPanel: function (id) {
             var host = document.getElementById('omsPanelHost');
             if (!host) return;
-            htmx.ajax('GET', host.dataset.panelUrl.replace('00000000-0000-0000-0000-000000000000', id), { target: host, swap: 'innerHTML' });
+            // source = the pane, so only the pane shows it is busy (not the whole page/grid).
+            htmx.ajax('GET', host.dataset.panelUrl.replace('00000000-0000-0000-0000-000000000000', id), { source: host, target: host, swap: 'innerHTML' });
         },
         closePanel: function () {
             var host = document.getElementById('omsPanelHost');
@@ -186,14 +187,31 @@
         document.body.addEventListener('omsToast', function (e) { oms.toast(e.detail.value); });
         document.body.addEventListener('htmx:beforeRequest', function (e) {
             var t = e.detail.target;
-            if (t && t.id === 'omsPanelHost' && e.detail.requestConfig.verb === 'get') {
+            if (!t || t.id !== 'omsPanelHost') return;
+            // A pane is already open (next/prev order, row click, action): keep it where it is and only
+            // show a loading state; the new data swaps in without the slide-in animation.
+            var cur = t.querySelector(':scope > .flt');
+            t.dataset.keep = cur ? '1' : '';
+            if (cur) { cur.classList.add('loading'); cur.setAttribute('aria-busy', 'true'); return; }
+            if (e.detail.requestConfig.verb === 'get') {
                 t.innerHTML = '<div class="flt"><div class="flt-head"><span class="sk" style="width:40%"></span></div>'
                     + '<div class="flt-body" aria-busy="true" aria-label="กำลังโหลด"><div class="sk" style="width:60%"></div><div class="sk"></div>'
                     + '<div class="sk" style="width:85%"></div><div class="sk" style="width:40%;margin-top:10px"></div><div class="sk"></div><div class="sk" style="width:70%"></div></div></div>';
             }
         });
         document.body.addEventListener('htmx:afterSwap', function (e) {
-            if (e.detail.target && (e.detail.target.id === 'omsGrid' || e.detail.target.id === 'omsPanelHost')) oms.syncUrl();
+            if (e.detail.target && e.detail.target.id === 'omsPanelHost' && e.detail.target.dataset.keep === '1') {
+                var f = e.detail.target.querySelector(':scope > .flt');
+                if (f) f.classList.remove('slide');
+            }
+            if (e.detail.target && (e.detail.target.id === 'omsGrid' || e.detail.target.id === 'omsPanelHost')) setTimeout(oms.syncUrl); // after Alpine's x-init sets $store.oms.open
+        });
+        document.body.addEventListener('htmx:afterRequest', function (e) {
+            var t = e.detail.target;
+            if (t && t.id === 'omsPanelHost') {
+                var f = t.querySelector(':scope > .flt.loading');
+                if (f) { f.classList.remove('loading'); f.removeAttribute('aria-busy'); }
+            }
         });
         document.body.addEventListener('htmx:responseError', function (e) {
             oms.toast(e.detail.xhr.status === 403 ? 'ไม่มีสิทธิ์ทำรายการนี้' : 'ทำรายการไม่สำเร็จ (' + e.detail.xhr.status + ') ลองใหม่อีกครั้ง');
