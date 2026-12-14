@@ -12,7 +12,25 @@
 <div class="oms-head">
     <div style="min-width: 0; flex: 1 1 auto">
         <p class="oms-eyebrow mono"><a href="@Url.Action("Index")">ใบกำกับภาษีผู้ซื้อ</a> · @Model.Owner.Name</p>
-        <h1>เอกสารของออเดอร์ <a class="mono" href="@Url.Action("Index", "OmsOrders", new { open = h.Id })">@(h.ExternalOrderNumber ?? h.ExternalOrderId)</a></h1>
+        <h1 style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap">
+            @* Back like QMS: returns to the orders list it came from (filters kept) with this order's pane open. *@
+            <a id="omsBack" class="bt back" href="@Url.Action("Index", "OmsOrders", new { open = h.Id })" data-order="@h.Id"
+               title="กลับไปที่ออเดอร์ @(h.ExternalOrderNumber ?? h.ExternalOrderId)"><i class="ti ti-arrow-left" aria-hidden="true"></i>กลับไป <span class="mono">@(h.ExternalOrderNumber ?? h.ExternalOrderId)</span></a>
+            <span>เอกสารของออเดอร์ <a class="mono" href="@Url.Action("Index", "OmsOrders", new { open = h.Id })">@(h.ExternalOrderNumber ?? h.ExternalOrderId)</a></span>
+        </h1>
+        <script>
+            (function () {
+                // Remember the exact list URL (tab, filters, page, ?open=) we arrived from; it survives issue/save redirects.
+                var b = document.getElementById('omsBack'), key = 'omsBack:' + b.dataset.order;
+                try {
+                    var r = document.referrer ? new URL(document.referrer) : null;
+                    if (r && r.origin === location.origin && /^\/Oms\/Orders\/?$/i.test(r.pathname))
+                        sessionStorage.setItem(key, r.pathname + r.search);
+                    var saved = sessionStorage.getItem(key);
+                    if (saved) { var u = new URL(saved, location.origin); u.searchParams.set('open', b.dataset.order); b.href = u.pathname + u.search; }
+                } catch (e) { }
+            })();
+        </script>
         <p style="margin: 0; color: var(--text-dim); font-size: 13px">
             @(h.ShopName ?? "ออเดอร์นอกแพลตฟอร์ม") · ผู้รับ @(h.RecipientName ?? "—") · ยอดที่ใช้ออกเอกสาร <b class="mono">@gross.ToString("#,0.00")</b> @h.Currency
         </p>
