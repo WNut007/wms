@@ -26,7 +26,7 @@
     // Breadcrumb: group › page, from the active menu key.
     var navMap = new Dictionary<string, (string? Group, string Label)>
     {
-        ["orders"] = ("ออเดอร์", "ออเดอร์ทั้งหมด"), ["hold"] = ("ออเดอร์", "คิวรอตรวจสอบ"), ["create"] = ("ออเดอร์", "สร้างออเดอร์"),
+        ["orders"] = (null, "ออเดอร์"), ["hold"] = ("ออเดอร์", "ค้างตรวจสอบ"), ["create"] = ("ออเดอร์", "สร้างออเดอร์"),
         ["shops"] = ("ช่องทางขาย", "ร้านค้าออนไลน์"), ["skus"] = ("ช่องทางขาย", "จับคู่ SKU"), ["stock"] = ("ช่องทางขาย", "สต็อกบนแพลตฟอร์ม"), ["excel"] = ("ช่องทางขาย", "นำเข้า / อัปเดต Excel"),
         ["dispatch"] = ("ส่งเข้าคลังและจัดส่ง", "ตั้งค่าส่งเข้าคลัง"), ["points"] = ("ส่งเข้าคลังและจัดส่ง", "จุดส่ง"), ["carriers"] = ("ส่งเข้าคลังและจัดส่ง", "ขนส่ง"), ["returns"] = ("ส่งเข้าคลังและจัดส่ง", "รับคืนสินค้า"), ["external"] = ("ส่งเข้าคลังและจัดส่ง", "คลังภายนอก (API)"),
         ["cod"] = ("การเงินและเอกสาร", "ติดตาม COD"), ["verify"] = ("การเงินและเอกสาร", "ตรวจสลิป / ออเดอร์"), ["taxdocs"] = ("การเงินและเอกสาร", "ใบกำกับภาษี"),
@@ -73,9 +73,11 @@
             <span class="nf-count" hidden></span>
         </div>
         <nav class="sx-nav" id="sxNav">
-            @Nav.Item(active, "orders", Url.Action("Index", "OmsOrders"), "ti-package", "ออเดอร์ทั้งหมด", null, counts.GetValueOrDefault("all"), "")
-            @Nav.Item(active, "hold", Url.Action("Index", "OmsOrders", new { tab = "hold" }), "ti-alert-triangle", "คิวรอตรวจสอบ", null, counts.GetValueOrDefault("hold"), "warn")
-            @Nav.Item(active, "create", Url.Action("Create", "OmsOrders"), "ti-square-plus", "สร้างออเดอร์", null, 0, "")
+            @* One "ออเดอร์" menu (owner 2026-12-13): all orders, review queue (KPI tab) and create (toolbar button) live on one page.
+               The pill shows only what needs action: orders waiting for review. *@
+            @Nav.Item(active is "hold" or "create" ? "orders" : active, "orders", Url.Action("Index", "OmsOrders"), "ti-package", "ออเดอร์",
+                counts.GetValueOrDefault("hold") > 0 ? $"ออเดอร์ทุกสถานะ · {counts.GetValueOrDefault("hold")} ใบรอตรวจสอบ" : "ออเดอร์ทุกสถานะ",
+                counts.GetValueOrDefault("hold"), "warn")
 
             <div class="sx-cap">งานออเดอร์</div>
             @Nav.GroupOpen(active, "channels", "ti-building-store", "ช่องทางขาย", new[] { "shops", "skus", "stock", "excel" })
@@ -108,7 +110,8 @@
         <header class="sx-top">
             <button type="button" class="sx-size" onclick="oms.toggleNav()" title="ย่อ / ขยายเมนู" aria-label="ย่อหรือขยายเมนู"><span class="grip"></span><i class="ti ti-chevron-left" aria-hidden="true"></i></button>
             <div class="sx-crumbs">
-                @if (groupLabel is not null) { <span>@groupLabel</span><i class="ti ti-chevron-right" aria-hidden="true"></i> }
+                @if (groupLabel is not null && active is "hold" or "create") { <a class="c-parent" href="@Url.Action("Index", "OmsOrders")" data-back-list>@groupLabel</a><i class="ti ti-chevron-right" aria-hidden="true"></i> }
+                else if (groupLabel is not null) { <span>@groupLabel</span><i class="ti ti-chevron-right" aria-hidden="true"></i> }
                 <strong>@(activeLabel ?? ViewData["Title"])</strong>
                 @if (activeLabel is not null && ViewData["Title"] is string t && t != activeLabel && t != groupLabel) { <i class="ti ti-chevron-right" aria-hidden="true"></i><span>@t</span> }
             </div>

@@ -182,3 +182,22 @@
 .card > .rbbar.page-tools { flex: 0 0 auto; border: 0; box-shadow: none; border-bottom: 1px solid var(--border); }
 .oms .oms-head.no-title { position: static; border-bottom: 0; background: transparent; padding: 0; margin: 0; }
 .oms .oms-main > #omsOver:empty { display: none; }
+
+/* Back like QMS detail pages (owner 2026-12-13): arrow beside the title, parent in the top-bar path is a link. */
+.oms .oms-head.has-back { align-items: center; }
+.oms .oms-head .title-row { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.oms .oms-head .title-row h1 { margin: 0; display: flex; align-items: center; gap: 10px; font-size: 20px; }
+.oms .back-btn { flex: none; display: grid; place-items: center; width: 36px; height: 36px; margin-left: -6px; color: var(--text-dim); border: 1px solid transparent; border-radius: 4px; text-decoration: none; transition: background .15s, border-color .15s, color .15s; }
+.oms .back-btn i { font-size: 18px; }
+.oms .back-btn:hover, .oms .back-btn:focus-visible { border-color: var(--border-strong, var(--border)); background: var(--surface); color: var(--text); }
+.oms .oms-head .head-act { display: flex; gap: 4px; }
+.sx-crumbs a.c-parent { color: var(--text-dim); text-decoration: none; border-radius: 3px; padding: 2px 4px; margin: 0 -4px; }
+.sx-crumbs a.c-parent:hover { color: var(--accent); background: var(--surface-3); }
+
+/* Create / detail slide-over (owner 2026-12-13 "ทำไมแผงล้นไปทางซ้ายแต่เหลือที่ด้านบน"): the old rule started the panel
+   60px down (under the pre-QMS top bar) and sized it 94% of the window, so it covered half the menu but not the top bar.
+   Now like the QMS drawer: full height from the very top, left edge stops at the menu, backdrop dims everything. */
+.oms .over { inset: 0; }
+.oms .over-box { width: min(1180px, calc(100vw - var(--sx-w))); }
+/* No thin sliver of the list beside the panel on laptop-size screens: fill up to the menu. */
+@media (max-width: 1600px) { .oms .over-box { width: calc(100vw - var(--sx-w)); } }

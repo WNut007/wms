@@ -2,13 +2,33 @@
 @{
     ViewData["Title"] = "สร้างออเดอร์";
     ViewData["FormMode"] = "page";
+    ViewData["OmsNav"] = "create";
 }
-<div class="oms-head">
-    <div style="min-width: 0; flex: 1 1 auto">
-        <p class="oms-eyebrow mono"><a href="@Url.Action("Index")">ออเดอร์</a> / สร้างใหม่ · นอกแพลตฟอร์ม</p>
-        <h1>สร้างออเดอร์</h1>
+@* Full-page create (opened from the slide-over's "เปิดเต็มหน้า" or a deep link). Back like QMS detail pages:
+   arrow beside the title + parent "ออเดอร์" in the top-bar path, both return to the list as it was left. *@
+<div class="oms-head has-back">
+    <div class="title-row">
+        <a class="back-btn" href="@Url.Action("Index")" data-back-list title="กลับไป ออเดอร์" aria-label="กลับไป ออเดอร์"><i class="ti ti-arrow-left" aria-hidden="true"></i></a>
+        <h1>สร้างออเดอร์ <span class="chip mute">นอกแพลตฟอร์ม</span></h1>
+    </div>
+    <div class="head-act">
+        <a class="rb" href="@Url.Action("Index", new { create = 1 })" data-back-list data-as-panel title="กลับไปหน้ารายการ แล้วเปิดเป็นแผงด้านข้าง"><i class="ti ti-arrows-minimize" aria-hidden="true"></i>ย่อเป็นแผง</a>
     </div>
 </div>
 <div style="margin: 0 -24px">
     <partial name="_OrderForm" model="Model" />
 </div>
+<script>
+    // Back = the list exactly as it was left (tab, filters, page) when we came from it; else the plain list.
+    (function () {
+        var list = '@Url.Action("Index")', back = list;
+        try {
+            var r = new URL(document.referrer);
+            if (r.origin === location.origin && r.pathname.toLowerCase() === list.toLowerCase()) back = r.pathname + r.search;
+        } catch (e) { }
+        document.querySelectorAll('[data-back-list]').forEach(function (a) {
+            if (a.hasAttribute('data-as-panel')) { var u = new URL(back, location.origin); u.searchParams.set('create', '1'); a.href = u.pathname + u.search; }
+            else a.href = back;
+        });
+    })();
+</script>

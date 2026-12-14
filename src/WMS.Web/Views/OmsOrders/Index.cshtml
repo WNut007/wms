@@ -19,3 +19,11 @@
 {
     <script>document.addEventListener('DOMContentLoaded', function () { oms.openPanel('@open'); });</script>
 }
+@if (Context.Request.Query["create"] == "1")
+{
+    @* "ย่อเป็นแผง" from the full-page form: reopen the create slide-over on top of the list. *@
+    <script>document.addEventListener('DOMContentLoaded', function () {
+        htmx.ajax('GET', '@Url.Action("CreatePanel")', { target: '#omsOver', swap: 'innerHTML' });
+        var u = new URL(location.href); u.searchParams.delete('create'); history.replaceState(null, '', u.pathname + u.search);
+    });</script>
+}
