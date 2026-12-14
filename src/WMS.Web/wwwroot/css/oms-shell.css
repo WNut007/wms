@@ -185,6 +185,11 @@
 
 /* Back like QMS detail pages (owner 2026-12-13): arrow beside the title, parent in the top-bar path is a link. */
 .oms .oms-head.has-back { align-items: center; }
+/* Record pages keep a title head (owner 2026-12-14 "ช่องว่างเยอะเกินไป ระหว่าง bar บน ถึง <- สร้างออเดอร์"): main's 16px
+   + the head's own 12px top padding left ~30px above the title. Pull the head up into main's padding so the title
+   sits the standard 16px under the top bar, and keeps that 16px while it is stuck under the bar on scroll. */
+.oms .oms-main > .oms-head:not(.no-title) { margin-top: -16px; padding-top: 16px; }
+.oms .oms-main > .oms-head:not(.no-title) h1 { margin-top: 0; }
 .oms .oms-head .title-row { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .oms .oms-head .title-row h1 { margin: 0; display: flex; align-items: center; gap: 10px; font-size: 20px; }
 .oms .back-btn { flex: none; display: grid; place-items: center; width: 36px; height: 36px; margin-left: -6px; color: var(--text-dim); border: 1px solid transparent; border-radius: 4px; text-decoration: none; transition: background .15s, border-color .15s, color .15s; }
