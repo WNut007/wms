@@ -396,6 +396,8 @@ tr.drag-over td{box-shadow:inset 0 2px 0 var(--accent)}
 :where(input[type=checkbox],input[type=radio]):where(:not([data-native])):disabled{cursor:not-allowed;background:var(--surface-2);border-color:var(--border-bright)}
 :where(input[type=checkbox]):where(:not([data-native])):disabled:is(:checked,:indeterminate){background:var(--border-bright);border-color:var(--border-bright)}
 :where(input[type=radio]):where(:not([data-native])):disabled::before{background:var(--text-muted)}
+/* a grid cell whose only content is a checkbox (select column): centre it, equal space left/right (owner 2026-12-14) */
+.g :is(th,td):has(>input[type=checkbox]:only-child){padding-left:0!important;padding-right:0!important;text-align:center;text-overflow:clip}
 
 /* ---- Inputs / combos inside grid cells: compact 30px like QMS grids (owner 2026-12-13). Order-entry row keeps 36px. */
 tr:not(.ent)>td :is(select.f,input.f:not([type=checkbox]):not([type=radio])){height:30px;padding:0 8px;font-size:13px}
