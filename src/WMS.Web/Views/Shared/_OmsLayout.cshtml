@@ -237,11 +237,19 @@
         // Menu groups open/close like QMS; remembered per browser. The group holding the
         // current page always opens.
         (function () {
-            var KEY = 'oms.nav.collapsed', saved;
-            try { saved = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { saved = null; }
+            // Right after login (owner 2026-12-14) the menu starts tidy: every group collapsed except "ช่องทางขาย";
+            // the group holding the current page still opens. After that the user's own open/close is remembered.
+            var KEY = 'oms.nav.collapsed', OPEN_ON_LOGIN = ['channels'], saved;
+            var fromLogin = false;
+            try { fromLogin = !!document.referrer && new URL(document.referrer).origin === location.origin && /^\/(auth|oms\/login|account\/login)/i.test(new URL(document.referrer).pathname); } catch (e) { }
+            try { saved = fromLogin ? null : JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { saved = null; }
             var groups = document.querySelectorAll('.sx-group');
+            if (!saved) {
+                saved = [].map.call(groups, function (g) { return g.dataset.group; }).filter(function (k) { return OPEN_ON_LOGIN.indexOf(k) < 0; });
+                try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch (e) { }
+            }
             groups.forEach(function (g) {
-                var closed = saved ? saved.indexOf(g.dataset.group) >= 0 : !g.classList.contains('has-active');
+                var closed = saved.indexOf(g.dataset.group) >= 0;
                 if (closed && !g.classList.contains('has-active')) g.classList.add('collapsed');
                 var b = g.querySelector('.sx-gbtn');
                 b.setAttribute('aria-expanded', String(!g.classList.contains('collapsed')));
