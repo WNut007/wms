@@ -14,23 +14,23 @@
 [x-cloak], .sl-hide { display: none !important; }
 
 /* ── left panel ─────────────────────────────────────────── */
-.sl-left { width: 640px; flex: none; position: relative; display: flex; flex-direction: column; padding: 28px 32px; }
+.sl-left { width: clamp(640px, 36vw, 760px); flex: none; position: relative; display: flex; flex-direction: column; padding: 28px 32px; }
 .sl-lang { align-self: flex-end; display: inline-flex; align-items: center; gap: 2px; border: 1px solid #E2E8F0; border-radius: 8px; padding: 3px; font-size: 13px; }
 .sl-lang i { color: var(--sl-muted); font-size: 15px; margin: 0 4px 0 6px; }
 .sl-lang button { border: 0; background: none; padding: 4px 9px; border-radius: 6px; font: inherit; font-weight: 600; color: var(--sl-muted); cursor: pointer; }
 .sl-lang button.on { background: #F1F5F9; color: var(--sl-ink); }
-.sl-body { flex: 1; display: flex; flex-direction: column; justify-content: center; width: 100%; max-width: 448px; margin: 0 auto; padding: 24px 0; }
-.sl-logo { display: flex; align-items: center; gap: 12px; text-decoration: none; color: inherit; }
-.sl-logo svg { flex: none; }
-.sl-logo .t { font-family: 'Plus Jakarta Sans', sans-serif; font-weight: 800; font-size: 20px; letter-spacing: -.2px; line-height: 1.1; }
+.sl-body { flex: 1; display: flex; flex-direction: column; justify-content: center; width: 100%; max-width: 540px; margin: 0 auto; padding: 24px 0; }
+.sl-logo { display: flex; align-items: center; gap: 16px; text-decoration: none; color: inherit; }
+.sl-logo svg { flex: none; width: 62px; height: 62px; }
+.sl-logo .t { font-family: 'Plus Jakarta Sans', sans-serif; font-weight: 800; font-size: 31px; letter-spacing: -.4px; line-height: 1.1; }
 .sl-logo .t span { color: var(--sl-c); }
-.sl-logo small { display: block; font-family: Anuphan, sans-serif; font-weight: 500; font-size: 13px; color: var(--sl-muted); margin-top: 3px; letter-spacing: 0; }
+.sl-logo small { display: block; font-family: Anuphan, sans-serif; font-weight: 500; font-size: 15.5px; color: var(--sl-muted); margin-top: 5px; letter-spacing: 0; }
 .sl-h1 { font-size: 30px; font-weight: 700; margin: 34px 0 0; letter-spacing: -.3px; line-height: 1.25; }
 .sl-sub { font-size: 15px; color: var(--sl-muted); margin: 6px 0 0; line-height: 1.6; }
 .sl-f { margin-top: 16px; }
 .sl-f > label { display: block; font-size: 13.5px; font-weight: 600; margin-bottom: 7px; color: #1E293B; }
 .sl-f > label small { font-weight: 500; color: var(--sl-muted); }
-.sl-in { height: 46px; border: 1px solid var(--sl-line); border-radius: 9px; display: flex; align-items: center; padding: 0 12px; gap: 10px; background: #fff; transition: border-color .15s, box-shadow .15s; }
+.sl-in { height: 50px; border: 1px solid var(--sl-line); border-radius: 9px; display: flex; align-items: center; padding: 0 12px; gap: 10px; background: #fff; transition: border-color .15s, box-shadow .15s; }
 .sl-in:focus-within { border-color: var(--sl-c); box-shadow: 0 0 0 3px var(--sl-ring); }
 .sl-in > i { color: var(--sl-muted); font-size: 19px; flex: none; }
 .sl-in input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; font: inherit; font-size: 15px; color: var(--sl-ink); height: 100%; }
@@ -48,7 +48,7 @@
 .sl-row a:hover, .sl-link:hover { text-decoration: none; filter: brightness(.9); }
 .sl-chk { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
 .sl-chk input { width: 16px; height: 16px; accent-color: var(--sl-c); margin: 0; }
-.sl-btn { margin-top: 20px; height: 48px; width: 100%; border: 0; border-radius: 9px; background: var(--sl-c); color: #fff; font: inherit; font-weight: 600; font-size: 16px; display: flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer; transition: filter .15s, transform .05s; }
+.sl-btn { margin-top: 20px; height: 50px; width: 100%; border: 0; border-radius: 9px; background: var(--sl-c); color: #fff; font: inherit; font-weight: 600; font-size: 16px; display: flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer; transition: filter .15s, transform .05s; }
 .sl-btn:hover { filter: brightness(1.08); }
 .sl-btn:active { transform: translateY(1px); }
 .sl-btn:disabled { opacity: .5; cursor: default; filter: none; }
@@ -58,7 +58,7 @@
 @keyframes sl-spin { to { transform: rotate(360deg); } }
 .sl-or { display: flex; align-items: center; gap: 12px; color: #94A3B8; font-size: 13px; margin-top: 16px; }
 .sl-or::before, .sl-or::after { content: ""; flex: 1; height: 1px; background: #E2E8F0; }
-.sl-btn2 { margin-top: 14px; height: 48px; width: 100%; border-radius: 9px; border: 1.5px solid var(--sl-c); color: var(--sl-c); background: var(--sl-soft); font: inherit; font-weight: 600; font-size: 15.5px; display: flex; align-items: center; justify-content: center; gap: 10px; cursor: pointer; }
+.sl-btn2 { margin-top: 14px; height: 50px; width: 100%; border-radius: 9px; border: 1.5px solid var(--sl-c); color: var(--sl-c); background: var(--sl-soft); font: inherit; font-weight: 600; font-size: 15.5px; display: flex; align-items: center; justify-content: center; gap: 10px; cursor: pointer; }
 .sl-btn2:hover { filter: brightness(.97); }
 .sl-btn2 i { font-size: 22px; }
 .sl-help { text-align: center; font-size: 13px; color: var(--sl-muted); margin-top: 18px; }
