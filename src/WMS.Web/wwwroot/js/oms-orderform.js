@@ -300,7 +300,9 @@
                         self.eUomChanged();
                     });
                 }
-                this.$nextTick(function () { var q = self.$refs.eqty; if (q) { q.focus(); q.select(); } });
+                // Look the qty box up from the form root: a mouse pick runs from the results list, which is teleported
+                // to <body>, and there $refs can't see the entry row, so the focus was lost when the search box hid.
+                this.$nextTick(function () { var q = self._root.querySelector('[x-ref=eqty]'); if (q) { q.focus(); q.select(); } });
             },
             eUom: function () { var id = this.e.uomId; return this.e.uoms.find(function (x) { return x.id === id; }); },
             eUomChanged: function () { var x = this.eUom(); if (x && x.price != null) this.e.price = x.price; },
