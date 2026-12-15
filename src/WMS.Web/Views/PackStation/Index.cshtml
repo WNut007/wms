@@ -17,6 +17,8 @@
     };
     var bootJson = System.Text.Json.JsonSerializer.Serialize(boot, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
     var userName = User.FindFirst(System.Security.Claims.ClaimTypes.Name)?.Value ?? User.Identity?.Name ?? "";
+    var initials = string.Concat(userName.Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(2).Select(p => p[0]));
+    var stationOpts = System.Text.Json.JsonSerializer.Serialize(stations.Select(s => new { id = s.Id, code = s.Code, name = s.Name ?? "" }), new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
     const string EmptyBox = "<span class=\"eb\"><svg viewBox=\"0 0 64 64\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linejoin=\"round\" stroke-linecap=\"round\"><path d=\"M10 26 L32 34 L54 26 L54 50 L32 58 L10 50 Z\"/><path d=\"M32 34 L32 58\"/><path d=\"M10 26 L4 16 L26 8 L32 18\"/><path d=\"M54 26 L60 16 L38 8 L32 18\"/><path d=\"M10 26 L32 18 L54 26\" stroke-dasharray=\"3 3\" opacity=\".6\"/></svg></span>";
 }
 @section Head {
@@ -45,9 +47,20 @@
                 }
                 else
                 {
-                    <select name="stationId" class="pk-sel" aria-label="เลือกโต๊ะแพ็ก">
-                        @foreach (var s in stations) { <option value="@s.Id">@s.Code · @(s.Name ?? "")</option> }
-                    </select>
+                    @* OMS-style combo (not the native list): ↑↓ / Enter / Esc, type a code to jump *@
+                    <div class="pkc" x-data='pkCombo(@Html.Raw(stationOpts))' @@click.outside="open = false" @@keydown="key($event)">
+                        <input type="hidden" name="stationId" :value="opts[sel]?.id" />
+                        <button type="button" class="pkc-t" x-ref="t" @@click="toggle()" role="combobox" :aria-expanded="open" aria-haspopup="listbox" aria-label="เลือกโต๊ะแพ็ก">
+                            <b class="mono" x-text="opts[sel]?.code"></b><span x-text="opts[sel]?.name"></span><i class="ti ti-chevron-down" aria-hidden="true"></i>
+                        </button>
+                        <div class="pkc-l" x-show="open" x-cloak role="listbox">
+                            <template x-for="(o, i) in opts" :key="o.id">
+                                <button type="button" class="pkc-o" role="option" :aria-selected="i === sel" :class="{ hi: i === hi, on: i === sel }" @@mouseenter="hi = i" @@click="pick(i)">
+                                    <b class="mono" x-text="o.code"></b><span x-text="o.name"></span><i class="ti ti-check" x-show="i === sel"></i>
+                                </button>
+                            </template>
+                        </div>
+                    </div>
                     <button class="bt sm" type="submit">เข้ากะ</button>
                 }
             </form>
@@ -68,6 +81,7 @@
         <button type="button" class="ib2" :class="{ on: max }" :title="max ? 'ออกจากโหมดเต็มจอ (กลับมีเมนู)' : 'เต็มจอ: ซ่อนเมนูและแถบบน'" @@click="toggleMax()"><i class="ti" :class="max ? 'ti-minimize' : 'ti-maximize'"></i><span x-text="max ? 'ย่อ' : 'เต็มจอ'"></span><kbd>F4</kbd></button>
         <button type="button" class="ib2" title="ปุ่มลัด" @@click="dlg = 'help'"><i class="ti ti-keyboard"></i><kbd>F1</kbd></button>
         <button type="button" class="ib2" title="พักงาน" @@click="paused = true"><i class="ti ti-player-pause"></i>พัก<kbd>Alt+P</kbd></button>
+        <span class="pk-who" title="ผู้ใช้ที่ล็อกอินอยู่"><span class="sx-av">@initials</span><span class="nm">@userName</span></span>
         @if (station is not null)
         {
             <form method="post" action="@Url.Action("EndShift", "PackStation")" style="margin:0">

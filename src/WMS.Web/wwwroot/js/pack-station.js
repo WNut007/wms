@@ -319,6 +319,7 @@ window.packApp = function (boot) {
     // ---------- keyboard ----------
     onKey(e) {
       const k = e.key;
+      if (e.target?.closest?.('.pkc')) return; // the station combo handles its own keys
       if (this.paused) { if (k === 'Enter' || k === 'Escape') { this.paused = false; this.focus(); e.preventDefault(); } return; }
       if (k === 'F1') { e.preventDefault(); this.dlg = this.dlg === 'help' ? '' : 'help'; if (!this.dlg) this.focus(); return; }
       if (this.dlg) return this.dlgKey(e);
@@ -382,6 +383,26 @@ window.packApp = function (boot) {
       const v = ev.target.value.trim().toUpperCase(); ev.target.value = '';
       const i = this.boxes.findIndex(b => (b.barcode || '').toUpperCase() === v || b.code.toUpperCase() === v);
       if (i >= 0) this.pickBox(i); else { this.beep(false); this.say('ไม่พบกล่อง ' + v + ' ในกล่องที่เจ้านี้ใช้ได้'); }
+    },
+  };
+};
+
+// OMS-style single-select combo (station picker). Keyboard: Enter/Space/↓ open, ↑↓ move, Enter pick, Esc close, type to jump.
+window.pkCombo = function (opts) {
+  return {
+    opts: opts || [], sel: 0, hi: 0, open: false, _q: '', _qt: null,
+    toggle() { this.open = !this.open; this.hi = this.sel; },
+    pick(i) { this.sel = i; this.open = false; this.$refs.t.focus(); },
+    key(e) {
+      const k = e.key, n = this.opts.length; if (!n) return;
+      if (!this.open) { if (k === 'ArrowDown' || k === 'Enter' || k === ' ') { e.preventDefault(); this.toggle(); } return; }
+      if (k === 'ArrowDown' || k === 'ArrowUp') { e.preventDefault(); this.hi = (this.hi + (k === 'ArrowDown' ? 1 : -1) + n) % n; this.$nextTick(() => this.$el.querySelectorAll('.pkc-o')[this.hi]?.scrollIntoView({ block: 'nearest' })); return; }
+      if (k === 'Enter' || k === ' ') { e.preventDefault(); this.pick(this.hi); return; }
+      if (k === 'Escape' || k === 'Tab') { if (k === 'Escape') e.preventDefault(); this.open = false; return; }
+      if (k.length === 1) {
+        clearTimeout(this._qt); this._q += k.toLowerCase(); this._qt = setTimeout(() => this._q = '', 700);
+        const i = this.opts.findIndex(o => (o.code + ' ' + o.name).toLowerCase().includes(this._q)); if (i >= 0) this.hi = i;
+      }
     },
   };
 };
