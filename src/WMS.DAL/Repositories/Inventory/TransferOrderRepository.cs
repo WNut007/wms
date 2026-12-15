@@ -27,6 +27,7 @@ internal sealed class TransferOrderRepository : ITransferOrderRepository
         ProductId, OwnerId, UomId, LotId, PalletId,
         FromLocationId, ToLocationId,
         QtyRequested, QtyDispatched, QtyReceived, QtyLossInTransit,
+        TransitLocationId, QtyWrittenOff,
         Status, Notes,
         CreatedAt, UpdatedAt, CreatedBy, UpdatedBy
         FROM inventory.TransferOrderLines";
@@ -426,4 +427,38 @@ WHERE Id = @LineId AND Status = 'Dispatched';",
               WHERE TransferNumber LIKE @prefix + '%';",
             new { prefix = datePrefix },
             cancellationToken: ct));
+
+    // Phase 1 IN-TRANSIT. One 'Transit' zone + 'IN-TRANSIT' bin per warehouse; the
+    // migration seeds existing warehouses, this creates it for new ones on first use.
+    // Seeks: UX_Zones_Warehouse_Code, UX_Locations_Warehouse_Code.
+    public Task<Guid> GetOrCreateTransitLocationAsync(Guid warehouseId, CancellationToken ct = default) =>
+        _connection.QuerySingleAsync<Guid>(new CommandDefinition(@"
+SET XACT_ABORT ON;
+BEGIN TRAN;
+DECLARE @loc UNIQUEIDENTIFIER, @zone UNIQUEIDENTIFIER;
+SELECT @loc = Id FROM master.Locations WITH (UPDLOCK, HOLDLOCK) WHERE WarehouseId = @warehouseId AND Code = 'IN-TRANSIT';
+IF @loc IS NULL
+BEGIN
+    SELECT @zone = Id FROM master.Zones WITH (UPDLOCK, HOLDLOCK) WHERE WarehouseId = @warehouseId AND Code = 'TRANSIT';
+    IF @zone IS NULL
+    BEGIN
+        SET @zone = NEWID();
+        INSERT INTO master.Zones (Id, WarehouseId, Code, Name, Type) VALUES (@zone, @warehouseId, 'TRANSIT', N'In transit', 'Transit');
+    END;
+    SET @loc = NEWID();
+    INSERT INTO master.Locations (Id, WarehouseId, ZoneId, Code, Description, Show3D, BinRank)
+    VALUES (@loc, @warehouseId, @zone, 'IN-TRANSIT', N'Stock dispatched from another warehouse, not yet received', 0, 9999);
+END;
+COMMIT;
+SELECT @loc;", new { warehouseId }, cancellationToken: ct));
+
+    public Task SetLineTransitLocationAsync(Guid lineId, Guid transitLocationId, CancellationToken ct = default) =>
+        _connection.ExecuteAsync(new CommandDefinition(
+            "UPDATE inventory.TransferOrderLines SET TransitLocationId = @transitLocationId WHERE Id = @lineId;",
+            new { lineId, transitLocationId }, cancellationToken: ct));
+
+    public Task AddLineWrittenOffAsync(Guid lineId, decimal qty, CancellationToken ct = default) =>
+        _connection.ExecuteAsync(new CommandDefinition(
+            "UPDATE inventory.TransferOrderLines SET QtyWrittenOff = ISNULL(QtyWrittenOff, 0) + @qty WHERE Id = @lineId;",
+            new { lineId, qty }, cancellationToken: ct));
 }

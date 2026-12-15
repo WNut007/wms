@@ -74,9 +74,15 @@ public interface ITransferOrderRepository
     // CountForDatePrefixAsync — TransferNumber assignment.
     Task<int> CountForDatePrefixAsync(
         string datePrefix, CancellationToken ct = default);
+
+    // Phase 1 IN-TRANSIT support.
+    Task<Guid> GetOrCreateTransitLocationAsync(Guid warehouseId, CancellationToken ct = default);
+    Task SetLineTransitLocationAsync(Guid lineId, Guid transitLocationId, CancellationToken ct = default);
+    Task AddLineWrittenOffAsync(Guid lineId, decimal qty, CancellationToken ct = default);
 }
 
 public interface ITransferOrderRepositoryFactory
 {
     ITransferOrderRepository For(Guid tenantId);
+
 }

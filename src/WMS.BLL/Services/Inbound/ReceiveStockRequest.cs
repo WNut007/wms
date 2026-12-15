@@ -29,7 +29,10 @@ public sealed record ReceiveStockRequest(
 public sealed record LotInfo(
     string LotNumber,
     DateOnly ReceivedDate,
-    DateOnly? ExpiryDate = null);
+    DateOnly? ExpiryDate = null,
+    // Phase 1: the other lot attributes (manufacture date, supplier lot, Attr01..08).
+    // ExpiryDate above wins over Attributes.ExpiryDate when both are set.
+    WMS.Common.Inventory.LotAttributeValues? Attributes = null);
 
 // Pallet (LPN) identifier supplied at receive time. Status / lifecycle
 // columns are managed elsewhere; here we only resolve / register the

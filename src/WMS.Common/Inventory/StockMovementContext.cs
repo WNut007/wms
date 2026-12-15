@@ -36,4 +36,8 @@ public sealed record StockMovementContext(
     Guid? PerformedBy,
     string? ReferenceType = null,
     Guid? ReferenceId = null,
-    string? Notes = null);
+    string? Notes = null,
+    // Phase 1: check the destination bin's limits (status, MaxQuantity, single-SKU,
+    // weight/volume per CapacityPolicy) after the put. Receive / Putaway / Transfer-in
+    // set this; Adjust / Cycle / Return reflect physical reality and do not.
+    bool EnforceLocationCapacity = false);

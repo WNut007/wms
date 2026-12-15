@@ -1,6 +1,7 @@
 using System.Transactions;
 using Microsoft.Extensions.Logging;
 using WMS.BLL.Strategies.Allocation;
+using WMS.DAL.Repositories.Master;
 using WMS.DAL.Repositories.Inventory;
 using WMS.DAL.Repositories.Outbound;
 using WMS.Domain.Entities.Outbound;
@@ -20,14 +21,17 @@ public sealed class AllocationService : IAllocationService
     private readonly IStockRepositoryFactory _stockRepoFactory;
     private readonly IAllocationStrategyResolver _strategyResolver;
     private readonly ILogger<AllocationService> _logger;
+    private readonly IInventoryPolicyRepositoryFactory? _policyFactory;
 
     public AllocationService(
         ISalesOrderRepositoryFactory soRepoFactory,
         IOrderAllocationRepositoryFactory allocRepoFactory,
         IStockRepositoryFactory stockRepoFactory,
         IAllocationStrategyResolver strategyResolver,
-        ILogger<AllocationService> logger)
+        ILogger<AllocationService> logger,
+        IInventoryPolicyRepositoryFactory? policyFactory = null)
     {
+        _policyFactory = policyFactory;
         _soRepoFactory = soRepoFactory;
         _allocRepoFactory = allocRepoFactory;
         _stockRepoFactory = stockRepoFactory;
@@ -57,33 +61,79 @@ public sealed class AllocationService : IAllocationService
             throw new InvalidOperationException(
                 $"Cannot allocate SO in '{status}' state — only Open or Allocating allowed.");
 
-        var strategy = _strategyResolver.Resolve(strategyName);
+        var explicitStrategy = string.IsNullOrWhiteSpace(strategyName)
+            ? null
+            : _strategyResolver.Resolve(strategyName);
         var stockRepo = _stockRepoFactory.For(tenantId);
         var allocRepo = _allocRepoFactory.For(tenantId);
+        var policyRepo = _policyFactory?.For(tenantId);
 
         using var scope = new TransactionScope(
             TransactionScopeOption.Required,
             new TransactionOptions { IsolationLevel = System.Transactions.IsolationLevel.ReadCommitted },
             TransactionScopeAsyncFlowOption.Enabled);
 
+        // Phase 1 allocation locking. (1) one lock per SO so a double click / the OMS job
+        // and a person can't allocate the same order twice at once; (2) one lock per
+        // stock pool (warehouse + product + owner) so two orders competing for the same
+        // SKU run one after the other and the second sees what the first took, instead
+        // of both reading the same "available" and one failing on the CHECK. Pool locks
+        // are taken in sorted order so allocators never deadlock. Released on commit.
+        var poolLocks = detail.Lines
+            .Where(l => l.OrderedQuantity - l.AllocatedQuantity > 0m)
+            .Select(l => PoolLock(detail.Header.WarehouseId, l.ProductId, l.OwnerId))
+            .Distinct()
+            .OrderBy(r => r, StringComparer.Ordinal);
+        await stockRepo.AcquireAppLocksAsync(
+            new[] { SoLock(salesOrderId) }.Concat(poolLocks).ToList(), ct: ct);
+
+        // Re-read under the lock: another allocator may have finished while we waited.
+        detail = await soRepo.GetByIdAsync(salesOrderId, ct) ?? detail;
+        status = detail.Header.Status;
+        if (status == "Allocated")
+            return BuildResult(detail.Lines, Array.Empty<(Guid, decimal)>());
+        if (status is not "Open" and not "Allocating")
+            throw new InvalidOperationException(
+                $"Cannot allocate SO in '{status}' state — only Open or Allocating allowed.");
+
         // Per-line allocation accumulator. Recorded in this loop so the
         // result can surface line-level shortfall without a re-query.
         var newAllocByLine = new List<(Guid LineId, decimal AddedQty)>();
+        var strategiesUsed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var line in detail.Lines)
         {
             var outstanding = line.OrderedQuantity - line.AllocatedQuantity;
             if (outstanding <= 0m) continue; // already fully allocated
 
+            // Strategy + shelf life come from master.InventoryPolicies (Owner+Product >
+            // Product > Owner > tenant default) unless the caller named a strategy.
+            var policy = policyRepo is null
+                ? EffectiveInventoryPolicy.Default
+                : await policyRepo.ResolveAsync(line.OwnerId, line.ProductId, ct);
+            var strategy = explicitStrategy ?? ResolveOrDefault(policy.AllocationStrategy);
+            strategiesUsed.Add(strategy.Name);
+            var minExpiry = DateOnly.FromDateTime(DateTime.UtcNow.Date)
+                .AddDays(policy.MinRemainingShelfLifeDays);
+
             var candidates = await stockRepo.GetAllocationCandidatesAsync(
                 detail.Header.WarehouseId,
                 line.ProductId,
                 line.OwnerId,
                 line.UomId,
+                minExpiry,
                 ct);
 
+            IReadOnlyDictionary<Guid, LotDates>? lots = null;
+            if (strategy.NeedsLotDates)
+            {
+                var lotIds = candidates.Where(c => c.LotId.HasValue).Select(c => c.LotId!.Value).Distinct().ToList();
+                if (lotIds.Count > 0)
+                    lots = await stockRepo.GetLotDatesAsync(lotIds, ct);
+            }
+
             var decision = strategy.Allocate(new AllocationContext(
-                line.Id, outstanding, candidates));
+                line.Id, outstanding, candidates, lots));
 
             if (decision.Picks.Count == 0)
             {
@@ -150,7 +200,7 @@ public sealed class AllocationService : IAllocationService
         var result = BuildResult(detail.Lines, newAllocByLine);
         _logger.LogInformation(
             "Allocated SO {SoNumber} ({SoId}) — strategy={Strategy} status={Status} fully={Full} shortfall={Shortfall}",
-            detail.Header.SoNumber, salesOrderId, strategy.Name, targetStatus,
+            detail.Header.SoNumber, salesOrderId, string.Join("+", strategiesUsed), targetStatus,
             result.IsFullyAllocated, totalShortfall);
 
         return result;
@@ -171,7 +221,9 @@ public sealed class AllocationService : IAllocationService
         var soRepo = _soRepoFactory.For(tenantId);
 
         // Caller owns the TransactionScope (SalesOrderService.CancelAsync
-        // typically). All four steps below land or none.
+        // typically). All four steps below land or none. Same SO lock as
+        // AllocateAsync so a release can't interleave with an allocation.
+        await stockRepo.AcquireAppLocksAsync(new[] { SoLock(salesOrderId) }, ct: ct);
         var activeEntities = await allocRepo.GetActiveEntitiesBySalesOrderIdAsync(
             salesOrderId, ct);
         if (activeEntities.Count == 0) return 0;
@@ -228,6 +280,23 @@ public sealed class AllocationService : IAllocationService
             LineCount: linesBefore.Count,
             FullyAllocatedLineCount: fullyAllocated,
             ShortfallByLineId: shortfallByLineId);
+    }
+
+    private static string SoLock(Guid soId) => $"wms:alloc:so:{soId:N}";
+
+    private static string PoolLock(Guid warehouseId, Guid productId, Guid ownerId) =>
+        $"wms:alloc:pool:{warehouseId:N}:{productId:N}:{ownerId:N}";
+
+    // Policy names a strategy that isn't registered (e.g. a test host with FIFO only):
+    // fall back to the default instead of failing the allocation.
+    private IAllocationStrategy ResolveOrDefault(string? name)
+    {
+        try { return _strategyResolver.Resolve(name); }
+        catch (InvalidOperationException)
+        {
+            _logger.LogWarning("Allocation strategy '{Name}' from inventory policy is not registered; using default.", name);
+            return _strategyResolver.Resolve(null);
+        }
     }
 
     // Background callers (OMS auto-allocation job) have no user: Guid.Empty

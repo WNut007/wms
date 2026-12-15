@@ -116,6 +116,7 @@ builder.Services.AddScoped<ITenantContext, TenantContext>();
 // Tenant connection factory uses IMemoryCache (5-min sliding) so we hit
 // master.Tenants at most once per tenant per 5 minutes. Singleton so the
 // cache reference is shared across all requests.
+builder.Services.AddSingleton<WMS.Common.Auditing.IAuditContextProvider, WMS.Web.Auth.HttpAuditContextProvider>();
 builder.Services.AddSingleton<ITenantConnectionFactory>(sp =>
 {
     var cfg = sp.GetRequiredService<IConfiguration>();
@@ -127,7 +128,8 @@ builder.Services.AddSingleton<ITenantConnectionFactory>(sp =>
         ?? throw new InvalidOperationException(
             "ConnectionString 'TenantTemplate' is not configured. " +
             "Expected a template containing '{0}' for the database name.");
-    return new TenantConnectionFactory(master, template, cache);
+    return new TenantConnectionFactory(master, template, cache,
+        sp.GetRequiredService<WMS.Common.Auditing.IAuditContextProvider>());
 });
 
 // Master DB factory — singleton because the connection string is fixed.
@@ -149,6 +151,11 @@ builder.Services.AddScoped<IPermissionRepositoryFactory, PermissionRepositoryFac
 builder.Services.AddScoped<IStockRepositoryFactory, StockRepositoryFactory>();
 builder.Services.AddScoped<IStockMovementRepositoryFactory, StockMovementRepositoryFactory>();
 builder.Services.AddScoped<ILotRepositoryFactory, LotRepositoryFactory>();
+// Phase 1 enterprise: inventory policies, lot attribute templates, audit trail search.
+builder.Services.AddScoped<WMS.DAL.Repositories.Master.IInventoryPolicyRepositoryFactory, WMS.DAL.Repositories.Master.InventoryPolicyRepositoryFactory>();
+builder.Services.AddScoped<WMS.DAL.Repositories.Master.ILotAttributeRepositoryFactory, WMS.DAL.Repositories.Master.LotAttributeRepositoryFactory>();
+builder.Services.AddScoped<WMS.DAL.Repositories.Audit.IChangeLogRepositoryFactory, WMS.DAL.Repositories.Audit.ChangeLogRepositoryFactory>();
+builder.Services.AddScoped<WMS.BLL.Services.Inventory.ILotAttributeRulesService, WMS.BLL.Services.Inventory.LotAttributeRulesService>();
 builder.Services.AddScoped<IPalletRepositoryFactory, PalletRepositoryFactory>();
 builder.Services.AddScoped<IProductRepositoryFactory, ProductRepositoryFactory>();
 builder.Services.AddScoped<ICustomerRepositoryFactory, CustomerRepositoryFactory>();
@@ -188,6 +195,7 @@ builder.Services.AddScoped<IAllocationService, AllocationService>();
 // the resolver's DI-injected IEnumerable<>. Adding FEFO/Tier/etc.
 // later is one more AddScoped line; no service-code change.
 builder.Services.AddScoped<IAllocationStrategy, FifoAllocationStrategy>();
+builder.Services.AddScoped<IAllocationStrategy, FefoAllocationStrategy>();
 builder.Services.AddScoped<IAllocationStrategyResolver, AllocationStrategyResolver>();
 
 // Phase 14C — Pick task generation + execution.

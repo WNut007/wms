@@ -143,7 +143,7 @@ public class AllocationServiceTests
 
         var stock = new Stock { Id = stockId, QuantityOnHand = 50m, QuantityAllocated = 0m };
         b.StockRepo.Setup(r => r.GetAllocationCandidatesAsync(
-                WarehouseId, ProductId, OwnerId, UomId, It.IsAny<CancellationToken>()))
+                WarehouseId, ProductId, OwnerId, UomId, It.IsAny<DateOnly?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new List<Stock> { stock });
 
         b.Strategy.Setup(s => s.Allocate(It.IsAny<AllocationContext>()))
@@ -192,7 +192,7 @@ public class AllocationServiceTests
 
         b.StockRepo.Setup(r => r.GetAllocationCandidatesAsync(
                 It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<Guid>(),
-                It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+                It.IsAny<Guid>(), It.IsAny<DateOnly?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new List<Stock> { new() { Id = stockId, QuantityOnHand = 4m } });
 
         // Strategy returns partial: 4 picked, 6 short.
@@ -229,7 +229,7 @@ public class AllocationServiceTests
 
         b.StockRepo.Setup(r => r.GetAllocationCandidatesAsync(
                 It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<Guid>(),
-                It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+                It.IsAny<Guid>(), It.IsAny<DateOnly?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new List<Stock>());
 
         // Strategy with empty candidates → empty picks + full shortfall.
@@ -271,7 +271,7 @@ public class AllocationServiceTests
 
         b.StockRepo.Setup(r => r.GetAllocationCandidatesAsync(
                 It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<Guid>(),
-                It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+                It.IsAny<Guid>(), It.IsAny<DateOnly?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new List<Stock> { new() { Id = stockId, QuantityOnHand = 10m } });
 
         b.Strategy.Setup(s => s.Allocate(It.IsAny<AllocationContext>()))

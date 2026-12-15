@@ -83,7 +83,16 @@ public interface IStockRepository
         Guid productId,
         Guid ownerId,
         Guid uomId,
+        DateOnly? minExpiryDate = null,
         CancellationToken ct = default);
+
+    // Phase 1 FEFO — expiry / received / manufacture dates of the given lots.
+    Task<IReadOnlyDictionary<Guid, LotDates>> GetLotDatesAsync(
+        IReadOnlyCollection<Guid> lotIds, CancellationToken ct = default);
+
+    // Phase 1 allocation locking — exclusive transaction-owned app locks (sp_getapplock),
+    // taken in the given order. Throws AllocationBusyException on timeout.
+    Task AcquireAppLocksAsync(IReadOnlyList<string> resources, int timeoutMs = 15000, CancellationToken ct = default);
 
     // Phase 14B — atomic delta on QuantityAllocated. Positive on
     // allocate, negative on release. Caller composes inside ambient
@@ -138,3 +147,5 @@ public interface IStockRepository
         Guid productId,
         CancellationToken ct = default);
 }
+
+public sealed record LotDates(DateOnly? ExpiryDate, DateOnly? ReceivedDate, DateOnly? ManufactureDate);

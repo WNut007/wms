@@ -57,7 +57,7 @@ public class ReceivingServiceTests
         // Lot/Pallet repos must NOT be touched when neither is supplied.
         lotRepo.Verify(r => r.GetOrCreateAsync(
             It.IsAny<Guid>(), It.IsAny<string>(),
-            It.IsAny<DateOnly>(), It.IsAny<DateOnly?>(),
+            It.IsAny<DateOnly>(), It.IsAny<LotAttributeValues>(),
             It.IsAny<Guid?>(), It.IsAny<CancellationToken>()), Times.Never);
         palletRepo.Verify(r => r.GetOrCreateAsync(
             It.IsAny<string>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()),
@@ -73,7 +73,7 @@ public class ReceivingServiceTests
 
         lotRepo.Setup(r => r.GetOrCreateAsync(
                 TestProductId, "LOT-A",
-                It.IsAny<DateOnly>(), It.IsAny<DateOnly?>(),
+                It.IsAny<DateOnly>(), It.IsAny<LotAttributeValues>(),
                 userId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(lotId);
 
@@ -123,7 +123,7 @@ public class ReceivingServiceTests
         Assert.Equal(palletId, capturedKey.PalletId);
         lotRepo.Verify(r => r.GetOrCreateAsync(
             It.IsAny<Guid>(), It.IsAny<string>(),
-            It.IsAny<DateOnly>(), It.IsAny<DateOnly?>(),
+            It.IsAny<DateOnly>(), It.IsAny<LotAttributeValues>(),
             It.IsAny<Guid?>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
@@ -136,7 +136,7 @@ public class ReceivingServiceTests
 
         lotRepo.Setup(r => r.GetOrCreateAsync(
                 TestProductId, "LOT-X",
-                It.IsAny<DateOnly>(), It.IsAny<DateOnly?>(),
+                It.IsAny<DateOnly>(), It.IsAny<LotAttributeValues>(),
                 It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(lotId);
         palletRepo.Setup(r => r.GetOrCreateAsync(

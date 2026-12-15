@@ -53,7 +53,8 @@ public sealed class PutawayService : IPutawayService
             MovementType: StockMovementType.Putaway,
             PerformedBy:  currentUserId,
             ReferenceType: "Putaway",
-            ReferenceId:   null);
+            ReferenceId:   null,
+            EnforceLocationCapacity: true);
 
         var (afterSource, destination) = await repo.TransferStockAsync(
             source.Id, request.ToLocationId, request.Quantity, movementCtx, ct);

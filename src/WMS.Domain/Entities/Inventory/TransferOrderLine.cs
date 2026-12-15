@@ -28,6 +28,11 @@ public sealed class TransferOrderLine
     public decimal? QtyDispatched { get; set; }
     public decimal? QtyReceived { get; set; }
     public decimal QtyLossInTransit { get; set; }   // computed by DB
+    // Phase 1: destination warehouse's IN-TRANSIT bin holding the dispatched qty until
+    // received. NULL on lines dispatched before Phase 1 (old direct path).
+    public Guid? TransitLocationId { get; set; }
+    // Qty taken out of IN-TRANSIT as loss (short receipt or MarkLost).
+    public decimal? QtyWrittenOff { get; set; }
 
     public string Status { get; set; } = "Pending";
     public string? Notes { get; set; }

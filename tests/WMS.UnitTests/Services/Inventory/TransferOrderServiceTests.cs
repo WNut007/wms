@@ -311,15 +311,17 @@ public class TransferOrderServiceTests
                 NewHeader(id, "Approved"),
                 new List<TransferOrderLine> { NewDomainLine(lineId, id, "Pending", requested: 5m) }));
 
-        decimal capturedDelta = 0;
-        StockMovementContext? capturedCtx = null;
+        var writes = new List<(StockKey Key, decimal Delta, StockMovementContext Ctx)>();
         stockRepo.Setup(r => r.UpsertOnHandAsync(
                 It.IsAny<StockKey>(), It.IsAny<decimal>(),
                 It.IsAny<StockMovementContext>(), It.IsAny<CancellationToken>()))
             .Callback<StockKey, decimal, StockMovementContext, CancellationToken>(
-                (_, d, c, _) => { capturedDelta = d; capturedCtx = c; })
+                (k, d, c, _) => writes.Add((k, d, c)))
             .ReturnsAsync(new Stock { Id = Guid.NewGuid(), QuantityOnHand = 0 });
 
+        var transitLoc = Guid.NewGuid();
+        repo.Setup(r => r.GetOrCreateTransitLocationAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(transitLoc);
         repo.Setup(r => r.SetInTransitAsync(id, dispatcherId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(true);
 
@@ -327,8 +329,13 @@ public class TransferOrderServiceTests
             new List<DispatchLineRequest> { new(lineId, 3m) }, dispatcherId);
 
         Assert.True(ok);
-        Assert.Equal(-3m, capturedDelta); // negative — source decrement
-        Assert.Equal(StockMovementType.Transfer, capturedCtx!.MovementType);
+        Assert.Equal(2, writes.Count);
+        Assert.Equal(-3m, writes[0].Delta);  // source decrement
+        Assert.Equal(3m, writes[1].Delta);   // Phase 1: into the destination IN-TRANSIT bin
+        Assert.Equal(transitLoc, writes[1].Key.LocationId);
+        repo.Verify(r => r.SetLineTransitLocationAsync(lineId, transitLoc, It.IsAny<CancellationToken>()), Times.Once);
+        var capturedCtx = writes[0].Ctx;
+        Assert.Equal(StockMovementType.Transfer, capturedCtx.MovementType);
         Assert.Equal("TransferOrderLine", capturedCtx.ReferenceType);
         Assert.Equal(lineId, capturedCtx.ReferenceId);
         repo.Verify(r => r.UpdateLineDispatchedAsync(
