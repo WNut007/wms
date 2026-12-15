@@ -160,6 +160,7 @@ builder.Services.AddScoped<WMS.BLL.Services.Inventory.IStockMoveService, WMS.BLL
 builder.Services.AddScoped<IPalletRepositoryFactory, PalletRepositoryFactory>();
 builder.Services.AddScoped<IProductRepositoryFactory, ProductRepositoryFactory>();
 builder.Services.AddScoped<WMS.DAL.Repositories.Master.PackKeys.IPackKeyRepositoryFactory, WMS.DAL.Repositories.Master.PackKeys.PackKeyRepositoryFactory>();
+builder.Services.AddScoped<WMS.DAL.Repositories.Master.Skus.ISkuRepositoryFactory, WMS.DAL.Repositories.Master.Skus.SkuRepositoryFactory>();
 builder.Services.AddScoped<ICustomerRepositoryFactory, CustomerRepositoryFactory>();
 builder.Services.AddScoped<IProductCategoryRepositoryFactory, ProductCategoryRepositoryFactory>();
 builder.Services.AddScoped<IUomRepositoryFactory, UomRepositoryFactory>();

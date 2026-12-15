@@ -16,6 +16,7 @@
     var navMap = new Dictionary<string, (string? Group, string Label)>
     {
         ["pack"] = ("งานขาออก", "สถานีแพ็ก"), ["pack-settings"] = ("ตั้งค่าคลัง", "ตั้งค่าสถานีแพ็ก"),
+        ["sku"] = ("ข้อมูลหลัก", "สินค้า (SKU)"), ["packkey"] = ("ข้อมูลหลัก", "Pack Key"),
         ["boxes"] = ("ตั้งค่าคลัง", "กล่องบรรจุ"), ["stations"] = ("ตั้งค่าคลัง", "โต๊ะแพ็ก"), ["serial"] = ("สต็อก", "ประวัติ Serial"),
     };
     var (groupLabel, activeLabel) = navMap.TryGetValue(active, out var nm) ? nm : ((string?)null, (string?)null);
@@ -40,9 +41,11 @@
     <link rel="stylesheet" href="~/css/oms.css" asp-append-version="true" />
     <link rel="stylesheet" href="~/css/oms-shell.css" asp-append-version="true" />
     <link rel="stylesheet" href="~/css/wms-shell.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/wms-pages.css" asp-append-version="true" />
     @await RenderSectionAsync("Head", required: false)
     <script defer src="https://cdn.jsdelivr.net/npm/htmx.org@@2.0.4/dist/htmx.min.js"></script>
     <script defer src="~/js/oms.js" asp-append-version="true"></script>
+    <script defer src="~/js/wms-pages.js" asp-append-version="true"></script>
     <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@@3.14.1/dist/cdn.min.js"></script>
     <meta name="csrf" content="@csrf" />
 </head>
@@ -75,6 +78,9 @@
                 @Nav.Item(active, "count", Url.Action("Index", "CycleCounts"), "ti-checklist", "ตรวจนับ", null, 0, "")
                 @Nav.Item(active, "serial", Url.Action("Serial", "PackStation"), "ti-barcode", "ประวัติ Serial", null, 0, "")
             @Nav.GroupClose()
+            <div class="sx-cap">ข้อมูลหลัก</div>
+                @Nav.Item(active, "sku", Url.Action("Index", "MasterSkus"), "ti-package", "สินค้า (SKU)", "SKU + Pack Key + บาร์โค้ด", 0, "")
+                @Nav.Item(active, "packkey", Url.Action("Index", "MasterPackKeys"), "ti-stack-3", "Pack Key", "ระดับหน่วย ชิ้น / แพ็ก / ลัง / พาเลท", 0, "")
             <div class="sx-cap">ตั้งค่า</div>
             @Nav.GroupOpen(active, "setup", "ti-settings", "ตั้งค่าคลัง", new[] { "pack-settings", "stations", "boxes" })
                 @Nav.Item(active, "pack-settings", Url.Action("Settings", "PackStation"), "ti-video", "ตั้งค่าสถานีแพ็ก", "หลักฐานการแพ็ก (รูป / วิดีโอ)", 0, "")

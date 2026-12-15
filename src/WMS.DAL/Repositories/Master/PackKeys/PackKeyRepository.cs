@@ -101,7 +101,15 @@ internal sealed class PackKeyRepository : IPackKeyRepository
         if (save.Id is { } existingId)
         {
             var current = await GetByIdAsync(existingId, ct)
-                ?? throw new InvalidOperationException("Pack Key not found.");
+                ?? throw new InvalidOperationException("ไม่พบ Pack Key");
+            if (save.OwnerId is { } newOwner && newOwner != current.Header.OwnerId)
+            {
+                var others = await _db.ExecuteScalarAsync<int>(new CommandDefinition(
+                    "SELECT COUNT(*) FROM master.Products WHERE PackKeyId = @id AND OwnerId <> @newOwner;",
+                    new { id = existingId, newOwner }, cancellationToken: ct));
+                if (others > 0)
+                    throw new InvalidOperationException($"มี SKU ของเจ้าของสินค้าอื่นใช้ Pack Key นี้อยู่ {others} รายการ ผูกกับเจ้าเดียวไม่ได้");
+            }
             if (current.Header.BaseUomId != baseUom && current.Header.SkuCount > 0)
                 throw new InvalidOperationException(
                     "หน่วยฐาน (ระดับ 1) เปลี่ยนไม่ได้ เพราะมี SKU ใช้ Pack Key นี้อยู่ — สต็อกเก็บเป็นหน่วยฐาน");
@@ -148,6 +156,9 @@ internal sealed class PackKeyRepository : IPackKeyRepository
         }
         else
         {
+            if (await _db.ExecuteScalarAsync<int>(new CommandDefinition(
+                    "SELECT COUNT(*) FROM master.PackKeys WHERE Code = @Code;", new { save.Code }, cancellationToken: ct)) > 0)
+                throw new InvalidOperationException($"รหัส Pack Key {save.Code} มีอยู่แล้ว");
             await _db.ExecuteAsync(new CommandDefinition(@"
                 INSERT master.PackKeys (Id, Code, Name, OwnerId, BaseUomId, Status, Notes, CreatedBy)
                 VALUES (@id, @Code, @Name, @OwnerId, @baseUom, @Status, @Notes, @userId);",
@@ -182,17 +193,17 @@ internal sealed class PackKeyRepository : IPackKeyRepository
 
     private static void Validate(PackKeySave s)
     {
-        if (string.IsNullOrWhiteSpace(s.Code)) throw new ArgumentException("Pack Key code is required.");
-        if (string.IsNullOrWhiteSpace(s.Name)) throw new ArgumentException("Pack Key name is required.");
-        if (s.Levels.Count == 0) throw new ArgumentException("Pack Key needs at least the base level.");
+        if (string.IsNullOrWhiteSpace(s.Code)) throw new ArgumentException("ใส่รหัส Pack Key");
+        if (string.IsNullOrWhiteSpace(s.Name)) throw new ArgumentException("ใส่ชื่อ Pack Key");
+        if (s.Levels.Count == 0) throw new ArgumentException("ต้องมีอย่างน้อยระดับหน่วยฐาน");
         var levels = s.Levels.OrderBy(l => l.LevelNo).ToList();
-        if (levels[0].LevelNo != 1) throw new ArgumentException("Level 1 (base unit) is required.");
+        if (levels[0].LevelNo != 1) throw new ArgumentException("ต้องมีระดับ 1 (หน่วยฐาน)");
         if (levels.Select(l => l.LevelNo).Distinct().Count() != levels.Count)
-            throw new ArgumentException("Level numbers must be unique.");
+            throw new ArgumentException("เลขระดับซ้ำกัน");
         if (levels.Select(l => l.UomId).Distinct().Count() != levels.Count)
-            throw new ArgumentException("A unit can appear only once on a Pack Key.");
+            throw new ArgumentException("หน่วยเดียวกันใส่ได้ครั้งเดียวใน Pack Key");
         foreach (var l in levels.Skip(1))
-            if (l.QtyPerBase <= 0) throw new ArgumentException($"Level {l.LevelNo}: quantity per base must be > 0.");
+            if (l.QtyPerBase <= 0) throw new ArgumentException($"ระดับ {l.LevelNo}: จำนวนต่อหน่วยฐานต้องมากกว่า 0");
     }
 
     public async Task<IReadOnlyList<ProductUnitRow>> GetProductUnitsAsync(IReadOnlyCollection<Guid> productIds, CancellationToken ct = default)

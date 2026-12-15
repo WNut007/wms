@@ -1,0 +1,123 @@
+/* WMS master/document pages (approved mockups 17-25): list -> right side pane, boxed numbered
+   sections that collapse and maximize, F1 cheat sheet, one-row alignment rule.
+   Loaded after oms.css on _WmsShellLayout pages. Behaviour lives in js/wms-pages.js. */
+
+.pg{display:flex;flex-direction:column;gap:16px}
+.hint{font-size:12px;color:var(--text-muted)}
+.rq{color:var(--error)}
+.mono{font-family:'Roboto Mono',monospace}
+
+/* list toolbar: search + filters + count + Excel / Import / Add on ONE row */
+.flts{display:flex;flex-wrap:nowrap;gap:8px;align-items:center;padding:12px 14px;border-bottom:1px solid var(--border)}
+.flts .f,.flts .bt,.flts .seg button,.flts .chip{height:32px;min-height:32px;font-size:13px}
+.flts .sp{flex:1}
+.flts .q{flex:1 1 220px;min-width:160px;max-width:340px}
+.flts select.f{flex:0 1 170px;min-width:110px}
+.flts .hint{white-space:nowrap}
+.flts .bt{white-space:nowrap}
+.leg{display:flex;gap:14px;align-items:center;font-size:12px;color:var(--text-muted);padding:8px 14px;border-top:1px solid var(--border)}
+.leg .sp{flex:1}
+.leg .ib{width:28px;height:28px}
+tr.sel>td{background:color-mix(in srgb,var(--accent) 6%,transparent)!important}
+tr.sel>td:first-child{box-shadow:inset 2px 0 0 var(--accent)}
+.g td.mono b,.g .mono b{font-weight:600}
+
+/* side pane (QMS drawer): 720px from the right, full mode = everything right of the menu */
+.dr-back{position:fixed;inset:0;background:rgba(15,23,42,.22);z-index:80}
+.dr{position:fixed;top:0;right:0;bottom:0;width:720px;max-width:100vw;background:var(--surface);border-left:1px solid var(--border-bright);box-shadow:-12px 0 32px rgba(15,23,42,.16);z-index:81;display:flex;flex-direction:column}
+.dr.full{left:var(--sx-w,248px);width:auto;border-left:1px solid var(--border);box-shadow:none}
+.dr-head{display:flex;align-items:center;gap:10px;padding:12px 14px 12px 18px;border-bottom:1px solid var(--border)}
+.dr-head h2{font-size:16px;margin:0;font-weight:600}
+.dr-head .sub{font-size:12px;color:var(--text-dim);margin-top:2px}
+.dr-head .acts{display:flex;gap:4px;margin-left:auto}
+.dr-tabs{display:flex;gap:2px;align-items:stretch;border-bottom:1px solid var(--border);padding:0 12px 0 18px}
+.dr-tabs>a{padding:11px 10px;font-size:13px;color:var(--text-dim);border-bottom:2px solid transparent;white-space:nowrap;cursor:pointer;text-decoration:none}
+.dr-tabs>a:hover{color:var(--text)}
+.dr-tabs>a.on{color:var(--text);border-bottom-color:var(--accent);font-weight:600}
+.dr-tabs .n{font:600 11px 'Roboto Mono',monospace;margin-right:4px;color:var(--text-muted)}
+.dr-tabs .ok{color:var(--ok);margin-left:4px}.dr-tabs .er{color:var(--error);margin-left:4px}
+.dr-tabs .sp{flex:1}
+.dr-body{flex:1;min-height:0;overflow:auto;padding:16px 18px}
+.dr.full .dr-body{background:var(--bg);display:flex;flex-direction:column;gap:16px}
+.dr-body .fg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 16px}
+.dr.full .dr-body .fg{grid-template-columns:repeat(4,minmax(0,1fr))}
+.dr-body .fg .w2{grid-column:span 2}
+.dr-body .fg .w4{grid-column:1/-1}
+.dr-body .fg .fld{margin:0}
+.dr-body .fg .fld .f{width:100%}
+.dr-body .ck{display:flex;align-items:center;gap:8px;font-size:13px;height:36px}
+.sbar{position:sticky;bottom:0;z-index:6;display:flex;align-items:center;gap:10px;padding:12px 16px;background:var(--surface);border-top:1px solid var(--border);box-shadow:0 -6px 12px -8px rgba(0,0,0,.25)}
+.sbar .sp{flex:1}.sbar small{color:var(--text-muted);font-size:12.5px}
+.sbar .err{color:var(--error);font-size:12.5px;flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sbar small{white-space:nowrap}
+.dr .sbar{position:static;box-shadow:none}
+.bt kbd,.sbar kbd{margin-left:6px}
+
+/* compact pane: one section at a time, no box chrome; full: boxed sections stacked full width */
+.dr:not(.full) .of-sec{border:0;background:none}
+.dr:not(.full) .of-sec>h2{display:none}
+.dr:not(.full) .of-sec:not(.on){display:none}
+.dr:not(.full) .of-sec>.sec-b{padding:0}
+.of-sec>.sec-b{padding:14px 16px}
+.of-sec>.sec-b.flush{padding:0}
+
+/* collapsible section header (every page) */
+.of-sec>h2{cursor:pointer;user-select:none}
+.of-sec>h2 .sec-sum{display:none;font-family:'Roboto Mono',monospace;font-size:12px;color:var(--text-dim);font-weight:400}
+.of-sec>h2 .sec-sp{flex:1}
+.of-sec.col>h2{border-bottom:0}
+.of-sec.col>h2 .sec-tg i{transform:rotate(-90deg)}
+.of-sec.col>h2 .sec-sum{display:inline}
+.of-sec.col>*:not(h2){display:none!important}
+/* style A ghost buttons: 28px, muted, border only on hover, 4px apart */
+.of-sec>h2 .sec-tg,.of-sec>h2 .sec-mx,.gb{width:28px;height:28px;display:inline-flex;align-items:center;justify-content:center;border:1px solid transparent;border-radius:2px;background:none;color:var(--text-muted);font-size:16px;cursor:pointer;padding:0;flex:none}
+.of-sec>h2 .sec-tg:hover,.of-sec>h2 .sec-mx:hover,.gb:hover{border-color:var(--border-bright);background:var(--surface-3);color:var(--text)}
+.of-sec>h2 .sec-tg i{transition:transform .15s}
+.of-sec>h2 .sec-mx+.sec-tg{margin-left:4px}
+.of-sec>h2 .f,.of-sec>h2 .bt{height:32px;min-height:32px}
+/* maximized section: fills the screen over a dim backdrop, Esc restores */
+.of-sec.mx{position:fixed;inset:12px;z-index:900;display:flex;flex-direction:column;box-shadow:0 0 0 100vmax rgba(15,23,42,.45);overflow:hidden;border:1px solid var(--border)}
+.of-sec.mx>*:not(h2){flex:1;overflow:auto}
+.of-sec.mx>h2{background:var(--surface-2)}
+.of-sec.mx>h2 .sec-tg{display:none}
+.of-sec>h2 .mx-hint,.of-sec>h2 .mx-ctx{display:none}
+.of-sec.mx>h2 .mx-hint{display:inline;font-size:12px;font-weight:400;color:var(--text-dim)}
+.of-sec.mx>h2 .mx-ctx{display:inline-flex;align-items:center;gap:8px;font-size:13px;font-weight:400;color:var(--text-dim);padding-right:4px}
+.of-sec.mx>h2 .mx-ctx b{color:var(--text);font-weight:600}
+.dr:not(.full) .of-sec.mx>h2{display:flex}
+.dr:not(.full) .of-sec.mx{background:var(--surface)}
+.dr:not(.full) .of-sec.mx>.sec-b{padding:14px 16px}
+.dr-tools{display:inline-flex;gap:4px;align-items:center;align-self:center;margin-right:4px}
+.dr-tools .dv{width:1px;height:18px;background:var(--border);margin:0 4px}
+.dr-tabs .gb{align-self:center}
+
+/* F1 cheat sheet */
+.kb{position:fixed;inset:0;z-index:1000;background:rgba(15,23,42,.45);display:flex;align-items:center;justify-content:center}
+.kb>div{background:var(--surface);border:1px solid var(--border);border-radius:2px;width:min(720px,94vw);max-height:80vh;overflow:auto}
+.kb h3{margin:0;padding:14px 18px;border-bottom:1px solid var(--border);font-size:15px;display:flex;align-items:center;gap:8px}
+.kb h3 .sp{flex:1}
+.kb .kg{display:grid;grid-template-columns:1fr 1fr;gap:0 28px;padding:12px 18px 18px}
+.kb h4{margin:12px 0 6px;font-size:12px;color:var(--text-dim);font-weight:600}
+.kb .r{display:flex;justify-content:space-between;align-items:center;padding:5px 0;border-bottom:1px solid var(--border);font-size:13px}
+
+/* ALIGN RULE: controls on one row share height + edges. Form = 36px, toolbars / section heads = 32px */
+.bt,.f,select.f,input.f{box-sizing:border-box}
+.fld>.bt{height:36px;min-height:36px;justify-content:center}
+.fg .fld{display:flex;flex-direction:column;gap:6px;margin:0}
+.fg .fld>span{margin:0;font-size:12px}
+.f.bad,.in.bad{border-color:var(--error);background:var(--error-bg)}
+.fld .ferr{font-size:12px;color:var(--error);min-height:0}
+
+/* history timeline */
+.tl{display:flex;flex-direction:column}
+.tl .it{display:grid;grid-template-columns:28px 1fr;gap:10px;padding:10px 0;border-bottom:1px solid var(--border)}
+.tl .it:last-child{border-bottom:0}
+.tl .w{font-size:12.5px;color:var(--text-dim);margin-bottom:6px}
+.tl .w b{color:var(--text)}
+.tl .ch{font-size:13px;display:grid;grid-template-columns:150px 1fr;gap:2px 10px}
+.tl .ch span:nth-child(odd){color:var(--text-muted)}
+.tl .ch em{font-style:normal;font-family:'Roboto Mono',monospace;word-break:break-all}
+.tl .ch .o{color:var(--error);text-decoration:line-through;text-decoration-thickness:1px}
+.tl .ch .n{color:var(--ok);font-weight:600}
+.act{display:inline-grid;place-items:center;width:22px;height:22px;font:700 11px 'Roboto Mono',monospace}
+.act.I{background:var(--ok-bg);color:var(--ok)}.act.U{background:var(--info-bg);color:var(--info)}.act.D{background:var(--error-bg);color:var(--error)}.act.B{background:var(--warn-bg);color:var(--warn)}

@@ -1,0 +1,60 @@
+using WMS.DAL.Repositories.Master.PackKeys;
+
+namespace WMS.DAL.Repositories.Master.Skus;
+
+// SKU master page (list -> side pane). Classes so Dapper binds by column name.
+
+public sealed class SkuListRow
+{
+    public Guid Id { get; set; }
+    public string Code { get; set; } = "";
+    public string Name { get; set; } = "";
+    public Guid OwnerId { get; set; }
+    public string OwnerCode { get; set; } = "";
+    public Guid PackKeyId { get; set; }
+    public string PackKeyCode { get; set; } = "";
+    public string BaseUomCode { get; set; } = "";
+    public string TrackingMethod { get; set; } = "None";
+    public int BarcodeCount { get; set; }
+    public string Status { get; set; } = "Active";
+}
+
+public sealed record SkuFilter(
+    string? Search = null,         // code / name prefix-contains, or exact barcode
+    Guid? OwnerId = null,
+    Guid? PackKeyId = null,
+    string? Status = null,
+    int Page = 1,
+    int PageSize = 50);
+
+public sealed class SkuEdit
+{
+    public Guid? Id { get; set; }
+    public string Code { get; set; } = "";
+    public string Name { get; set; } = "";
+    public Guid OwnerId { get; set; }
+    public Guid CategoryId { get; set; }
+    public string? Brand { get; set; }
+    public decimal? SellPrice { get; set; }
+    public decimal? CostPrice { get; set; }
+    public string? VelocityClass { get; set; }
+    public string Status { get; set; } = "Active";
+    public string TrackingMethod { get; set; } = "None";
+    public bool UseCatchWeight { get; set; }
+    public int? ShelfLifeDays { get; set; }
+    // Product-level row of master.InventoryPolicies (OwnerId NULL, ProductId = this SKU).
+    public Guid? LotTemplateId { get; set; }
+    public int? MinRemainingShelfLifeDays { get; set; }
+    public Guid PackKeyId { get; set; }
+    public DateTime? UpdatedAt { get; set; }
+    public string? UpdatedByName { get; set; }
+    public bool HasStock { get; set; }
+    public List<ProductBarcodeRow> Barcodes { get; set; } = new();
+}
+
+public sealed record SkuLookupItem(Guid Id, string Code, string Name);
+
+public sealed record SkuLookups(
+    IReadOnlyList<SkuLookupItem> Owners,
+    IReadOnlyList<SkuLookupItem> Categories,
+    IReadOnlyList<SkuLookupItem> LotTemplates);
