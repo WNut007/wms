@@ -60,7 +60,8 @@ public class ReceivingServiceTests
             It.IsAny<DateOnly>(), It.IsAny<LotAttributeValues>(),
             It.IsAny<Guid?>(), It.IsAny<CancellationToken>()), Times.Never);
         palletRepo.Verify(r => r.GetOrCreateAsync(
-            It.IsAny<string>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()),
+            It.IsAny<string>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>(),
+            It.IsAny<string>(), It.IsAny<Guid?>(), It.IsAny<Guid?>()),
             Times.Never);
     }
 
@@ -94,7 +95,8 @@ public class ReceivingServiceTests
         Assert.Equal(lotId, capturedKey!.LotId);
         Assert.Null(capturedKey.PalletId);
         palletRepo.Verify(r => r.GetOrCreateAsync(
-            It.IsAny<string>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()),
+            It.IsAny<string>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>(),
+            It.IsAny<string>(), It.IsAny<Guid?>(), It.IsAny<Guid?>()),
             Times.Never);
     }
 
@@ -105,7 +107,8 @@ public class ReceivingServiceTests
         var sut = NewService(out var stockRepo, out var lotRepo, out var palletRepo);
 
         palletRepo.Setup(r => r.GetOrCreateAsync(
-                "PAL-001", It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
+                "PAL-001", It.IsAny<Guid?>(), It.IsAny<CancellationToken>(),
+                It.IsAny<string>(), It.IsAny<Guid?>(), It.IsAny<Guid?>()))
             .ReturnsAsync(palletId);
 
         StockKey? capturedKey = null;
@@ -140,7 +143,8 @@ public class ReceivingServiceTests
                 It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(lotId);
         palletRepo.Setup(r => r.GetOrCreateAsync(
-                "PAL-X", It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
+                "PAL-X", It.IsAny<Guid?>(), It.IsAny<CancellationToken>(),
+                It.IsAny<string>(), It.IsAny<Guid?>(), It.IsAny<Guid?>()))
             .ReturnsAsync(palletId);
 
         StockKey? capturedKey = null;

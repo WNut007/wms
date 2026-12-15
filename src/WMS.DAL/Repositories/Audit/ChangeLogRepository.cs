@@ -12,7 +12,9 @@ public sealed class ChangeLogRow
     public DateTime OccurredAt { get; set; }
     public string EntityType { get; set; } = "";
     public string EntityId { get; set; } = "";
-    public string Action { get; set; } = "";
+    public string Action { get; set; } = "";        // I / U / D, or B = one bulk statement
+    public string? BulkAction { get; set; }           // for B: I / U / D
+    public int? RowsAffected { get; set; }            // for B
     public string? Label { get; set; }
     public string? ParentType { get; set; }
     public string? ParentId { get; set; }
@@ -37,14 +39,14 @@ public sealed record ChangeLogFilter(
     string? Label = null,            // prefix search on document number / code
     Guid? UserId = null,
     Guid? OwnerId = null,
-    string? Action = null,           // I / U / D
+    string? Action = null,           // I / U / D / B (bulk)
     string? CorrelationId = null,
     string? Field = null,            // changed field name (scans the page's Changes JSON)
     long? BeforeId = null,           // keyset paging: rows with Id < BeforeId
     int PageSize = 50);
 
 // Read side of audit.ChangeLog. Keyset paging on Id DESC (identity = time order) so deep
-// pages stay as cheap as the first. Every filter maps to an index in migration 037:
+// pages stay as cheap as the first. Every filter maps to an index in migration 037/039 (039 partitions by month, CX on OccurredAt):
 // Entity/Parent -> IX_ChangeLog_Entity / _Parent, Label -> IX_ChangeLog_Label,
 // User -> IX_ChangeLog_User, Owner -> IX_ChangeLog_Owner, date range -> IX_ChangeLog_OccurredAt,
 // CorrelationId -> IX_ChangeLog_Correlation.
@@ -83,9 +85,12 @@ internal sealed class ChangeLogRepository : IChangeLogRepository
         if (f.ToUtc is { } to) { where.Append(" AND l.OccurredAt < @to"); p.Add("to", to); }
         if (!string.IsNullOrWhiteSpace(f.EntityType) && !string.IsNullOrWhiteSpace(f.EntityId))
         {
+            // Bulk events (EntityId '*') list the touched ids in Keys; a record's history includes them.
+            var bulk = " OR (l.EntityType = @etype AND l.EntityId = N'*' AND l.Keys LIKE @ekey)";
             where.Append(f.IncludeChildren
-                ? " AND ((l.EntityType = @etype AND l.EntityId = @eid) OR (l.ParentType = @etype AND l.ParentId = @eid))"
-                : " AND l.EntityType = @etype AND l.EntityId = @eid");
+                ? " AND ((l.EntityType = @etype AND l.EntityId = @eid) OR (l.ParentType = @etype AND l.ParentId = @eid)" + bulk + ")"
+                : " AND ((l.EntityType = @etype AND l.EntityId = @eid)" + bulk + ")");
+            p.Add("ekey", "%\"" + EscapeLike(f.EntityId.Trim()) + "\"%", DbType.AnsiString, size: 80);
             p.Add("etype", f.EntityType, DbType.AnsiString, size: 100);
             p.Add("eid", f.EntityId, DbType.String, size: 64);
         }
@@ -101,7 +106,7 @@ internal sealed class ChangeLogRepository : IChangeLogRepository
         }
         if (f.UserId is { } uid) { where.Append(" AND l.UserId = @uid"); p.Add("uid", uid); }
         if (f.OwnerId is { } oid) { where.Append(" AND l.OwnerId = @oid"); p.Add("oid", oid); }
-        if (f.Action is "I" or "U" or "D") { where.Append(" AND l.[Action] = @act"); p.Add("act", f.Action, DbType.AnsiStringFixedLength, size: 1); }
+        if (f.Action is "I" or "U" or "D" or "B") { where.Append(" AND l.[Action] = @act"); p.Add("act", f.Action, DbType.AnsiStringFixedLength, size: 1); }
         if (!string.IsNullOrWhiteSpace(f.CorrelationId)) { where.Append(" AND l.CorrelationId = @cid"); p.Add("cid", f.CorrelationId, DbType.AnsiString, size: 64); }
         if (!string.IsNullOrWhiteSpace(f.Field))
         {
@@ -112,7 +117,7 @@ internal sealed class ChangeLogRepository : IChangeLogRepository
         // OPTION (RECOMPILE): the filter mix varies a lot per call; a fresh plan per search
         // lets the optimiser pick the right index instead of reusing a generic one.
         var sql = $@"
-SELECT TOP (@size) l.Id, l.OccurredAt, l.EntityType, l.EntityId, l.[Action], l.Label, l.ParentType, l.ParentId,
+SELECT TOP (@size) l.Id, l.OccurredAt, l.EntityType, l.EntityId, l.[Action], l.BulkAction, l.RowsAffected, l.Label, l.ParentType, l.ParentId,
        l.OwnerId, l.WarehouseId, l.Changes, l.UserId, COALESCE(l.UserName, u.FullName, u.Email) AS UserName,
        l.Source, l.CorrelationId, l.ClientIp, l.DeviceId, l.Reason
 FROM audit.ChangeLog l

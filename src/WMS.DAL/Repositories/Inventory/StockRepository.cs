@@ -8,7 +8,7 @@ namespace WMS.DAL.Repositories.Inventory;
 // Dapper-backed reader for inventory.Stock. Bound to a single tenant
 // DB connection; the factory creates one per tenantId via
 // ITenantConnectionFactory.
-internal sealed class StockRepository : IStockRepository
+internal sealed partial class StockRepository : IStockRepository
 {
     // Column list shared across all SELECTs so the dapper materializer
     // hits properties by name without surprises.
@@ -41,10 +41,10 @@ IF @EnforceCap = 1
 BEGIN
     DECLARE @capMsg NVARCHAR(400), @capCode VARCHAR(20), @capStatus VARCHAR(20), @capActive BIT,
             @capPolicy VARCHAR(20), @capMaxQty DECIMAL(18,4), @capMaxKg DECIMAL(18,2), @capMaxCm3 DECIMAL(18,2),
-            @capMulti BIT, @capQty DECIMAL(18,4), @capKg DECIMAL(38,4), @capCm3 DECIMAL(38,4), @capSkus INT;
+            @capMulti BIT, @capMaxLpn INT, @capLpns INT, @capQty DECIMAL(18,4), @capKg DECIMAL(38,4), @capCm3 DECIMAL(38,4), @capSkus INT;
     SELECT @capCode = Code, @capStatus = Status, @capActive = IsActive, @capPolicy = CapacityPolicy,
            @capMaxQty = MaxQuantity, @capMaxKg = CapacityWeightKg, @capMaxCm3 = CapacityVolumeCubicCm,
-           @capMulti = AllowMultipleItems
+           @capMulti = AllowMultipleItems, @capMaxLpn = MaxLpnCount
     FROM master.Locations WHERE Id = @CapLoc;
 
     IF @capStatus <> 'Active' OR @capActive = 0
@@ -74,6 +74,17 @@ BEGIN
     BEGIN
         SET @capMsg = CONCAT(N'Location ', @capCode, N' allows only one product (SKU).');
         THROW 50011, @capMsg, 1;
+    END;
+    IF @capMaxLpn IS NOT NULL
+    BEGIN
+        SELECT @capLpns = COUNT(DISTINCT COALESCE(p.ParentPalletId, p.Id))
+        FROM inventory.Stock s JOIN inventory.Pallets p ON p.Id = s.PalletId
+        WHERE s.LocationId = @CapLoc AND s.QuantityOnHand > 0;
+        IF @capLpns > @capMaxLpn
+        BEGIN
+            SET @capMsg = CONCAT(N'Location ', @capCode, N' holds at most ', @capMaxLpn, N' ID(s) (pallet / carton); this would make ', @capLpns, N'.');
+            THROW 50015, @capMsg, 1;
+        END;
     END;
     IF @capPolicy IN ('ByWeight', 'ByEither', 'ByBoth') AND @capMaxKg IS NOT NULL AND @capKg > @capMaxKg
     BEGIN
@@ -479,6 +490,8 @@ FROM inventory.Stock s
 JOIN master.Locations loc ON loc.Id = s.LocationId
 JOIN master.Zones z ON z.Id = loc.ZoneId
 LEFT JOIN inventory.Lots lot ON lot.Id = s.LotId
+LEFT JOIN inventory.Pallets lpn ON lpn.Id = s.PalletId
+LEFT JOIN inventory.Pallets lpnp ON lpnp.Id = lpn.ParentPalletId
 WHERE loc.WarehouseId = @warehouseId
   AND s.ProductId     = @productId
   AND s.OwnerId       = @ownerId
@@ -487,6 +500,7 @@ WHERE loc.WarehouseId = @warehouseId
   AND (s.QuantityOnHand - s.QuantityAllocated) > 0
   AND loc.IsActive = 1 AND loc.Status = 'Active'
   AND z.Type NOT IN ('Quarantine', 'Transit')
+  AND (s.PalletId IS NULL OR (lpn.Status NOT IN ('Hold', 'Damaged') AND (lpnp.Id IS NULL OR lpnp.Status NOT IN ('Hold', 'Damaged'))))
   AND (s.LotId IS NULL OR (lot.Status = 'Active'
        AND (lot.ExpiryDate IS NULL OR @minExpiry IS NULL OR lot.ExpiryDate >= @minExpiry)))
 ORDER BY s.CreatedAt;";
