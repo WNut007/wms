@@ -20,6 +20,7 @@ internal sealed class ProductRepository : IProductRepository
     private const string EntitySelect = @"
         SELECT Id, Code, Name, CategoryId, BaseUomId,
                TrackingMethod, VelocityClass, UseCatchWeight, Status, Brand,
+               OwnerId, PackKeyId, SellPrice, CostPrice, Currency, ShelfLifeDays,
                CreatedAt, UpdatedAt, CreatedBy, UpdatedBy
         FROM master.Products";
 
@@ -85,13 +86,32 @@ WHERE p.Code = @code",
         // share a consistent clock; UpdatedAt left NULL on insert
         // (signals "never edited"). No Version column on master.Products.
         const string sql = @"
+DECLARE @owner UNIQUEIDENTIFIER = @OwnerId, @pk UNIQUEIDENTIFIER = @PackKeyId;
+IF @owner IS NULL
+    SELECT TOP (1) @owner = o.Id FROM master.Owners o
+    ORDER BY CASE WHEN o.OwnerType = 'Self' THEN 0 ELSE 1 END, o.IsActive DESC, o.Code;
+IF @pk IS NULL
+BEGIN
+    DECLARE @code VARCHAR(30) = (SELECT LEFT('PK-' + u.Code, 30) FROM master.UnitsOfMeasure u WHERE u.Id = @BaseUomId);
+    SELECT @pk = k.Id FROM master.PackKeys k WHERE k.Code = @code;
+    IF @pk IS NULL
+    BEGIN
+        SET @pk = NEWID();
+        INSERT master.PackKeys (Id, Code, Name, OwnerId, BaseUomId, CreatedBy)
+        SELECT @pk, @code, u.Name, NULL, u.Id, @UserId FROM master.UnitsOfMeasure u WHERE u.Id = @BaseUomId;
+        INSERT master.PackKeyLevels (PackKeyId, LevelNo, LevelType, UomId, QtyPerBase, Label, CreatedBy)
+        SELECT @pk, 1, 'Piece', u.Id, 1, u.Name, @UserId FROM master.UnitsOfMeasure u WHERE u.Id = @BaseUomId;
+    END
+END
 INSERT INTO master.Products
     (Id, Code, Name, CategoryId, BaseUomId,
      TrackingMethod, VelocityClass, UseCatchWeight, Status, Brand,
+     OwnerId, PackKeyId, SellPrice, CostPrice, Currency, ShelfLifeDays,
      CreatedAt, CreatedBy)
 VALUES
     (@Id, @Code, @Name, @CategoryId, @BaseUomId,
      @TrackingMethod, @VelocityClass, @UseCatchWeight, @Status, @Brand,
+     @owner, @pk, @SellPrice, @CostPrice, @Currency, @ShelfLifeDays,
      SYSUTCDATETIME(), @UserId);";
 
         await _connection.ExecuteAsync(new CommandDefinition(
@@ -108,6 +128,12 @@ VALUES
                 entity.UseCatchWeight,
                 entity.Status,
                 entity.Brand,
+                OwnerId = entity.OwnerId == Guid.Empty ? (Guid?)null : entity.OwnerId,
+                PackKeyId = entity.PackKeyId == Guid.Empty ? (Guid?)null : entity.PackKeyId,
+                entity.SellPrice,
+                entity.CostPrice,
+                entity.Currency,
+                entity.ShelfLifeDays,
                 UserId = userId,
             },
             cancellationToken: ct));

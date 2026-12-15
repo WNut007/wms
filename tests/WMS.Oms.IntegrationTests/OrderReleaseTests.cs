@@ -39,10 +39,10 @@ public sealed class OrderReleaseTests
         var w1 = Guid.NewGuid();
         var w2 = Guid.NewGuid();
         var tag = owner.ToString("N")[..6].ToUpperInvariant();
-        c.Execute(@"INSERT master.Owners (Id, Code, Name, OwnerType) VALUES (@owner, @code, N'Owner ' + @tag, 'Customer3PL');
-                    INSERT master.ProductOwners (Id, ProductId, OwnerId, OwnerSku, IsPreferred, IsActive, EffectiveFrom, CreatedAt)
-                    VALUES (NEWID(), @product, @owner, @code, 0, 1, '2026-01-01', SYSUTCDATETIME());",
-            new { owner, code = "R-" + tag, tag, product = _db.ProductId });
+        var rp = _db.ReserveProduct(owner);
+        c.Execute(@"INSERT master.Owners (Id, Code, Name, OwnerType) VALUES (@owner, @code, N'Owner ' + @tag, 'Customer3PL');" + OmsDbFixture.OwnerProductSql + @"
+                    --",
+            new { owner, code = "R-" + tag, tag, product = rp.Id, pcode = rp.Code });
         var ea = c.ExecuteScalar<Guid>("SELECT Id FROM master.UnitsOfMeasure WHERE Code = 'EA'");
         foreach (var (wh, prio, qty) in new[] { (w1, 1, 1m), (w2, 2, 5m) })
         {
@@ -53,7 +53,7 @@ public sealed class OrderReleaseTests
                         INSERT inventory.Stock (Id, LocationId, ProductId, OwnerId, UomId, QuantityOnHand, QuantityAllocated, CreatedAt)
                         VALUES (NEWID(), @loc, @product, @owner, @ea, @qty, 0, SYSUTCDATETIME());
                         INSERT oms.OwnerWarehouseSettings (OwnerId, WarehouseId, RoutingPriority) VALUES (@owner, @wh, @prio);",
-                new { wh, whCode = $"W{prio}-{tag}", product = _db.ProductId, owner, ea, qty, prio });
+                new { wh, whCode = $"W{prio}-{tag}", product = _db.ProductFor(owner).Id, owner, ea, qty, prio });
         }
         return (owner, w1, w2);
     }
@@ -66,7 +66,7 @@ public sealed class OrderReleaseTests
             RecipientName = "ผู้รับ", RecipientPhone = "0812345678",
             PostalCode = "50200", SubDistrictId = _db.SubDistrictId, AddressLine = "1 ถ.ทดสอบ",
             PaymentMethod = "COD",
-            Lines = { new OffPlatformOrderLineRequest { ProductId = _db.ProductId, ProductCode = "TEST-001", Quantity = qty, UnitPrice = 100 } },
+            Lines = { new OffPlatformOrderLineRequest { ProductId = _db.ProductFor(owner).Id, ProductCode = _db.ProductFor(owner).Code, Quantity = qty, UnitPrice = 100 } },
         }, null);
         Assert.True(r.Ok, string.Join("; ", r.Problems.Select(p => p.Field + ": " + p.Message)));
         return r.OrderId!.Value;

@@ -37,11 +37,11 @@ public sealed class VerificationTests
     {
         var owner = Guid.NewGuid();
         var tag = owner.ToString("N")[..6].ToUpperInvariant();
+        var rp = _db.ReserveProduct(owner);
         using (var c = _db.Open())
-            c.Execute(@"INSERT master.Owners (Id, Code, Name, OwnerType) VALUES (@owner, 'VF-' + @tag, N'Owner ' + @tag, 'Customer3PL');
-                        INSERT master.ProductOwners (Id, ProductId, OwnerId, IsPreferred, IsActive, EffectiveFrom, CreatedAt)
-                            VALUES (NEWID(), @product, @owner, 0, 1, '2026-01-01', SYSUTCDATETIME());",
-                new { owner, tag, product = _db.ProductId });
+            c.Execute(@"INSERT master.Owners (Id, Code, Name, OwnerType) VALUES (@owner, 'VF-' + @tag, N'Owner ' + @tag, 'Customer3PL');" + OmsDbFixture.OwnerProductSql + @"
+                    --",
+                new { owner, tag, product = rp.Id, pcode = rp.Code });
         await svc.AddAccountAsync(T, owner, "KBANK", "ร้านทดสอบ", "123-4-51234-6", null);
         return owner;
     }
@@ -52,7 +52,7 @@ public sealed class VerificationTests
         {
             OwnerId = owner, OrderedAt = DateTime.UtcNow.AddHours(-1), RecipientName = "ผู้ซื้อ ทดสอบ", RecipientPhone = "0812345678",
             PostalCode = "50200", SubDistrictId = _db.SubDistrictId, AddressLine = "1 ถ.ทดสอบ", PaymentMethod = payment,
-            Lines = { new OffPlatformOrderLineRequest { ProductId = _db.ProductId, ProductCode = "TEST-001", Quantity = qty, UnitPrice = price } },
+            Lines = { new OffPlatformOrderLineRequest { ProductId = _db.ProductFor(owner).Id, ProductCode = _db.ProductFor(owner).Code, Quantity = qty, UnitPrice = price } },
         }, null);
         Assert.True(r.Ok, string.Join("; ", r.Problems.Select(p => p.Message)));
         return r.OrderId!.Value;

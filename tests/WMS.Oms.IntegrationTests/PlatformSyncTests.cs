@@ -56,9 +56,7 @@ public sealed class PlatformSyncTests
                     DECLARE @cat UNIQUEIDENTIFIER = (SELECT TOP 1 Id FROM master.ProductCategories WHERE Code = 'TEST');
                     DECLARE @p UNIQUEIDENTIFIER = NEWID(), @wh UNIQUEIDENTIFIER = NEWID(), @zone UNIQUEIDENTIFIER = NEWID(), @loc UNIQUEIDENTIFIER = NEWID();
                     INSERT master.Owners (Id, Code, Name, OwnerType) VALUES (@owner, 'P-' + @tag, N'Owner ' + @tag, 'Customer3PL');
-                    INSERT master.Products (Id, Code, Name, CategoryId, BaseUomId, Status) VALUES (@p, 'MUG-' + @tag, N'แก้ว', @cat, @ea, 'Active');
-                    INSERT master.ProductOwners (Id, ProductId, OwnerId, IsPreferred, IsActive, EffectiveFrom, CreatedAt)
-                        VALUES (NEWID(), @p, @owner, 1, 1, '2026-01-01', SYSUTCDATETIME());
+                    INSERT master.Products (Id, Code, Name, CategoryId, BaseUomId, Status, OwnerId, PackKeyId) VALUES (@p, 'MUG-' + @tag, N'แก้ว', @cat, @ea, 'Active', @owner, (SELECT Id FROM master.PackKeys WHERE Code = 'PK-EA'));
                     INSERT master.Warehouses (Id, Code, Name, IsActive, CreatedAt) VALUES (@wh, 'PW-' + @tag, N'คลัง', 1, SYSUTCDATETIME());
                     INSERT master.Zones (Id, WarehouseId, Code, Name, Type, CreatedAt) VALUES (@zone, @wh, 'STO', N'Storage', 'Storage', SYSUTCDATETIME());
                     INSERT master.Locations (Id, WarehouseId, ZoneId, Code, CreatedAt) VALUES (@loc, @wh, @zone, 'A-01', SYSUTCDATETIME());

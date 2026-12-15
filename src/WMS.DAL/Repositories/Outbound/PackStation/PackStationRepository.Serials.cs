@@ -4,17 +4,17 @@ namespace WMS.DAL.Repositories.Outbound.PackStation;
 
 internal sealed partial class PackStationRepository
 {
-    // Owner-scoped item lookup, most specific first: the owner's own barcode / SKU, then the global
-    // product barcode, then the product code. The caller checks the product is on this order.
+    // Owner-scoped item lookup, most specific first: a barcode of one of this owner's products
+    // (owner SKU / customer codes are barcodes too since Pack Key), then any product barcode,
+    // then the product code. The caller checks the product is on this order.
     public async Task<ResolvedProduct?> ResolveProductAsync(Guid ownerId, string value, CancellationToken ct = default)
     {
         EnsureOpen();
         return await _db.QueryFirstOrDefaultAsync<ResolvedProduct>(Cmd(@"
             SELECT TOP 1 x.ProductId, p.Code ProductCode, p.TrackingMethod, x.MatchedBy
-            FROM (SELECT po.ProductId, 'OwnerBarcode' MatchedBy, 1 Pri FROM master.ProductOwners po
-                   WHERE po.OwnerId = @o AND po.OwnerBarcode = @v AND po.IsActive = 1
-                  UNION ALL SELECT po.ProductId, 'OwnerSku', 2 FROM master.ProductOwners po
-                   WHERE po.OwnerId = @o AND po.OwnerSku = @v AND po.IsActive = 1
+            FROM (SELECT b.ProductId, CASE WHEN b.BarcodeType = 'Customer' THEN 'OwnerSku' ELSE 'OwnerBarcode' END MatchedBy, 1 Pri
+                   FROM master.ProductBarcodes b JOIN master.Products op ON op.Id = b.ProductId AND op.OwnerId = @o
+                   WHERE b.Barcode = @v AND b.IsActive = 1
                   UNION ALL SELECT b.ProductId, 'Barcode', 3 FROM master.ProductBarcodes b WHERE b.Barcode = @v AND b.IsActive = 1
                   UNION ALL SELECT p2.Id, 'Code', 4 FROM master.Products p2 WHERE p2.Code = @v) x
             JOIN master.Products p ON p.Id = x.ProductId

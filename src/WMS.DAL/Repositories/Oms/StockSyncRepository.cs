@@ -82,7 +82,7 @@ internal sealed class StockSyncRepository : IStockSyncRepository
               SET @stage = ISNULL(@stage, 'AfterPutaway');
 
               WITH stock AS (
-                  SELECT s.ProductId, s.UomId, SUM(s.QuantityOnHand - s.QuantityAllocated) AS Qty
+                  SELECT s.ProductId, SUM(s.QuantityOnHand - s.QuantityAllocated) AS Qty
                   FROM inventory.Stock s
                   JOIN master.Locations loc ON loc.Id = s.LocationId
                   JOIN master.Zones z ON z.Id = loc.ZoneId
@@ -92,19 +92,20 @@ internal sealed class StockSyncRepository : IStockSyncRepository
                     AND z.Type NOT IN ('Quarantine', 'Returns')
                     AND (ISNULL(ows.SellableStageOverride, @stage) = 'AfterReceived' OR z.Type NOT IN ('Receiving', 'Staging'))
                     AND (@shelf IS NULL OR lot.ExpiryDate IS NULL OR lot.ExpiryDate >= DATEADD(DAY, @shelf, @today))
-                  GROUP BY s.ProductId, s.UomId),
+                  GROUP BY s.ProductId),
               fo AS (
-                  SELECT fol.ProductId, fol.UomId,
+                  SELECT fol.ProductId,
                          SUM(CASE WHEN d.OpenQty > 0 THEN d.OpenQty ELSE 0 END) AS Qty
                   FROM oms.FulfillmentOrderLines fol
                   JOIN oms.FulfillmentOrders f ON f.Id = fol.FulfillmentOrderId
+                  OUTER APPLY master.tvf_UomFactor(fol.ProductId, fol.UomId) uf
                   LEFT JOIN outbound.SalesOrderLines sol ON sol.Id = fol.SalesOrderLineId
                   LEFT JOIN outbound.SalesOrders so ON so.Id = f.SalesOrderId
-                  CROSS APPLY (SELECT fol.Quantity - ISNULL(sol.AllocatedQuantity, 0) - ISNULL(sol.PickedQuantity, 0) AS OpenQty) d
+                  CROSS APPLY (SELECT fol.Quantity * ISNULL(uf.Factor, 1) - ISNULL(sol.AllocatedQuantity, 0) - ISNULL(sol.PickedQuantity, 0) AS OpenQty) d
                   WHERE f.OwnerId = @ownerId AND fol.ProductId IN @productIds AND f.WarehouseId IN @warehouseIds
                     AND f.Status NOT IN ('Cancelled', 'Shipped', 'Delivered', 'Returned')
                     AND (so.Id IS NULL OR so.Status <> 'Cancelled')
-                  GROUP BY fol.ProductId, fol.UomId),
+                  GROUP BY fol.ProductId),
               open_lines AS (
                   SELECT l.Id, l.Quantity - l.CancelledQty AS Qty, l.SkuMappingId
                   FROM oms.ChannelOrderLines l
@@ -115,7 +116,7 @@ internal sealed class StockSyncRepository : IStockSyncRepository
                                     JOIN oms.FulfillmentOrders xf ON xf.Id = x.FulfillmentOrderId
                                     WHERE x.ChannelOrderLineId = l.Id AND xf.Status <> 'Cancelled')),
               unrouted AS (
-                  SELECT u.ProductId, u.UomId, SUM(u.Qty) AS Qty
+                  SELECT u.ProductId, SUM(u.Qty * ISNULL(uf.Factor, 1)) AS Qty
                   FROM (
                       SELECT sm.ProductId, sm.UomId, ol.Qty * sm.QuantityPerUnit AS Qty
                       FROM open_lines ol JOIN oms.SkuMappings sm ON sm.Id = ol.SkuMappingId
@@ -124,15 +125,22 @@ internal sealed class StockSyncRepository : IStockSyncRepository
                       SELECT c.ProductId, c.UomId, ol.Qty * c.Quantity
                       FROM open_lines ol JOIN oms.SkuMappingComponents c ON c.SkuMappingId = ol.SkuMappingId
                   ) u
+                  OUTER APPLY master.tvf_UomFactor(u.ProductId, u.UomId) uf
                   WHERE u.ProductId IN @productIds
-                  GROUP BY u.ProductId, u.UomId),
+                  GROUP BY u.ProductId),
               keys AS (
-                  SELECT ProductId, UomId FROM stock UNION SELECT ProductId, UomId FROM fo UNION SELECT ProductId, UomId FROM unrouted)
-              SELECT k.ProductId, k.UomId, ISNULL(s.Qty, 0) - ISNULL(f.Qty, 0) - ISNULL(u.Qty, 0) AS Quantity
-              FROM keys k
-              LEFT JOIN stock s ON s.ProductId = k.ProductId AND s.UomId = k.UomId
-              LEFT JOIN fo f ON f.ProductId = k.ProductId AND f.UomId = k.UomId
-              LEFT JOIN unrouted u ON u.ProductId = k.ProductId AND u.UomId = k.UomId;",
+                  SELECT ProductId FROM stock UNION SELECT ProductId FROM fo UNION SELECT ProductId FROM unrouted),
+              free AS (
+                  SELECT k.ProductId, ISNULL(s.Qty, 0) - ISNULL(f.Qty, 0) - ISNULL(u.Qty, 0) AS Qty
+                  FROM keys k
+                  LEFT JOIN stock s ON s.ProductId = k.ProductId
+                  LEFT JOIN fo f ON f.ProductId = k.ProductId
+                  LEFT JOIN unrouted u ON u.ProductId = k.ProductId)
+              -- base units (migration 040), returned once per unit on the product's Pack Key
+              SELECT fr.ProductId, l.UomId, fr.Qty / l.QtyPerBase AS Quantity
+              FROM free fr
+              JOIN master.Products p ON p.Id = fr.ProductId
+              JOIN master.PackKeyLevels l ON l.PackKeyId = p.PackKeyId AND (l.IsActive = 1 OR l.UomId = p.BaseUomId);",
             new { ownerId, warehouseIds, productIds, today = today.Date }, cancellationToken: ct));
         return rows.AsList();
     }

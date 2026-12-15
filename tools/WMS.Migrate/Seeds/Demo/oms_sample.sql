@@ -62,21 +62,30 @@ INSERT @p (Code, Name, Brand, OwnerSku, Barcode, WeightKg, Price, Qty, BoxSize, 
  ('SMP-011', N'สายชาร์จ USB-C 1 ม.',             N'เสียงใส',   'CABLE-C1',    '8850000000116', 0.060, 149, 200, NULL, NULL),
  ('SMP-012', N'ปากกาเจล 0.5 มม. (แพ็ค 3 ด้าม)',   N'เขียนดี',   'PEN-GEL3',    '8850000000123', 0.050,  45,   0, NULL, NULL);
 
-INSERT master.Products (Id, Code, Name, CategoryId, BaseUomId, TrackingMethod, Status, Brand, CreatedAt)
-SELECT Id, Code, Name, @cat, @ea, 'None', 'Active', Brand, SYSUTCDATETIME() FROM @p;
-
-INSERT master.ProductBarcodes (ProductId, Barcode, UomId, IsPrimary, IsActive, CreatedAt)
-SELECT Id, Barcode, @ea, 1, 1, SYSUTCDATETIME() FROM @p;
-
-INSERT master.ProductOwners (ProductId, OwnerId, OwnerSku, SettlementPrice, Currency, IsPreferred, IsActive, EffectiveFrom, CreatedAt)
-SELECT Id, @owner, OwnerSku, Price, 'THB', 1, 1, '2020-01-01', SYSUTCDATETIME() FROM @p;
-
--- Box conversions. The box row also carries the weight (box weight / factor = unit weight),
--- which is how the order grid works out weight per unit.
+-- Pack Key per SKU (migration 040): level 1 EA, level 2 BOX. The box level carries the box
+-- weight, which is how the order grid works out weight per unit.
 UPDATE @p SET BoxSize = 12 WHERE BoxSize IS NULL;
 UPDATE @p SET BoxPrice = ROUND(Price * BoxSize * 0.93, 0) WHERE BoxPrice IS NULL;
-INSERT master.UomConversions (ProductId, FromUomId, ToUomId, Factor, WeightKg, IsActive, CreatedAt)
-SELECT Id, @box, @ea, BoxSize, WeightKg * BoxSize, 1, SYSUTCDATETIME() FROM @p;
+DECLARE @k TABLE (ProductId UNIQUEIDENTIFIER, KeyId UNIQUEIDENTIFIER DEFAULT NEWID());
+INSERT @k (ProductId) SELECT Id FROM @p;
+INSERT master.PackKeys (Id, Code, Name, OwnerId, BaseUomId, Status, CreatedAt)
+SELECT k.KeyId, 'PK-' + p.Code, LEFT(p.Name, 100), @owner, @ea, 'Active', SYSUTCDATETIME()
+FROM @p p JOIN @k k ON k.ProductId = p.Id;
+INSERT master.PackKeyLevels (PackKeyId, LevelNo, LevelType, UomId, QtyPerBase, Label, WeightKg, CreatedAt)
+SELECT k.KeyId, 1, 'Piece', @ea, 1, N'ชิ้น', p.WeightKg, SYSUTCDATETIME() FROM @p p JOIN @k k ON k.ProductId = p.Id
+UNION ALL
+SELECT k.KeyId, 2, 'Carton', @box, p.BoxSize, N'กล่อง', p.WeightKg * p.BoxSize, SYSUTCDATETIME() FROM @p p JOIN @k k ON k.ProductId = p.Id;
+
+INSERT master.Products (Id, Code, Name, CategoryId, BaseUomId, TrackingMethod, Status, Brand,
+                        OwnerId, PackKeyId, SellPrice, Currency, CreatedAt)
+SELECT p.Id, p.Code, p.Name, @cat, @ea, 'None', 'Active', p.Brand, @owner, k.KeyId, p.Price, 'THB', SYSUTCDATETIME()
+FROM @p p JOIN @k k ON k.ProductId = p.Id;
+
+-- barcodes: the EAN is primary, the owner's own code is a 'Customer' barcode
+INSERT master.ProductBarcodes (ProductId, Barcode, BarcodeType, IsPrimary, IsActive, CreatedAt)
+SELECT Id, Barcode, 'EAN-13', 1, 1, SYSUTCDATETIME() FROM @p;
+INSERT master.ProductBarcodes (ProductId, Barcode, BarcodeType, IsPrimary, IsActive, Note, CreatedAt)
+SELECT Id, OwnerSku, 'Customer', 0, 1, N'รหัสสินค้าของเจ้าของ', SYSUTCDATETIME() FROM @p;
 
 -- Default selling prices (base unit + box)
 INSERT oms.OwnerProductPrices (OwnerId, ProductId, UomId, BasePrice, Currency)

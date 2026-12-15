@@ -70,12 +70,12 @@ public sealed class ExternalWmsTests
         var tag = owner.ToString("N")[..6].ToUpperInvariant();
         using (var c = _db.Open())
         {
-            c.Execute(@"INSERT master.Owners (Id, Code, Name, OwnerType) VALUES (@owner, @code, N'Owner ' + @tag, 'Customer3PL');
-                        INSERT master.ProductOwners (Id, ProductId, OwnerId, OwnerSku, IsPreferred, IsActive, EffectiveFrom, CreatedAt)
-                        VALUES (NEWID(), @product, @owner, @code, 0, 1, '2026-01-01', SYSUTCDATETIME());
+            var rp = _db.ReserveProduct(owner);
+            c.Execute(@"INSERT master.Owners (Id, Code, Name, OwnerType) VALUES (@owner, @code, N'Owner ' + @tag, 'Customer3PL');" + OmsDbFixture.OwnerProductSql + @"
+
                         INSERT master.Warehouses (Id, Code, Name, IsActive, CreatedAt) VALUES (@wh, @whCode, N'คลังลูกค้า', 1, SYSUTCDATETIME());
                         INSERT oms.OwnerWarehouseSettings (OwnerId, WarehouseId, RoutingPriority) VALUES (@owner, @wh, 1);",
-                new { owner, code = "X-" + tag, tag, product = _db.ProductId, wh, whCode = "XW-" + tag });
+                new { owner, code = "X-" + tag, tag, product = rp.Id, pcode = rp.Code, wh, whCode = "XW-" + tag });
         }
         var s = await _settings.CreateAsync(T, new ExternalWmsInput("ระบบคลัง " + tag, webhookUrl,
             new[] { new ExternalWarehouseInput(wh, "EXT-" + tag) }), null);
@@ -84,9 +84,9 @@ public sealed class ExternalWmsTests
         return setup;
     }
 
-    private async Task<ExternalApiResult> ReportStockAsync(Setup s, decimal qty, string sku = "TEST-001", bool full = false) =>
+    private async Task<ExternalApiResult> ReportStockAsync(Setup s, decimal qty, string? sku = null, bool full = false) =>
         await _api.SaveStockAsync(T, s.Connection, new ExternalStockRequest("EXT-" + s.OwnerCode[2..], full,
-            new[] { new ExternalStockItemDto(s.OwnerCode, sku, "EA", qty) }));
+            new[] { new ExternalStockItemDto(s.OwnerCode, sku ?? _db.ProductFor(s.Owner).Code, "EA", qty) }));
 
     private async Task<Guid> NewOrderAsync(Guid owner, decimal qty)
     {
@@ -96,7 +96,7 @@ public sealed class ExternalWmsTests
             RecipientName = "ผู้รับ", RecipientPhone = "0812345678",
             PostalCode = "50200", SubDistrictId = _db.SubDistrictId, AddressLine = "1 ถ.ทดสอบ",
             PaymentMethod = "COD",
-            Lines = { new OffPlatformOrderLineRequest { ProductId = _db.ProductId, ProductCode = "TEST-001", Quantity = qty, UnitPrice = 100 } },
+            Lines = { new OffPlatformOrderLineRequest { ProductId = _db.ProductFor(owner).Id, ProductCode = _db.ProductFor(owner).Code, Quantity = qty, UnitPrice = 100 } },
         }, null);
         Assert.True(r.Ok, string.Join("; ", r.Problems.Select(p => p.Field + ": " + p.Message)));
         return r.OrderId!.Value;
@@ -139,7 +139,7 @@ public sealed class ExternalWmsTests
         var dto = Assert.Single(list.Orders, o => o.FulfillmentNumber == fo.FulfillmentNumber);
         Assert.Equal("EXT-" + s.OwnerCode[2..], dto.Warehouse.Code);
         Assert.Equal(s.OwnerCode, dto.Owner);
-        Assert.Equal("TEST-001", Assert.Single(dto.Lines).Sku);
+        Assert.Equal(_db.ProductFor(s.Owner).Code, Assert.Single(dto.Lines).Sku);
         Assert.Equal(2m, dto.Lines[0].Quantity);
         Assert.Equal("ผู้รับ", dto.Recipient.Name);
         Assert.Equal(200m, dto.Cod.Amount);
@@ -279,7 +279,7 @@ public sealed class ExternalWmsTests
         var s = await NewSetupAsync(5);
         var bad = Body<JsonElement>(await _api.SaveStockAsync(T, s.Connection, new ExternalStockRequest("EXT-" + s.OwnerCode[2..], false,
             new[] { new ExternalStockItemDto(s.OwnerCode, "NO-SUCH-SKU", null, 1), new ExternalStockItemDto("NOBODY", "TEST-001", null, 1),
-                    new ExternalStockItemDto(s.OwnerCode, "TEST-001", null, -1) })));
+                    new ExternalStockItemDto(s.OwnerCode, _db.ProductFor(s.Owner).Code, null, -1) })));
         Assert.Equal(3, bad.GetProperty("rejected").GetArrayLength());
 
         var full = Body<JsonElement>(await _api.SaveStockAsync(T, s.Connection,

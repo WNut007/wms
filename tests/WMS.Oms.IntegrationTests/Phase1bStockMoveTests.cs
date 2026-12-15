@@ -39,8 +39,8 @@ public sealed class Phase1bStockMoveTests
         c.Execute(@"
 DECLARE @z UNIQUEIDENTIFIER = NEWID();
 INSERT master.Owners (Id, Code, Name, OwnerType) VALUES (@Owner, 'MB-' + @Tag, N'Owner ' + @Tag, 'Customer3PL');
-INSERT master.Products (Id, Code, Name, CategoryId, BaseUomId, Status)
-SELECT @Product, 'MB-' + @Tag, N'สินค้า ' + @Tag, (SELECT TOP 1 Id FROM master.ProductCategories), @Ea, 'Active';
+INSERT master.Products (Id, Code, Name, CategoryId, BaseUomId, Status, OwnerId, PackKeyId)
+SELECT @Product, 'MB-' + @Tag, N'สินค้า ' + @Tag, (SELECT TOP 1 Id FROM master.ProductCategories), @Ea, 'Active', @Owner, (SELECT Id FROM master.PackKeys WHERE Code = 'PK-EA');
 INSERT master.Warehouses (Id, Code, Name, IsActive, CreatedAt) VALUES (@Id, 'MB-' + @Tag, N'คลัง ' + @Tag, 1, SYSUTCDATETIME());
 INSERT master.Zones (Id, WarehouseId, Code, Name, Type) VALUES (@z, @Id, 'STO', N'Storage', 'Storage');
 INSERT master.Locations (Id, WarehouseId, ZoneId, Code) VALUES (@A, @Id, @z, 'A-01'), (@B, @Id, @z, 'B-01');", w);

@@ -238,6 +238,7 @@ public sealed class OwnerCatalogProduct
     public string? OwnerSku { get; set; }
     public string? Barcode { get; set; }
     public Guid BaseUomId { get; set; }
+    public Guid PackKeyId { get; set; }
     public int RecentOrders { get; set; }   // order lines in the last 90 days, for "สั่งบ่อย"
 }
 

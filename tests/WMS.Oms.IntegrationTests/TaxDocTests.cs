@@ -31,11 +31,11 @@ public sealed class TaxDocTests
     {
         var owner = Guid.NewGuid();
         var tag = owner.ToString("N")[..6].ToUpperInvariant();
+        var rp = _db.ReserveProduct(owner);
         using (var c = _db.Open())
-            c.Execute(@"INSERT master.Owners (Id, Code, Name, OwnerType) VALUES (@owner, 'TX-' + @tag, N'Owner ' + @tag, 'Customer3PL');
-                        INSERT master.ProductOwners (Id, ProductId, OwnerId, IsPreferred, IsActive, EffectiveFrom, CreatedAt)
-                            VALUES (NEWID(), @product, @owner, 0, 1, '2026-01-01', SYSUTCDATETIME());",
-                new { owner, tag, product = _db.ProductId });
+            c.Execute(@"INSERT master.Owners (Id, Code, Name, OwnerType) VALUES (@owner, 'TX-' + @tag, N'Owner ' + @tag, 'Customer3PL');" + OmsDbFixture.OwnerProductSql + @"
+                    --",
+                new { owner, tag, product = rp.Id, pcode = rp.Code });
         await _docs.SaveProfileAsync(T, owner, new OwnerDocProfileInput(vat, "บริษัท ทดสอบ จำกัด", vat ? "0105536000313" : null, "", "1 ถนนทดสอบ เชียงใหม่ 50200",
             vat ? "AbbreviatedTaxInvoice" : "Receipt", true, qrRequiresDelivered, false, true, 0), null);
         return owner;
@@ -47,7 +47,7 @@ public sealed class TaxDocTests
         {
             OwnerId = owner, OrderedAt = DateTime.UtcNow, RecipientName = "ผู้ซื้อ", RecipientPhone = "0812345678",
             PostalCode = "50200", SubDistrictId = _db.SubDistrictId, AddressLine = "1 ถ.ทดสอบ", PaymentMethod = "Prepaid",
-            Lines = { new OffPlatformOrderLineRequest { ProductId = _db.ProductId, ProductCode = "TEST-001", Quantity = 2, UnitPrice = 53.5m } },
+            Lines = { new OffPlatformOrderLineRequest { ProductId = _db.ProductFor(owner).Id, ProductCode = _db.ProductFor(owner).Code, Quantity = 2, UnitPrice = 53.5m } },
         }, null);
         Assert.True(r.Ok, string.Join("; ", r.Problems.Select(p => p.Message)));
         return r.OrderId!.Value;

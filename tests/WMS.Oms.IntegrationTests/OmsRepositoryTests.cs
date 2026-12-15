@@ -25,7 +25,7 @@ public sealed class OmsRepositoryTests
         OwnerId = owner, OrderedAt = DateTime.UtcNow.AddMinutes(-5), RecipientName = name, RecipientPhone = "0812345678",
         PostalCode = "50200", SubDistrictId = _db.SubDistrictId, AddressLine = "12/3 ถ.ห้วยแก้ว",
         PaymentMethod = "COD",
-        Lines = { new OffPlatformOrderLineRequest { ProductId = _db.ProductId, ProductCode = "TEST-001", Quantity = 2, UnitPrice = 150 } },
+        Lines = { new OffPlatformOrderLineRequest { ProductId = _db.ProductFor(owner).Id, ProductCode = _db.ProductFor(owner).Code, Quantity = 2, UnitPrice = 150 } },
     };
 
     private async Task<Guid> CreateAsync(Guid owner, string name)

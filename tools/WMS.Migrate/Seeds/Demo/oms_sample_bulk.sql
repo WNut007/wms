@@ -39,9 +39,12 @@ JOIN master.GeoProvinces p ON p.Id = d.ProvinceId
 CROSS APPLY (SELECT TOP 1 PostalCode FROM master.GeoPostalCodes g WHERE g.SubDistrictId = s.Id ORDER BY PostalCode) pc;
 
 -- products of SAMPLE (12)
-SELECT ROW_NUMBER() OVER (ORDER BY p.Code) - 1 AS k, p.Id, p.Code, p.Name, po.OwnerSku, po.SettlementPrice AS Price
+SELECT ROW_NUMBER() OVER (ORDER BY p.Code) - 1 AS k, p.Id, p.Code, p.Name, ob.OwnerSku, p.SellPrice AS Price
 INTO #prod
-FROM master.Products p JOIN master.ProductOwners po ON po.ProductId = p.Id AND po.OwnerId = @owner;
+FROM master.Products p
+OUTER APPLY (SELECT TOP (1) b.Barcode AS OwnerSku FROM master.ProductBarcodes b
+             WHERE b.ProductId = p.Id AND b.BarcodeType = 'Customer' ORDER BY b.CreatedAt) ob
+WHERE p.OwnerId = @owner;
 DECLARE @pc INT = (SELECT COUNT(*) FROM #prod);
 
 -- ---------- shops: 4 more channels ----------

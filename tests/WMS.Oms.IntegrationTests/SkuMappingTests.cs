@@ -47,12 +47,9 @@ public sealed class SkuMappingTests
         var cat = c.ExecuteScalar<Guid>("SELECT TOP 1 Id FROM master.ProductCategories WHERE Code = 'TEST'");
         var (p1, p2, wh) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
         c.Execute(@"INSERT master.Owners (Id, Code, Name, OwnerType) VALUES (@owner, 'S-' + @tag, N'Owner ' + @tag, 'Customer3PL');
-                    INSERT master.Products (Id, Code, Name, CategoryId, BaseUomId, Status) VALUES
-                        (@p1, 'SOAP-' + @tag, N'สบู่', @cat, @ea, 'Active'),
-                        (@p2, 'SHAM-' + @tag, N'แชมพู', @cat, @ea, 'Active');
-                    INSERT master.ProductOwners (Id, ProductId, OwnerId, IsPreferred, IsActive, EffectiveFrom, CreatedAt) VALUES
-                        (NEWID(), @p1, @owner, 1, 1, '2026-01-01', SYSUTCDATETIME()),
-                        (NEWID(), @p2, @owner, 1, 1, '2026-01-01', SYSUTCDATETIME());
+                    INSERT master.Products (Id, Code, Name, CategoryId, BaseUomId, Status, OwnerId, PackKeyId) VALUES
+                        (@p1, 'SOAP-' + @tag, N'สบู่', @cat, @ea, 'Active', @owner, (SELECT Id FROM master.PackKeys WHERE Code = 'PK-EA')),
+                        (@p2, 'SHAM-' + @tag, N'แชมพู', @cat, @ea, 'Active', @owner, (SELECT Id FROM master.PackKeys WHERE Code = 'PK-EA'));
                     DECLARE @zone UNIQUEIDENTIFIER = NEWID(), @loc UNIQUEIDENTIFIER = NEWID();
                     INSERT master.Warehouses (Id, Code, Name, IsActive, CreatedAt) VALUES (@wh, 'SW-' + @tag, N'คลัง', 1, SYSUTCDATETIME());
                     INSERT master.Zones (Id, WarehouseId, Code, Name, Type, CreatedAt) VALUES (@zone, @wh, 'STO', N'Storage', 'Storage', SYSUTCDATETIME());

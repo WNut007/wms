@@ -45,18 +45,18 @@ public sealed class BillingTests
         var owner = Guid.NewGuid();
         var tag = owner.ToString("N")[..6].ToUpperInvariant();
         Guid wh = Guid.NewGuid(), loc = Guid.NewGuid();
+        var rp = _db.ReserveProduct(owner);
         c.Execute(@"DECLARE @ea UNIQUEIDENTIFIER = (SELECT Id FROM master.UnitsOfMeasure WHERE Code = 'EA');
                     DECLARE @zone UNIQUEIDENTIFIER = NEWID();
-                    INSERT master.Owners (Id, Code, Name, OwnerType) VALUES (@owner, 'BL-' + @tag, N'Owner ' + @tag, 'Customer3PL');
-                    INSERT master.ProductOwners (Id, ProductId, OwnerId, IsPreferred, IsActive, EffectiveFrom, CreatedAt)
-                        VALUES (NEWID(), @product, @owner, 0, 1, '2026-01-01', SYSUTCDATETIME());
+                    INSERT master.Owners (Id, Code, Name, OwnerType) VALUES (@owner, 'BL-' + @tag, N'Owner ' + @tag, 'Customer3PL');" + OmsDbFixture.OwnerProductSql + @"
+
                     INSERT master.Warehouses (Id, Code, Name, IsActive, CreatedAt) VALUES (@wh, 'BW-' + @tag, N'คลัง', 1, SYSUTCDATETIME());
                     INSERT master.Zones (Id, WarehouseId, Code, Name, Type, CreatedAt) VALUES (@zone, @wh, 'STO', N'Storage', 'Storage', SYSUTCDATETIME());
                     INSERT master.Locations (Id, WarehouseId, ZoneId, Code, CreatedAt) VALUES (@loc, @wh, @zone, 'B-01', SYSUTCDATETIME());
                     INSERT inventory.Stock (Id, LocationId, ProductId, OwnerId, UomId, QuantityOnHand, QuantityAllocated, CreatedAt)
                         VALUES (NEWID(), @loc, @product, @owner, @ea, 100, 0, SYSUTCDATETIME());
                     INSERT oms.OwnerWarehouseSettings (OwnerId, WarehouseId, RoutingPriority) VALUES (@owner, @wh, 1);",
-            new { owner, tag, product = _db.ProductId, wh, loc });
+            new { owner, tag, product = rp.Id, pcode = rp.Code, wh, loc });
         var ship = _db.Repos.Shipping(T);
         var own = (await ship.GetCarriersAsync()).Single(x => x.Code == "OWN");
         await ship.SaveAccountAsync(new CarrierAccountSave(null, own.Id, owner, "BA-" + tag, "บัญชี " + tag, true, "Owner", true, true, null, false), null);
@@ -71,7 +71,7 @@ public sealed class BillingTests
               INSERT inbound.ReceivingHeaders (Id, ReceivingNumber, WarehouseId, ReceivedAt, Status) VALUES (@id, @number, @wh, SYSUTCDATETIME(), 'Posted');
               INSERT inbound.ReceivingLines (ReceivingHeaderId, LineNumber, ProductId, UomId, OwnerId, LocationId, ReceivedQuantity)
               VALUES (@id, 1, @p, @ea, @owner, @loc, @qty), (@id, 2, @p, @ea, @owner, @loc, 1);",
-            new { id, number, wh = w.Warehouse, p = _db.ProductId, owner = w.Owner, loc = w.Location, qty });
+            new { id, number, wh = w.Warehouse, p = _db.ProductFor(w.Owner).Id, owner = w.Owner, loc = w.Location, qty });
         return id;
     }
 
@@ -82,7 +82,7 @@ public sealed class BillingTests
         {
             OwnerId = w.Owner, OrderedAt = DateTime.UtcNow.AddMinutes(-5), RecipientName = "ผู้รับ " + w.Tag, RecipientPhone = "0812345678",
             PostalCode = "50200", SubDistrictId = _db.SubDistrictId, AddressLine = "1 ถ.ทดสอบ", PaymentMethod = "COD",
-            Lines = { new OffPlatformOrderLineRequest { ProductId = _db.ProductId, ProductCode = "TEST-001", Quantity = qty, UnitPrice = 100 } },
+            Lines = { new OffPlatformOrderLineRequest { ProductId = _db.ProductFor(w.Owner).Id, ProductCode = _db.ProductFor(w.Owner).Code, Quantity = qty, UnitPrice = 100 } },
         }, null);
         Assert.True(r.Ok, string.Join("; ", r.Problems.Select(p => p.Message)));
         Assert.True((await _release.ReleaseAsync(T, w.Owner, r.OrderId!.Value, null, null)).Released);

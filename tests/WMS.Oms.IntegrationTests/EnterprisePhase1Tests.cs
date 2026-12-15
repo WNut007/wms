@@ -55,8 +55,8 @@ public sealed class EnterprisePhase1Tests
         c.Execute(@"
 DECLARE @zs UNIQUEIDENTIFIER = NEWID(), @zq UNIQUEIDENTIFIER = NEWID();
 INSERT master.Owners (Id, Code, Name, OwnerType) VALUES (@Owner, 'P1-' + @tag, N'Owner ' + @tag, 'Customer3PL');
-INSERT master.Products (Id, Code, Name, CategoryId, BaseUomId, Status)
-SELECT @Product, 'P1-' + @tag, N'สินค้า ' + @tag, (SELECT TOP 1 Id FROM master.ProductCategories), @Ea, 'Active';
+INSERT master.Products (Id, Code, Name, CategoryId, BaseUomId, Status, OwnerId, PackKeyId)
+SELECT @Product, 'P1-' + @tag, N'สินค้า ' + @tag, (SELECT TOP 1 Id FROM master.ProductCategories), @Ea, 'Active', @Owner, (SELECT Id FROM master.PackKeys WHERE Code = 'PK-EA');
 INSERT master.Customers (Id, Code, Name, CustomerType, Status) VALUES (@Customer, 'P1-' + @tag, N'ลูกค้า', 'B2B', 'Active');
 INSERT master.Warehouses (Id, Code, Name, IsActive, CreatedAt) VALUES (@Id, 'P1-' + @tag, N'คลัง ' + @tag, 1, SYSUTCDATETIME());
 INSERT master.Zones (Id, WarehouseId, Code, Name, Type) VALUES (@zs, @Id, 'STO', N'Storage', 'Storage'), (@zq, @Id, 'QC', N'QC', 'Quarantine');

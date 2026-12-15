@@ -26,6 +26,23 @@ internal sealed class SalesOrderRepository : ISalesOrderRepository
         CreatedAt, UpdatedAt, CreatedBy, UpdatedBy, Version
         FROM outbound.SalesOrderLines";
 
+    // Migration 040: stock is always in the base unit. The line keeps what the customer
+    // ordered (OrderUomId / OrderQuantity); UomId / OrderedQuantity are converted with the
+    // product's Pack Key factor, UnitPrice becomes price per base unit. A unit that is not
+    // on the product's Pack Key is refused (THROW 50020).
+    internal const string LineInsertSql = @"
+DECLARE @f DECIMAL(18,4), @base UNIQUEIDENTIFIER;
+SELECT @f = x.Factor, @base = x.BaseUomId FROM master.tvf_UomFactor(@ProductId, @UomId) x;
+IF @f IS NULL OR @f <= 0
+    THROW 50020, 'Unit is not on the product Pack Key.', 1;
+INSERT INTO outbound.SalesOrderLines
+    (Id, SalesOrderId, LineNumber, ProductId, OwnerId, UomId,
+     OrderedQuantity, UnitPrice, Notes, OrderUomId, OrderQuantity, CreatedBy)
+VALUES
+    (@Id, @SalesOrderId, @LineNumber, @ProductId, @OwnerId, @base,
+     @OrderedQuantity * @f, CASE WHEN @UnitPrice IS NULL THEN NULL ELSE @UnitPrice / @f END,
+     @Notes, @UomId, @OrderedQuantity, @UserId);";
+
     private readonly IDbConnection _connection;
 
     public SalesOrderRepository(IDbConnection connection) => _connection = connection;
@@ -76,16 +93,7 @@ internal sealed class SalesOrderRepository : ISalesOrderRepository
             foreach (var line in lines)
             {
                 await _connection.ExecuteAsync(new CommandDefinition(
-                    @"INSERT INTO outbound.SalesOrderLines
-                          (Id, SalesOrderId, LineNumber,
-                           ProductId, OwnerId, UomId,
-                           OrderedQuantity, UnitPrice, Notes,
-                           CreatedBy)
-                      VALUES
-                          (@Id, @SalesOrderId, @LineNumber,
-                           @ProductId, @OwnerId, @UomId,
-                           @OrderedQuantity, @UnitPrice, @Notes,
-                           @UserId);",
+                    LineInsertSql,
                     new
                     {
                         line.Id,
@@ -333,14 +341,7 @@ WHERE Id = @Id;";
             foreach (var line in lines)
             {
                 await _connection.ExecuteAsync(new CommandDefinition(
-                    @"INSERT INTO outbound.SalesOrderLines
-                          (Id, SalesOrderId, LineNumber,
-                           ProductId, OwnerId, UomId,
-                           OrderedQuantity, UnitPrice, Notes, CreatedBy)
-                      VALUES
-                          (@Id, @SalesOrderId, @LineNumber,
-                           @ProductId, @OwnerId, @UomId,
-                           @OrderedQuantity, @UnitPrice, @Notes, @UserId);",
+                    LineInsertSql,
                     new
                     {
                         line.Id,

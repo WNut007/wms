@@ -26,8 +26,21 @@ internal sealed partial class StockRepository : IStockRepository
     // Pre: serialise puts into the same bin (applock held until the outer transaction ends)
     // so two receipts cannot both pass the check. Post: after the stock change, re-sum the
     // bin and THROW 50010..50014 when a limit is broken (XACT_ABORT rolls everything back).
-    // Weight / volume per unit come from master.UomConversions (FromUomId = stock UoM);
+    // Stock is in the base unit; weight / volume per base unit come from the product's Pack Key
+    // (lowest level that has a size or weight, divided by its quantity);
     // units without dimensions count as 0. Covered by IX_Stock_Location (LocationId INCLUDE ...).
+    // Migration 040: stock is always kept in the product's base unit. A write that names
+    // another unit (receive in BOX, adjust in CTN ...) is converted with the Pack Key factor
+    // before the MERGE, so the key, the delta and the movement row are all base.
+    private const string BaseUnitNormalize = @"
+DECLARE @uf DECIMAL(18,4), @ub UNIQUEIDENTIFIER;
+SELECT @uf = x.Factor, @ub = x.BaseUomId FROM master.tvf_UomFactor(@ProductId, @UomId) x;
+IF @uf IS NULL OR @uf <= 0
+    THROW 50020, 'Unit is not on the product Pack Key.', 1;
+-- parameters keep the precision SqlClient inferred from the value, so work in a local
+DECLARE @d DECIMAL(18,4) = CAST(@Delta AS DECIMAL(18,4)) * @uf;
+SET @UomId = @ub;";
+
     private const string CapacityGuardPre = @"
 IF @EnforceCap = 1
 BEGIN
@@ -59,9 +72,13 @@ BEGIN
            @capKg = SUM(s.QuantityOnHand * ISNULL(u.WeightKg, 0)),
            @capCm3 = SUM(s.QuantityOnHand * ISNULL(u.VolumeCubicCm, 0))
     FROM inventory.Stock s
-    OUTER APPLY (SELECT TOP (1) c.WeightKg, c.VolumeCubicCm FROM master.UomConversions c
-                 WHERE c.ProductId = s.ProductId AND c.FromUomId = s.UomId AND c.IsActive = 1
-                 ORDER BY CASE WHEN c.WeightKg IS NULL AND c.VolumeCubicCm IS NULL THEN 1 ELSE 0 END) u
+    JOIN master.Products pr ON pr.Id = s.ProductId
+    OUTER APPLY (SELECT TOP (1) l.WeightKg / l.QtyPerBase AS WeightKg,
+                        (l.LengthCm * l.WidthCm * l.HeightCm) / l.QtyPerBase AS VolumeCubicCm
+                 FROM master.PackKeyLevels l
+                 WHERE l.PackKeyId = pr.PackKeyId AND l.IsActive = 1
+                   AND (l.WeightKg IS NOT NULL OR l.LengthCm IS NOT NULL)
+                 ORDER BY l.LevelNo) u
     WHERE s.LocationId = @CapLoc AND s.QuantityOnHand > 0;
 
     IF @capMaxQty IS NOT NULL AND @capQty > @capMaxQty
@@ -175,6 +192,7 @@ END;";
         CancellationToken ct = default) => GuardCapacity(() =>
         _connection.QuerySingleAsync<Stock>(new CommandDefinition(
             @"SET XACT_ABORT ON;
+" + BaseUnitNormalize + @"
               BEGIN TRAN;
 " + CapacityGuardPre + @"
 
@@ -213,7 +231,7 @@ END;";
               AND target.UomId      = src.UomId
               WHEN MATCHED THEN
                   UPDATE SET
-                      QuantityOnHand = target.QuantityOnHand + @Delta,
+                      QuantityOnHand = target.QuantityOnHand + @d,
                       LastMovementAt = SYSUTCDATETIME(),
                       UpdatedAt      = SYSUTCDATETIME(),
                       UpdatedBy      = @PerformedBy,
@@ -224,7 +242,7 @@ END;";
                           CreatedAt, CreatedBy)
                   VALUES (src.LocationId, src.ProductId, src.LotId, src.PalletId,
                           src.OwnerId, src.UomId,
-                          @Delta, 0, SYSUTCDATETIME(),
+                          @d, 0, SYSUTCDATETIME(),
                           SYSUTCDATETIME(), @PerformedBy)
               OUTPUT inserted.Id, inserted.LocationId, inserted.ProductId,
                      inserted.LotId, inserted.PalletId,
@@ -244,7 +262,7 @@ END;";
                    QuantityDelta, UomId, OwnerId,
                    ReferenceType, ReferenceId, Notes, PerformedBy)
               SELECT m.Id, @MovementType, NULL, m.LocationId,
-                     @Delta, m.UomId, m.OwnerId,
+                     @d, m.UomId, m.OwnerId,
                      @ReferenceType, @ReferenceId, @Notes, @PerformedBy
               FROM @merged m;
 " + CapacityGuardPost + @"

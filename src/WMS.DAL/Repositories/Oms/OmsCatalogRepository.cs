@@ -5,18 +5,20 @@ namespace WMS.DAL.Repositories.Oms;
 
 internal sealed class OmsCatalogRepository : IOmsCatalogRepository
 {
-    // Owner's products today: active ProductOwners link inside its effective window,
-    // active product. DefaultPrice = oms.OwnerProductPrices for the base UOM.
+    // Owner's products: the product's Storer (Products.OwnerId, IX_Products_Owner), active product.
+    // "OwnerSku" = the product's first customer code (ProductBarcodes type 'Customer'),
+    // Barcode = its primary scannable barcode. DefaultPrice = oms.OwnerProductPrices for the base unit.
     private const string OwnerProducts = @"
-        FROM master.ProductOwners po
-        JOIN master.Products p         ON p.Id = po.ProductId AND p.Status = 'Active'
+        FROM master.Products p
         JOIN master.UnitsOfMeasure bu  ON bu.Id = p.BaseUomId
-        LEFT JOIN oms.OwnerProductPrices pr ON pr.OwnerId = po.OwnerId AND pr.ProductId = p.Id AND pr.UomId = p.BaseUomId
+        LEFT JOIN oms.OwnerProductPrices pr ON pr.OwnerId = p.OwnerId AND pr.ProductId = p.Id AND pr.UomId = p.BaseUomId
         OUTER APPLY (SELECT TOP (1) b.Barcode FROM master.ProductBarcodes b
-                     WHERE b.ProductId = p.Id AND b.IsActive = 1 ORDER BY b.IsPrimary DESC, b.Barcode) bc
-        WHERE po.OwnerId = @ownerId AND po.IsActive = 1
-          AND po.EffectiveFrom <= CAST(SYSUTCDATETIME() AS DATE)
-          AND (po.EffectiveTo IS NULL OR po.EffectiveTo >= CAST(SYSUTCDATETIME() AS DATE))";
+                     WHERE b.ProductId = p.Id AND b.IsActive = 1 AND b.BarcodeType <> 'Customer'
+                     ORDER BY b.IsPrimary DESC, b.Barcode) bc
+        OUTER APPLY (SELECT TOP (1) b.Barcode AS OwnerSku FROM master.ProductBarcodes b
+                     WHERE b.ProductId = p.Id AND b.IsActive = 1 AND b.BarcodeType = 'Customer'
+                     ORDER BY b.CreatedAt, b.Barcode) po
+        WHERE p.OwnerId = @ownerId AND p.Status = 'Active'";
 
     private const string HitColumns = @"
         p.Id AS ProductId, p.Code, p.Name, po.OwnerSku, bc.Barcode, p.Brand,
@@ -48,33 +50,24 @@ internal sealed class OmsCatalogRepository : IOmsCatalogRepository
             cancellationToken: ct))).AsList();
     }
 
-    // Sell units of a set of products (the "prod" CTE: Id, BaseUomId, already limited
-    // to the Owner's products). Base UOM first, then every active conversion into the
-    // base UOM. Weight: the conversion's own WeightKg, else the base weight × factor.
+    // Sell units of a set of products (the "prod" CTE: Id, BaseUomId, PackKeyId, already limited
+    // to the Owner's products): every active level of the product's Pack Key, base first.
+    // Weight: the level's own WeightKg, else the base weight x factor.
     private const string UomsFromProd = @"
         , bw AS (
             SELECT prod.Id, w.WeightKg
             FROM prod
-            OUTER APPLY (SELECT TOP (1) CASE WHEN uc.FromUomId = uc.ToUomId THEN uc.WeightKg
-                                             ELSE uc.WeightKg / NULLIF(uc.Factor, 0) END AS WeightKg
-                         FROM master.UomConversions uc
-                         WHERE uc.ProductId = prod.Id AND uc.ToUomId = prod.BaseUomId AND uc.IsActive = 1
-                           AND uc.WeightKg IS NOT NULL
-                         ORDER BY CASE WHEN uc.FromUomId = uc.ToUomId THEN 0 ELSE 1 END, uc.Factor) w)
-        SELECT prod.Id AS ProductId, u.Id AS UomId, u.Code, u.Name, CAST(1 AS DECIMAL(18,6)) AS Factor, CAST(1 AS BIT) AS IsBase,
-               pr.BasePrice AS Price, CAST(bw.WeightKg AS DECIMAL(18,4)) AS WeightKg
+            OUTER APPLY (SELECT TOP (1) l.WeightKg / l.QtyPerBase AS WeightKg
+                         FROM master.PackKeyLevels l
+                         WHERE l.PackKeyId = prod.PackKeyId AND l.IsActive = 1 AND l.WeightKg IS NOT NULL
+                         ORDER BY l.LevelNo) w)
+        SELECT prod.Id AS ProductId, u.Id AS UomId, u.Code, u.Name, CAST(l.QtyPerBase AS DECIMAL(18,6)) AS Factor,
+               CAST(CASE WHEN l.UomId = prod.BaseUomId THEN 1 ELSE 0 END AS BIT) AS IsBase,
+               pr.BasePrice AS Price, CAST(COALESCE(l.WeightKg, bw.WeightKg * l.QtyPerBase) AS DECIMAL(18,4)) AS WeightKg
         FROM prod
         JOIN bw ON bw.Id = prod.Id
-        JOIN master.UnitsOfMeasure u ON u.Id = prod.BaseUomId
-        LEFT JOIN oms.OwnerProductPrices pr ON pr.OwnerId = @ownerId AND pr.ProductId = prod.Id AND pr.UomId = u.Id
-        UNION ALL
-        SELECT prod.Id, u.Id, u.Code, u.Name, CAST(uc.Factor AS DECIMAL(18,6)), CAST(0 AS BIT), pr.BasePrice,
-               CAST(COALESCE(uc.WeightKg, bw.WeightKg * uc.Factor) AS DECIMAL(18,4))
-        FROM prod
-        JOIN bw ON bw.Id = prod.Id
-        JOIN master.UomConversions uc ON uc.ProductId = prod.Id AND uc.IsActive = 1
-                                      AND uc.ToUomId = prod.BaseUomId AND uc.FromUomId <> prod.BaseUomId
-        JOIN master.UnitsOfMeasure u ON u.Id = uc.FromUomId AND u.IsActive = 1
+        JOIN master.PackKeyLevels l ON l.PackKeyId = prod.PackKeyId AND (l.IsActive = 1 OR l.UomId = prod.BaseUomId)
+        JOIN master.UnitsOfMeasure u ON u.Id = l.UomId AND (u.IsActive = 1 OR l.UomId = prod.BaseUomId)
         LEFT JOIN oms.OwnerProductPrices pr ON pr.OwnerId = @ownerId AND pr.ProductId = prod.Id AND pr.UomId = u.Id";
 
     public Task<IReadOnlyList<ProductUomOption>> GetProductUomsAsync(
@@ -90,11 +83,9 @@ internal sealed class OmsCatalogRepository : IOmsCatalogRepository
         foreach (var chunk in ids.Chunk(1000))
         {
             var sql = @"WITH prod AS (
-                  SELECT p.Id, p.BaseUomId
+                  SELECT p.Id, p.BaseUomId, p.PackKeyId
                   FROM OPENJSON(@ids) WITH (Id UNIQUEIDENTIFIER '$') j
-                  JOIN master.Products p ON p.Id = j.Id AND p.Status = 'Active'
-                  WHERE EXISTS (SELECT 1 FROM master.ProductOwners po
-                                WHERE po.ProductId = p.Id AND po.OwnerId = @ownerId AND po.IsActive = 1))" + UomsFromProd + @"
+                  JOIN master.Products p ON p.Id = j.Id AND p.Status = 'Active' AND p.OwnerId = @ownerId)" + UomsFromProd + @"
                 ORDER BY ProductId, IsBase DESC, Factor";
             result.AddRange(await _db.QueryAsync<ProductUomOption>(new CommandDefinition(sql,
                 new { ownerId, ids = System.Text.Json.JsonSerializer.Serialize(chunk) }, cancellationToken: ct)));
@@ -131,11 +122,11 @@ internal sealed class OmsCatalogRepository : IOmsCatalogRepository
         maxProducts = Math.Clamp(maxProducts, 1, 20000);
         // One round trip: the products (most ordered first), then their units.
         var sql = $@"
-            SELECT DISTINCT p.Id, p.BaseUomId, p.Code, p.Name, po.OwnerSku, bc.Barcode
+            SELECT DISTINCT p.Id, p.BaseUomId, p.PackKeyId, p.Code, p.Name, po.OwnerSku, bc.Barcode
             INTO #prod
             {OwnerProducts};
 
-            SELECT TOP (@top) pr.Id AS ProductId, pr.Code, pr.Name, pr.OwnerSku, pr.Barcode, pr.BaseUomId,
+            SELECT TOP (@top) pr.Id AS ProductId, pr.Code, pr.Name, pr.OwnerSku, pr.Barcode, pr.BaseUomId, pr.PackKeyId,
                    ISNULL(f.Cnt, 0) AS RecentOrders
             INTO #pick
             FROM #prod pr
@@ -151,7 +142,7 @@ internal sealed class OmsCatalogRepository : IOmsCatalogRepository
             SELECT * FROM #pick ORDER BY RecentOrders DESC, Code;
             SELECT COUNT(*) FROM #prod;
 
-            WITH prod AS (SELECT ProductId AS Id, BaseUomId FROM #pick)" + UomsFromProd + @"
+            WITH prod AS (SELECT ProductId AS Id, BaseUomId, PackKeyId FROM #pick)" + UomsFromProd + @"
             ORDER BY ProductId, IsBase DESC, Factor;
 
             DROP TABLE #pick; DROP TABLE #prod;";

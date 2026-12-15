@@ -110,40 +110,50 @@ internal sealed class FulfillmentRepository : IFulfillmentRepository
                   SELECT ew.WarehouseId FROM oms.ExternalWmsWarehouses ew
                   JOIN oms.ExternalWmsConnections c ON c.Id = ew.ConnectionId AND c.IsActive = 1
                   WHERE ew.WarehouseId IN @warehouseIds),
+              -- everything in base units (migration 040): WMS stock is base already, external
+              -- stock and OMS lines are converted with the Pack Key factor.
               stock AS (
-                  SELECT loc.WarehouseId, s.ProductId, s.UomId,
-                         SUM(s.QuantityOnHand - s.QuantityAllocated) AS Qty
-                  FROM inventory.Stock s
-                  JOIN master.Locations loc ON loc.Id = s.LocationId
-                  WHERE s.OwnerId = @ownerId AND s.ProductId IN @productIds AND loc.WarehouseId IN @warehouseIds
-                    AND loc.WarehouseId NOT IN (SELECT WarehouseId FROM ext)
-                  GROUP BY loc.WarehouseId, s.ProductId, s.UomId
-                  UNION ALL
-                  SELECT x.WarehouseId, x.ProductId, x.UomId, x.Available
-                  FROM oms.ExternalStock x
-                  WHERE x.OwnerId = @ownerId AND x.ProductId IN @productIds AND x.WarehouseId IN (SELECT WarehouseId FROM ext)),
+                  SELECT u.WarehouseId, u.ProductId, SUM(u.Qty) AS Qty FROM (
+                      SELECT loc.WarehouseId, s.ProductId, s.QuantityOnHand - s.QuantityAllocated AS Qty
+                      FROM inventory.Stock s
+                      JOIN master.Locations loc ON loc.Id = s.LocationId
+                      WHERE s.OwnerId = @ownerId AND s.ProductId IN @productIds AND loc.WarehouseId IN @warehouseIds
+                        AND loc.WarehouseId NOT IN (SELECT WarehouseId FROM ext)
+                      UNION ALL
+                      SELECT x.WarehouseId, x.ProductId, x.Available * ISNULL(f.Factor, 1)
+                      FROM oms.ExternalStock x
+                      OUTER APPLY master.tvf_UomFactor(x.ProductId, x.UomId) f
+                      WHERE x.OwnerId = @ownerId AND x.ProductId IN @productIds AND x.WarehouseId IN (SELECT WarehouseId FROM ext)) u
+                  GROUP BY u.WarehouseId, u.ProductId),
               demand AS (
-                  SELECT fo.WarehouseId, fol.ProductId, fol.UomId,
+                  SELECT fo.WarehouseId, fol.ProductId,
                          SUM(CASE WHEN d.OpenQty > 0 THEN d.OpenQty ELSE 0 END) AS Qty
                   FROM oms.FulfillmentOrderLines fol
                   JOIN oms.FulfillmentOrders fo ON fo.Id = fol.FulfillmentOrderId
+                  OUTER APPLY master.tvf_UomFactor(fol.ProductId, fol.UomId) f
                   LEFT JOIN outbound.SalesOrderLines sol ON sol.Id = fol.SalesOrderLineId
                   LEFT JOIN outbound.SalesOrders so ON so.Id = fo.SalesOrderId
                   LEFT JOIN oms.ExternalStock xs ON fo.ExternalConnectionId IS NOT NULL AND xs.WarehouseId = fo.WarehouseId
                        AND xs.OwnerId = fo.OwnerId AND xs.ProductId = fol.ProductId AND xs.UomId = fol.UomId
                   CROSS APPLY (SELECT CASE
                       WHEN fo.ExternalConnectionId IS NULL
-                          THEN fol.Quantity - ISNULL(sol.AllocatedQuantity, 0) - ISNULL(sol.PickedQuantity, 0)
+                          THEN fol.Quantity * ISNULL(f.Factor, 1) - ISNULL(sol.AllocatedQuantity, 0) - ISNULL(sol.PickedQuantity, 0)
                       WHEN fo.ExternalAckedAt IS NULL OR xs.ReportedAt IS NULL OR fo.ExternalAckedAt > xs.ReportedAt
-                          THEN fol.Quantity
+                          THEN fol.Quantity * ISNULL(f.Factor, 1)
                       ELSE 0 END AS OpenQty) d
                   WHERE fo.OwnerId = @ownerId AND fol.ProductId IN @productIds AND fo.WarehouseId IN @warehouseIds
                     AND fo.Status NOT IN ('Cancelled', 'Shipped', 'Delivered', 'Returned')
                     AND (so.Id IS NULL OR so.Status <> 'Cancelled')
-                  GROUP BY fo.WarehouseId, fol.ProductId, fol.UomId)
-              SELECT s.WarehouseId, s.ProductId, s.UomId, s.Qty - ISNULL(d.Qty, 0) AS Quantity
-              FROM stock s
-              LEFT JOIN demand d ON d.WarehouseId = s.WarehouseId AND d.ProductId = s.ProductId AND d.UomId = s.UomId",
+                  GROUP BY fo.WarehouseId, fol.ProductId),
+              free AS (
+                  SELECT s.WarehouseId, s.ProductId, s.Qty - ISNULL(d.Qty, 0) AS Qty
+                  FROM stock s
+                  LEFT JOIN demand d ON d.WarehouseId = s.WarehouseId AND d.ProductId = s.ProductId)
+              -- one row per unit on the product's Pack Key (level 1 = base), quantity in that unit
+              SELECT fr.WarehouseId, fr.ProductId, l.UomId, fr.Qty / l.QtyPerBase AS Quantity
+              FROM free fr
+              JOIN master.Products p ON p.Id = fr.ProductId
+              JOIN master.PackKeyLevels l ON l.PackKeyId = p.PackKeyId AND (l.IsActive = 1 OR l.UomId = p.BaseUomId)",
             new { ownerId, warehouseIds, productIds }, cancellationToken: ct));
         return rows.ToList();
     }

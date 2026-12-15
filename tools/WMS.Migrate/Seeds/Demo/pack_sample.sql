@@ -96,9 +96,13 @@ BEGIN
     SET @n += 1; SET @so = NEWID(); SET @no = 'SO-PKS-' + RIGHT('0000' + CAST(@n AS VARCHAR(4)), 4);
     INSERT outbound.SalesOrders (Id, SoNumber, CustomerId, WarehouseId, OrderDate, Status, ShipByDeadline, CreatedAt, Version)
     VALUES (@so, @no, @cust, @wh, CAST(SYSUTCDATETIME() AS DATE), 'Picked', DATEADD(HOUR, 4 + @n * 2, SYSUTCDATETIME()), SYSUTCDATETIME(), 1);
-    INSERT outbound.SalesOrderLines (Id, SalesOrderId, LineNumber, ProductId, OwnerId, UomId, OrderedQuantity, AllocatedQuantity, PickedQuantity, CreatedAt, Version)
-    SELECT NEWID(), @so, ROW_NUMBER() OVER (ORDER BY l.LineNumber), l.ProductId, l.OwnerId, l.UomId, l.Quantity, 0, l.Quantity, SYSUTCDATETIME(), 1
-    FROM oms.FulfillmentOrderLines l WHERE l.FulfillmentOrderId = @fo;
+    -- SO lines are base units (migration 040); the ordered unit is kept in OrderUomId / OrderQuantity
+    INSERT outbound.SalesOrderLines (Id, SalesOrderId, LineNumber, ProductId, OwnerId, UomId, OrderedQuantity, AllocatedQuantity, PickedQuantity,
+                                     OrderUomId, OrderQuantity, CreatedAt, Version)
+    SELECT NEWID(), @so, ROW_NUMBER() OVER (ORDER BY l.LineNumber), l.ProductId, l.OwnerId, f.BaseUomId,
+           l.Quantity * f.Factor, 0, l.Quantity * f.Factor, l.UomId, l.Quantity, SYSUTCDATETIME(), 1
+    FROM oms.FulfillmentOrderLines l CROSS APPLY master.tvf_UomFactor(l.ProductId, l.UomId) f
+    WHERE l.FulfillmentOrderId = @fo;
     UPDATE l SET SalesOrderLineId = sol.Id
     FROM oms.FulfillmentOrderLines l
     JOIN (SELECT Id, ROW_NUMBER() OVER (ORDER BY LineNumber) rn FROM oms.FulfillmentOrderLines WHERE FulfillmentOrderId = @fo) o ON o.Id = l.Id
@@ -120,9 +124,8 @@ BEGIN
     INSERT outbound.SalesOrderLines (Id, SalesOrderId, LineNumber, ProductId, OwnerId, UomId, OrderedQuantity, AllocatedQuantity, PickedQuantity, CreatedAt, Version)
     SELECT NEWID(), @so, ROW_NUMBER() OVER (ORDER BY p.Code), p.Id, @owner, p.BaseUomId, x.Q, 0, x.Q, SYSUTCDATETIME(), 1
     FROM master.Products p
-    JOIN master.ProductOwners po ON po.ProductId = p.Id AND po.OwnerId = @owner
     CROSS APPLY (SELECT CAST(1 + ABS(CHECKSUM(p.Code, @n)) % 3 AS DECIMAL(18,4)) Q) x
-    WHERE p.Code IN (CASE @n WHEN 1 THEN 'SMP-001' WHEN 2 THEN 'SMP-002' WHEN 3 THEN 'SMP-003' ELSE 'SMP-004' END, 'SMP-008');
+    WHERE p.OwnerId = @owner AND p.Code IN (CASE @n WHEN 1 THEN 'SMP-001' WHEN 2 THEN 'SMP-002' WHEN 3 THEN 'SMP-003' ELSE 'SMP-004' END, 'SMP-008');
 END
 
 -- SO-PKS-0005: serial item (scan SMP-005 then its serial numbers) ---------------------------------
@@ -132,9 +135,8 @@ VALUES (@so, 'SO-PKS-0005', @cust, @wh, CAST(SYSUTCDATETIME() AS DATE), 'Picked'
 INSERT outbound.SalesOrderLines (Id, SalesOrderId, LineNumber, ProductId, OwnerId, UomId, OrderedQuantity, AllocatedQuantity, PickedQuantity, CreatedAt, Version)
 SELECT NEWID(), @so, ROW_NUMBER() OVER (ORDER BY p.Code), p.Id, @owner, p.BaseUomId, x.Q, 0, x.Q, SYSUTCDATETIME(), 1
 FROM master.Products p
-JOIN master.ProductOwners po ON po.ProductId = p.Id AND po.OwnerId = @owner
 CROSS APPLY (SELECT CAST(CASE p.Code WHEN 'SMP-005' THEN 2 WHEN 'SMP-008' THEN 3 ELSE 1 END AS DECIMAL(18,4)) Q) x
-WHERE p.Code IN ('SMP-005', 'SMP-008', 'SMP-002');
+WHERE p.OwnerId = @owner AND p.Code IN ('SMP-005', 'SMP-008', 'SMP-002');
 
 -- SO-PKS-0006: B2B, many lines, needs several cartons -------------------------------------------
 SET @so = NEWID();
@@ -143,9 +145,8 @@ VALUES (@so, 'SO-PKS-0006', @cust, @wh, CAST(SYSUTCDATETIME() AS DATE), 'Picked'
 INSERT outbound.SalesOrderLines (Id, SalesOrderId, LineNumber, ProductId, OwnerId, UomId, OrderedQuantity, AllocatedQuantity, PickedQuantity, CreatedAt, Version)
 SELECT NEWID(), @so, ROW_NUMBER() OVER (ORDER BY p.Code), p.Id, @owner, p.BaseUomId, x.Q, 0, x.Q, SYSUTCDATETIME(), 1
 FROM master.Products p
-JOIN master.ProductOwners po ON po.ProductId = p.Id AND po.OwnerId = @owner
 CROSS APPLY (SELECT CAST(10 + (ABS(CHECKSUM(p.Code)) % 4) * 10 AS DECIMAL(18,4)) Q) x
-WHERE p.Code IN ('SMP-001', 'SMP-002', 'SMP-003', 'SMP-004', 'SMP-006', 'SMP-007', 'SMP-008', 'SMP-009');
+WHERE p.OwnerId = @owner AND p.Code IN ('SMP-001', 'SMP-002', 'SMP-003', 'SMP-004', 'SMP-006', 'SMP-007', 'SMP-008', 'SMP-009');
 
 COMMIT;
 

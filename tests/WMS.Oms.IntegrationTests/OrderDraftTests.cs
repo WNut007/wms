@@ -35,9 +35,15 @@ public sealed class OrderDraftTests
                 INSERT master.UnitsOfMeasure (Id, Code, Name, Type, IsBase, IsActive, CreatedAt)
                 SELECT NEWID(), 'TCTN', N'ลังทดสอบ', Type, 0, 1, SYSUTCDATETIME() FROM master.UnitsOfMeasure WHERE Code = 'EA';
             DECLARE @ctn UNIQUEIDENTIFIER = (SELECT Id FROM master.UnitsOfMeasure WHERE Code = 'TCTN');
-            IF NOT EXISTS (SELECT 1 FROM master.UomConversions WHERE ProductId = @p AND FromUomId = @ctn)
-                INSERT master.UomConversions (Id, ProductId, FromUomId, ToUomId, Factor, WeightKg, IsActive, CreatedAt)
-                VALUES (NEWID(), @p, @ctn, @ea, 12, 3.6, 1, SYSUTCDATETIME());
+            -- TEST-001 gets its own Pack Key: EA (0.3 kg) + TCTN of 12 (3.6 kg)
+            IF NOT EXISTS (SELECT 1 FROM master.PackKeys WHERE Code = 'PK-TEST-001')
+            BEGIN
+                DECLARE @pk UNIQUEIDENTIFIER = NEWID();
+                INSERT master.PackKeys (Id, Code, Name, BaseUomId) VALUES (@pk, 'PK-TEST-001', N'TEST-001', @ea);
+                INSERT master.PackKeyLevels (PackKeyId, LevelNo, LevelType, UomId, QtyPerBase, WeightKg) VALUES
+                    (@pk, 1, 'Piece', @ea, 1, 0.3), (@pk, 2, 'Carton', @ctn, 12, 3.6);
+                UPDATE master.Products SET PackKeyId = @pk WHERE Id = @p;
+            END
             SELECT @ctn;", new { p = _db.ProductId });
     }
 
@@ -109,7 +115,8 @@ public sealed class OrderDraftTests
 
         // another owner cannot read or write this draft
         Assert.Empty((await _drafts.GetPageAsync(T, _db.OwnerB, id, null, false, 1, 50)).Rows);
-        await Assert.ThrowsAsync<DraftClosedException>(() => _drafts.AddLineAsync(T, _db.OwnerB, id, Line(1), null, null));
+        var bLine = new DraftLineInput(_db.ProductFor(_db.OwnerB).Id, _db.ProductFor(_db.OwnerB).Code, null, 1, 10, 0, null);
+        await Assert.ThrowsAsync<DraftClosedException>(() => _drafts.AddLineAsync(T, _db.OwnerB, id, bLine, null, null));
     }
 
     [SqlFact]

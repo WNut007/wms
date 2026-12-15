@@ -76,6 +76,59 @@ public sealed class OmsDbFixture : IDisposable
 
     public IDbConnection Open() => new SqlConnection(ConnectionString);
 
+    // Migration 040: every product has one Storer + a Pack Key. Test products use the shared
+    // base-only key of their unit (PK-EA is always created by the migration).
+    public static void InsertProduct(IDbConnection c, Guid id, string code, Guid ownerId, string name = "สินค้าทดสอบ",
+        string uomCode = "EA", string? categoryCode = null) =>
+        c.Execute(@"DECLARE @uom UNIQUEIDENTIFIER = (SELECT Id FROM master.UnitsOfMeasure WHERE Code = @uomCode);
+                    DECLARE @pk UNIQUEIDENTIFIER = (SELECT Id FROM master.PackKeys WHERE Code = 'PK-' + @uomCode);
+                    IF @pk IS NULL
+                    BEGIN
+                        SET @pk = NEWID();
+                        INSERT master.PackKeys (Id, Code, Name, BaseUomId) VALUES (@pk, 'PK-' + @uomCode, @uomCode, @uom);
+                        INSERT master.PackKeyLevels (PackKeyId, LevelNo, LevelType, UomId, QtyPerBase) VALUES (@pk, 1, 'Piece', @uom, 1);
+                    END
+                    INSERT master.Products (Id, Code, Name, CategoryId, BaseUomId, Status, OwnerId, PackKeyId)
+                    SELECT @id, @code, @name,
+                           (SELECT TOP 1 Id FROM master.ProductCategories WHERE @categoryCode IS NULL OR Code = @categoryCode ORDER BY CASE WHEN Code = 'TEST' THEN 0 ELSE 1 END),
+                           @uom, 'Active', @ownerId, @pk;",
+            new { id, code, ownerId, name, uomCode, categoryCode });
+
+    // A product of this owner (TEST-001 belongs to OwnerA; any other owner gets its own
+    // product the first time it asks). Used where a test used to link TEST-001 to a new owner.
+    public (Guid Id, string Code) ProductFor(Guid ownerId)
+    {
+        if (ownerId == OwnerA) return (ProductId, "TEST-001");
+        lock (_products)
+        {
+            if (_products.TryGetValue(ownerId, out var known)) return known;
+            var p = (Guid.NewGuid(), "T-" + Guid.NewGuid().ToString("N")[..10].ToUpperInvariant());
+            using var c = Open();
+            InsertProduct(c, p.Item1, p.Item2, ownerId);
+            _products[ownerId] = p;
+            return p;
+        }
+    }
+    private readonly Dictionary<Guid, (Guid, string)> _products = new();
+
+    // For setup batches that create the owner themselves: reserve the owner's product id/code
+    // now and let the batch insert it with OwnerProductSql (params @product, @pcode, @owner).
+    public (Guid Id, string Code) ReserveProduct(Guid ownerId)
+    {
+        lock (_products)
+        {
+            var p = (Guid.NewGuid(), "T-" + Guid.NewGuid().ToString("N")[..10].ToUpperInvariant());
+            _products[ownerId] = p;
+            return p;
+        }
+    }
+
+    public const string OwnerProductSql = @"
+                    INSERT master.Products (Id, Code, Name, CategoryId, BaseUomId, Status, OwnerId, PackKeyId)
+                    SELECT @product, @pcode, N'สินค้าทดสอบ', (SELECT TOP 1 Id FROM master.ProductCategories WHERE Code = 'TEST'),
+                           (SELECT Id FROM master.UnitsOfMeasure WHERE Code = 'EA'), 'Active', @owner,
+                           (SELECT Id FROM master.PackKeys WHERE Code = 'PK-EA');";
+
     private void Seed()
     {
         using var c = Open();
@@ -84,15 +137,10 @@ public sealed class OmsDbFixture : IDisposable
         c.Execute("INSERT master.Owners (Id, Code, Name, OwnerType) VALUES (@OwnerB, 'TEST-B', N'Owner B', 'Customer3PL')", new { OwnerB });
         // A fresh tenant DB has no demo products (those seeds only run for DEMO).
         ProductId = Guid.NewGuid();
-        c.Execute(@"DECLARE @cat UNIQUEIDENTIFIER = NEWID();
-                    INSERT master.ProductCategories (Id, Code, Name) VALUES (@cat, 'TEST', N'Test');
-                    INSERT master.Products (Id, Code, Name, CategoryId, BaseUomId, Status)
-                    SELECT @ProductId, 'TEST-001', N'สินค้าทดสอบ', @cat, Id, 'Active' FROM master.UnitsOfMeasure WHERE Code = 'EA';",
-            new { ProductId });
-        c.Execute(@"INSERT master.ProductOwners (Id, ProductId, OwnerId, OwnerSku, IsPreferred, IsActive, EffectiveFrom, CreatedAt)
-                    VALUES (NEWID(), @ProductId, @OwnerA, 'A-SKU-1', 1, 1, '2026-01-01', SYSUTCDATETIME()),
-                           (NEWID(), @ProductId, @OwnerB, 'B-SKU-1', 0, 1, '2026-01-01', SYSUTCDATETIME())",
-            new { ProductId, OwnerA, OwnerB });
+        c.Execute("INSERT master.ProductCategories (Id, Code, Name) VALUES (NEWID(), 'TEST', N'Test');");
+        InsertProduct(c, ProductId, "TEST-001", OwnerA, "สินค้าทดสอบ");
+        c.Execute(@"INSERT master.ProductBarcodes (ProductId, Barcode, BarcodeType, IsPrimary, IsActive, Note, CreatedAt)
+                    VALUES (@ProductId, 'A-SKU-1', 'Customer', 0, 1, N'owner sku', SYSUTCDATETIME())", new { ProductId });
         SubDistrictId = c.ExecuteScalar<Guid>("SELECT TOP 1 SubDistrictId FROM master.GeoPostalCodes WHERE PostalCode = '50200'");
     }
 
