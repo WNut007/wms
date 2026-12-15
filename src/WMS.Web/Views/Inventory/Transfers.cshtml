@@ -32,7 +32,7 @@
         .tl-g .in { height: 30px; }
         .tl-g td.num, .tl-g th.num { text-align: right; }
         .tl-g .warn-s { display: block; font-size: 11px; color: var(--warn); margin-top: 2px; white-space: nowrap; }
-        .tl-g .over { display: block; font-size: 11px; color: var(--error); margin-top: 2px; white-space: nowrap; }
+        .tl-g .ovr { display: block; font-size: 11px; color: var(--error); margin-top: 2px; white-space: nowrap; }
         .tl-g tr.ent td { vertical-align: middle; background: var(--surface-2); }
         .tl-g tr.ent .sc { display: flex; gap: 6px; }
         .tl-g tr.ent .sc .in { flex: 1; min-width: 0; }
@@ -258,7 +258,7 @@
                                                         <template x-if="!editable()"><span class="mono" x-text="unitCode(x.l.productId, x.l.orderUomId) || x.l.baseUomCode"></span></template>
                                                     </td>
                                                     <td class="num"><b class="mono" x-text="fmt(editable() ? baseOf(x.l) : x.l.qtyRequested)"></b> <small class="dim" x-text="x.l.baseUomCode"></small>
-                                                        <template x-if="editable() && overBy(x.l) > 0"><span class="over" x-text="'เกินว่าง ' + fmt(overBy(x.l))"></span></template>
+                                                        <template x-if="editable() && overBy(x.l) > 0"><span class="ovr" x-text="'เกินว่าง ' + fmt(overBy(x.l))"></span></template>
                                                         <template x-if="shelf(x.l) != null"><span class="warn-s" x-text="shelf(x.l) < 0 ? 'หมดอายุแล้ว' : 'เหลืออายุ ' + shelf(x.l) + ' วัน'"></span></template>
                                                         <template x-if="!editable() && x.l.status !== 'Pending'"><span class="warn-s" style="color:var(--text-dim)" x-text="lineSt(x.l.status) + (x.l.qtyDispatched != null ? ' · ส่ง ' + fmt(x.l.qtyDispatched) : '') + (x.l.qtyReceived != null ? ' · รับ ' + fmt(x.l.qtyReceived) : '')"></span></template>
                                                     </td>
