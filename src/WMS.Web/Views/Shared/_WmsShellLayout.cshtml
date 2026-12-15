@@ -1,0 +1,162 @@
+@using System.Security.Claims
+@inject Microsoft.AspNetCore.Antiforgery.IAntiforgery Antiforgery
+@using Nav = WMS.Web.Services.Oms.OmsNavHtml
+@{
+    // WMS screens on the OMS design (owner 2026-12-15: new WMS screens must match OMS exactly — tokens, spacing,
+    // loading). Same shell classes as _OmsLayout (oms.css + oms-shell.css), WMS menu, warehouse chip instead of owner.
+    var csrf = Antiforgery.GetAndStoreTokens(Context).RequestToken;
+    var active = ViewData["WmsNav"] as string ?? "";
+    var modules = WMS.Web.Filters.TenantModulesHttpExtensions.TenantModules(Context);
+    var userName = User.FindFirst(ClaimTypes.Name)?.Value ?? User.Identity?.Name ?? "";
+    var initials = string.Concat(userName.Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(2).Select(p => p[0]));
+    var userEmail = User.FindFirst(ClaimTypes.Email)?.Value ?? "";
+    var tenantCode = User.FindFirst(WMS.Common.Auth.WmsClaimTypes.TenantCode)?.Value ?? "";
+    var whCode = User.FindFirst(WMS.Common.Auth.WmsClaimTypes.WarehouseCode)?.Value ?? "—";
+    var themes = new[] { ("light", "Light Paper", "สว่าง โทนกระดาษ", "#f6f5f1", "#1f4d2b"), ("midnight", "Midnight", "มืด เน้นเขียว", "#0e1116", "#5fd49a"), ("slate", "Slate", "เทาเย็น เน้นน้ำเงิน", "#eef1f4", "#2e4d6b"), ("purple", "ม่วง WMS", "โทนเดียวกับหน้า WMS", "#f5f4fa", "#534ab7") };
+    var navMap = new Dictionary<string, (string? Group, string Label)>
+    {
+        ["pack"] = ("งานขาออก", "สถานีแพ็ก"), ["pack-settings"] = ("ตั้งค่าคลัง", "ตั้งค่าสถานีแพ็ก"),
+        ["boxes"] = ("ตั้งค่าคลัง", "กล่องบรรจุ"), ["serial"] = ("สต็อก", "ประวัติ Serial"),
+    };
+    var (groupLabel, activeLabel) = navMap.TryGetValue(active, out var nm) ? nm : ((string?)null, (string?)null);
+}
+<!DOCTYPE html>
+<html lang="th" data-theme="light">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>@ViewData["Title"] · WMS</title>
+    <script>
+        (function () {
+            try {
+                var t = localStorage.getItem('wms.theme');
+                if (t === 'light' || t === 'midnight' || t === 'slate' || t === 'purple') document.documentElement.setAttribute('data-theme', t);
+            } catch (e) { }
+        })();
+    </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Anuphan:wght@@400;500;600;700&family=Roboto:wght@@400;500;700&family=Roboto+Mono:wght@@400;500;600&family=IBM+Plex+Sans+Thai:wght@@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@@tabler/icons-webfont@@3.19.0/dist/tabler-icons.min.css" />
+    <link rel="stylesheet" href="~/css/oms.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/oms-shell.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/wms-shell.css" asp-append-version="true" />
+    @await RenderSectionAsync("Head", required: false)
+    <script defer src="https://cdn.jsdelivr.net/npm/htmx.org@@2.0.4/dist/htmx.min.js"></script>
+    <script defer src="~/js/oms.js" asp-append-version="true"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@@3.14.1/dist/cdn.min.js"></script>
+    <meta name="csrf" content="@csrf" />
+</head>
+<body class="oms wms @(ViewData["BodyClass"])" hx-headers='{"RequestVerificationToken": "@csrf"}'>
+    <script>try { if ((localStorage.getItem('wms.navCollapsed') || '@(ViewData["NavDefault"] ?? "0")') === '1') document.body.classList.add('nav-collapsed'); } catch (e) { }</script>
+    <aside class="sx-side" id="sxSide" aria-label="เมนูหลัก">
+        <div class="sx-brand">
+            <a href="@Url.Action("Index", "Home")" title="Ship Code WMS" class="wx-brand">
+                <svg class="sx-mark" viewBox="8 8 48 48" aria-hidden="true"><path d="M14 10 L54 10 L47 19 L23 19 L23 24 L50 35 L50 38.5 L34.5 54 L10 54 L17 45 L41 45 L41 40 L14 29 Z" fill="#fff" /><path d="M50 42.2 L50 54 L38.2 54 Z" fill="#a78bfa" /></svg>
+                <span class="sx-logo wx-word">Ship Code <b>WMS</b></span>
+            </a>
+        </div>
+        <nav class="sx-nav" id="sxNav">
+            @Nav.Item(active, "home", Url.Action("Index", "Home"), "ti-layout-dashboard", "แดชบอร์ด", null, 0, "")
+            <div class="sx-cap">งานคลัง</div>
+            @Nav.GroupOpen(active, "inbound", "ti-truck-delivery", "งานขาเข้า", new[] { "po", "gr", "putaway" })
+                @Nav.Item(active, "po", Url.Action("Index", "PurchaseOrders"), "ti-file-invoice", "ใบสั่งซื้อ", null, 0, "")
+                @Nav.Item(active, "gr", Url.Action("Index", "Receiving"), "ti-truck-delivery", "รับสินค้า", null, 0, "")
+                @Nav.Item(active, "putaway", Url.Action("Index", "Putaway"), "ti-arrow-bar-to-down", "จัดเก็บ", null, 0, "")
+            @Nav.GroupClose()
+            @Nav.GroupOpen(active, "outbound", "ti-package-export", "งานขาออก", new[] { "so", "pick", "pack", "ship" })
+                @Nav.Item(active, "so", Url.Action("Index", "SalesOrders"), "ti-file-text", "ออเดอร์ขาออก", null, 0, "")
+                @Nav.Item(active, "pick", Url.Action("Index", "PickTasks"), "ti-hand-grab", "หยิบสินค้า", null, 0, "")
+                @Nav.Item(active, "pack", Url.Action("Index", "PackStation"), "ti-package", "สถานีแพ็ก", "สแกนแพ็กลงกล่อง", 0, "")
+                @Nav.Item(active, "ship", Url.Action("Index", "Shipments"), "ti-truck", "จัดส่ง", null, 0, "")
+            @Nav.GroupClose()
+            @Nav.GroupOpen(active, "stock", "ti-stack-2", "สต็อก", new[] { "locate", "adjust", "count", "serial" })
+                @Nav.Item(active, "locate", Url.Action("Index", "Locate"), "ti-map-search", "ค้นหาสต็อก", null, 0, "")
+                @Nav.Item(active, "adjust", Url.Action("Index", "Adjustments"), "ti-adjustments", "ปรับสต็อก", null, 0, "")
+                @Nav.Item(active, "count", Url.Action("Index", "CycleCounts"), "ti-checklist", "ตรวจนับ", null, 0, "")
+                @Nav.Item(active, "serial", Url.Action("Serial", "PackStation"), "ti-barcode", "ประวัติ Serial", null, 0, "")
+            @Nav.GroupClose()
+            <div class="sx-cap">ตั้งค่า</div>
+            @Nav.GroupOpen(active, "setup", "ti-settings", "ตั้งค่าคลัง", new[] { "pack-settings", "boxes" })
+                @Nav.Item(active, "pack-settings", Url.Action("Settings", "PackStation"), "ti-video", "ตั้งค่าสถานีแพ็ก", "หลักฐานการแพ็ก (รูป / วิดีโอ)", 0, "")
+                @Nav.Item(active, "boxes", Url.Action("Boxes", "PackStation"), "ti-box", "กล่องบรรจุ", "กล่องกลาง + กล่องของเจ้าของสินค้า", 0, "")
+            @Nav.GroupClose()
+        </nav>
+    </aside>
+
+    <div class="oms-col">
+        <header class="sx-top">
+            <button type="button" class="sx-size" onclick="oms.toggleNav()" title="ย่อ / ขยายเมนู" aria-label="ย่อหรือขยายเมนู"><span class="grip"></span><i class="ti ti-chevron-left" aria-hidden="true"></i></button>
+            <div class="sx-crumbs">
+                @if (groupLabel is not null) { <span>@groupLabel</span><i class="ti ti-chevron-right" aria-hidden="true"></i> }
+                <strong>@(activeLabel ?? ViewData["Title"])</strong>
+                <span id="crumbExtra"></span>
+            </div>
+            <div class="sx-spacer"></div>
+            <span class="sx-owner" title="คลังที่เลือก" style="cursor: default"><span class="oc">@(whCode.Length > 3 ? whCode[^3..] : whCode)</span><span class="on">@whCode</span></span>
+
+            <div class="sx-profile" x-data="{ open: false, sub: '', theme: document.documentElement.getAttribute('data-theme') }" @@keydown.escape.window="open = false" @@click.outside="open = false">
+                <button type="button" class="sx-ptrig" @@click="open = !open" :aria-expanded="open" aria-haspopup="menu">
+                    <span class="sx-av">@initials</span><span class="who">@userName</span><i class="ti ti-chevron-down chev" aria-hidden="true"></i>
+                </button>
+                <div class="sx-pmenu" role="menu" x-show="open" x-cloak>
+                    <div class="sx-pcard">
+                        <div class="nr"><span class="sx-av lg">@initials</span><div><div class="nb">@userName</div><div class="sub">@userEmail</div></div></div>
+                        <div class="ml"><span>Tenant</span><span>@tenantCode</span></div>
+                        <div class="ml"><span>คลัง</span><span>@whCode</span></div>
+                    </div>
+                    @if (modules.Oms)
+                    {
+                        <div class="sx-apps" role="group" aria-label="สลับระบบ">
+                            <div class="sec">สลับระบบ</div>
+                            <a class="sx-app" role="menuitem" href="@Url.Action("Index", "OmsOrders")"><span class="sx-aic is-oms"><i class="ti ti-shopping-cart" aria-hidden="true"></i></span><span class="sx-at">OMS<small>จัดการออเดอร์</small></span></a>
+                            <a class="sx-app cur" role="menuitem" aria-current="true" href="@Url.Action("Index", "Home")"><span class="sx-aic is-wms"><i class="ti ti-building-warehouse" aria-hidden="true"></i></span><span class="sx-at">WMS<small>คลังสินค้า</small></span><i class="ti ti-check ck" aria-hidden="true"></i></a>
+                        </div>
+                        <span class="sep"></span>
+                    }
+                    <a class="pm" role="menuitem" href="@Url.Action("SelectWarehouse", "Auth")"><i class="ti ti-building-warehouse" aria-hidden="true"></i>เปลี่ยนคลัง</a>
+                    <a class="pm" role="menuitem" href="@Url.Action("ChangePassword", "Account")"><i class="ti ti-key" aria-hidden="true"></i>เปลี่ยนรหัสผ่าน</a>
+                    <button type="button" class="pm tg" @@click="sub = sub === 'theme' ? '' : 'theme'" :aria-expanded="sub === 'theme'"><i class="ti ti-palette" aria-hidden="true"></i>ธีม<span class="cur" x-text="({light:'Light Paper',midnight:'Midnight',slate:'Slate',purple:'ม่วง WMS'})[theme]"></span><i class="ti ti-chevron-right sc" aria-hidden="true"></i></button>
+                    <div class="sx-sub" x-show="sub === 'theme'">
+                        @foreach (var (key, label, hint, bg, accent) in themes)
+                        {
+                            <button type="button" class="opt" :class="{ on: theme === '@key' }" role="menuitemradio" :aria-checked="theme === '@key'" @@click="theme = '@key'; oms.setTheme('@key')">
+                                <span class="sw" style="background: linear-gradient(135deg, @bg 50%, @accent 50%)"></span><span class="label">@label<small>@hint</small></span><i class="ti ti-check ck" aria-hidden="true"></i>
+                            </button>
+                        }
+                    </div>
+                    <span class="sep"></span>
+                    <form method="post" action="@Url.Action("Logout", "Auth")" style="margin: 0">
+                        @Html.AntiForgeryToken()
+                        <button type="submit" class="pm danger" role="menuitem"><i class="ti ti-logout" aria-hidden="true"></i>ออกจากระบบ</button>
+                    </form>
+                </div>
+            </div>
+        </header>
+
+        <main class="oms-main @(ViewData["MainClass"])" id="omsMain">
+            @RenderBody()
+        </main>
+    </div>
+    <div id="omsToast" class="toast" role="status" aria-live="polite" hidden></div>
+    <script>
+        // Menu groups: same behaviour as the OMS shell (collapsed state remembered per browser).
+        (function () {
+            var KEY = 'wms.nav.collapsedGroups', saved;
+            try { saved = JSON.parse(localStorage.getItem(KEY) || '[]'); } catch (e) { saved = []; }
+            var groups = document.querySelectorAll('.sx-group');
+            groups.forEach(function (g) {
+                if (saved.indexOf(g.dataset.group) >= 0 && !g.classList.contains('has-active')) g.classList.add('collapsed');
+                var b = g.querySelector('.sx-gbtn');
+                b.setAttribute('aria-expanded', String(!g.classList.contains('collapsed')));
+                b.addEventListener('click', function () {
+                    g.classList.toggle('collapsed');
+                    b.setAttribute('aria-expanded', String(!g.classList.contains('collapsed')));
+                    var list = [].filter.call(groups, function (x) { return x.classList.contains('collapsed'); }).map(function (x) { return x.dataset.group; });
+                    try { localStorage.setItem(KEY, JSON.stringify(list)); } catch (e) { }
+                });
+            });
+        })();
+    </script>
+    @await RenderSectionAsync("Scripts", required: false)
+</body>
+</html>

@@ -1,0 +1,55 @@
+@model WMS.DAL.Repositories.Outbound.PackStation.PackSettingsRow
+@using WMS.DAL.Repositories.Outbound.PackStation
+@{
+    Layout = "_WmsShellLayout";
+    ViewData["Title"] = "ตั้งค่าสถานีแพ็ก";
+    var owners = (IReadOnlyList<OwnerRow>)ViewBag.Owners;
+    var owner = (Guid?)ViewBag.Owner;
+    var def = (PackSettingsRow)ViewBag.Default;
+    var ownerRow = owners.FirstOrDefault(o => o.Id == owner);
+    string ModeTh(string m) => m switch { "Photo" => "ถ่ายรูป", "Video" => "อัดวิดีโอ", _ => "ไม่ใช้" };
+}
+@section Head { <link rel="stylesheet" href="~/css/pack-station.css" asp-append-version="true" /> }
+<form method="post" action="@Url.Action("Settings", "PackStation")" class="card" style="max-width:1100px"
+      x-data="{ mode: '@Model.ProofMode', dirty: false, useDefault: false, busy: false }"
+      @@input="dirty = true" @@change="dirty = true" @@submit="busy = true"
+      @@keydown.ctrl.s.window.prevent="$el.requestSubmit()">
+    @Html.AntiForgeryToken()
+    <input type="hidden" name="OwnerId" value="@owner" />
+    <div class="card-h stk"><i class="ti ti-video" style="color:var(--accent)"></i>หลักฐานการแพ็ก
+        <small>@(ownerRow is null ? "ค่าเริ่มต้นทั้ง tenant" : $"เฉพาะ {ownerRow.Code} · {ownerRow.Name}")</small>
+        <span class="sp"></span>
+        <select class="f" style="width:auto;height:30px;font-size:13px" onchange="location.href='@Url.Action("Settings", "PackStation")' + (this.value ? '?owner=' + this.value : '')">
+            <option value="">ค่าเริ่มต้น (ทุกเจ้า)</option>
+            @foreach (var o in owners) { <option value="@o.Id" selected="@(o.Id == owner)">@o.Code · @o.Name</option> }
+        </select>
+    </div>
+    @if (TempData["PackMsg"] is string msg) { <div class="alert ok" style="margin:12px 16px 0;display:flex;gap:8px"><i class="ti ti-circle-check"></i>@msg</div> }
+    @if (ownerRow is not null)
+    {
+        <div class="alert @(Model.IsOverride ? "info" : "warn")" style="margin:12px 16px 0">
+            @(Model.IsOverride ? "เจ้านี้ตั้งค่าแยกจากค่าเริ่มต้น" : $"เจ้านี้ใช้ค่าเริ่มต้นอยู่ ({ModeTh(def.ProofMode)}) · บันทึกหน้านี้ = ตั้งค่าแยกให้เจ้านี้")
+            @if (Model.IsOverride) { <label style="display:inline-flex;gap:6px;align-items:center;margin-left:12px"><input type="checkbox" name="useDefault" value="true" x-model="useDefault">กลับไปใช้ค่าเริ่มต้น</label> }
+        </div>
+    }
+    <div class="set" :style="useDefault ? 'opacity:.45;pointer-events:none' : ''">
+        <div class="row"><div>หลักฐานการแพ็ก<small>ใช้เป็นหลักฐานเวลาลูกค้าเคลม</small></div><div class="opts">
+            <label class="opt2" :class="{ on: mode === 'None' }"><input type="radio" name="ProofMode" value="None" x-model="mode"><div>ไม่ใช้<small>แพ็กได้เลย</small></div></label>
+            <label class="opt2" :class="{ on: mode === 'Photo' }"><input type="radio" name="ProofMode" value="Photo" x-model="mode"><div>ถ่ายรูป<small>ถ่ายรูปก่อนปิดกล่องทุกกล่อง</small></div></label>
+            <label class="opt2" :class="{ on: mode === 'Video' }"><input type="radio" name="ProofMode" value="Video" x-model="mode"><div>อัดวิดีโอ<small>อัดตั้งแต่เปิดกล่องแรกจนปิดออเดอร์</small></div></label></div></div>
+        <div class="row" x-show="mode !== 'None'"><div>บังคับ<small>ถ้ากล้องใช้ไม่ได้</small></div><div><label style="display:flex;gap:10px;align-items:center;font-size:13px"><input type="checkbox" name="ProofRequired" value="true" @(Model.ProofRequired ? "checked" : "")>ห้ามเริ่มแพ็กถ้าไม่มีกล้อง (ไม่ติ๊ก = แพ็กต่อได้ แต่ขึ้นเตือน)</label></div></div>
+        <div class="row" x-show="mode === 'Video'"><div>เสียง<small>ไมโครโฟน</small></div><div><label style="display:flex;gap:10px;align-items:center;font-size:13px"><input type="checkbox" name="RecordAudio" value="true" @(Model.RecordAudio ? "checked" : "")>อัดเสียงด้วย (ปิดไว้เป็นค่าเริ่มต้น · PDPA)</label></div></div>
+        <div class="row" x-show="mode !== 'None'"><div>เก็บไฟล์<small>ลบอัตโนมัติหลังครบกำหนด</small></div><div style="display:flex;gap:8px;align-items:center;font-size:13px"><input class="f" style="width:90px" type="number" min="1" max="365" name="RetentionDays" value="@Model.RetentionDays"> วัน</div></div>
+        <div class="row"><div>พิมพ์อัตโนมัติ<small>ตอนปิดกล่อง (ติ๊กออกได้ในหน้าต่างปิดกล่อง)</small></div><div style="display:flex;flex-direction:column;gap:8px;font-size:13px">
+            <label style="display:flex;gap:10px;align-items:center"><input type="checkbox" name="AutoPrintManifest" value="true" @(Model.AutoPrintManifest ? "checked" : "")>ใบรายการในกล่อง (A5)</label>
+            <label style="display:flex;gap:10px;align-items:center"><input type="checkbox" name="AutoPrintCaseMark" value="true" @(Model.AutoPrintCaseMark ? "checked" : "")>ป้ายหน้ากล่อง (100×150)</label></div></div>
+        <div class="row"><div>น้ำหนัก<small>ตอนปิดกล่อง</small></div><div><label style="display:flex;gap:10px;align-items:center;font-size:13px"><input type="checkbox" name="RequireWeight" value="true" @(Model.RequireWeight ? "checked" : "")>ต้องใส่น้ำหนักทุกกล่อง</label></div></div>
+    </div>
+    <input type="hidden" name="ProofRequired" value="false" /><input type="hidden" name="RecordAudio" value="false" /><input type="hidden" name="AutoPrintManifest" value="false" /><input type="hidden" name="AutoPrintCaseMark" value="false" /><input type="hidden" name="RequireWeight" value="false" />
+    <div class="sbar">
+        <i class="ti ti-pencil" style="color:var(--warn)" x-show="dirty"></i><small x-text="dirty ? 'มีการแก้ไข · ยังไม่บันทึก' : 'ยังไม่มีการแก้ไข'"></small>
+        <span class="sp"></span>
+        <a class="bt" href="@Url.Action("Settings", "PackStation", new { owner })">ยกเลิก</a>
+        <button type="submit" class="bt pri" :class="{ isbusy: busy }"><span class="spin" x-show="busy" x-cloak></span><i class="ti ti-device-floppy" x-show="!busy"></i><span x-text="busy ? 'กำลังบันทึก…' : 'บันทึก'"></span><kbd>Ctrl+S</kbd></button>
+    </div>
+</form>

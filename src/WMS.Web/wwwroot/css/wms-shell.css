@@ -1,0 +1,8 @@
+/* WMS screens on the OMS shell (_WmsShellLayout). WMS brand = purple (OMS = magenta). */
+.oms.wms { --sx-hi: #a78bfa; --sx-brand: #6d28d9; }
+.wx-brand { display: flex !important; align-items: center; gap: 10px; line-height: 1 !important; text-decoration: none; }
+.wx-brand .sx-mark { display: block; width: 30px; height: 30px; margin: 0; flex: none; }
+.wx-word { height: auto !important; font: 600 17px/1 'Anuphan', 'Roboto', sans-serif; color: #fff; white-space: nowrap; letter-spacing: -.01em; }
+.wx-word b { color: var(--sx-hi); font-weight: 700; }
+.oms.nav-collapsed .wx-brand { justify-content: center; }
+.oms.nav-collapsed .wx-brand .sx-mark { margin: 0 auto; }

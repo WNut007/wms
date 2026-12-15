@@ -199,6 +199,8 @@ builder.Services.AddScoped<IPackTaskRepositoryFactory, PackTaskRepositoryFactory
 builder.Services.AddScoped<ICartonRepositoryFactory, CartonRepositoryFactory>();
 builder.Services.AddScoped<IBoxTypeRepositoryFactory, BoxTypeRepositoryFactory>();
 builder.Services.AddScoped<IPackTaskService, PackTaskService>();
+builder.Services.AddScoped<WMS.DAL.Repositories.Outbound.PackStation.IPackStationRepositoryFactory, WMS.DAL.Repositories.Outbound.PackStation.PackStationRepositoryFactory>();
+builder.Services.AddScoped<WMS.BLL.Services.Outbound.PackStation.IPackStationService, WMS.BLL.Services.Outbound.PackStation.PackStationService>();
 
 // Phase 14E — Ship workflow.
 builder.Services.AddScoped<IShipmentRepositoryFactory, ShipmentRepositoryFactory>();

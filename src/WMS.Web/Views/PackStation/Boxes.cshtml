@@ -1,0 +1,101 @@
+@model IReadOnlyList<WMS.DAL.Repositories.Outbound.PackStation.BoxOptionRow>
+@using WMS.DAL.Repositories.Outbound.PackStation
+@{
+    Layout = "_WmsShellLayout";
+    ViewData["Title"] = "กล่องบรรจุ";
+    var owners = (IReadOnlyList<OwnerRow>)ViewBag.Owners;
+    var owner = (Guid?)ViewBag.Owner;
+    var ownerRow = owners.FirstOrDefault(o => o.Id == owner);
+    var json = System.Text.Json.JsonSerializer.Serialize(Model.OrderBy(b => b.Allowed ? 0 : 1).ThenBy(b => b.SortOrder).ThenBy(b => b.Code),
+        new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
+}
+@section Head {
+    <link rel="stylesheet" href="~/css/pack-station.css" asp-append-version="true" />
+    <style>
+        .bx td { height: 40px !important; }
+        .bx td .f { height: 30px; font-size: 13px; padding: 0 6px; width: 100%; }
+        .bx td .f.n { text-align: right; font-family: 'Roboto Mono', monospace; }
+        .bx tr.off td { color: var(--text-muted); }
+        .bx tr.off td .f { opacity: .7; }
+        .dim3 { display: flex; gap: 4px; }
+    </style>
+}
+@if (ownerRow is null)
+{
+    <div class="card"><div class="empty" style="padding:60px">ยังไม่มีเจ้าของสินค้า · เพิ่มเจ้าของสินค้าก่อนตั้งกล่อง</div></div>
+}
+else
+{
+<div class="card" style="display:flex;flex-direction:column" x-data='boxesPage(@Html.Raw(json), "@owner")' @@keydown.ctrl.s.window.prevent="save()">
+    <div class="card-h stk"><i class="ti ti-box" style="color:var(--accent)"></i>กล่องบรรจุ ·
+        <span class="chip mute">@ownerRow.Code · @ownerRow.Name</span>
+        <small>กล่องกลางใช้ได้ทุกเจ้า + กล่องเฉพาะเจ้า · ติ๊ก "ใช้" = โชว์ที่สถานีแพ็กสำหรับเจ้านี้ · ปุ่ม 1–9 = กดเลือกตอนเปิดกล่อง</small>
+        <span class="sp"></span>
+        <select class="f" style="width:auto;height:30px;font-size:13px" onchange="location.href='@Url.Action("Boxes", "PackStation")?owner=' + this.value">
+            @foreach (var o in owners) { <option value="@o.Id" selected="@(o.Id == owner)">@o.Code · @o.Name</option> }
+        </select>
+        <button type="button" class="bt pri" style="min-height:30px;font-size:13px" @@click="add()"><i class="ti ti-plus"></i>เพิ่มกล่อง</button>
+    </div>
+    <div class="gw">
+        <table class="g bx">
+            <colgroup><col style="width:52px"><col style="width:64px"><col style="width:120px"><col><col style="width:190px"><col style="width:140px"><col style="width:120px"><col style="width:90px"><col style="width:140px"><col style="width:84px"></colgroup>
+            <thead><tr><th>ใช้</th><th>ปุ่ม</th><th>รหัส</th><th>ชื่อ</th><th>ขนาดภายใน ซม. (ย×ก×ส)</th><th>บาร์โค้ด</th><th>ใช้กับ</th><th class="num">ราคาทุน</th><th>คิดเงินค่ากล่อง</th><th></th></tr></thead>
+            <tbody>
+                <template x-for="(b, i) in rows" :key="b._k">
+                    <tr :class="{ off: !b.allowed }">
+                        <td><input type="checkbox" x-model="b.allowed" @@change="dirty = true"></td>
+                        <td><input class="f n" style="text-align:center" maxlength="1" x-model="b.hotkey" @@input="dirty = true" :disabled="!b.allowed"></td>
+                        <td><input class="f mono" x-model="b.code" @@input="dirty = true" maxlength="20" :readonly="!!b.id"></td>
+                        <td><input class="f" x-model="b.name" @@input="dirty = true" maxlength="50"></td>
+                        <td><div class="dim3"><input class="f n" x-model="b.internalLengthCm" @@input="dirty = true"><input class="f n" x-model="b.internalWidthCm" @@input="dirty = true"><input class="f n" x-model="b.internalHeightCm" @@input="dirty = true"></div></td>
+                        <td><input class="f mono" x-model="b.barcode" @@input="dirty = true" placeholder="ยิงได้"></td>
+                        <td><select class="f" x-model="b.shared" @@change="dirty = true" :disabled="!!b.id"><option value="1">ทุกเจ้า</option><option value="0">เฉพาะเจ้านี้</option></select></td>
+                        <td><input class="f n" x-model="b.unitCost" @@input="dirty = true"></td>
+                        <td><select class="f" x-model="b.chargeMode" @@change="dirty = true" :disabled="!b.allowed"><option value="RateCard">ตาม rate card</option><option value="NoCharge">ไม่คิด (กล่องลูกค้า)</option></select></td>
+                        <td><button type="button" class="ib" title="เลื่อนขึ้น" @@click="move(i, -1)"><i class="ti ti-arrow-up"></i></button><button type="button" class="ib" title="เลื่อนลง" @@click="move(i, 1)"><i class="ti ti-arrow-down"></i></button></td>
+                    </tr>
+                </template>
+            </tbody>
+        </table>
+        <div class="empty" style="padding:40px" x-show="!rows.length">ยังไม่มีกล่อง · กด "เพิ่มกล่อง"</div>
+    </div>
+    <div class="alert info" style="margin:12px;display:flex;gap:8px"><i class="ti ti-receipt-2" style="font-size:18px"></i><span>ทุกกล่องที่ปิด = 1 รายการคิดเงินค่ากล่อง (ตาม rate card ของเจ้านี้) เข้าโมดูลค่าบริการ 3PL · ยกเว้นตั้งเป็น "ไม่คิด" · ลำดับแถว = ลำดับปุ่มที่สถานีแพ็ก</span></div>
+    <div class="alert error" style="margin:0 12px 12px" x-show="errors.length" x-cloak><template x-for="e in errors"><div x-text="e"></div></template></div>
+    <div class="sbar">
+        <i class="ti ti-pencil" style="color:var(--warn)" x-show="dirty"></i><small x-text="dirty ? 'มีการแก้ไข · ยังไม่บันทึก' : 'ยังไม่มีการแก้ไข'"></small>
+        <span class="sp"></span>
+        <a class="bt" href="@Url.Action("Boxes", "PackStation", new { owner })">ยกเลิก</a>
+        <button type="button" class="bt pri" :class="{ isbusy: busy }" @@click="save()"><span class="spin" x-show="busy" x-cloak></span><i class="ti ti-device-floppy" x-show="!busy"></i><span x-text="busy ? 'กำลังบันทึก…' : 'บันทึก'"></span><kbd>Ctrl+S</kbd></button>
+    </div>
+</div>
+<script>
+    function boxesPage(rows, owner) {
+        let k = 0;
+        const s = v => v == null ? '' : String(v);
+        return {
+            owner, dirty: false, busy: false, errors: [],
+            rows: rows.map(b => ({ ...b, _k: ++k, hotkey: s(b.hotkey), shared: b.isShared ? '1' : '0', chargeMode: b.chargeMode || 'RateCard',
+                internalLengthCm: s(b.internalLengthCm), internalWidthCm: s(b.internalWidthCm), internalHeightCm: s(b.internalHeightCm), unitCost: s(b.unitCost), barcode: s(b.barcode) })),
+            add() { this.rows.push({ _k: ++k, id: null, code: '', name: '', allowed: true, hotkey: '', shared: '0', chargeMode: 'RateCard', internalLengthCm: '', internalWidthCm: '', internalHeightCm: '', unitCost: '', barcode: '', isActive: true }); this.dirty = true; },
+            move(i, d) { const j = i + d; if (j < 0 || j >= this.rows.length) return; const r = this.rows.splice(i, 1)[0]; this.rows.splice(j, 0, r); this.dirty = true; },
+            async save() {
+                if (this.busy) return;
+                const num = v => v === '' || v == null ? null : +v;
+                const boxes = this.rows.map(b => ({ id: b.id || '00000000-0000-0000-0000-000000000000', code: b.code, name: b.name, barcode: b.barcode || null,
+                    internalLengthCm: num(b.internalLengthCm), internalWidthCm: num(b.internalWidthCm), internalHeightCm: num(b.internalHeightCm), unitCost: num(b.unitCost),
+                    isShared: b.shared === '1', isActive: true, allowed: !!b.allowed, hotkey: num(b.hotkey), chargeMode: b.chargeMode, sortOrder: 0 }));
+                this.busy = true; this.errors = [];
+                const t = setTimeout(() => { }, 150);
+                try {
+                    const r = await fetch('/PackStation/Boxes', { method: 'POST', headers: { 'Content-Type': 'application/json', 'RequestVerificationToken': document.querySelector('meta[name=csrf]').content }, body: JSON.stringify({ owner: this.owner, boxes }) });
+                    const j = await r.json().catch(() => ({}));
+                    if (!r.ok) { this.errors = j.errors || ['บันทึกไม่สำเร็จ (' + r.status + ')']; return; }
+                    oms.toast(j.message || 'บันทึกแล้ว'); this.dirty = false;
+                    setTimeout(() => location.reload(), 400);
+                } catch (e) { this.errors = ['เชื่อมต่อเซิร์ฟเวอร์ไม่ได้']; }
+                finally { clearTimeout(t); this.busy = false; }
+            },
+        };
+    }
+</script>
+}
