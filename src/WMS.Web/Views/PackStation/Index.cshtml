@@ -31,6 +31,7 @@
 
     @* ---------- station bar ---------- *@
     <div class="card pk-sess2">
+        <img class="pk-tbl" src="~/img/iso/packing-station.svg" alt="" aria-hidden="true" />
         @if (station is not null)
         {
             <span class="code">@station.Code</span>
@@ -268,7 +269,7 @@
 
                 @* empty state for scan-order *@
                 <template x-if="!order">
-                    <div class="empty" style="padding:36px 16px">@Html.Raw(EmptyBox)<h3>รอยิงออเดอร์</h3><div>ยิงแล้วข้อมูลขึ้นที่เดิม ไม่เปลี่ยนหน้า</div></div>
+                    <div class="empty pk-wait" style="padding:28px 16px"><img src="~/img/iso/packing-station.svg" alt="" aria-hidden="true" /><h3>รอยิงออเดอร์</h3><div>ยิงแล้วข้อมูลขึ้นที่เดิม ไม่เปลี่ยนหน้า</div></div>
                 </template>
 
                 @* no open carton yet *@

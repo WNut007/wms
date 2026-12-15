@@ -296,3 +296,7 @@ body.pk-max main.pkfit{height:100vh;padding-top:16px}
 .pk-who{display:none;align-items:center;gap:8px;height:36px;padding:0 10px 0 4px;border:1px solid var(--border);font-size:13px;color:var(--text);white-space:nowrap}
 .pk-who .sx-av{width:28px;height:28px;font-size:11.5px}
 body.pk-max .pk-who{display:flex}
+
+/* packing-table isometric illustration (img/iso/packing-station.svg) */
+.pk-sess2 .pk-tbl{width:40px;height:40px;object-fit:contain;flex:none;margin:-4px -2px -4px -4px}
+.pk-wait img{display:block;width:168px;height:auto;margin:0 auto 6px}
