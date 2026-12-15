@@ -18,6 +18,49 @@ internal sealed partial class PackStationRepository
         return rows.AsList();
     }
 
+    public async Task<IReadOnlyList<StationSetupRow>> GetStationSetupAsync(Guid warehouseId, CancellationToken ct = default)
+    {
+        EnsureOpen();
+        var rows = await _db.QueryAsync<StationSetupRow>(Cmd(@"
+            SELECT s.Id, s.Code, s.Name, s.HasScale, s.HasWebcam, s.HasPrinter, s.LabelPrinter, s.ManifestPrinter,
+                   s.ScaleDevice, s.CameraDevice, s.IsActive, COALESCE(u.FullName, u.Email) LiveUserName
+            FROM master.PackStations s
+            LEFT JOIN outbound.PackStationSessions ss ON ss.PackStationId = s.Id AND ss.EndedAt IS NULL
+            LEFT JOIN security.Users u ON u.Id = ss.UserId
+            WHERE s.WarehouseId = @w
+            ORDER BY s.IsActive DESC, s.Code", new { w = warehouseId }, ct));
+        return rows.AsList();
+    }
+
+    // Insert or update one station in the warehouse (code is unique per warehouse: UX_PackStations_Warehouse_Code).
+    public async Task<Guid> UpsertStationAsync(Guid warehouseId, StationSetupRow s, Guid? userId, CancellationToken ct = default)
+    {
+        EnsureOpen();
+        return await _db.ExecuteScalarAsync<Guid>(Cmd(@"
+            DECLARE @sid UNIQUEIDENTIFIER = (SELECT Id FROM master.PackStations WHERE Id = @Id AND WarehouseId = @w);
+            IF @sid IS NULL
+            BEGIN
+                SET @sid = NEWID();
+                INSERT INTO master.PackStations (Id, WarehouseId, Code, Name, Type, HasScale, HasWebcam, VideoEnabled, HasPrinter,
+                       LabelPrinter, ManifestPrinter, ScaleDevice, CameraDevice, Status, IsActive, CreatedAt, CreatedBy)
+                VALUES (@sid, @w, @Code, NULLIF(@Name, ''), 'Standard', @HasScale, @HasWebcam, @HasWebcam, @HasPrinter,
+                       NULLIF(@LabelPrinter, ''), NULLIF(@ManifestPrinter, ''), NULLIF(@ScaleDevice, ''), NULLIF(@CameraDevice, ''),
+                       'Available', @IsActive, SYSUTCDATETIME(), @u);
+            END
+            ELSE
+                UPDATE master.PackStations SET Code = @Code, Name = NULLIF(@Name, ''), HasScale = @HasScale, HasWebcam = @HasWebcam,
+                       VideoEnabled = @HasWebcam, HasPrinter = @HasPrinter, LabelPrinter = NULLIF(@LabelPrinter, ''),
+                       ManifestPrinter = NULLIF(@ManifestPrinter, ''), ScaleDevice = NULLIF(@ScaleDevice, ''),
+                       CameraDevice = NULLIF(@CameraDevice, ''), IsActive = @IsActive, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @u
+                WHERE Id = @sid;
+            SELECT @sid;",
+            new
+            {
+                s.Id, w = warehouseId, s.Code, s.Name, s.HasScale, s.HasWebcam, s.HasPrinter, s.LabelPrinter, s.ManifestPrinter,
+                s.ScaleDevice, s.CameraDevice, s.IsActive, u = userId,
+            }, ct));
+    }
+
     // One live session per station: the same operator keeps theirs, another operator takes the station over.
     public async Task<Guid> StartSessionAsync(Guid stationId, Guid userId, string? deviceInfo, CancellationToken ct = default)
     {

@@ -27,6 +27,7 @@
     <!-- Sample data for trying OMS (seed-oms-sample command, AdminTools.cs). -->
     <EmbeddedResource Include="Seeds\Demo\oms_sample.sql" />
     <EmbeddedResource Include="Seeds\Demo\oms_sample_bulk.sql" />
+    <EmbeddedResource Include="Seeds\Demo\pack_sample.sql" />
   </ItemGroup>
 
   <ItemGroup>

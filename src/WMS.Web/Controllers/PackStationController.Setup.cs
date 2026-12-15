@@ -36,6 +36,50 @@ public sealed partial class PackStationController
         return RedirectToAction(nameof(Settings), new { owner = form.OwnerId });
     }
 
+    [HttpGet("Stations")]
+    [RequirePermission("OUTBOUND.PACK_SETTINGS", PermissionAction.View)]
+    public async Task<IActionResult> Stations(CancellationToken ct)
+    {
+        ViewData["WmsNav"] = "stations";
+        if (_user.WarehouseId is null) return RedirectToAction("SelectWarehouse", "Auth");
+        using var repo = _repos.For(TenantId);
+        return View(await repo.GetStationSetupAsync(_user.WarehouseId.Value, ct));
+    }
+
+    // One save for the page: every station row of the current warehouse (new / edited / turned off).
+    [HttpPost("Stations")]
+    [RequirePermission("OUTBOUND.PACK_SETTINGS", PermissionAction.Edit)]
+    public async Task<IActionResult> SaveStations([FromBody] List<StationSetupRow> rows, CancellationToken ct)
+    {
+        if (_user.WarehouseId is not { } wh) return BadRequest(new { errors = new[] { "ยังไม่ได้เลือกคลัง" } });
+        var errors = new List<string>();
+        foreach (var r in rows)
+        {
+            r.Code = (r.Code ?? "").Trim().ToUpperInvariant();
+            r.Name = r.Name?.Trim();
+            if (r.Code.Length is 0 or > 20) errors.Add("รหัสโต๊ะต้องมี 1-20 ตัวอักษร");
+            if (r.Name?.Length > 100) errors.Add($"{r.Code}: ชื่อยาวเกิน 100 ตัวอักษร");
+            foreach (var d in new[] { r.LabelPrinter, r.ManifestPrinter, r.ScaleDevice, r.CameraDevice })
+                if (d?.Length > 100) errors.Add($"{r.Code}: ชื่ออุปกรณ์ยาวเกิน 100 ตัวอักษร");
+            r.HasPrinter = !string.IsNullOrWhiteSpace(r.LabelPrinter) || !string.IsNullOrWhiteSpace(r.ManifestPrinter);
+        }
+        errors.AddRange(rows.GroupBy(r => r.Code).Where(g => g.Count() > 1).Select(g => $"รหัสโต๊ะ {g.Key} ซ้ำกัน"));
+        if (errors.Count > 0) return BadRequest(new { errors = errors.Distinct() });
+
+        using var repo = _repos.For(TenantId);
+        try
+        {
+            await repo.BeginAsync(ct);
+            foreach (var r in rows) await repo.UpsertStationAsync(wh, r, _user.UserId, ct);
+            await repo.CommitAsync();
+        }
+        catch (Exception ex) when (ex.Message.Contains("UX_PackStations") || ex.Message.Contains("duplicate"))
+        {
+            return BadRequest(new { errors = new[] { "รหัสโต๊ะซ้ำกับโต๊ะที่มีอยู่ในคลังนี้" } });
+        }
+        return Json(new { ok = true, message = "บันทึกโต๊ะแพ็กแล้ว" });
+    }
+
     [HttpGet("Boxes")]
     [RequirePermission("OUTBOUND.PACK_SETTINGS", PermissionAction.View)]
     public async Task<IActionResult> Boxes(Guid? owner, CancellationToken ct)

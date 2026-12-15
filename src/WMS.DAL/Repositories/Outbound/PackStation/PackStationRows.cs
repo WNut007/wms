@@ -190,6 +190,23 @@ public sealed class PackStationRow
     public string? LiveUserName { get; set; }
 }
 
+/// <summary>Pack station as edited on the station setup page (all stations, active or not).</summary>
+public sealed class StationSetupRow
+{
+    public Guid Id { get; set; }
+    public string Code { get; set; } = "";
+    public string? Name { get; set; }
+    public bool HasScale { get; set; }
+    public bool HasWebcam { get; set; }
+    public bool HasPrinter { get; set; }
+    public string? LabelPrinter { get; set; }
+    public string? ManifestPrinter { get; set; }
+    public string? ScaleDevice { get; set; }
+    public string? CameraDevice { get; set; }
+    public bool IsActive { get; set; } = true;
+    public string? LiveUserName { get; set; }
+}
+
 public sealed class OwnerRow
 {
     public Guid Id { get; set; }

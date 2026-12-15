@@ -15,7 +15,7 @@ namespace WMS.Migrate;
 /// </summary>
 internal static class AdminTools
 {
-    public static bool Handles(string command) => command is "reset-password" or "list-admins" or "seed-oms-sample";
+    public static bool Handles(string command) => command is "reset-password" or "list-admins" or "seed-oms-sample" or "seed-pack-sample";
 
     public static async Task<int> RunAsync(string[] args)
     {
@@ -38,6 +38,7 @@ internal static class AdminTools
             {
                 "list-admins" => await ListAdminsAsync(master, template),
                 "seed-oms-sample" => await SeedOmsSampleAsync(args, master, template),
+                "seed-pack-sample" => await SeedPackSampleAsync(args, master, template),
                 _ => await ResetAsync(args, master, template),
             };
         }
@@ -247,6 +248,56 @@ internal static class AdminTools
                 return 1;
             default:
                 Console.Error.WriteLine("Unexpected result from the bulk seed script.");
+                return 1;
+        }
+    }
+
+    /// <summary>
+    /// seed-pack-sample: picked SOs ready for the pack station (B2C/OMS-linked, serial, B2B multi-carton),
+    /// pack stations PK-01..03 and boxes. Script: Seeds/Demo/pack_sample.sql (idempotent).
+    /// </summary>
+    static async Task<int> SeedPackSampleAsync(string[] args, string master, string template)
+    {
+        string? Opt(string name) => args.FirstOrDefault(a => a.StartsWith($"--{name}=", StringComparison.OrdinalIgnoreCase))?[(name.Length + 3)..].Trim();
+        var tenantCode = Opt("tenant");
+        var whCode = Opt("warehouse");
+
+        await using var m = new SqlConnection(master);
+        await m.OpenAsync();
+        var tenants = await ReadTenantsAsync(m);
+        if (!string.IsNullOrEmpty(tenantCode))
+            tenants = tenants.Where(t => t.Code.Equals(tenantCode, StringComparison.OrdinalIgnoreCase)).ToList();
+        if (tenants.Count != 1)
+        {
+            Console.Error.WriteLine(tenants.Count == 0
+                ? $"No active tenant {tenantCode}."
+                : "More than one tenant. Add --tenant=CODE, one of: " + string.Join(", ", tenants.Select(t => t.Code)));
+            return 1;
+        }
+        var (code, dbName) = tenants[0];
+        var (result, wh) = await RunSeedScriptAsync("pack_sample.sql", BuildTenantConnection(template, dbName), whCode);
+        switch (result)
+        {
+            case "created":
+                Console.WriteLine($"Tenant {code}: pack sample created in warehouse {wh}.");
+                Console.WriteLine("  Stations PK-01..PK-03, boxes BOX-S/M/L, ENV-A4, SMP-BRAND (owner SAMPLE, hotkeys 1-5).");
+                Console.WriteLine("  Picked orders to scan on /PackStation: SO-PKS-0001..0004 (B2C, from OMS when available),");
+                Console.WriteLine("  SO-PKS-0005 (SMP-005 is serial: scan it, then any serial e.g. SN-0001), SO-PKS-0006 (B2B, multi-carton).");
+                return 0;
+            case "exists":
+                Console.WriteLine($"Tenant {code}: pack sample already there (warehouse {wh}). Nothing changed.");
+                return 0;
+            case "no-sample":
+                Console.Error.WriteLine($"Tenant {code}: owner SAMPLE missing. Run seed-oms-sample first. Nothing changed.");
+                return 1;
+            case "no-warehouse":
+                Console.Error.WriteLine($"Tenant {code}: no active warehouse {(whCode ?? "")}. Nothing changed.");
+                return 1;
+            case "no-customer":
+                Console.Error.WriteLine($"Tenant {code}: no active customer to put on the orders. Nothing changed.");
+                return 1;
+            default:
+                Console.Error.WriteLine("Unexpected result from the seed script.");
                 return 1;
         }
     }
