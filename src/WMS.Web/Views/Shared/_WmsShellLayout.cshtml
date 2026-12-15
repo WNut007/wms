@@ -16,7 +16,7 @@
     var navMap = new Dictionary<string, (string? Group, string Label)>
     {
         ["pack"] = ("งานขาออก", "สถานีแพ็ก"), ["pack-settings"] = ("ตั้งค่าคลัง", "ตั้งค่าสถานีแพ็ก"),
-        ["sku"] = ("ข้อมูลหลัก", "สินค้า (SKU)"), ["packkey"] = ("ข้อมูลหลัก", "Pack Key"),
+        ["transfer"] = ("สต็อก", "โอนข้ามคลัง"), ["sku"] = ("ข้อมูลหลัก", "สินค้า (SKU)"), ["packkey"] = ("ข้อมูลหลัก", "Pack Key"),
         ["boxes"] = ("ตั้งค่าคลัง", "กล่องบรรจุ"), ["stations"] = ("ตั้งค่าคลัง", "โต๊ะแพ็ก"), ["serial"] = ("สต็อก", "ประวัติ Serial"),
     };
     var (groupLabel, activeLabel) = navMap.TryGetValue(active, out var nm) ? nm : ((string?)null, (string?)null);
@@ -72,8 +72,9 @@
                 @Nav.Item(active, "pack", Url.Action("Index", "PackStation"), "ti-package", "สถานีแพ็ก", "สแกนแพ็กลงกล่อง", 0, "")
                 @Nav.Item(active, "ship", Url.Action("Index", "Shipments"), "ti-truck", "จัดส่ง", null, 0, "")
             @Nav.GroupClose()
-            @Nav.GroupOpen(active, "stock", "ti-stack-2", "สต็อก", new[] { "locate", "adjust", "count", "serial" })
+            @Nav.GroupOpen(active, "stock", "ti-stack-2", "สต็อก", new[] { "locate", "transfer", "adjust", "count", "serial" })
                 @Nav.Item(active, "locate", Url.Action("Index", "Locate"), "ti-map-search", "ค้นหาสต็อก", null, 0, "")
+                @Nav.Item(active, "transfer", Url.Action("Index", "InventoryTransfers"), "ti-arrows-exchange", "โอนข้ามคลัง", "ใบโอน + เลือกสต็อก F2", 0, "")
                 @Nav.Item(active, "adjust", Url.Action("Index", "Adjustments"), "ti-adjustments", "ปรับสต็อก", null, 0, "")
                 @Nav.Item(active, "count", Url.Action("Index", "CycleCounts"), "ti-checklist", "ตรวจนับ", null, 0, "")
                 @Nav.Item(active, "serial", Url.Action("Serial", "PackStation"), "ti-barcode", "ประวัติ Serial", null, 0, "")

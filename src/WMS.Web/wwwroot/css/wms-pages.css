@@ -121,3 +121,8 @@ tr.sel>td:first-child{box-shadow:inset 2px 0 0 var(--accent)}
 .tl .ch .n{color:var(--ok);font-weight:600}
 .act{display:inline-grid;place-items:center;width:22px;height:22px;font:700 11px 'Roboto Mono',monospace}
 .act.I{background:var(--ok-bg);color:var(--ok)}.act.U{background:var(--info-bg);color:var(--info)}.act.D{background:var(--error-bg);color:var(--error)}.act.B{background:var(--warn-bg);color:var(--warn)}
+/* compact pane: status text shrinks first, buttons never clip */
+.sbar small{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.sbar .bt{flex:none}
+.dr:not(.full) .sbar kbd{display:none}
+.dr:not(.full) .sbar{gap:8px}

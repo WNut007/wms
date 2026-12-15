@@ -84,7 +84,7 @@
         if (e.key === 'Escape') {
             var kb = document.querySelector('.kb');
             if (kb) { kb.remove(); e.preventDefault(); e.stopImmediatePropagation(); return; }
-            if (document.querySelector('.mdl')) return;
+            if (document.querySelector('.mdl, .pkm')) return;
             if (page.restoreMax()) { e.preventDefault(); e.stopImmediatePropagation(); }
             return;
         }

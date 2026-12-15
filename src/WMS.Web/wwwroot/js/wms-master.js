@@ -17,10 +17,16 @@
         PackKeyId: 'Pack Key', BaseUomId: 'หน่วยฐาน', Barcode: 'บาร์โค้ด', BarcodeType: 'ประเภท', IsPrimary: 'หลัก', IsActive: 'ใช้งาน', Note: 'หมายเหตุ',
         Notes: 'หมายเหตุ', QtyPerBase: '= ฐาน', LevelType: 'ระดับ', UomId: 'หน่วย', LengthCm: 'ยาว', WidthCm: 'กว้าง', HeightCm: 'สูง', WeightKg: 'กก.',
         LevelNo: 'ลำดับ', Label: 'ชื่อหน่วย', UseReceive: 'ใช้รับ', UsePick: 'ใช้หยิบ', UsePack: 'ใช้แพ็ก', Ti: 'TI', Hi: 'HI',
-        MinRemainingShelfLifeDays: 'อายุเหลือขั้นต่ำ', LotAttributeTemplateId: 'แม่แบบ Lot'
+        MinRemainingShelfLifeDays: 'อายุเหลือขั้นต่ำ', LotAttributeTemplateId: 'แม่แบบ Lot',
+        TransferNumber: 'เลขที่', FromWarehouseId: 'คลังต้นทาง', ToWarehouseId: 'คลังปลายทาง', Reason: 'เหตุผล', ShipDate: 'วันส่ง',
+        ExpectedDate: 'คาดว่าถึง', VehicleRef: 'ขนส่ง', ExternalRef: 'เลขอ้างอิง', RequestedBy: 'ผู้สร้าง', RequestedAt: 'สร้างเมื่อ',
+        SubmittedAt: 'ส่งขออนุมัติ', ApprovedAt: 'อนุมัติ', DispatchedAt: 'ส่งออก', ReceivedAt: 'รับเข้า', CancelledAt: 'ยกเลิก', CancelReason: 'เหตุผลยกเลิก',
+        SubmittedBy: 'ผู้ส่ง', ApprovedBy: 'ผู้อนุมัติ', DispatchedBy: 'ผู้ส่งออก', ReceivedBy: 'ผู้รับ', CancelledBy: 'ผู้ยกเลิก', LossReason: 'เหตุผลสูญหาย',
+        LineNumber: 'ลำดับ', FromLocationId: 'ตำแหน่งต้นทาง', ToLocationId: 'รับเข้าที่', QtyRequested: 'จำนวน (ฐาน)', QtyDispatched: 'ส่งออก',
+        QtyReceived: 'รับเข้า', OrderQuantity: 'จำนวน', OrderUomId: 'หน่วย', StockId: 'แถวสต็อก', LotId: 'Lot', PalletId: 'LPN', TransitLocationId: 'ตำแหน่งระหว่างทาง', QtyWrittenOff: 'ตัดสูญหาย'
     };
     var SKIP = { CreatedAt: 1, UpdatedAt: 1, CreatedBy: 1, UpdatedBy: 1, Id: 1, ProductId: 1, PackKeyId_parent: 1, Version: 1 };
-    var ENT = { 'master.Products': 'สินค้า', 'master.ProductBarcodes': 'บาร์โค้ด', 'master.PackKeys': 'Pack Key', 'master.PackKeyLevels': 'ระดับหน่วย', 'master.InventoryPolicies': 'นโยบาย Lot' };
+    var ENT = { 'inventory.TransferOrders': 'ใบโอน', 'inventory.TransferOrderLines': 'รายการ', 'master.Products': 'สินค้า', 'master.ProductBarcodes': 'บาร์โค้ด', 'master.PackKeys': 'Pack Key', 'master.PackKeyLevels': 'ระดับหน่วย', 'master.InventoryPolicies': 'นโยบาย Lot' };
     var ACT = { I: 'เพิ่ม', U: 'แก้ไข', D: 'ลบ', B: 'หลายแถว' };
 
     function historyHtml(rows, loading) {
@@ -30,12 +36,14 @@
             var a = r.action === 'B' ? 'B' : r.action;
             var ch = [];
             try { ch = JSON.parse(r.changes || '[]'); } catch (e) { }
-            var lines = ch.filter(function (c) { return !SKIP[c.f]; }).map(function (c) {
-                var o = c.o == null ? '' : '<em class="o">' + P.esc(c.o) + '</em> → ';
-                return '<span>' + P.esc(FIELD[c.f] || c.f) + '</span><span>' + o + '<em class="n">' + P.esc(c.n == null ? '—' : c.n) + '</em></span>';
+            var lines = ch.filter(function (c) { return !SKIP[c.f] && !(P.histSkip && P.histSkip[c.f]); }).map(function (c) {
+                var rv = function (v) { return (P.histResolve && P.histResolve(c.f, v)) || v; };
+                var o = c.o == null ? '' : '<em class="o">' + P.esc(rv(c.o)) + '</em> → ';
+                return '<span>' + P.esc(FIELD[c.f] || c.f) + '</span><span>' + o + '<em class="n">' + P.esc(c.n == null ? '—' : rv(c.n)) + '</em></span>';
             }).join('');
+            if (a === 'U' && !lines && ch.length) return '';   // only hidden / technical fields changed
             return '<div class="it"><span class="act ' + a + '">' + a + '</span><div><div class="w"><b>' + P.esc(r.userName || 'ระบบ') + '</b> · ' +
-                P.esc(ACT[a] || a) + ' ' + P.esc(ENT[r.entityType] || r.entityType) + (r.entityType !== 'master.Products' && r.entityType !== 'master.PackKeys' && r.label ? ' <b class="mono">' + P.esc(r.label) + '</b>' : '') +
+                P.esc(ACT[a] || a) + ' ' + P.esc(ENT[r.entityType] || r.entityType) + (r.entityType !== 'master.Products' && r.entityType !== 'master.PackKeys' && r.entityType !== 'inventory.TransferOrders' && r.label ? ' <b class="mono">' + P.esc(r.label) + '</b>' : '') +
                 ' · ' + when(r.occurredAt) + (r.reason ? ' · ' + P.esc(r.reason) : '') + '</div>' +
                 (lines ? '<div class="ch">' + lines + '</div>' : '') + '</div></div>';
         }).join('') + '</div>';
@@ -157,6 +165,9 @@
             fmt: fmt
         };
     }
+
+    P.listPane = listPane;
+    P.historyHtml = historyHtml;
 
     var LEVELS = [['Piece', 'ชิ้น'], ['Inner', 'แพ็กย่อย'], ['Carton', 'ลัง'], ['Layer', 'ชั้นพาเลท'], ['Pallet', 'พาเลท'], ['Other', 'อื่นๆ']];
     var levelLabel = function (t) { var x = LEVELS.find(function (l) { return l[0] === t; }); return x ? x[1] : t; };
