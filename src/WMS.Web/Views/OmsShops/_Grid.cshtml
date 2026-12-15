@@ -34,7 +34,7 @@
                             var note = s.LastSyncError ?? s.LastRefreshError;
                             <tr>
                                 <th scope="row">
-                                    <span style="font-weight: 600">@s.ChannelName</span> · @s.ShopName
+                                    <span class="chb-row">@ShipBadges.Channel(s.ChannelCode, s.ChannelName)<span style="font-weight: 600">@s.ShopName</span></span>
                                     <div class="mono" style="color: var(--text-dim); font-size: 12px">@s.ShopCode</div>
                                 </th>
                                 <td><span class="chip @kind">@label</span></td>

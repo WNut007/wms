@@ -5,7 +5,7 @@ const CH={shopee:['Shopee','#EE4D2D',`M15.9414 17.9633c.229-1.879-.981-3.077-4.1
 const CR={flash:['Flash Express','#FFD400','#111','F'],kex:['KEX (Kerry)','#FF6B00','#fff','K'],jt:['J&T Express','#E3001B','#fff','J&T'],thp:['ไปรษณีย์ไทย','#ED1C24','#fff','TP'],spx:['SPX Express','#EE4D2D','#fff','SPX'],lex:['Lazada Logistics','#0F146D','#fff','LEX'],ninja:['Ninja Van','#C8102E','#fff','NV'],best:['BEST Express','#D7000F','#fff','BE'],dhl:['DHL eCommerce','#FFCC00','#D40511',null]};
 const DHL=`M4.22 10.303l-.767 1.043h4.18c.21 0 .208.078.105.218-.105.142-.28.39-.386.534-.054.073-.154.207.171.207h1.71l.505-.69c.314-.426.028-1.312-1.095-1.312H4.22zm7.204 0l-1.475 2.002h5.39l1.473-2.002H14.61l-.843 1.146h-.985l.846-1.146h-2.203zm6.105 0l-1.474 2.002h2.334l1.472-2.002H17.53zm-12.845 1.3l-1.54 2.094h3.754c1.24 0 1.932-.844 2.145-1.136h-2.56c-.326 0-.226-.133-.172-.207.107-.143.283-.388.388-.53.104-.14.107-.22-.105-.22h-1.91zM0 12.562v.242h3.398l.176-.242H0zm9.762 0l-.836 1.136h2.203l.836-1.136H9.762zm3.185 0l-.836 1.136h2.203l.836-1.136h-2.203zm2.918 0s-.159.22-.238.326c-.276.374-.033.81.87.81h3.538l.834-1.136h-5.004zm5.408 0l-.177.242H24v-.242h-2.727zM0 13.01v.24h3.068l.178-.24H0zm20.943 0l-.175.24H24v-.24h-3.057zM0 13.457v.24h2.74l.176-.24H0zm20.615 0l-.177.24H24v-.24h-3.385z`;
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const grey = (ic, t, mode) => `<span class="chb ${mode || ''}" title="${esc(t)}"><span class="lg" style="background:var(--surface-3);color:var(--text-dim)"><i class="ti ti-${ic}"></i></span>${mode === 'icon' ? '' : `<span>${esc(t)}</span>`}</span>`;
+  const grey = (ic, t, mode) => `<span class="chb ${mode || ''}" title="${esc(t)}"><span class="lg" style="background:var(--surface-3);color:var(--text-dim)"><i class="ti ti-${ic}"></i></span>${/\bicon\b/.test(mode || '') ? '' : `<span>${esc(t)}</span>`}</span>`;
   const chKey = (code, name) => {
     const v = (String(code || '') + ' ' + String(name || '')).toLowerCase();
     if (v.includes('shopee')) return 'shopee';
@@ -37,11 +37,11 @@ const DHL=`M4.22 10.303l-.767 1.043h4.18c.21 0 .208.078.105.218-.105.142-.28.39-
       const k = chKey(code, name);
       if (!k) {
         if (!code && !name) return grey('building-warehouse', 'B2B', mode);
-        return grey(String(code || '').toUpperCase() === 'MANUAL' ? 'hand-click' : 'building-store', name || code, mode);
+        return grey((String(code || '').toUpperCase() === 'MANUAL' || /manual/i.test(String(name || ''))) ? 'hand-click' : 'building-store', name || code, mode);
       }
       const c = CH[k];
       const g = c[2] ? `<svg viewBox="0 0 24 24"><path fill="#fff" d="${c[2]}"/></svg>` : '<b>Lz</b>';
-      return `<span class="chb ${mode || ''}" title="${esc(c[0])}"><span class="lg" style="background:${c[1]}">${g}</span>${mode === 'icon' ? '' : `<span>${esc(c[0])}</span>`}</span>`;
+      return `<span class="chb ${mode || ''}" title="${esc(c[0])}"><span class="lg" style="background:${c[1]}">${g}</span>${/\bicon\b/.test(mode || '') ? '' : `<span>${esc(c[0])}</span>`}</span>`;
     },
     carrier(name, mode) {
       const k = crKey(name);
@@ -50,7 +50,7 @@ const DHL=`M4.22 10.303l-.767 1.043h4.18c.21 0 .208.078.105.218-.105.142-.28.39-
       if (k === 'own') return grey('truck', 'รถบริษัท', mode);
       const c = CR[k];
       const g = c[3] ? `<b style="color:${c[2]};font-size:${c[3].length > 2 ? 7 : 9}px">${c[3]}</b>` : `<svg viewBox="0 0 24 24"><path fill="${c[2]}" d="${DHL}"/></svg>`;
-      return `<span class="chb ${mode || ''}" title="${esc(c[0])}"><span class="lg" style="background:${c[1]}">${g}</span>${mode === 'icon' ? '' : `<span>${esc(c[0])}</span>`}</span>`;
+      return `<span class="chb ${mode || ''}" title="${esc(c[0])}"><span class="lg" style="background:${c[1]}">${g}</span>${/\bicon\b/.test(mode || '') ? '' : `<span>${esc(c[0])}</span>`}</span>`;
     },
   };
 })();

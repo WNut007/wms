@@ -24,7 +24,7 @@ else
                 @foreach (var l in Model.Lines)
                 {
                     <tr>
-                        <td class="mono">@l.OrderNumber</td><td>@l.RecipientName</td><td>@l.CarrierName</td>
+                        <td class="mono">@l.OrderNumber</td><td>@l.RecipientName</td><td>@ShipBadges.Carrier(l.CarrierName)</td>
                         <td class="mono">@l.TrackingNumber</td><td class="mono">@l.RemittanceRef</td>
                         <td class="mono">@l.RemittedAt?.ToString("dd/MM/yyyy")</td><td class="num mono">@l.Amount.ToString("#,0.00")</td>
                     </tr>

@@ -70,7 +70,7 @@
                                 <td>@r.RecipientName</td>
                                 <td>
                                     <span class="mono">@(r.TrackingNumber ?? r.ParcelNumber)</span>
-                                    <div style="font-size: 12px; color: var(--text-dim)">@(r.CarrierName ?? "") · <span class="chip @pk" style="font-size: 11px">@pl</span>
+                                    <div style="font-size: 12px; color: var(--text-dim)">@ShipBadges.Carrier(r.CarrierName) <span class="chip @pk" style="font-size: 11px">@pl</span>
                                         <a href="@Url.Action("Label", "OmsParcels", new { id = r.ParcelId })" target="_blank" rel="noopener" title="พิมพ์ใบปะหน้า"><i class="ti ti-printer" aria-hidden="true"></i></a></div>
                                 </td>
                                 <td class="num mono">@r.AmountDue.ToString("N2")</td>

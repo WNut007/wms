@@ -28,7 +28,7 @@
     <div class="flt-head">
         <span style="display: flex; flex-direction: column; line-height: 1.25; flex: 1; min-width: 0">
             <span class="mono" style="font-size: 15px; font-weight: 600">@h.ExternalOrderId</span>
-            <span style="font-size: 12px; color: var(--text-dim)">@h.ChannelName@(!h.ShopName.StartsWith(h.ChannelName, StringComparison.Ordinal) ? " · " + h.ShopName : "")@(h.ExternalOrderNumber is { } n && n != h.ExternalOrderId ? " · อ้างอิง " + n : "")</span>
+            <span class="chb-row" style="font-size: 12px; color: var(--text-dim); margin-top: 2px">@ShipBadges.Channel(null, h.ChannelName)@(!h.ShopName.StartsWith(h.ChannelName, StringComparison.Ordinal) ? h.ShopName : "")@(h.ExternalOrderNumber is { } n && n != h.ExternalOrderId ? " · อ้างอิง " + n : "")</span>
         </span>
         <button type="button" class="ib" aria-label="ออเดอร์ก่อนหน้า" @@click="oms.step('@h.Id', -1)"><i class="ti ti-arrow-up" aria-hidden="true"></i></button>
         <button type="button" class="ib" aria-label="ออเดอร์ถัดไป" @@click="oms.step('@h.Id', 1)"><i class="ti ti-arrow-down" aria-hidden="true"></i></button>
@@ -125,7 +125,7 @@
                     </span>
                     @if (fo.TrackingNumber is { } trk)
                     {
-                        <small style="color: var(--text-dim); margin-top: -2px"><i class="ti ti-truck" aria-hidden="true"></i> @(fo.CarrierName is { } fcn ? fcn + " · " : "")<span class="mono">@trk</span></small>
+                        <small style="color: var(--text-dim); margin-top: -2px">@if (fo.CarrierName is { } fcn) {@ShipBadges.Carrier(fcn)} else {<i class="ti ti-truck" aria-hidden="true"></i>} <span class="mono">@trk</span></small>
                     }
                     @if (fo.Status == "CancelRequested" && fo.WmsCancelResult is null && fo.ExternalConnectionId is not null && fo.ExternalAckedAt is not null)
                     {
@@ -160,7 +160,7 @@
                     <span class="item">
                         <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap">
                             <span class="mono">@(pc.TrackingNumber ?? pc.ParcelNumber)</span>
-                            <span style="color: var(--text-dim)">@(pc.CarrierNameText is { } cn ? " · " + cn : "")@(pc.LastEvent is { } le ? " · " + le : "")</span>
+                            @ShipBadges.Carrier(pc.CarrierNameText, "icon")<span style="color: var(--text-dim)">@(pc.LastEvent is { } le ? " · " + le : "")</span>
                             @if (pc.LabelFileId is not null)
                             {
                                 <a href="@Url.Action("Label", "OmsShops", new { id = pc.Id })" target="_blank" rel="noopener"><i class="ti ti-printer" aria-hidden="true"></i> ใบปะหน้า</a>

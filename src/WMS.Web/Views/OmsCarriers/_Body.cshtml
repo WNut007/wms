@@ -39,7 +39,7 @@
                             var api = Model.WithApi.Contains(a.CarrierCode);
                             <tr>
                                 <th scope="row"><span style="font-weight: 600">@a.AccountName</span><div class="mono" style="color: var(--text-dim); font-size: 12px">@a.AccountCode</div></th>
-                                <td>@a.CarrierName</td>
+                                <td>@ShipBadges.Carrier(a.CarrierName)</td>
                                 <td>@Scope(a.OwnerId, a.OwnerName)</td>
                                 <td>@(a.CodEnabled ? OmsCarriersViewModel.RemitText(a.CodRemitTo) : "ไม่รับ COD")</td>
                                 <td><div style="display: flex; gap: 4px; flex-wrap: wrap">
