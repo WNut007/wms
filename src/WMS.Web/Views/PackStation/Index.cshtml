@@ -24,6 +24,7 @@
     <script src="~/js/ship-badges.js" asp-append-version="true"></script>
     <script src="~/js/pack-station.js" asp-append-version="true"></script>
 }
+<script>try { if (localStorage.getItem('wms.pack.max.@(station?.Code ?? "-")') === '1') document.body.classList.add('pk-max'); } catch (e) { }</script>
 <div class="pk-app" x-data='packApp(@Html.Raw(bootJson))'>
 
     @* ---------- station bar ---------- *@
@@ -64,6 +65,7 @@
             <span class="sd warn" title="ยังไม่เชื่อมตาชั่งอัตโนมัติ · ใส่น้ำหนักตอนปิดกล่อง"><span class="led warn"></span>ตาชั่ง</span>
         }
         <span class="sp"></span>
+        <button type="button" class="ib2" :class="{ on: max }" :title="max ? 'ออกจากโหมดเต็มจอ (กลับมีเมนู)' : 'เต็มจอ: ซ่อนเมนูและแถบบน'" @@click="toggleMax()"><i class="ti" :class="max ? 'ti-minimize' : 'ti-maximize'"></i><span x-text="max ? 'ย่อ' : 'เต็มจอ'"></span><kbd>F4</kbd></button>
         <button type="button" class="ib2" title="ปุ่มลัด" @@click="dlg = 'help'"><i class="ti ti-keyboard"></i><kbd>F1</kbd></button>
         <button type="button" class="ib2" title="พักงาน" @@click="paused = true"><i class="ti ti-player-pause"></i>พัก<kbd>Alt+P</kbd></button>
         @if (station is not null)
@@ -389,6 +391,7 @@
                         <div class="k"><span>แสดง/ซ่อนรายการที่ครบ</span><kbd>F3</kbd></div>
                         <h4>สถานี</h4>
                         <div class="k"><span>พักงาน</span><kbd>Alt+P</kbd></div>
+                        <div class="k"><span>เต็มจอ / ย่อ (จำต่อโต๊ะ)</span><kbd>F4</kbd></div>
                         <div class="k"><span>ปุ่มลัดทั้งหมด</span><kbd>F1</kbd></div></div>
                     <div><h4>กล่อง</h4>
                         <div class="k"><span>กล่องใหม่</span><kbd>F8</kbd></div>

@@ -273,3 +273,9 @@ main.pkfit{gap:16px;padding:16px 24px}
 .sh-in i{font-size:20px;color:var(--text-muted)}
 .sh-in input{flex:1;min-width:0;border:0;outline:0;background:transparent;font:500 17px 'Roboto Mono',monospace;color:var(--text)}
 .sh-search .hint{color:var(--text-muted);font-size:12.5px}
+
+/* full-screen mode (F4): no side menu / top bar, pack screen takes the whole viewport */
+body.pk-max .sx-side,body.pk-max .sx-top{display:none}
+body.pk-max main.pkfit{height:100vh;padding-top:16px}
+.ib2.on{background:var(--accent);border-color:var(--accent);color:var(--accent-fg)}
+.ib2.on kbd{background:rgba(255,255,255,.18);color:inherit;border-color:transparent}

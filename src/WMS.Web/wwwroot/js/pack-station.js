@@ -16,9 +16,13 @@ window.packApp = function (boot) {
     shortReason: '', react: { serial: null, kind: 'CustomerReturn', reason: '' }, ctl: { q: '', rows: [], k: 0, busy: false },
     paused: false, cam: { state: 'off', stream: null, rec: null, chunks: [], startedAt: 0, sec: 0, task: null, timer: null },
     toast: '', _tt: null,
+    max: document.body.classList.contains('pk-max'), _fsTried: false,
 
     init() {
       window.addEventListener('keydown', e => this.onKey(e), true);
+      // Remembered full-screen: the browser only allows fullscreen after a user gesture, so ask once on the first key/click.
+      const fsOnce = e => { if (e.key === 'Escape') return; if (this.max && !this._fsTried) { this._fsTried = true; this.enterFs(); } };
+      window.addEventListener('keydown', fsOnce, true); window.addEventListener('pointerdown', fsOnce, true);
       document.addEventListener('click', e => { if (!e.target.closest('input,select,textarea,button,a,.mdl-box,.cdd')) this.focus(); });
       if (this.task) this.call('GET', '/PackStation/State?task=' + this.task);
       this.$nextTick(() => this.focus());
@@ -300,6 +304,18 @@ window.packApp = function (boot) {
     camLed() { return { rec: 'rec', ok: 'ok', bad: 'bad', off: 'off' }[this.cam.state] || 'off'; },
     camText() { return { rec: 'REC ' + this.mmss(this.cam.sec), ok: 'กล้องพร้อม', bad: 'กล้องใช้ไม่ได้', off: this.wantVideo ? 'รอกล้อง' : 'ไม่ใช้กล้อง' }[this.cam.state]; },
 
+    // ---------- full screen (hide menu + top bar, browser fullscreen), remembered per station ----------
+    maxKey() { return 'wms.pack.max.' + (this.station?.code || '-'); },
+    enterFs() { try { const d = document.documentElement; if (!document.fullscreenElement && d.requestFullscreen) d.requestFullscreen({ navigationUI: 'hide' }).catch(() => { }); } catch (e) { } },
+    toggleMax() {
+      this.max = !this.max; this._fsTried = true;
+      document.body.classList.toggle('pk-max', this.max);
+      try { localStorage.setItem(this.maxKey(), this.max ? '1' : '0'); } catch (e) { }
+      if (this.max) this.enterFs();
+      else if (document.fullscreenElement) document.exitFullscreen?.().catch(() => { });
+      this.focus();
+    },
+
     // ---------- keyboard ----------
     onKey(e) {
       const k = e.key;
@@ -310,6 +326,7 @@ window.packApp = function (boot) {
       if (e.altKey && (k === 'ArrowLeft' || k === 'ArrowRight')) { e.preventDefault(); this.nav(k === 'ArrowLeft' ? -1 : 1); return; }
       if (e.altKey && (k === 'p' || k === 'P')) { e.preventDefault(); this.paused = true; return; }
       if (e.ctrlKey && (k === 'g' || k === 'G')) { e.preventDefault(); this.openList(); return; }
+      if (k === 'F4' && !e.altKey) { e.preventDefault(); this.toggleMax(); return; }
       const fn = { F2: 'changeBox', F3: 'toggleDone', F6: 'reopen', F7: 'reprint', F8: 'newBox', F9: 'closeBox' }[k];
       if (fn) { e.preventDefault(); this[fn](); return; }
       if (k === 'F10') { e.preventDefault(); e.shiftKey ? this.shortClose() : this.closeOrder(); return; }
