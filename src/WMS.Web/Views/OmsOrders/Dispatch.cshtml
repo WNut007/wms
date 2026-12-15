@@ -68,7 +68,7 @@
                     {
                         var formId = "shop-" + shop.Id.ToString("N");
                         <tr style="cursor: default">
-                            <th scope="row"><span class="mono" style="color: var(--text-dim)">@shop.ChannelCode</span> @shop.Name</th>
+                            <th scope="row"><span class="chb-row">@ShipBadges.Channel(shop.ChannelCode, null, "icon")@shop.Name</span></th>
                             <td><select class="f" name="mode" form="@formId" aria-label="โหมดของร้าน @shop.Name" disabled="@(!Model.CanEdit)">
                                 @foreach (var m in new[] { "Inherit", OrderRoutingPlanner.HoldForDecision, OrderRoutingPlanner.AutoSplit })
                                 {

@@ -1,0 +1,86 @@
+@model IReadOnlyList<WMS.DAL.Repositories.Outbound.PackStation.StationSetupRow>
+@{
+    Layout = "_WmsShellLayout";
+    ViewData["Title"] = "โต๊ะแพ็ก";
+    var json = System.Text.Json.JsonSerializer.Serialize(Model,
+        new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
+}
+@section Head {
+    <link rel="stylesheet" href="~/css/pack-station.css" asp-append-version="true" />
+    <style>
+        .st td { height: 40px !important; }
+        .st td .f { height: 30px; font-size: 13px; padding: 0 6px; width: 100%; }
+        .st tr.off td { color: var(--text-muted); }
+        .st tr.off td .f { opacity: .7; }
+        .st td.c { text-align: center; }
+    </style>
+}
+<div class="card" style="display:flex;flex-direction:column" x-data='stationsPage(@Html.Raw(json))' @@keydown.ctrl.s.window.prevent="save()">
+    <div class="card-h stk"><i class="ti ti-device-desktop" style="color:var(--accent)"></i>โต๊ะแพ็ก
+        <small>โต๊ะในคลังที่เลือกอยู่ · ผูกเครื่องพิมพ์ป้าย 100×150, เครื่องพิมพ์ A5, ตาชั่ง และกล้อง · ไฟสถานะที่หน้าแพ็กอ่านจากที่ตั้งนี้</small>
+        <span class="sp"></span>
+        <button type="button" class="bt pri" style="min-height:30px;font-size:13px" @@click="add()"><i class="ti ti-plus"></i>เพิ่มโต๊ะ</button>
+    </div>
+    <div class="gw">
+        <table class="g st">
+            <colgroup><col style="width:52px"><col style="width:110px"><col style="width:200px"><col><col><col style="width:70px"><col><col style="width:70px"><col><col style="width:170px"></colgroup>
+            <thead><tr><th>ใช้</th><th>รหัส</th><th>ชื่อ</th><th>เครื่องพิมพ์ป้าย 100×150</th><th>เครื่องพิมพ์ A5</th><th class="c">ตาชั่ง</th><th>ชื่อตาชั่ง</th><th class="c">กล้อง</th><th>ชื่อกล้อง</th><th>ใช้อยู่ตอนนี้</th></tr></thead>
+            <tbody>
+                <template x-for="r in rows" :key="r._k">
+                    <tr :class="{ off: !r.isActive }">
+                        <td><input type="checkbox" x-model="r.isActive" @@change="dirty = true"></td>
+                        <td><input class="f mono" x-model="r.code" @@input="dirty = true" maxlength="20" placeholder="PK-01"></td>
+                        <td><input class="f" x-model="r.name" @@input="dirty = true" maxlength="100" placeholder="โต๊ะแพ็ก 1"></td>
+                        <td><input class="f" x-model="r.labelPrinter" @@input="dirty = true" maxlength="100" placeholder="ไม่มี = พิมพ์ผ่านเบราว์เซอร์"></td>
+                        <td><input class="f" x-model="r.manifestPrinter" @@input="dirty = true" maxlength="100" placeholder="ไม่มี = พิมพ์ผ่านเบราว์เซอร์"></td>
+                        <td class="c"><input type="checkbox" x-model="r.hasScale" @@change="dirty = true"></td>
+                        <td><input class="f" x-model="r.scaleDevice" @@input="dirty = true" maxlength="100" :disabled="!r.hasScale"></td>
+                        <td class="c"><input type="checkbox" x-model="r.hasWebcam" @@change="dirty = true"></td>
+                        <td><input class="f" x-model="r.cameraDevice" @@input="dirty = true" maxlength="100" :disabled="!r.hasWebcam"></td>
+                        <td><span class="chip ok" style="max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" x-show="r.liveUserName" :title="'กำลังใช้: ' + r.liveUserName"><span class="led ok"></span><span x-text="r.liveUserName"></span></span><span x-show="!r.liveUserName" style="color:var(--text-muted)">—</span></td>
+                    </tr>
+                </template>
+            </tbody>
+        </table>
+        <div class="empty" style="padding:40px" x-show="!rows.length"><i class="ti ti-box-off"></i><h3>ยังไม่มีโต๊ะแพ็กในคลังนี้</h3><p>กด "เพิ่มโต๊ะ" · แพ็กได้แม้ไม่มีโต๊ะ แต่จะไม่ผูกอุปกรณ์</p></div>
+    </div>
+    <div class="alert info" style="margin:12px;display:flex;gap:8px"><i class="ti ti-info-circle" style="font-size:18px"></i><span>ปิด "ใช้" = ซ่อนโต๊ะจากหน้าแพ็ก (ประวัติเดิมยังอยู่) · รหัสโต๊ะห้ามซ้ำในคลังเดียวกัน</span></div>
+    <div class="alert error" style="margin:0 12px 12px" x-show="errors.length" x-cloak><template x-for="e in errors"><div x-text="e"></div></template></div>
+    <div class="sbar">
+        <i class="ti ti-pencil" style="color:var(--warn)" x-show="dirty"></i><small x-text="dirty ? 'มีการแก้ไข · ยังไม่บันทึก' : 'ยังไม่มีการแก้ไข'"></small>
+        <span class="sp"></span>
+        <a class="bt" href="@Url.Action("Stations", "PackStation")">ยกเลิก</a>
+        <button type="button" class="bt pri" :class="{ isbusy: busy }" @@click="save()"><span class="spin" x-show="busy" x-cloak></span><i class="ti ti-device-floppy" x-show="!busy"></i><span x-text="busy ? 'กำลังบันทึก…' : 'บันทึก'"></span><kbd>Ctrl+S</kbd></button>
+    </div>
+</div>
+<script>
+    function stationsPage(rows) {
+        let k = 0;
+        const s = v => v == null ? '' : String(v);
+        return {
+            dirty: false, busy: false, errors: [],
+            rows: rows.map(r => ({ ...r, _k: ++k, name: s(r.name), labelPrinter: s(r.labelPrinter), manifestPrinter: s(r.manifestPrinter), scaleDevice: s(r.scaleDevice), cameraDevice: s(r.cameraDevice) })),
+            add() {
+                const n = this.rows.length + 1;
+                this.rows.push({ _k: ++k, id: null, code: 'PK-' + String(n).padStart(2, '0'), name: 'โต๊ะแพ็ก ' + n, isActive: true, hasScale: false, hasWebcam: false,
+                    labelPrinter: '', manifestPrinter: '', scaleDevice: '', cameraDevice: '' });
+                this.dirty = true;
+            },
+            async save() {
+                if (this.busy) return;
+                const body = this.rows.map(r => ({ id: r.id || '00000000-0000-0000-0000-000000000000', code: r.code, name: r.name, isActive: !!r.isActive,
+                    hasScale: !!r.hasScale, hasWebcam: !!r.hasWebcam, labelPrinter: r.labelPrinter, manifestPrinter: r.manifestPrinter,
+                    scaleDevice: r.hasScale ? r.scaleDevice : '', cameraDevice: r.hasWebcam ? r.cameraDevice : '' }));
+                this.busy = true; this.errors = [];
+                try {
+                    const r = await fetch('/PackStation/Stations', { method: 'POST', headers: { 'Content-Type': 'application/json', 'RequestVerificationToken': document.querySelector('meta[name=csrf]').content }, body: JSON.stringify(body) });
+                    const j = await r.json().catch(() => ({}));
+                    if (!r.ok) { this.errors = j.errors || ['บันทึกไม่สำเร็จ (' + r.status + ')']; return; }
+                    oms.toast(j.message || 'บันทึกแล้ว'); this.dirty = false;
+                    setTimeout(() => location.reload(), 400);
+                } catch (e) { this.errors = ['เชื่อมต่อเซิร์ฟเวอร์ไม่ได้']; }
+                finally { this.busy = false; }
+            },
+        };
+    }
+</script>

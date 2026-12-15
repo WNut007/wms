@@ -56,6 +56,8 @@ public interface IPackStationRepository : IDisposable
 
     // ---- stations ----
     Task<IReadOnlyList<PackStationRow>> GetStationsAsync(Guid warehouseId, CancellationToken ct = default);
+    Task<IReadOnlyList<StationSetupRow>> GetStationSetupAsync(Guid warehouseId, CancellationToken ct = default);
+    Task<Guid> UpsertStationAsync(Guid warehouseId, StationSetupRow s, Guid? userId, CancellationToken ct = default);
     Task<Guid> StartSessionAsync(Guid stationId, Guid userId, string? deviceInfo, CancellationToken ct = default);
     Task EndSessionAsync(Guid sessionId, CancellationToken ct = default);
 

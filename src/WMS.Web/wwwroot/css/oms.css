@@ -411,3 +411,13 @@ tr:not(.ent)>td select.f{padding-right:24px}
 .filters .bt{min-height:0;height:32px;font-size:13px}
 select.f{appearance:none;-webkit-appearance:none;padding-right:30px;background-image:linear-gradient(45deg,transparent 50%,var(--text-muted) 50%),linear-gradient(135deg,var(--text-muted) 50%,transparent 50%);background-position:calc(100% - 15px) 50%,calc(100% - 10px) 50%;background-size:5px 5px;background-repeat:no-repeat}
 .filters select.f,tr:not(.ent)>td select.f{padding-right:28px}
+
+/* channel + carrier logo badges (shared OMS/WMS; Services/Badges/ShipBadges.cs + js/ship-badges.js) */
+.chb{display:inline-flex;align-items:center;gap:6px;height:22px;padding:0 8px 0 2px;border:1px solid var(--border);background:var(--surface);font:600 12px/1 inherit;color:var(--text);vertical-align:middle}
+.chb .lg{width:18px;height:18px;display:grid;place-items:center;border-radius:2px;flex:none}
+.chb .lg svg{width:12px;height:12px}.chb .lg b{font:800 9px/1 Arial,sans-serif;color:#fff;letter-spacing:-.02em}.chb .lg i{font-size:13px}
+.chb.icon{padding:0 2px;gap:0}
+.chb.lgx{height:30px;font-size:13.5px;padding:0 10px 0 3px}.chb.lgx .lg{width:24px;height:24px}.chb.lgx .lg svg{width:15px;height:15px}
+.chb-row{display:inline-flex;align-items:center;gap:6px;flex-wrap:nowrap;max-width:100%;min-width:0;white-space:nowrap;vertical-align:middle}
+.chb-row>.chb{flex:none}
+.chb-row>span:not(.chb){min-width:0;overflow:hidden;text-overflow:ellipsis}

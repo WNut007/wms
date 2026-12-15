@@ -24,6 +24,7 @@
     <script src="~/js/ship-badges.js" asp-append-version="true"></script>
     <script src="~/js/pack-station.js" asp-append-version="true"></script>
 }
+<script>try { if (localStorage.getItem('wms.pack.max.@(station?.Code ?? "-")') === '1') document.body.classList.add('pk-max'); } catch (e) { }</script>
 <div class="pk-app" x-data='packApp(@Html.Raw(bootJson))'>
 
     @* ---------- station bar ---------- *@
@@ -40,7 +41,7 @@
                 @Html.AntiForgeryToken()
                 @if (stations.Count == 0)
                 {
-                    <div class="who"><b>ไม่มีสถานีในคลังนี้</b><small>แพ็กได้ แต่ไม่ผูกอุปกรณ์ · เพิ่มสถานีที่ตั้งค่าสถานีแพ็ก</small></div>
+                    <div class="who"><b>ไม่มีสถานีในคลังนี้</b><small>แพ็กได้ แต่ไม่ผูกอุปกรณ์ · เพิ่มที่ <a href="/PackStation/Stations">ตั้งค่าคลัง › โต๊ะแพ็ก</a></small></div>
                 }
                 else
                 {
@@ -64,6 +65,7 @@
             <span class="sd warn" title="ยังไม่เชื่อมตาชั่งอัตโนมัติ · ใส่น้ำหนักตอนปิดกล่อง"><span class="led warn"></span>ตาชั่ง</span>
         }
         <span class="sp"></span>
+        <button type="button" class="ib2" :class="{ on: max }" :title="max ? 'ออกจากโหมดเต็มจอ (กลับมีเมนู)' : 'เต็มจอ: ซ่อนเมนูและแถบบน'" @@click="toggleMax()"><i class="ti" :class="max ? 'ti-minimize' : 'ti-maximize'"></i><span x-text="max ? 'ย่อ' : 'เต็มจอ'"></span><kbd>F4</kbd></button>
         <button type="button" class="ib2" title="ปุ่มลัด" @@click="dlg = 'help'"><i class="ti ti-keyboard"></i><kbd>F1</kbd></button>
         <button type="button" class="ib2" title="พักงาน" @@click="paused = true"><i class="ti ti-player-pause"></i>พัก<kbd>Alt+P</kbd></button>
         @if (station is not null)
@@ -96,7 +98,7 @@
             </div>
 
             <div class="card lns" :class="{ 'busy-dim': loading }">
-                <div class="pk-full" x-show="order && st.isComplete && open"><i class="ti ti-circle-check-filled"></i><div><b x-text="'ครบทั้งออเดอร์แล้ว · ' + n(st.packedPieces) + ' / ' + n(st.totalPieces) + ' ชิ้น'"></b><small>ปิดกล่องสุดท้าย แล้วกดปิดออเดอร์</small></div><kbd>F10</kbd></div>
+                <div class="pk-full" x-show="order && st?.isComplete && open"><i class="ti ti-circle-check-filled"></i><div><b x-text="'ครบทั้งออเดอร์แล้ว · ' + n(st?.packedPieces) + ' / ' + n(st?.totalPieces) + ' ชิ้น'"></b><small>ปิดกล่องสุดท้าย แล้วกดปิดออเดอร์</small></div><kbd>F10</kbd></div>
                 <div class="card-h">รายการในออเดอร์
                     <small x-show="order" x-text="lines.length + ' รายการ · ' + n(st?.totalPieces) + ' ชิ้น · ยิงสินค้าตัวไหนก็ได้ ระบบจับคู่ให้'"></small>
                     <span class="sp"></span>
@@ -158,7 +160,7 @@
                 <div class="pk-ldbar" x-show="loading" x-cloak></div>
 
                 @* carton navigator *@
-                <div class="pk-cartons cnav" x-show="order && (st.cartonCount || 0) > 0">
+                <div class="pk-cartons cnav" x-show="order && (st?.cartonCount || 0) > 0">
                     <button type="button" class="pk-ct nv" title="กล่องก่อนหน้า (Alt+←)" @@click="nav(-1)"><i class="ti ti-chevron-left"></i></button>
                     <button type="button" class="pk-ct cmb" :class="{ on: dlg === 'list' }" @@click="openList()">
                         <i class="ti" :class="cartonOpen ? 'ti-package' : 'ti-lock'"></i>
@@ -196,7 +198,7 @@
                         <span style="display:contents"><span class="ic"><i class="ti ti-scan"></i></span><div><b>ยิงออเดอร์</b><small>SO · เลข OMS · เลขพัสดุ · ใบแพ็ก</small></div></span>
                     </template>
                     <template x-if="open && !carton">
-                        <span style="display:contents"><span class="ic" style="background:var(--surface-3);color:var(--text-dim)"><i class="ti ti-package-import"></i></span><div><b x-text="'เปิดกล่องที่ ' + ((st.cartonCount || 0) + 1)"></b><small>ยังไม่มีกล่องเปิดอยู่ · กด F8 หรือยิงบาร์โค้ดกล่อง</small></div></span>
+                        <span style="display:contents"><span class="ic" style="background:var(--surface-3);color:var(--text-dim)"><i class="ti ti-package-import"></i></span><div><b x-text="'เปิดกล่องที่ ' + ((st?.cartonCount || 0) + 1)"></b><small>ยังไม่มีกล่องเปิดอยู่ · กด F8 หรือยิงบาร์โค้ดกล่อง</small></div></span>
                     </template>
                     <template x-if="open && carton">
                         <span style="display:contents">
@@ -239,7 +241,7 @@
                     <div class="pk-done">
                         <span class="ic"><i class="ti ti-circle-check"></i></span>
                         <h2 x-text="'ออเดอร์ ' + order.soNumber + ' แพ็กแล้ว'"></h2>
-                        <div style="color:var(--text-dim);font-size:13px" x-text="(st.cartonCount || 0) + ' กล่อง · ' + n(st.packedPieces) + ' ชิ้น'"></div>
+                        <div style="color:var(--text-dim);font-size:13px" x-text="(st?.cartonCount || 0) + ' กล่อง · ' + n(st?.packedPieces) + ' ชิ้น'"></div>
                         <div class="cap" style="align-self:flex-start;margin-top:6px">หลังปิดออเดอร์ ระบบทำแล้ว</div>
                         <div class="pk-next">
                             <div><b><i class="ti ti-check"></i>WMS</b>ออเดอร์ = แพ็กแล้ว · พร้อมสร้างใบส่งของ</div>
@@ -389,6 +391,7 @@
                         <div class="k"><span>แสดง/ซ่อนรายการที่ครบ</span><kbd>F3</kbd></div>
                         <h4>สถานี</h4>
                         <div class="k"><span>พักงาน</span><kbd>Alt+P</kbd></div>
+                        <div class="k"><span>เต็มจอ / ย่อ (จำต่อโต๊ะ)</span><kbd>F4</kbd></div>
                         <div class="k"><span>ปุ่มลัดทั้งหมด</span><kbd>F1</kbd></div></div>
                     <div><h4>กล่อง</h4>
                         <div class="k"><span>กล่องใหม่</span><kbd>F8</kbd></div>

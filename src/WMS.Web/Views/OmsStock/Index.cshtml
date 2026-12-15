@@ -32,7 +32,7 @@
         <form class="card" style="padding: 16px; display: flex; flex-direction: column; gap: 10px" hx-post="@Url.Action("Shop", new { id = s.Id })" hx-swap="none"
               x-data="{ on: @(s.StockSyncEnabled ? "true" : "false"), mode: '@s.StockAllocationMode' }">
             <div style="display: flex; align-items: center; gap: 10px">
-                <i class="ti @OmsShopsViewModel.Icon(s.ChannelCode)" aria-hidden="true" style="font-size: 20px"></i>
+                @ShipBadges.Channel(s.ChannelCode, null, "icon lgx")
                 <b style="flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis">@s.ShopName</b>
                 <span class="chip @(s.StockSyncEnabled ? "ok" : "mute")">@(s.StockSyncEnabled ? "ส่งยอดอยู่" : "ปิดอยู่")</span>
             </div>

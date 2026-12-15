@@ -25,7 +25,7 @@
     <div class="flt-head">
         <span style="display: flex; flex-direction: column; line-height: 1.25; flex: 1; min-width: 0">
             <span class="mono" style="font-size: 15px; font-weight: 600">@(r.SellerSku ?? r.ExternalItemId)</span>
-            <span style="font-size: 12px; color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap">@r.ChannelName@(!r.ShopName.StartsWith(r.ChannelName, StringComparison.Ordinal) ? " · " + r.ShopName : "")</span>
+            <span class="chb-row" style="font-size: 12px; color: var(--text-dim); overflow: hidden; white-space: nowrap; flex-wrap: nowrap">@ShipBadges.Channel(null, r.ChannelName)@(!r.ShopName.StartsWith(r.ChannelName, StringComparison.Ordinal) ? r.ShopName : "")</span>
         </span>
         <button type="button" class="ib" aria-label="รายการก่อนหน้า" @@click="oms.step('@r.Id', -1)"><i class="ti ti-arrow-up" aria-hidden="true"></i></button>
         <button type="button" class="ib" aria-label="รายการถัดไป" @@click="oms.step('@r.Id', 1)"><i class="ti ti-arrow-down" aria-hidden="true"></i></button>

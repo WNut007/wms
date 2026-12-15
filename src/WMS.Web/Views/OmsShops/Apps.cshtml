@@ -28,7 +28,7 @@
                 @Html.AntiForgeryToken()
                 <input type="hidden" name="ChannelCode" value="@a.ChannelCode" />
                 <div style="display: flex; align-items: center; gap: 10px">
-                    <i class="ti @OmsShopsViewModel.Icon(a.ChannelCode)" aria-hidden="true" style="font-size: 22px"></i>
+                    @ShipBadges.Channel(a.ChannelCode, a.ChannelName, "icon lgx")
                     <b style="flex: 1">@a.ChannelName</b>
                     <span class="chip @(a.Configured ? "ok" : "mute")">@(a.Configured ? "ตั้งค่าแล้ว" : "ยังไม่ตั้งค่า")</span>
                 </div>

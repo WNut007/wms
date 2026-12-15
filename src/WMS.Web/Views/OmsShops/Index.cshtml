@@ -25,7 +25,7 @@
     {
         <div class="card" style="padding: 16px; display: flex; flex-direction: column; gap: 10px">
             <div style="display: flex; align-items: center; gap: 10px">
-                <i class="ti @OmsShopsViewModel.Icon(app.ChannelCode)" aria-hidden="true" style="font-size: 22px"></i>
+                @ShipBadges.Channel(app.ChannelCode, app.ChannelName, "icon lgx")
                 <b style="flex: 1">@app.ChannelName</b>
                 @if (app.Configured)
                 {

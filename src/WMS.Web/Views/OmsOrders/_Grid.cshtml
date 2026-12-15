@@ -106,7 +106,7 @@
                             <th scope="row" class="fz fzl" style="left: 40px"><span class="ono">@r.ExternalOrderId</span></th>
                             <td class="mono" style="color: var(--text-dim)">@OmsText.Time(r.OrderedAt)</td>
                             <td style="@(hot && !done ? "color: var(--error); font-weight: 600" : "color: var(--text-dim)")">@(done ? "—" : sla)</td>
-                            <td><span style="font-weight: 600">@r.ChannelName</span>@if (!r.ShopName.StartsWith(r.ChannelName, StringComparison.Ordinal)) {<span style="color: var(--text-dim)"> · @r.ShopName</span>}</td>
+                            <td><span class="chb-row">@ShipBadges.Channel(null, r.ChannelName)@if (!r.ShopName.StartsWith(r.ChannelName, StringComparison.Ordinal)) {<span style="color: var(--text-dim)">@r.ShopName</span>}</span></td>
                             <td>@r.RecipientName</td>
                             <td class="mono num">@r.Pieces.ToString("0.##")</td>
                             <td class="mono num">@r.TotalAmount.ToString("N2")</td>

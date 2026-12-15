@@ -229,11 +229,6 @@ main.pkfit{gap:16px;padding:16px 24px}
 @keyframes pulse-a{0%{box-shadow:0 0 0 0 rgba(245,158,11,.6)}70%{box-shadow:0 0 0 6px rgba(245,158,11,0)}100%{box-shadow:0 0 0 0 rgba(245,158,11,0)}}
 .sd i{display:none}.sd.warn{border-color:color-mix(in srgb,#f59e0b 45%,var(--border));color:#b45309}.sd.bad{border-color:color-mix(in srgb,var(--error) 45%,var(--border));background:var(--error-bg);color:var(--error)}
 
-.chb{display:inline-flex;align-items:center;gap:6px;height:22px;padding:0 8px 0 2px;border:1px solid var(--border);background:var(--surface);font:600 12px/1 inherit;color:var(--text);vertical-align:middle}
-.chb .lg{width:18px;height:18px;display:grid;place-items:center;border-radius:2px;flex:none}
-.chb .lg svg{width:12px;height:12px}.chb .lg b{font:800 9px/1 Arial,sans-serif;color:#fff;letter-spacing:-.02em}.chb .lg i{font-size:13px}
-.chb.icon{padding:0 2px;gap:0}
-.chb.lgx{height:30px;font-size:13.5px;padding:0 10px 0 3px}.chb.lgx .lg{width:24px;height:24px}.chb.lgx .lg svg{width:15px;height:15px}
 
 /* loading states (QMS/OMS pattern: show after 150ms, skeleton + 2px accent bar + dim) */
 .ldbar{height:2px;background:var(--accent);animation:gload 1s ease-in-out infinite}
@@ -278,3 +273,9 @@ main.pkfit{gap:16px;padding:16px 24px}
 .sh-in i{font-size:20px;color:var(--text-muted)}
 .sh-in input{flex:1;min-width:0;border:0;outline:0;background:transparent;font:500 17px 'Roboto Mono',monospace;color:var(--text)}
 .sh-search .hint{color:var(--text-muted);font-size:12.5px}
+
+/* full-screen mode (F4): no side menu / top bar, pack screen takes the whole viewport */
+body.pk-max .sx-side,body.pk-max .sx-top{display:none}
+body.pk-max main.pkfit{height:100vh;padding-top:16px}
+.ib2.on{background:var(--accent);border-color:var(--accent);color:var(--accent-fg)}
+.ib2.on kbd{background:rgba(255,255,255,.18);color:inherit;border-color:transparent}

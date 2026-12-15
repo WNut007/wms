@@ -226,6 +226,7 @@ static void PrintUsage()
         Sample data for trying OMS (owner SAMPLE, SKUs SMP-001..012, stock, a shop):
           dotnet run -- seed-oms-sample [--tenant=DEMO] [--warehouse=WH-DM01]
           dotnet run -- seed-oms-sample --bulk                      # + ~50 rows per OMS screen
+          dotnet run -- seed-pack-sample [--tenant=DEMO] [--warehouse=WH-DM01]   # picked SOs + pack stations + boxes
 
         Phase 26 deployment-aware:
           The 'tenants' mode reads master.Tenants (Status='Active') and runs
