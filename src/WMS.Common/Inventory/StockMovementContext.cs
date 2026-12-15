@@ -15,6 +15,8 @@ public enum StockMovementType
     Transfer,
     Return,
     Cycle,
+    LotSplit,   // Phase 1b: part of a stock row moved to a split child lot (pair -qty / +qty)
+    Move,       // Phase 1b: internal move of a balance row or a whole LPN to another bin / LPN
 }
 
 // Carries the movement-only fields that flow into IStockRepository

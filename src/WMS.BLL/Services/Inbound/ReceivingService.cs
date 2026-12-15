@@ -69,10 +69,14 @@ public sealed class ReceivingService : IReceivingService
         Guid? palletId = null;
         if (request.Pallet is { } pallet)
         {
-            palletId = await _palletRepoFactory.For(tenantId).GetOrCreateAsync(
-                pallet.PalletNumber,
-                currentUserId,
-                ct);
+            var lpnRepo = _palletRepoFactory.For(tenantId);
+            palletId = string.IsNullOrWhiteSpace(pallet.PalletNumber)
+                ? (await lpnRepo.CreateAsync(new LpnCreateRequest(
+                        pallet.LpnType, OwnerId: request.OwnerId, LocationId: request.LocationId,
+                        SourceType: request.ReceivingLineId is null ? "Receive" : "ReceivingLine",
+                        SourceId: request.ReceivingLineId), currentUserId, ct)).Id
+                : await lpnRepo.GetOrCreateAsync(pallet.PalletNumber.Trim(), currentUserId, ct,
+                        pallet.LpnType, request.OwnerId, request.LocationId);
         }
 
         var key = new StockKey(

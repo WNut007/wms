@@ -146,6 +146,31 @@ public interface IStockRepository
         Guid warehouseId,
         Guid productId,
         CancellationToken ct = default);
+
+    // ---- Phase 1b: balance-record moves, whole-LPN moves, split lot (one SQL batch each) ----
+
+    // Move part or all of one balance record to another bin and/or LPN. Only free
+    // (unreserved) quantity can move. PalletMode: Keep = same LPN (same bin only),
+    // Loose = no LPN, Target = into ToPalletId.
+    Task<StockMoveResult> MoveBalanceAsync(MoveBalanceRequest request, StockMovementContext ctx, CancellationToken ct = default);
+
+    // Move a whole LPN (plus nested LPNs) to another bin; stock rows keep their ids.
+    // Returns the number of stock records moved.
+    Task<int> MoveLpnAsync(Guid palletId, Guid toLocationId, StockMovementContext ctx, CancellationToken ct = default);
+
+    // Split `quantity` off a stock record into a new child lot (same product, bin, LPN, owner,
+    // UoM, dates and attributes). newLotNumber null = parent + "-S01", "-S02", ...
+    Task<LotSplitResult> SplitLotAsync(Guid fromStockId, decimal quantity, string? newLotNumber,
+        string newLotStatus, string? statusReason, StockMovementContext ctx, CancellationToken ct = default);
 }
+
+public enum LpnPalletMode { Keep, Loose, Target }
+
+public sealed record MoveBalanceRequest(Guid FromStockId, decimal Quantity, Guid? ToLocationId,
+    LpnPalletMode PalletMode = LpnPalletMode.Keep, Guid? ToPalletId = null);
+
+public sealed record StockMoveResult(Guid StockId, long StockNo);
+
+public sealed record LotSplitResult(Guid NewLotId, string NewLotNumber, Guid StockId, long StockNo);
 
 public sealed record LotDates(DateOnly? ExpiryDate, DateOnly? ReceivedDate, DateOnly? ManufactureDate);

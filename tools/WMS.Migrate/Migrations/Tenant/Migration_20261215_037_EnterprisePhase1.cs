@@ -27,7 +27,7 @@ public class Migration_20261215_037_EnterprisePhase1 : MigrationBase
 {
     // Business tables that get the change-log trigger:
     // (table, label column = document number / code shown in search, parent column, parent table).
-    private static readonly (string Table, string? Label, string? ParentCol, string? ParentTable)[] Audited =
+    internal static readonly (string Table, string? Label, string? ParentCol, string? ParentTable)[] Audited =
     {
         ("master.Warehouses", "Code", null, null),
         ("master.Zones", "Code", "WarehouseId", "master.Warehouses"),
