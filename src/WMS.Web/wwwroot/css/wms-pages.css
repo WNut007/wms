@@ -372,3 +372,5 @@ fieldset.bt-crit{border:0;margin:0;padding:0 4px 0 0;min-width:0}fieldset.bt-cri
 .pk-ev{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
 .pk-ev li{display:grid;grid-template-columns:110px 200px 1fr;gap:12px;padding:8px 0;border-bottom:1px solid var(--border);font-size:13px}
 .pk-ev li:last-child{border-bottom:0}
+.st-res{display:flex;gap:8px;align-items:baseline;padding:10px 14px;border-top:1px solid var(--border);background:var(--surface-2);font-size:12.5px;color:var(--text-dim)}
+.st-res i{color:var(--accent)} .st-res b{color:var(--text);white-space:nowrap}

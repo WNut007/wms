@@ -55,7 +55,7 @@ public sealed class OutboundPicksController : Controller
     {
         public Guid Id; public string No = ""; public string Type = "single"; public string Status = "Pending"; public string? Picker; public string Method = "";
         public DateTime CreatedAt; public DateTime? StartedAt; public DateTime? FinishedAt; public List<Line> Lines = new(); public List<Ord> Orders = new();
-        public string? Note;
+        public string? Note; public string Strategy = "STD-BATCH";
     }
 
     private static List<Job>? _jobs;
@@ -84,6 +84,7 @@ public sealed class OutboundPicksController : Controller
                 if (st != "Pending" || i % 3 == 1) j.Picker = Pickers[i % Pickers.Length];
                 if (st is "InProgress" or "PartiallyPicked" or "Picked") j.StartedAt = j.CreatedAt.AddMinutes(4 + i % 5);
                 if (st is "PartiallyPicked" or "Picked") j.FinishedAt = j.StartedAt!.Value.AddMinutes(9 + i % 13);
+                j.Strategy = type == "single" ? "B2B-SINGLE" : type == "zone" ? "ZONE-COLD" : i % 5 == 2 ? "FLASH-SALE" : "STD-BATCH";
                 if (st == "Cancelled") j.Note = "ยกเลิก: ลูกค้ายกเลิกออเดอร์ 1 ใบ สร้างงานใหม่แทน";
                 var nOrd = type == "single" ? 1 : type == "batch" ? 4 + i % 9 : 6 + i % 7;
                 for (int k = 0; k < nOrd; k++)
@@ -146,8 +147,25 @@ public sealed class OutboundPicksController : Controller
         carriers = j.Orders.Select(o => o.Carrier).Distinct().ToList(), shipBy = j.Orders.Min(o => o.ShipBy),
         firstSo = j.Orders[0].So, customer = j.Orders[0].Customer,
         createdAt = j.CreatedAt, startedAt = j.StartedAt, finishedAt = j.FinishedAt,
-        short_ = j.Lines.Count(l => l.Status is "Short" or "Skipped"),
+        short_ = j.Lines.Count(l => l.Status is "Short" or "Skipped"), strategy = j.Strategy, strategyName = StratNames.GetValueOrDefault(j.Strategy),
     };
+
+    private static readonly Dictionary<string, string> StratNames = new() { ["STD-BATCH"] = "มาตรฐาน รวมออเดอร์", ["FLASH-SALE"] = "แฟลชเซล Shopee", ["B2B-SINGLE"] = "B2B ใบเดียว", ["ZONE-COLD"] = "แยกโซนห้องเย็น" };
+
+    // Printable pick sheet. mode=batch: whole job in location sequence (break=1 -> a heading per order);
+    // mode=order: one page per order, each in location sequence.
+    [HttpGet("Print/{id:guid}")]
+    public IActionResult Print(Guid id, string? mode, bool brk = false)
+    {
+        var j = Jobs().FirstOrDefault(x => x.Id == id);
+        if (j is null) return NotFound();
+        var lines = j.Lines.SelectMany(l => l.Splits.Select(sp => new PickSheetLine(l.Seq, l.Loc, l.Zone, l.P.Code, l.P.Name, l.P.Unit, l.Lot, l.Exp, sp.Tote, sp.So, sp.Qty))).ToList();
+        var sheet = new PickSheet(j.No, mode == "order" ? "order" : "batch", brk, j.Method, j.Strategy + " · " + StratNames.GetValueOrDefault(j.Strategy), j.Picker, j.CreatedAt,
+            j.Orders.Select(o => new PickSheetOrder(o.Tote, o.So, o.Ch.Name, o.Customer, o.Carrier, o.ShipBy)).ToList(),
+            j.Lines.Select(l => new PickSheetMerged(l.Seq, l.Loc, l.Zone, l.P.Code, l.P.Name, l.P.Unit, l.Lot, l.Exp, l.Qty, string.Join("  ", l.Splits.Select(sp => (sp.Tote == "" ? "" : sp.Tote + " ×") + sp.Qty.ToString("0.##"))))).ToList(),
+            lines, User.FindFirst(WmsClaimTypes.WarehouseCode)?.Value);
+        return View("~/Views/Outbound/PickSheet.cshtml", sheet);
+    }
 
     private static readonly Dictionary<string, string[]> Tabs = new()
     {
@@ -228,3 +246,9 @@ public sealed class OutboundPicksController : Controller
         return Json(new { orders, lines, qty, jobs, rows });
     }
 }
+
+public sealed record PickSheet(string No, string Mode, bool Break, string Method, string Strategy, string? Picker, DateTime CreatedAt,
+    List<PickSheetOrder> Orders, List<PickSheetMerged> Merged, List<PickSheetLine> Lines, string? Wh);
+public sealed record PickSheetOrder(string Tote, string So, string Channel, string Customer, string Carrier, DateTime ShipBy);
+public sealed record PickSheetMerged(int Seq, string Loc, string Zone, string Code, string Name, string Unit, string? Lot, DateTime? Exp, decimal Qty, string Totes);
+public sealed record PickSheetLine(int Seq, string Loc, string Zone, string Code, string Name, string Unit, string? Lot, DateTime? Exp, string Tote, string So, decimal Qty);

@@ -148,6 +148,7 @@
                             <section class="of-sec" data-sec="pk.head" :class="{ on: tab === 0 }">
                                 <h2><span class="n">1</span>งานหยิบ<small class="sec-sum" x-text="typeLabel(rec.head.type) + ' · ' + (rec.head.picker || 'ยังไม่มอบหมาย')"></small></h2>
                                 <div class="sec-b"><div class="fg">
+                                    <label class="fld"><span>กลยุทธ์การหยิบ</span><span class="f lnkf" style="display:flex;align-items:center;gap:6px"><a class="mono" :href="'/Outbound/Strategies/Picking'" x-text="rec.head.strategy"></a><span class="dim" x-text="rec.head.strategyName"></span></span></label>
                                     <label class="fld"><span>วิธีหยิบ</span><input class="f" disabled :value="rec.method"></label>
                                     <label class="fld"><span>คนหยิบ</span><select class="f" :disabled="!canEdit()" x-model="rec.head.picker"><option value="">ยังไม่มอบหมาย (ใครก็รับงานได้)</option><template x-for="p in pickers" :key="p"><option :value="p" :selected="p === rec.head.picker" x-text="p"></option></template></select></label>
                                     <label class="fld"><span>สร้างเมื่อ</span><input class="f mono" disabled :value="dd(rec.head.createdAt) + ' ' + hm(rec.head.createdAt)"></label>
@@ -215,7 +216,7 @@
                     <template x-if="rec"><small x-text="rec.head.lines + ' จุด · ' + fmt(rec.head.picked) + ' / ' + fmt(rec.head.qty) + ' ชิ้น · ' + (rec.head.picker || 'ยังไม่มอบหมาย')"></small></template>
                     <span class="sp"></span>
                     <template x-if="rec && canEdit()"><button type="button" class="bt" @@click="cancelAsk(rec.head.no)">ยกเลิกงาน</button></template>
-                    <template x-if="rec"><button type="button" class="bt" @@click="mock('ส่งพิมพ์ใบหยิบ ' + rec.head.no + ' (ตัวอย่าง)')"><i class="ti ti-printer"></i>พิมพ์ใบหยิบ<kbd>Ctrl+P</kbd></button></template>
+                    <template x-if="rec"><span class="seg" role="group" aria-label="พิมพ์ใบหยิบ"><button type="button" @@click="printSheet('batch')" title="รวมทั้งงาน เรียงตามลำดับช่อง"><i class="ti ti-printer"></i>พิมพ์รวม (Batch)</button><button type="button" @@click="printSheet('order')" title="แยกใบต่อออเดอร์">แยกต่อออเดอร์</button></span></template>
                     <template x-if="rec && rec.head.status === 'PartiallyPicked'"><button type="button" class="bt" @@click="mock('ส่งรายการที่ขาดกลับไปจัดสรรใหม่ (ตัวอย่าง)')"><i class="ti ti-refresh"></i>จัดสรรส่วนที่ขาดใหม่</button></template>
                     <template x-if="rec && canEdit()"><button type="button" class="bt pri" @@click="mock('ยืนยันหยิบจากหน้าจอ (ใช้เมื่อไม่ได้สแกนมือถือ) · ตัวอย่าง')"><i class="ti ti-checks"></i>ยืนยันหยิบ<kbd>Ctrl+Enter</kbd></button></template>
                 </div>
@@ -234,6 +235,9 @@
                 </div>
                 <div class="bd bt-two">
                     <fieldset class="bt-crit">
+                        <div class="opt"><b>กลยุทธ์การหยิบ</b>
+                            <label class="fld"><span>ใช้กลยุทธ์</span><select class="f" x-model="gen.c.strategy" @@change="applyStrategy()"><option value="">ตามที่ผูกไว้ (Storer / ช่องทาง) · ค่าเริ่มต้น STD-BATCH</option><template x-for="s in strategies" :key="s[0]"><option :value="s[0]" x-text="s[0] + ' · ' + s[1]"></option></template></select></label>
+                            <span class="rule">ค่าด้านล่างมาจากกลยุทธ์ แก้เฉพาะรอบนี้ได้ · งานที่สร้างจะบันทึกกลยุทธ์ที่ใช้ไว้</span></div>
                         <div class="opt"><b>1 · ออเดอร์ที่จะนำมาหยิบ</b>
                             <div class="fg c2">
                                 <label class="fld"><span>ช่องทางขาย</span><select class="f" x-model="gen.c.channel" @@change="preview()"><option value="">ทั้งหมด</option><option>Shopee</option><option>Lazada</option><option>TikTok Shop</option><option>Webstore</option></select></label>
@@ -270,7 +274,7 @@
                                 <tbody>
                                     <template x-for="i in (gen.slow ? 8 : 0)" :key="'gs' + i"><tr><td colspan="7"><span class="skel" style="width:70%"></span></td></tr></template>
                                     <template x-for="(r, i) in (gen.p ? gen.p.rows : [])" :key="i">
-                                        <tr x-show="!gen.slow"><td class="mono"><b x-text="r.no"></b></td><td x-text="typeLabel(r.type)"></td><td class="num mono" x-text="r.orders"></td><td class="num mono" x-text="r.qty"></td><td class="num mono" x-text="r.locs"></td><td class="mono" x-text="r.zones"></td><td x-text="r.carrier"></td></tr>
+                                        <tr x-show="!gen.slow"><td class="mono"><b x-text="r.no"></b></td><td><span x-text="typeLabel(r.type)"></span><div class="p2 mono" x-text="r.strategy"></div></td><td class="num mono" x-text="r.orders"></td><td class="num mono" x-text="r.qty"></td><td class="num mono" x-text="r.locs"></td><td class="mono" x-text="r.zones"></td><td x-text="r.carrier"></td></tr>
                                     </template>
                                     <tr x-show="gen.p && gen.p.jobs > gen.p.rows.length"><td colspan="7" class="dim" x-text="'… และอีก ' + (gen.p ? gen.p.jobs - gen.p.rows.length : 0) + ' งาน'"></td></tr>
                                 </tbody>

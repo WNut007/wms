@@ -16,6 +16,9 @@
             cfg: cfg, stage: 'open', other: '', type: '', picker: '', zone: '', counts: {}, pickers: cfg.pickers || [], lf: 'all', lineIdx: -1,
             FILTERS: ['q', 'type', 'picker', 'zone'],
             gen: { open: false, c: {}, p: null, slow: false },
+            strategies: [['STD-BATCH', 'มาตรฐาน รวมออเดอร์', 'batch', 12, 60, true], ['FLASH-SALE', 'แฟลชเซล Shopee', 'batch', 20, 80, true], ['B2B-SINGLE', 'B2B ใบเดียว', 'single', 1, 0, false]],
+            applyStrategy: function () { var c = this.gen.c, s = this.strategies.filter(function (x) { return x[0] === c.strategy; })[0] || this.strategies[0]; c.method = s[2]; c.maxOrders = s[3]; c.maxQty = s[4]; c.byCarrier = s[5]; this.preview(); },
+            printSheet: function (mode) { window.open('/Outbound/Picks/Print/' + this.rec.head.id + '?mode=' + mode, '_blank'); },
             init: function () {
                 var self = this;
                 P.keys = [['รายการ', [['/', 'ไปช่องค้นหา'], ['↑ / ↓', 'เลื่อนแถว'], ['Enter', 'เปิดงาน'], ['N', 'สร้างงานหยิบ']]], ['แผง', [['F11', 'เต็มจอ ↔ แผงข้าง'], ['Alt+↑ / Alt+↓', 'งานก่อนหน้า / ถัดไป'], ['Ctrl+1..4', 'ไปส่วนที่ 1..4'], ['Esc', 'ปิด']]]];
@@ -61,14 +64,14 @@
             },
             openGen: function () {
                 this.gen.open = true;
-                this.gen.c = { channel: '', carrier: '', until: '', kind: '', method: 'batch', maxOrders: 12, maxQty: 60, byCarrier: true, byZone: false, picker: '' };
+                this.gen.c = { strategy: '', channel: '', carrier: '', until: '', kind: '', method: 'batch', maxOrders: 12, maxQty: 60, byCarrier: true, byZone: false, picker: '' };
                 this.preview();
             },
             preview: function () {
                 var self = this, c = self.gen.c;
                 var p = P.getJson('/Outbound/Picks/Preview?' + new URLSearchParams({ method: c.method, maxOrders: c.maxOrders || 1, maxQty: c.maxQty || 1, byCarrier: !!c.byCarrier, byZone: !!c.byZone }).toString());
                 P.slow(p, function (v) { self.gen.slow = v; });
-                p.then(function (j) { self.gen.p = j; }).catch(function (e) { oms.toast(e.message); });
+                p.then(function (j) { var st = c.strategy || (c.method === 'single' ? 'B2B-SINGLE' : 'STD-BATCH'); j.rows.forEach(function (r) { r.strategy = st; }); self.gen.p = j; }).catch(function (e) { oms.toast(e.message); });
             },
             create: function () { var n = this.gen.p.jobs; this.gen.open = false; oms.toast('สร้าง ' + n + ' งานหยิบแล้ว (ตัวอย่าง ไม่บันทึกจริง)'); }
         });

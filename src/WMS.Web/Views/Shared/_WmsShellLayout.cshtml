@@ -19,7 +19,7 @@
         ["home"] = (null, "แดชบอร์ด"), ["pack"] = ("งานขาออก", "สถานีแพ็ก"), ["pack-settings"] = ("ตั้งค่าคลัง", "ตั้งค่าสถานีแพ็ก"),
         ["transfer"] = ("สต็อก", "โอนข้ามคลัง"), ["sku"] = ("ข้อมูลหลัก", "สินค้า (SKU)"), ["packkey"] = ("ข้อมูลหลัก", "Pack Key"),
         ["boxes"] = ("ตั้งค่าคลัง", "กล่องบรรจุ"), ["stations"] = ("ตั้งค่าคลัง", "โต๊ะแพ็ก"), ["serial"] = ("สต็อก", "ประวัติ Serial"),
-        ["po"] = ("งานขาเข้า", "ใบสั่งซื้อ (PO)"), ["gr"] = ("งานขาเข้า", "รับสินค้า"), ["asn"] = ("งานขาเข้า", "แจ้งส่งของ (ASN)"), ["so"] = ("งานขาออก", "ออเดอร์ขาออก"), ["alr"] = ("งานขาออก", "รอบจัดสรร"), ["pick"] = ("งานขาออก", "หยิบสินค้า"), ["alrule"] = ("ตั้งค่าคลัง", "รอบจัดสรรอัตโนมัติ"),
+        ["po"] = ("งานขาเข้า", "ใบสั่งซื้อ (PO)"), ["gr"] = ("งานขาเข้า", "รับสินค้า"), ["asn"] = ("งานขาเข้า", "แจ้งส่งของ (ASN)"), ["so"] = ("งานขาออก", "ออเดอร์ขาออก"), ["alr"] = ("งานขาออก", "รอบจัดสรร"), ["pick"] = ("งานขาออก", "หยิบสินค้า"), ["st-alloc"] = ("ตั้งค่าคลัง", "กลยุทธ์จัดสรร"), ["st-pick"] = ("ตั้งค่าคลัง", "กลยุทธ์การหยิบ"), ["alrule"] = ("ตั้งค่าคลัง", "รอบจัดสรรอัตโนมัติ"),
     };
     var navK = await NavCounts.GetAsync(Context.RequestAborted);
     var (groupLabel, activeLabel) = navMap.TryGetValue(active, out var nm) ? nm : ((string?)null, (string?)null);
@@ -113,9 +113,11 @@
                 @Nav.ItemTag(active, "rep-kpi", Url.Action("Kpis", "Reports"), "ti-gauge", "KPI งานคลัง", null, 0, "", "เดิม", "old")
             @Nav.GroupClose()
             <div class="sx-cap">ตั้งค่า</div>
-            @Nav.GroupOpen(active, "setup", "ti-settings", "ตั้งค่าคลัง", new[] { "policy", "alrule", "pack-settings", "stations", "boxes" })
+            @Nav.GroupOpen(active, "setup", "ti-settings", "ตั้งค่าคลัง", new[] { "policy", "alrule", "st-alloc", "st-pick", "pack-settings", "stations", "boxes" })
                 @Nav.ItemTag(active, "policy", null, "ti-adjustments-horizontal", "นโยบายสต็อก", "FIFO / FEFO · อายุคงเหลือขั้นต่ำ · แบบฟอร์มข้อมูลล็อต", 0, "", "รอทำ", "plan")
                 @Nav.Item(active, "alrule", Url.Action("Rules", "OutboundOrders"), "ti-clock-play", "รอบจัดสรรอัตโนมัติ", "ตามรอบ / ทันที / กดเอง ต่อ Storer", 0, "")
+                @Nav.Item(active, "st-alloc", "/Outbound/Strategies/Allocation", "ti-chess-knight", "กลยุทธ์จัดสรร", "Allocation Strategy · FIFO/FEFO · ลำดับออเดอร์", 0, "")
+                @Nav.Item(active, "st-pick", "/Outbound/Strategies/Picking", "ti-route", "กลยุทธ์การหยิบ", "Picking Strategy · รวมงาน · เส้นทาง · ใบหยิบ", 0, "")
                 @Nav.Item(active, "pack-settings", Url.Action("Settings", "PackStation"), "ti-video", "ตั้งค่าสถานีแพ็ก", "หลักฐานการแพ็ก (รูป / วิดีโอ)", 0, "")
                 @Nav.Item(active, "stations", Url.Action("Stations", "PackStation"), "ti-device-desktop", "โต๊ะแพ็ก", "โต๊ะ + เครื่องพิมพ์ ตาชั่ง กล้อง", 0, "")
                 @Nav.Item(active, "boxes", Url.Action("Boxes", "PackStation"), "ti-box", "กล่องบรรจุ", "กล่องกลาง + กล่องของเจ้าของสินค้า", 0, "")
