@@ -17,4 +17,21 @@ public sealed class DocumentFile : BaseEntity
     public string StorageProvider { get; set; } = "Local";
     public string StorageKey { get; set; } = "";
     public bool IsArchived { get; set; }
+
+    // File lifecycle (migration 20261216_070). See WMS.BLL.Services.Files.FileClasses.
+    public string FileClass { get; set; } = "Attachment";
+    public Guid? OwnerId { get; set; }
+    public Guid? WarehouseId { get; set; }
+    public string Tier { get; set; } = "Hot";          // Hot / Cold / Purged
+    public short StoreId { get; set; } = 1;            // FileStorage:Stores[].Id
+    public byte[]? Sha256 { get; set; }
+    public DateTime CapturedAt { get; set; }
+    public int? DurationSec { get; set; }
+    public bool HasPersonalData { get; set; }
+    public DateTime? MoveToColdAt { get; set; }
+    public DateTime? RetainUntil { get; set; }
+    public bool LegalHold { get; set; }
+    public DateTime? PurgedAt { get; set; }
+    public Guid? PurgedBy { get; set; }
+    public string? PurgeReason { get; set; }
 }

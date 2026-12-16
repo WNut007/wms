@@ -1,3 +1,4 @@
+using WMS.BLL.Services.Files;
 using FluentValidation;
 using Hangfire;
 using Hangfire.SqlServer;
@@ -320,14 +321,19 @@ builder.Services.Configure<EmailOptions>(
 builder.Services.AddScoped<IEmailService, GmailSmtpEmailService>();
 builder.Services.AddSingleton<EmailTemplateRenderer>();
 
-// Phase 17 — pack-video retention. Binds RetentionDays + CronSchedule
-// from "PackVideoRetention" section. Job registered as Scoped so
-// Hangfire's per-execution scope provides fresh repo factories.
-// Recurring schedule registered post-build (see RecurringJob.AddOr-
-// Update call below).
-builder.Services.Configure<PackVideoRetentionOptions>(
-    builder.Configuration.GetSection(PackVideoRetentionOptions.SectionName));
-builder.Services.AddScoped<PackVideoRetentionCleanupJob>();
+// File storage + lifecycle (migration 20261216_070). Stores (Local / NAS / S3-compatible)
+// come from the "FileStorage" section; when it is missing, Storage:Local:RootPath is store 1
+// so existing files keep working. FileLifecycleJob runs nightly (Asia/Bangkok) and replaces
+// the old fixed 10-day pack-video cleanup.
+builder.Services.Configure<FileStorageOptions>(builder.Configuration.GetSection(FileStorageOptions.SectionName));
+builder.Services.AddSingleton<IBlobStoreRegistry>(sp => new BlobStoreRegistry(
+    sp.GetRequiredService<IOptions<FileStorageOptions>>(),
+    sp.GetRequiredService<IWebHostEnvironment>().ContentRootPath,
+    builder.Configuration[$"{DocumentStorageOptions.SectionName}:Local:RootPath"] ?? "App_Data/storage"));
+builder.Services.AddScoped<IFileLifecycleRepositoryFactory, FileLifecycleRepositoryFactory>();
+builder.Services.AddScoped<IFileStore, FileStore>();
+builder.Services.AddScoped<IFileLifecycleService, FileLifecycleService>();
+builder.Services.AddScoped<FileLifecycleJob>();
 
 // PermissionService — Scoped to match the (Scoped) factory dep. The
 // cache itself lives on IMemoryCache (Singleton), so per-request
@@ -339,7 +345,7 @@ builder.Services.AddScoped<IPermissionService, PermissionService>();
 // tenant DB. "Mock" keeps the Phase 4 in-memory store (handy for tests
 // that don't want real I/O). Anything else is a config typo.
 //
-// LocalFileStorageService is Scoped because it captures ITenantContext
+// FileStoreDocumentService is Scoped because it captures ITenantContext
 // (which captures HttpContext) — a singleton would freeze the first
 // request's tenant for everyone.
 builder.Services.AddOptions<DocumentStorageOptions>()
@@ -356,7 +362,7 @@ if (storageProvider.Equals("Mock", StringComparison.OrdinalIgnoreCase))
 }
 else
 {
-    builder.Services.AddScoped<IDocumentStorageService, LocalFileStorageService>();
+    builder.Services.AddScoped<IDocumentStorageService, FileStoreDocumentService>();
 }
 
 // Tenant active-status reader — singleton so its IMemoryCache reference
@@ -397,7 +403,7 @@ builder.Services.AddScoped<IAuthService>(sp => new AuthService(
 // single job queue across the deployment — NOT per-tenant). Schema
 // auto-prepared on first run via PrepareSchemaIfNecessary=true.
 // Fire-and-forget jobs work immediately; recurring jobs registered
-// after build (see PackVideoRetentionCleanupJob).
+// after build (see FileLifecycleJob).
 var hangfireConn = builder.Configuration.GetConnectionString("MasterDb")
     ?? throw new InvalidOperationException("MasterDb connection string is required for Hangfire.");
 builder.Services.AddHangfire(cfg => cfg
@@ -497,17 +503,16 @@ app.MapHangfireDashboard("/hangfire", new Hangfire.DashboardOptions
     StatsPollingInterval = 5000,
 });
 
-// Phase 17 (ADR-009) — register the daily pack-video retention
-// cleanup. AddOrUpdate is idempotent across restarts (uses the
-// stable JobId from PackVideoRetentionOptions). Cron resolved from
-// config; default is "0 3 * * *" (03:00 UTC daily).
+// Nightly file lifecycle (Hot -> Cold -> purge per FileClass / owner policy). AddOrUpdate is
+// idempotent across restarts; the old fixed 10-day pack-video job is removed.
 {
-    var retentionOptions = app.Services.GetRequiredService<IOptions<PackVideoRetentionOptions>>().Value;
-    RecurringJob.AddOrUpdate<PackVideoRetentionCleanupJob>(
-        retentionOptions.JobId,
+    var fileOptions = app.Services.GetRequiredService<IOptions<FileStorageOptions>>().Value;
+    RecurringJob.RemoveIfExists(FileLifecycleJob.LegacyJobId);
+    RecurringJob.AddOrUpdate<FileLifecycleJob>(
+        FileLifecycleJob.JobId,
         job => job.ExecuteAsync(CancellationToken.None),
-        retentionOptions.CronSchedule,
-        new RecurringJobOptions { TimeZone = TimeZoneInfo.Utc });
+        fileOptions.LifecycleCron,
+        new RecurringJobOptions { TimeZone = FileLifecycleJob.Bangkok() });
 
     // OMS: follow WMS sales order statuses every minute (until outbox events exist).
     RecurringJob.AddOrUpdate<OmsWmsSyncJob>(

@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using WMS.BLL.Services.Files;
 using WMS.DAL.Repositories.Outbound;
 using WMS.Domain.Entities.Outbound;
 using WMS.Web.Services.Storage;
@@ -65,7 +66,13 @@ public sealed class PackVideoService : IPackVideoService
             entityId: packTaskId.ToString(),
             category: "PackVideo",
             uploadedBy: currentUserId.ToString(),
-            ct);
+            ct,
+            new FileContext(
+                FileClass: FileClasses.PackVideo,
+                // A pack task belongs to one SO; lines carry the owner (3PL). One owner -> owner policy.
+                OwnerId: task.Lines.Select(l => l.OwnerId).Distinct().Count() == 1 ? task.Lines[0].OwnerId : null,
+                CapturedAt: DateTime.UtcNow.AddSeconds(-durationSec),
+                DurationSec: durationSec));
 
         var videoRepo = _videoRepoFactory.For(tenantId);
         var video = new PackVideo
@@ -93,7 +100,7 @@ public sealed class PackVideoService : IPackVideoService
         var video = await videoRepo.GetByIdAsync(packVideoId, ct);
         if (video is null) return null;
 
-        var streamResult = await _storage.GetStreamAsync(video.DocumentFileId, ct);
+        var streamResult = await _storage.GetStreamAsync(video.DocumentFileId, ct, "Viewed");
         if (streamResult is null) return null;
 
         var (stream, meta) = streamResult.Value;

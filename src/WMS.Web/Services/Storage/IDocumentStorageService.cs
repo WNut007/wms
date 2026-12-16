@@ -10,7 +10,8 @@ public interface IDocumentStorageService
         string entityId,
         string category,
         string uploadedBy,
-        CancellationToken ct = default);
+        CancellationToken ct = default,
+        FileContext? context = null);
 
     Task<DocumentMetadata?> GetMetadataAsync(Guid documentId, CancellationToken ct = default);
 
@@ -19,8 +20,10 @@ public interface IDocumentStorageService
     // a second round trip. Caller owns the stream — Mock returns
     // MemoryStream, Local returns FileStream. Returns null when the
     // metadata row exists but the bytes have gone missing on disk.
+    // logAs: "Viewed" (inline preview) or "Downloaded" (attachment) is written to
+    // documents.FileEvents; null = internal read (not logged).
     Task<(Stream Stream, DocumentMetadata Metadata)?> GetStreamAsync(
-        Guid documentId, CancellationToken ct = default);
+        Guid documentId, CancellationToken ct = default, string? logAs = "Downloaded");
 
     Task<bool> DeleteAsync(Guid documentId, CancellationToken ct = default);
 
@@ -29,6 +32,17 @@ public interface IDocumentStorageService
         string entityId,
         CancellationToken ct = default);
 }
+
+// Extra lifecycle info for an upload. FileClass drives the retention policy
+// (see WMS.BLL.Services.Files.FileClasses); OwnerId scopes it per 3PL owner.
+// When null, FileClass is inferred from category/entity type.
+public sealed record FileContext(
+    string? FileClass = null,
+    Guid? OwnerId = null,
+    Guid? WarehouseId = null,
+    string? WarehouseCode = null,
+    DateTime? CapturedAt = null,
+    int? DurationSec = null);
 
 public class DocumentMetadata
 {
@@ -44,6 +58,9 @@ public class DocumentMetadata
     public string UploadedBy { get; init; } = "";
     public DateTime UploadedAt { get; init; } = DateTime.UtcNow;
     public bool IsArchived { get; set; }
+    public string FileClass { get; init; } = "Attachment";
+    public string Tier { get; init; } = "Hot";
+    public Guid? OwnerId { get; init; }
 
     public string FileSizeFormatted
     {
