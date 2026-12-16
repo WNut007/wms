@@ -34,8 +34,9 @@
                 var self = this;
                 P.keys = [['รายการ', [['/', 'ไปช่องค้นหา'], ['↑ / ↓', 'เลื่อนแถว'], ['Enter', 'เปิดการจัดส่ง']]], ['แผง', [['F11', 'เต็มจอ ↔ แผงข้าง'], ['Alt+↑ / Alt+↓', 'ก่อนหน้า / ถัดไป'], ['Ctrl+1..4', 'ไปส่วนที่ 1..4'], ['Esc', 'ปิด']]]];
                 P.ctx = function () { return self.open && self.rec ? { rec: self.rec.head.so } : null; };
-                var id = new URLSearchParams(location.search).get('id');
-                self.load().then(function () { if (id) self.fetchRec(id); });
+                var u = new URLSearchParams(location.search), id = u.get('id');
+                if (u.get('q')) { self.q = u.get('q'); self.stage = 'all'; }
+                self.load().then(function () { if (id) self.fetchRec(id); else if (u.get('q') && self.rows.length === 1) self.openRow(0); });
             },
             params: function () { var p = { tab: this.stage, page: this.page, size: this.size }; if (this.q) p.q = this.q; if (this.carrier) p.carrier = this.carrier; if (this.inLoad) p.load = this.inLoad; return p; },
             kpi: function (k) {

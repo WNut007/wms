@@ -12,6 +12,9 @@ public interface IShipLoadRepository
 {
     // shipments
     Task EnsureShipmentsAsync(Guid wh, CancellationToken ct = default);
+    /// <summary>Hand a packed order over without a truck trip (customer pick-up, carrier collects at the counter, own delivery).
+    /// Returns (shipment number, error).</summary>
+    Task<(string? No, string? Error)> ShipDirectAsync(Guid wh, Guid salesOrderId, string method, string? receiver, string? note, Guid? user, CancellationToken ct = default);
     Task<(IReadOnlyList<ShipRowDto> Rows, int Total, IReadOnlyList<StatusCount> Counts)> ListShipAsync(ShipFilter f, CancellationToken ct = default);
     Task<ShipRowDto?> GetShipAsync(Guid wh, Guid id, CancellationToken ct = default);
     Task<IReadOnlyList<ShipCartonDto>> GetCartonsAsync(Guid wh, Guid? shipmentId, Guid? loadId, CancellationToken ct = default);
@@ -82,6 +85,7 @@ public sealed class ShipRowDto
     public DateTime? DeliveredAt { get; set; }
     public DateTime? ProblemAt { get; set; }
     public string? ProblemNote { get; set; }
+    public string? Notes { get; set; }
     public int Cartons { get; set; }
     public int Loaded { get; set; }
     public decimal Weight { get; set; }
@@ -196,7 +200,7 @@ public sealed partial class ShipLoadRepository : IShipLoadRepository
         s.CarrierName AS Carrier, s.TrackingNumber AS Tracking, s.LabelPrintedAt, ISNULL(x.CodAmount, 0) AS Cod,
         CASE s.Status WHEN 'Pending' THEN 'Packed' ELSE s.Status END AS Status,
         s.GeneratedAt AS PackedAt, s.ReadyAt, COALESCE(so.ShipByDeadline, CAST(so.RequestedShipDate AS DATETIME2)) AS ShipBy,
-        s.ShippedAt, s.DeliveredAt, s.ProblemAt, s.ProblemNote,
+        s.ShippedAt, s.DeliveredAt, s.ProblemAt, s.ProblemNote, s.Notes,
         CASE WHEN k.N = 0 THEN 1 ELSE k.N END AS Cartons,
         CASE WHEN k.N = 0 THEN CASE WHEN s.Status IN ('Loaded','Shipped','Delivered') THEN 1 ELSE 0 END ELSE k.L END AS Loaded,
         k.W AS Weight, s.LoadId, ld.LoadNumber AS LoadNo";
@@ -219,6 +223,45 @@ public sealed partial class ShipLoadRepository : IShipLoadRepository
 
     // Shipment for every packed order of the warehouse that has none yet (pack station / desktop pack both end at
     // SO Packed); carrier from the OMS order, tracking from the OMS parcel when the label already exists.
+    public static readonly IReadOnlyDictionary<string, string> DirectMethods = new Dictionary<string, string>
+    {
+        ["pickup"] = "ลูกค้ามารับเอง", ["counter"] = "ขนส่งมารับที่คลัง", ["own"] = "ส่งเอง (ไม่ผ่านรอบรถ)", ["other"] = "อื่น ๆ",
+    };
+
+    public async Task<(string? No, string? Error)> ShipDirectAsync(Guid wh, Guid salesOrderId, string method, string? receiver, string? note, Guid? user, CancellationToken ct = default)
+    {
+        if (!DirectMethods.TryGetValue(method ?? "", out var label)) return (null, "เลือกวิธีส่งมอบ");
+        await EnsureShipmentsAsync(wh, ct);
+        return await Tx<(string?, string?)>(async tx =>
+        {
+            var x = await _db.QueryFirstOrDefaultAsync<(Guid? Id, string? No, string? SStatus, Guid? LoadId, string? LoadNo, string SoStatus)>(Cmd(@"
+SELECT s.Id, s.ShipmentNumber, s.Status, s.LoadId, l.LoadNumber, so.Status
+FROM outbound.SalesOrders so WITH (UPDLOCK, ROWLOCK)
+LEFT JOIN outbound.Shipments s ON s.SalesOrderId = so.Id AND s.Status <> 'Cancelled'
+LEFT JOIN outbound.Loads l ON l.Id = s.LoadId
+WHERE so.Id = @so AND so.WarehouseId = @wh;", new { so = salesOrderId, wh }, ct, tx));
+            if (x.SoStatus is null) return (null, "ไม่พบออเดอร์ในคลังนี้");
+            if (x.SoStatus == "Shipped") return (x.No, "ส่งไปแล้ว");
+            if (x.SoStatus != "Packed") return (null, "ต้องแพ็กเสร็จก่อนจึงส่งมอบได้");
+            if (x.Id is null) return (null, "ยังไม่มีใบจัดส่ง ลองเปิดหน้าใหม่อีกครั้ง");
+            if (x.LoadId is not null) return (null, $"อยู่ในรอบรถ {x.LoadNo} · เอาออกจากรอบก่อน หรือส่งพร้อมรอบรถ");
+            var memo = "ส่งมอบไม่ผ่านรอบรถ: " + label + (string.IsNullOrWhiteSpace(receiver) ? "" : " · ผู้รับ " + receiver!.Trim()) + (string.IsNullOrWhiteSpace(note) ? "" : " · " + note!.Trim());
+            if (memo.Length > 1000) memo = memo[..1000];
+            await _db.ExecuteAsync(Cmd(@"
+UPDATE outbound.Shipments SET Status = 'Shipped', ShippedAt = SYSUTCDATETIME(), ShippedBy = @u,
+       Notes = CASE WHEN Notes IS NULL OR Notes = '' THEN @memo ELSE LEFT(Notes + CHAR(10) + @memo, 1000) END,
+       UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @u, Version = Version + 1
+WHERE Id = @s;
+UPDATE outbound.Cartons SET LoadedAt = SYSUTCDATETIME(), LoadedBy = @u WHERE ShipmentId = @s AND LoadedAt IS NULL;
+UPDATE outbound.SalesOrders SET Status = 'Shipped', UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @u, Version = Version + 1
+WHERE Id = @so AND Status = 'Packed';
+UPDATE p SET Status = 'HandedOver', HandedOverAt = SYSUTCDATETIME(), ShipmentId = @s, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @u
+FROM shipping.Parcels p JOIN oms.FulfillmentOrders fo ON fo.Id = p.FulfillmentOrderId
+WHERE fo.SalesOrderId = @so AND p.Status IN ('Created','LabelReady');", new { s = x.Id, so = salesOrderId, memo, u = user }, ct, tx));
+            return (x.No, null);
+        });
+    }
+
     public async Task EnsureShipmentsAsync(Guid wh, CancellationToken ct = default)
     {
         await _db.ExecuteAsync(Cmd(@"

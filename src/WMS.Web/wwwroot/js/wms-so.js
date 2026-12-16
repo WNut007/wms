@@ -110,6 +110,29 @@
             },
             canAlloc: function () { return /^(Open|Allocating)$/.test(this.rec.head.status); },
             canPick: function () { return this.rec.head.status === 'Allocated'; },
+            canShip: function () { return this.rec.head.status === 'Packed'; },
+            sd: { open: false, ids: [], no: '', method: 'pickup', receiver: '', note: '', busy: false },
+            shipMethods: [['pickup', 'ลูกค้ามารับเอง', 'ที่หน้าคลัง'], ['counter', 'ขนส่งมารับที่คลัง', 'ไม่ได้สแกนขึ้นรอบรถ'], ['own', 'ส่งเอง', 'รถ/พนักงานของเรา ไม่เปิดรอบรถ'], ['other', 'อื่น ๆ', 'ระบุในหมายเหตุ']],
+            openShip: function (ids) {
+                if (!ids.length) return;
+                var r = this.rec && this.rec.head && ids.length === 1 && this.rec.head.id === ids[0] ? this.rec.head : null;
+                this.sd = { open: true, ids: ids, no: r ? r.soNumber : '', method: 'pickup', receiver: '', note: '', busy: false };
+            },
+            shipRun: function () {
+                var self = this, d = self.sd; if (d.busy || !d.method) return;
+                if (d.method === 'other' && !d.note.trim()) { oms.toast('ระบุหมายเหตุสำหรับวิธี "อื่น ๆ"'); return; }
+                d.busy = true; self.bulkBusy = true;
+                P.postJson('/Outbound/Orders/ShipDirect', { ids: d.ids, method: d.method, receiver: d.receiver, note: d.note }).then(function (j) {
+                    var bad = (j.results || []).filter(function (r) { return !r.ok; });
+                    self.sd.open = false;
+                    if (d.ids.length === 1) oms.toast(((j.results || [])[0] || {}).message || 'เสร็จแล้ว');
+                    else oms.toast('ส่งมอบแล้ว ' + j.ok + ' ออเดอร์' + (bad.length ? ' · ไม่สำเร็จ ' + bad.length : ''));
+                    self.bulkFail = bad.map(function (r) { var x = self.rows.find(function (w) { return w.id === r.id; }); return { no: x ? x.soNumber : '', msg: r.message }; });
+                    self.sel = bad.map(function (r) { return r.id; });
+                    var cur = self.rec && self.rec.head && self.rec.head.id;
+                    self.load(); if (cur && self.open) self.fetchRec(cur);
+                }).catch(function (e) { oms.toast(e.message); }).finally(function () { self.sd.busy = false; self.bulkBusy = false; });
+            },
             canCancel: function () { return /^(Draft|Open|Allocating|Allocated)$/.test(this.rec.head.status); },
             one: function (kind) {
                 var self = this, id = self.rec.head.id, no = self.rec.head.soNumber;

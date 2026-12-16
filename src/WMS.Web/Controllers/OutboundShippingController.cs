@@ -59,7 +59,7 @@ public sealed partial class OutboundShippingController : Controller
     {
         id = s.Id, no = s.No, so = s.So, channelCode = s.ChannelCode ?? "MANUAL", channelName = s.ChannelName ?? "", customer = s.Customer ?? "",
         province = s.Province ?? "", carrier = s.Carrier ?? "", service = "", tracking = s.Tracking, label = s.LabelPrintedAt != null, cod = s.Cod,
-        status = s.Status, packedAt = s.PackedAt, shipBy = s.ShipBy, shippedAt = s.ShippedAt, deliveredAt = s.DeliveredAt, problem = s.ProblemNote,
+        status = s.Status, packedAt = s.PackedAt, shipBy = s.ShipBy, shippedAt = s.ShippedAt, deliveredAt = s.DeliveredAt, problem = s.ProblemNote, notes = s.Notes,
         cartons = s.Cartons, loaded = s.Loaded, weight = s.Weight, loadId = s.LoadId, loadNo = s.LoadNo,
     };
 

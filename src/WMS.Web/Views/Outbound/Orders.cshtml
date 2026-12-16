@@ -74,6 +74,7 @@
             <span class="div" aria-hidden="true"></span>
             <button type="button" class="rb" :disabled="bulkBusy" @@click="bulkAllocate()"><i class="ti ti-stack-2"></i>จัดสรรสต็อก</button>
             <button type="button" class="rb" :disabled="bulkBusy" @@click="bulkPick()"><i class="ti ti-hand-grab"></i>สร้างใบหยิบ</button>
+            <button type="button" class="rb" :disabled="bulkBusy" @@click="openShip(sel.slice())" title="แพ็กแล้ว ส่งมอบโดยไม่ขึ้นรอบรถ เช่น ลูกค้ามารับเอง"><i class="ti ti-truck-delivery"></i>ส่งมอบ</button>
             <a class="rb" :href="exportHref('/Outbound/Orders/Export', true)"><i class="ti ti-file-download"></i>Excel เฉพาะที่เลือก</a>
             <span class="div" aria-hidden="true"></span>
             <button type="button" class="rb dan" :disabled="bulkBusy" @@click="bulkCancel()"><i class="ti ti-ban"></i>ยกเลิกออเดอร์</button>
@@ -274,9 +275,32 @@
                     <template x-if="rec && canCancel()"><button type="button" class="bt" :disabled="bulkBusy" @@click="one('cancel')">ยกเลิกออเดอร์</button></template>
                     <template x-if="rec && canAlloc()"><button type="button" class="bt" :class="{ pri: !canPick() }" :disabled="bulkBusy" @@click="one('alloc')"><i class="ti ti-stack-2"></i>จัดสรรสต็อก</button></template>
                     <template x-if="rec && canPick()"><button type="button" class="bt pri" :disabled="bulkBusy" @@click="one('pick')"><i class="ti ti-hand-grab"></i>สร้างใบหยิบ<kbd>Ctrl+Enter</kbd></button></template>
-                    <template x-if="rec && !canAlloc() && !canPick()"><button type="button" class="bt" @@click="close()">ปิด<kbd>Esc</kbd></button></template>
+                    <template x-if="rec && canShip()"><a class="bt" :href="'/Outbound/Shipments?q=' + encodeURIComponent(rec.head.soNumber)"><i class="ti ti-truck-loading"></i>ไปหน้าจัดส่ง / รอบรถ</a></template>
+                    <template x-if="rec && canShip()"><button type="button" class="bt pri" :disabled="bulkBusy" @@click="openShip([rec.head.id])"><i class="ti ti-truck-delivery"></i>ส่งมอบเลย (ไม่ผ่านรอบรถ)</button></template>
+                    <template x-if="rec && !canAlloc() && !canPick() && !canShip()"><button type="button" class="bt" @@click="close()">ปิด<kbd>Esc</kbd></button></template>
                 </div>
             </aside>
+        </div>
+    </template>
+
+    <template x-if="sd.open">
+        <div class="pkm mk-batch" @@keydown.escape.stop="sd.open = false" @@keydown.ctrl.enter.prevent="shipRun()" @@click.self="sd.open = false">
+            <div class="box" role="dialog" aria-modal="true" aria-labelledby="sdT" style="width:500px;height:auto">
+                <div class="hd"><i class="ti ti-truck-delivery" style="font-size:20px"></i>
+                    <h3 id="sdT" x-text="sd.ids.length > 1 ? 'ส่งมอบ ' + sd.ids.length + ' ออเดอร์ (ไม่ผ่านรอบรถ)' : 'ส่งมอบ ' + sd.no + ' (ไม่ผ่านรอบรถ)'"></h3><span class="sp" style="flex:1"></span>
+                    <button type="button" class="ib" title="ปิด (Esc)" @@click="sd.open = false"><i class="ti ti-x"></i></button></div>
+                <div class="bd" style="padding:16px;display:flex;flex-direction:column;gap:12px">
+                    <div class="fld"><span>วิธีส่งมอบ</span>
+                        <div style="display:flex;flex-direction:column;gap:6px;margin-top:4px">
+                            <template x-for="m in shipMethods" :key="m[0]"><label style="display:flex;gap:8px;align-items:center;cursor:pointer"><input type="radio" name="sdm" :value="m[0]" x-model="sd.method"><span x-text="m[1]"></span><small class="dim" x-text="m[2]"></small></label></template>
+                        </div></div>
+                    <label class="fld"><span>ผู้รับของ</span><input class="f" x-model="sd.receiver" maxlength="100" placeholder="ชื่อคนมารับ / พนักงานขนส่ง / ทะเบียนรถ"></label>
+                    <label class="fld"><span>หมายเหตุ</span><input class="f" x-model="sd.note" maxlength="300"></label>
+                    <p class="dim" style="margin:0">ออเดอร์จะเปลี่ยนเป็น "ส่งแล้ว" ทันที · ส่งได้เฉพาะออเดอร์ที่แพ็กเสร็จและยังไม่อยู่ในรอบรถ</p>
+                </div>
+                <div class="ft"><span class="sp" style="flex:1"></span><button type="button" class="bt" @@click="sd.open = false">ยกเลิก<kbd>Esc</kbd></button>
+                    <button type="button" class="bt pri" :disabled="sd.busy || !sd.method" @@click="shipRun()"><i class="ti ti-check"></i>ส่งมอบ<kbd>Ctrl+Enter</kbd></button></div>
+            </div>
         </div>
     </template>
 

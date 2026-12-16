@@ -27,12 +27,14 @@ public sealed partial class OutboundOrdersController : Controller
     private readonly IAllocRoundRepositoryFactory _rounds;
     private readonly IAllocationRoundService _roundSvc;
     private readonly IConfiguration _config;
+    private readonly IShipLoadRepositoryFactory _ship;
 
     public OutboundOrdersController(ISoDocRepositoryFactory docs, IAllocationService alloc, IPickTaskService pick, ISalesOrderService so,
-        ITenantContext tenant, ICurrentUser user, IAllocRoundRepositoryFactory rounds, IAllocationRoundService roundSvc, IConfiguration config)
+        ITenantContext tenant, ICurrentUser user, IAllocRoundRepositoryFactory rounds, IAllocationRoundService roundSvc, IConfiguration config,
+        IShipLoadRepositoryFactory ship)
     {
         _docs = docs; _alloc = alloc; _pick = pick; _so = so; _tenant = tenant; _user = user;
-        _rounds = rounds; _roundSvc = roundSvc; _config = config;
+        _rounds = rounds; _roundSvc = roundSvc; _config = config; _ship = ship;
     }
 
     private Guid TenantId => _tenant.CurrentTenantId ?? throw new InvalidOperationException("No tenant");
@@ -117,6 +119,25 @@ public sealed partial class OutboundOrdersController : Controller
     [RequirePermission("OUTBOUND.ORDERS", PermissionAction.Edit)]
     public Task<IActionResult> Cancel([FromBody] IdsBody b, CancellationToken ct) => Each(b.Ids, async id =>
         await _so.CancelAsync(TenantId, id, UserId, ct) ? "ยกเลิกแล้ว" : "ยกเลิกไปแล้วก่อนหน้า");
+
+    public sealed record ShipBody(List<Guid> Ids, string Method, string? Receiver, string? Note);
+
+    // Packed orders handed over without a truck trip: customer pick-up, carrier collecting at the counter, own delivery.
+    // Orders already in a load must ship with that load (or be taken out of it first).
+    [HttpPost("ShipDirect")]
+    [RequirePermission("OUTBOUND.ORDERS", PermissionAction.Edit)]
+    public async Task<IActionResult> ShipDirect([FromBody] ShipBody b, CancellationToken ct)
+    {
+        var wh = _user.WarehouseId ?? Guid.Empty;
+        var r = _ship.For(TenantId);
+        var res = new List<ActResult>();
+        foreach (var id in b.Ids.Distinct().Take(500))
+        {
+            var (no, err) = await r.ShipDirectAsync(wh, id, b.Method, b.Receiver, b.Note, UserId, ct);
+            res.Add(new ActResult(id, err is null, err ?? "ส่งมอบแล้ว · " + no));
+        }
+        return Json(new { ok = res.Count(x => x.Ok), failed = res.Count(x => !x.Ok), results = res });
+    }
 
     [HttpGet("Export")]
     public async Task<IActionResult> Export(string? q, string? tab, Guid? owner, string? channel, string? carrier, string? due,
