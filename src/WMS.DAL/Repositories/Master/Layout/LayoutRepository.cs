@@ -29,6 +29,10 @@ public interface ILayoutRepository
     Task<IReadOnlyList<SearchHit>> SearchAsync(Guid wh, string q, Guid? ownerId, CancellationToken ct = default);
     Task<BinDetail?> BinAsync(Guid wh, Guid locationId, Guid? ownerId, CancellationToken ct = default);
     Task<IReadOnlyList<(Guid Id, string Code, string Name)>> OwnersWithStockAsync(Guid wh, CancellationToken ct = default);
+
+    Task<IReadOnlyList<LayoutElement>> ListElementsAsync(Guid wh, CancellationToken ct = default);
+    Task<string?> SaveElementsAsync(Guid wh, IReadOnlyList<LayoutElement> items, Guid? user, CancellationToken ct = default);
+    Task<IReadOnlyList<DockLive>> DocksAsync(Guid wh, CancellationToken ct = default);
 }
 
 public interface ILayoutRepositoryFactory { ILayoutRepository For(Guid tenantId); }
@@ -124,7 +128,8 @@ public sealed class SceneLocation
     public decimal? Fill { get; set; }
 }
 
-public sealed record SceneDto(LayoutSettings Layout, IReadOnlyList<LayoutZone> Zones, IReadOnlyList<SceneLocation> Locations);
+public sealed record SceneDto(LayoutSettings Layout, IReadOnlyList<LayoutZone> Zones, IReadOnlyList<SceneLocation> Locations,
+    IReadOnlyList<LayoutElement> Elements, IReadOnlyList<DockLive> Docks);
 
 public sealed record SearchHit(string Kind, string Code, string Name, IReadOnlyList<Guid> LocationIds, decimal Qty);
 
@@ -143,7 +148,7 @@ public sealed class BinStockRow
 public sealed record BinDetail(Guid Id, string Code, string Zone, string ZoneName, string Status, string? Aisle, int? Bay, int? Level,
     int? PositionNo, decimal? MaxQuantity, decimal? Fill, IReadOnlyList<BinStockRow> Rows);
 
-public sealed class LayoutRepository : ILayoutRepository
+public sealed partial class LayoutRepository : ILayoutRepository
 {
     private readonly IDbConnection _db;
     public LayoutRepository(IDbConnection db) => _db = db;
@@ -391,7 +396,7 @@ SELECT l.Id, l.Code, l.ZoneId, l.PositionX AS X, l.PositionY AS Y, l.PositionZ A
 FROM master.Locations l
 LEFT JOIN st ON st.LocationId = l.Id
 WHERE l.WarehouseId = @wh AND l.Show3D = 1 AND l.PositionX IS NOT NULL AND l.IsActive = 1;", new { wh, owner = ownerId }, ct, null, 60))).ToList();
-        return new SceneDto(layout, zones, locs);
+        return new SceneDto(layout, zones, locs, await ListElementsAsync(wh, ct), await DocksAsync(wh, ct));
     }
 
     public async Task<IReadOnlyList<SearchHit>> SearchAsync(Guid wh, string q, Guid? ownerId, CancellationToken ct = default)

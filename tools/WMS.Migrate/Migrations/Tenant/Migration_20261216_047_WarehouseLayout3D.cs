@@ -88,6 +88,34 @@ ALTER TABLE [master].[Locations] ADD
     [RackRunId] UNIQUEIDENTIFIER NULL CONSTRAINT [FK_Locations_RackRun] REFERENCES [master].[RackRuns] ([Id]),
     [PositionNo] INT NULL;
 ");
+        Execute.Sql(@"
+-- Floor-plan objects drawn on the layout editor (top view): dock doors, staging lanes, offices, walls,
+-- building columns, charging bays, free labels. Zones keep their own floor rect (Zones.Floor*); racks come from RackRuns.
+CREATE TABLE [master].[LayoutElements] (
+    [Id] UNIQUEIDENTIFIER NOT NULL CONSTRAINT [PK_LayoutElements] PRIMARY KEY,
+    [WarehouseId] UNIQUEIDENTIFIER NOT NULL CONSTRAINT [FK_LayoutElements_Warehouse] REFERENCES [master].[Warehouses] ([Id]),
+    [Kind] VARCHAR(20) NOT NULL CONSTRAINT [CK_LayoutElements_Kind] CHECK ([Kind] IN ('Dock','Staging','Office','Wall','Column','Charger','Walkway','Label')),
+    [Label] NVARCHAR(60) NULL,
+    [X] DECIMAL(8,2) NOT NULL, [Y] DECIMAL(8,2) NOT NULL,
+    [W] DECIMAL(8,2) NOT NULL CONSTRAINT [CK_LayoutElements_W] CHECK ([W] > 0),
+    [L] DECIMAL(8,2) NOT NULL CONSTRAINT [CK_LayoutElements_L] CHECK ([L] > 0),
+    [Rotation] SMALLINT NOT NULL CONSTRAINT [DF_LayoutElements_Rot] DEFAULT (0),
+    [DockId] UNIQUEIDENTIFIER NULL CONSTRAINT [FK_LayoutElements_Dock] REFERENCES [master].[WarehouseDocks] ([Id]),
+    [Color] VARCHAR(9) NULL,
+    [CreatedAt] DATETIME2(3) NOT NULL CONSTRAINT [DF_LayoutElements_CreatedAt] DEFAULT (SYSUTCDATETIME()),
+    [UpdatedAt] DATETIME2(3) NULL,
+    [CreatedBy] UNIQUEIDENTIFIER NULL CONSTRAINT [FK_LayoutElements_CreatedBy] REFERENCES [security].[Users] ([Id]),
+    [UpdatedBy] UNIQUEIDENTIFIER NULL CONSTRAINT [FK_LayoutElements_UpdatedBy] REFERENCES [security].[Users] ([Id])
+);
+-- whole plan is read per warehouse (editor + 3D scene); dock link looked up when a dock status changes
+CREATE INDEX [IX_LayoutElements_Warehouse] ON [master].[LayoutElements] ([WarehouseId])
+    INCLUDE ([Kind], [Label], [X], [Y], [W], [L], [Rotation], [DockId], [Color]);
+CREATE UNIQUE INDEX [UX_LayoutElements_Dock] ON [master].[LayoutElements] ([DockId]) WHERE [DockId] IS NOT NULL;
+-- Control Room dock board: the open truck load at each door (Planned/Loading/Closed), one seek per dock
+CREATE INDEX [IX_Loads_Dock_Open] ON [outbound].[Loads] ([DockId], [Status])
+    INCLUDE ([LoadNumber], [CarrierName], [Plate], [CutOffAt], [StartedAt], [ClosedAt], [CreatedAt])
+    WHERE [DockId] IS NOT NULL AND [Status] IN ('Planned','Loading','Closed');
+");
         // Separate batch: new columns must exist before the filtered/covering indexes reference them.
         Execute.Sql(@"
 CREATE INDEX [IX_Locations_3D] ON [master].[Locations] ([WarehouseId])
@@ -108,6 +136,7 @@ IF OBJECT_ID('audit.usp_EnableAudit') IS NOT NULL
 BEGIN
     EXEC [audit].[usp_EnableAudit] 'master.WarehouseLayouts';
     EXEC [audit].[usp_EnableAudit] 'master.RackRuns';
+    EXEC [audit].[usp_EnableAudit] 'master.LayoutElements';
     EXEC [audit].[usp_EnableAudit] 'master.Zones';
     EXEC [audit].[usp_EnableAudit] 'master.Locations';
 END;
@@ -125,6 +154,8 @@ DROP INDEX IF EXISTS [IX_Locations_3D] ON [master].[Locations];
 ALTER TABLE [master].[Locations] DROP CONSTRAINT [FK_Locations_RackRun];
 ALTER TABLE [master].[Locations] DROP COLUMN [RackRunId], [PositionNo];
 ALTER TABLE [master].[Zones] DROP COLUMN [FloorX], [FloorY], [FloorW], [FloorL], [Color];
+DROP INDEX [IX_Loads_Dock_Open] ON [outbound].[Loads];
+DROP TABLE [master].[LayoutElements];
 DROP TABLE [master].[RackRuns];
 DROP TABLE [master].[WarehouseLayouts];
 ");
