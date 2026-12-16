@@ -1,6 +1,8 @@
 using ClosedXML.Excel;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Caching.Memory;
+using WMS.Web.Services.Inbound;
 using WMS.Common.Auth;
 using WMS.Common.Multitenancy;
 using WMS.DAL.Repositories.Audit;
@@ -19,13 +21,18 @@ namespace WMS.Web.Controllers;
 public sealed class InboundPurchaseOrdersController : Controller
 {
     private readonly IPoDocRepositoryFactory _docs;
+    private readonly IReceiptDocRepositoryFactory _receipts;
+    private readonly IMemoryCache _cache;
     private readonly IChangeLogRepositoryFactory _audit;
     private readonly ITenantContext _tenant;
     private readonly ICurrentUser _user;
 
-    public InboundPurchaseOrdersController(IPoDocRepositoryFactory docs, IChangeLogRepositoryFactory audit, ITenantContext tenant, ICurrentUser user)
+    public InboundPurchaseOrdersController(IPoDocRepositoryFactory docs, IReceiptDocRepositoryFactory receipts, IMemoryCache cache,
+        IChangeLogRepositoryFactory audit, ITenantContext tenant, ICurrentUser user)
     {
         _docs = docs;
+        _receipts = receipts;
+        _cache = cache;
         _audit = audit;
         _tenant = tenant;
         _user = user;
@@ -110,6 +117,80 @@ public sealed class InboundPurchaseOrdersController : Controller
     [RequirePermission("INBOUND.PURCHASE_ORDERS", PermissionAction.Edit)]
     public Task<IActionResult> ShortClose(Guid id, [FromBody] ReasonBody body, CancellationToken ct) =>
         Run(async () => { await _docs.For(TenantId).ShortCloseAsync(id, body.Reason ?? "", UserId, ct); return new { id }; });
+
+    // PO pane hint (mockup 36): posted blind receipts of this Storer + warehouse with SKUs of this PO not linked yet.
+    [HttpGet("Unlinked/{id:guid}")]
+    public async Task<IActionResult> Unlinked(Guid id, CancellationToken ct) =>
+        Json(await _receipts.For(TenantId).UnlinkedForPoAsync(id, ct));
+
+    // ---------- Excel import (mockups 31 / 32): check first, then apply ----------
+
+    [HttpGet("ImportTemplate")]
+    public IActionResult ImportTemplate() =>
+        File(PoImport.Template(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "po-import-template.xlsx");
+
+    private string CacheKey(string token) => $"po-import:{TenantId:N}:{UserId:N}:{token}";
+
+    [HttpPost("ImportCheck")]
+    [RequirePermission("INBOUND.PURCHASE_ORDERS", PermissionAction.Add)]
+    [RequestSizeLimit(11 * 1024 * 1024)]
+    public Task<IActionResult> ImportCheck(IFormFile? file, bool confirm = false, bool replace = false, CancellationToken ct = default) =>
+        Run(async () =>
+        {
+            if (file is null || file.Length == 0) throw new InvalidOperationException("เลือกไฟล์ .xlsx หรือ .csv");
+            if (file.Length > 10 * 1024 * 1024) throw new InvalidOperationException("ไฟล์ใหญ่เกิน 10 MB");
+            var ext = Path.GetExtension(file.FileName).ToLowerInvariant();
+            if (ext is not (".xlsx" or ".csv")) throw new InvalidOperationException("รองรับเฉพาะ .xlsx หรือ .csv");
+            List<PoImport.Row> rows;
+            await using (var st = file.OpenReadStream())
+            {
+                try { rows = PoImport.Parse(st, file.FileName); }
+                catch (InvalidOperationException) { throw; }
+                catch (Exception) { throw new InvalidOperationException("อ่านไฟล์ไม่ได้ · ใช้เทมเพลตนำเข้า PO (.xlsx)"); }
+            }
+            if (rows.Count == 0) throw new InvalidOperationException("ไฟล์ไม่มีข้อมูล");
+            var refs = await _docs.For(TenantId).ImportRefsAsync(rows.Select(r => r.Get("sku")), rows.Select(r => r.Get("ref")), ct);
+            var c = PoImport.Check(rows, refs, confirm, replace, Path.GetFileName(file.FileName));
+            var token = Guid.NewGuid().ToString("N");
+            _cache.Set(CacheKey(token), c, TimeSpan.FromMinutes(30));
+            return new
+            {
+                token, c.FileName, c.RowCount, c.Pos, problems = c.Problems.Take(500), problemCount = c.Problems.Count,
+                importPos = c.Docs.Count, importLines = c.Docs.Sum(d => d.Lines.Count),
+            };
+        });
+
+    [HttpGet("ImportProblems/{token}")]
+    public IActionResult ImportProblems(string token) =>
+        _cache.TryGetValue(CacheKey(token), out PoImport.Checked? c) && c is not null
+            ? File(PoImport.ProblemFile(c), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "po-import-problems.xlsx")
+            : NotFound();
+
+    public sealed record ImportApplyBody(string Token, bool Confirm);
+
+    [HttpPost("ImportApply")]
+    [RequirePermission("INBOUND.PURCHASE_ORDERS", PermissionAction.Add)]
+    public Task<IActionResult> ImportApply([FromBody] ImportApplyBody body, CancellationToken ct) =>
+        Run(async () =>
+        {
+            if (!_cache.TryGetValue(CacheKey(body.Token), out PoImport.Checked? c) || c is null)
+                throw new InvalidOperationException("ผลตรวจหมดอายุ · เลือกไฟล์ใหม่อีกครั้ง");
+            _cache.Remove(CacheKey(body.Token));
+            var repo = _docs.For(TenantId);
+            var ok = new List<Guid>();
+            var failed = new List<string>();
+            foreach (var d in c.Docs)
+            {
+                try
+                {
+                    var id = await repo.SaveAsync(d, UserId, ct);
+                    if (body.Confirm) await repo.ConfirmAsync(id, UserId, ct);
+                    ok.Add(id);
+                }
+                catch (InvalidOperationException ex) { failed.Add($"{d.ExternalRef}: {ex.Message}"); }
+            }
+            return new { imported = ok.Count, lines = c.Docs.Where(d => d.Id is null || ok.Contains(d.Id.Value)).Sum(d => d.Lines.Count), failed, ids = ok };
+        });
 
     [HttpGet("Export")]
     public async Task<IActionResult> Export(string? q, string? status, Guid? owner, Guid? supplier, Guid? wh, string? source, CancellationToken ct)

@@ -210,3 +210,28 @@ tr.sel>td:first-child{box-shadow:inset 2px 0 0 var(--accent)}
 .pkm .ft small { color: var(--text-dim); }
 .tl-g td.act { display: table-cell; text-align: center; }
 .gr-g .ovr, .gr-g .warn-s { white-space: normal; line-height: 1.35; }
+/* ASN / receive by ASN / link later / PO import (mockups 31-36) */
+.lpn-h td { background: var(--surface-2); font-weight: 600; }
+.lpn-h .lpn-b { margin-right: 8px; display: inline-block; font-size: 11px; padding: 0 6px; border: 1px solid var(--border-bright); border-radius: 2px; font-family: var(--mono); }
+.lpn-h .in { font-weight: 400; }
+tr.scn td { background: var(--ok-bg); }
+tr.diff td { background: var(--warn-bg); }
+.tk { display: inline-grid; place-items: center; width: 20px; height: 20px; border: 1px solid var(--border-bright); border-radius: 2px; color: #fff; font-size: 13px; }
+.tk.on { background: var(--ok); border-color: var(--ok); }
+.asn-scan { display: flex; gap: 8px; align-items: center; padding: 10px 12px; background: var(--surface-2); border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+.asn-scan .in { flex: 1; min-width: 260px; height: 36px; font-size: 15px; }
+.asn-prog { display: flex; gap: 16px; font-size: 13px; color: var(--text-dim); align-items: center; }
+.asn-prog b { color: var(--text); font-family: var(--mono); }
+.hint-b { display: flex; align-items: center; gap: 10px; padding: 10px 12px; background: var(--info-bg); color: var(--info); font-size: 13px; margin-bottom: 12px; }
+.hint-b .sp { flex: 1; }
+.mk-imp .box { width: min(1080px, calc(100vw - 48px)); }
+.mk-imp .bd, .mk-lnk .bd { padding: 14px 18px; display: flex; flex-direction: column; gap: 14px; overflow: auto; flex: 1; min-height: 0; }
+.mk-imp .two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.mk-imp .opt { display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
+.mk-imp .opt label { display: flex; gap: 8px; align-items: center; }
+.mk-imp .rule { font-size: 12px; color: var(--text-dim); line-height: 1.5; margin: 0; padding-left: 18px; }
+.mk-imp .g td.er { color: var(--error); white-space: normal; }
+.mk-imp .g td.wr { color: var(--warn); white-space: normal; }
+.mk-imp .drop { position: relative; }
+.mk-lnk .box { width: min(1120px, calc(100vw - 48px)); }
+.mk-imp .box:focus, .mk-lnk .box:focus { outline: none; }

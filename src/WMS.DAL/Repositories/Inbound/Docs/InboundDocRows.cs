@@ -106,6 +106,9 @@ public sealed class ReceiptListRow
     public string Status { get; set; } = "";
     public string Mode { get; set; } = "PO";
     public string? PoNumber { get; set; }
+    public int PoCount { get; set; }
+    public string? AsnNumber { get; set; }
+    public int UnlinkedLines { get; set; }
     public string? OwnerCode { get; set; }
     public string WarehouseCode { get; set; } = "";
     public DateTime ReceivedAt { get; set; }
@@ -138,6 +141,10 @@ public sealed class ReceiptEdit
     public string? SupplierCode { get; set; }
     public string? SupplierName { get; set; }
     public string? ExternalRef { get; set; }
+    public Guid? AsnId { get; set; }
+    public string? AsnNumber { get; set; }
+    // receive by ASN: reason when the receipt does not cover the whole ASN (ASN closes "ShortReceived")
+    public string? AsnCloseReason { get; set; }
     public List<ReceiptLine> Lines { get; set; } = new();
 }
 
@@ -166,6 +173,12 @@ public sealed class ReceiptLine
     // PO context (Receive-by-PO), base units
     public decimal? Ordered { get; set; }
     public decimal? ReceivedBefore { get; set; }
+    public string? PoNumber { get; set; }
+    public Guid? PurchaseOrderId { get; set; }
+    public DateTime? LinkedAt { get; set; }
+    // ASN context (receive by ASN), base units
+    public Guid? AsnLineId { get; set; }
+    public decimal? AsnQuantity { get; set; }
 }
 
 public sealed class OpenPoRow
@@ -206,3 +219,191 @@ public sealed class PoReceiveLine
 }
 
 public sealed record InboundLocationItem(Guid Id, string Code, string? ZoneType);
+
+
+// ---------------- Link a blind receipt to a PO later ----------------
+
+public sealed class LinkItem
+{
+    public Guid ReceivingLineId { get; set; }
+    public Guid PurchaseOrderLineId { get; set; }
+    public decimal Quantity { get; set; }            // base
+}
+
+public sealed class LinkBody
+{
+    public Guid PurchaseOrderId { get; set; }
+    public List<LinkItem> Items { get; set; } = new();
+}
+
+// PO pane hint: posted blind receipts of the same Storer + warehouse with unlinked lines of this PO's SKUs.
+public sealed class UnlinkedReceiptRow
+{
+    public Guid Id { get; set; }
+    public string ReceivingNumber { get; set; } = "";
+    public DateTime ReceivedAt { get; set; }
+    public string? BlindReason { get; set; }
+    public string? Summary { get; set; }
+    public decimal TotalBase { get; set; }
+}
+
+// ---------------- ASN ----------------
+
+public sealed class AsnListRow
+{
+    public Guid Id { get; set; }
+    public string AsnNumber { get; set; } = "";
+    public string Status { get; set; } = "";
+    public string? OwnerCode { get; set; }
+    public string? SupplierCode { get; set; }
+    public string? SupplierName { get; set; }
+    public string? SupplierRef { get; set; }
+    public string WarehouseCode { get; set; } = "";
+    public DateTime? ExpectedAt { get; set; }
+    public string Source { get; set; } = "Manual";
+    public int LpnCount { get; set; }
+    public int LineCount { get; set; }
+    public int PoCount { get; set; }
+    public string? PoNumbers { get; set; }
+    public decimal QtyBase { get; set; }
+    public decimal ReceivedBase { get; set; }
+}
+
+public sealed record AsnFilter(string? Search, string? Status, Guid? OwnerId, Guid? SupplierId, Guid? WarehouseId, int Page = 1, int PageSize = 50);
+
+public sealed class AsnEdit
+{
+    public Guid? Id { get; set; }
+    public string? AsnNumber { get; set; }
+    public string Status { get; set; } = "Draft";
+    public Guid? OwnerId { get; set; }
+    public Guid? SupplierId { get; set; }
+    public Guid WarehouseId { get; set; }
+    public string? SupplierRef { get; set; }
+    public DateTime? ExpectedAt { get; set; }
+    public string? VehicleRef { get; set; }
+    public string Source { get; set; } = "Manual";
+    public string? SourceRef { get; set; }
+    public string? Notes { get; set; }
+    public string? CloseReason { get; set; }
+    public DateTime? CreatedAt { get; set; }
+    public string? CreatedByName { get; set; }
+    public string? SupplierCode { get; set; }
+    public string? SupplierName { get; set; }
+    public List<AsnLine> Lines { get; set; } = new();
+}
+
+public sealed class AsnLine
+{
+    public Guid? Id { get; set; }
+    public int LineNumber { get; set; }
+    public string? LpnNumber { get; set; }
+    public string? LpnType { get; set; }
+    public Guid PurchaseOrderLineId { get; set; }
+    public Guid? PurchaseOrderId { get; set; }
+    public string? PoNumber { get; set; }
+    public int? PoLineNumber { get; set; }
+    public string? ExternalRef { get; set; }
+    public Guid ProductId { get; set; }
+    public string? ProductCode { get; set; }
+    public string? ProductName { get; set; }
+    public Guid UomId { get; set; }                  // base
+    public string? BaseUomCode { get; set; }
+    public Guid? EntryUomId { get; set; }
+    public string? EntryUomCode { get; set; }
+    public decimal? EntryQuantity { get; set; }
+    public decimal Quantity { get; set; }            // base
+    public decimal ReceivedQuantity { get; set; }    // base
+    public string? LotNumber { get; set; }
+    public DateTime? ManufactureDate { get; set; }
+    public DateTime? ExpiryDate { get; set; }
+    public string TrackingMethod { get; set; } = "None";
+    // PO line context (base): ordered, received, and already on OTHER open ASNs
+    public decimal Ordered { get; set; }
+    public decimal PoReceived { get; set; }
+    public decimal OnOtherAsns { get; set; }
+    public decimal OverReceivePct { get; set; }
+}
+
+// F2 on the ASN page: open PO lines of the Storer + warehouse (+ supplier), any PO.
+public sealed class AsnPoLineHit
+{
+    public Guid PurchaseOrderLineId { get; set; }
+    public Guid PurchaseOrderId { get; set; }
+    public string PoNumber { get; set; } = "";
+    public string? ExternalRef { get; set; }
+    public int LineNumber { get; set; }
+    public DateTime? ExpectedDate { get; set; }
+    public Guid ProductId { get; set; }
+    public string ProductCode { get; set; } = "";
+    public string ProductName { get; set; } = "";
+    public Guid UomId { get; set; }
+    public string BaseUomCode { get; set; } = "";
+    public Guid? OrderUomId { get; set; }
+    public decimal Ordered { get; set; }
+    public decimal PoReceived { get; set; }
+    public decimal OnOtherAsns { get; set; }
+    public decimal OverReceivePct { get; set; }
+    public string? ExpectedLot { get; set; }
+    public DateTime? ExpectedExpiry { get; set; }
+    public string TrackingMethod { get; set; } = "None";
+    public string? SupplierCode { get; set; }
+}
+
+// Receive page: ASNs waiting to be received.
+public sealed class OpenAsnRow
+{
+    public Guid Id { get; set; }
+    public string AsnNumber { get; set; } = "";
+    public string Status { get; set; } = "";
+    public Guid OwnerId { get; set; }
+    public string? OwnerCode { get; set; }
+    public Guid WarehouseId { get; set; }
+    public string? WarehouseCode { get; set; }
+    public string? SupplierCode { get; set; }
+    public string? SupplierName { get; set; }
+    public string? SupplierRef { get; set; }
+    public string? VehicleRef { get; set; }
+    public DateTime? ExpectedAt { get; set; }
+    public int LpnCount { get; set; }
+    public int LineCount { get; set; }
+    public string? PoNumbers { get; set; }
+    public decimal QtyBase { get; set; }
+}
+
+// ---------------- PO Excel import ----------------
+
+public sealed class PoImportRefs
+{
+    public List<ImportOwner> Owners { get; set; } = new();
+    public List<InboundLookupItem> Warehouses { get; set; } = new();
+    public List<ImportProduct> Products { get; set; } = new();
+    public List<WMS.DAL.Repositories.Inventory.TransferDocs.ProductUnit> Units { get; set; } = new();
+    public List<ImportExistingPo> Existing { get; set; } = new();
+}
+
+public sealed class ImportOwner
+{
+    public Guid Id { get; set; }
+    public string Code { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string OwnerType { get; set; } = "";
+}
+
+public sealed class ImportProduct
+{
+    public Guid Id { get; set; }
+    public Guid? OwnerId { get; set; }
+    public string Code { get; set; } = "";
+    public string Name { get; set; } = "";
+    public Guid BaseUomId { get; set; }
+}
+
+public sealed class ImportExistingPo
+{
+    public Guid Id { get; set; }
+    public string PoNumber { get; set; } = "";
+    public string Status { get; set; } = "";
+    public string ExternalRef { get; set; } = "";
+    public Guid? SupplierId { get; set; }
+}

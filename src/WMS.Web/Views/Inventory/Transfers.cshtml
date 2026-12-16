@@ -26,10 +26,10 @@
         .dr:not(.full) .tw .arr { transform: rotate(90deg); height: 20px; }
     </style>
 }
-<div class="pg" x-data='transferPage(@Html.Raw(cfg))' x-init="init()" @@keydown.window="listKey($event)">
+<div class="pg" x-data='transferPage(@Html.Raw(cfg))' @@keydown.window="listKey($event)">
     <section class="card" style="display:flex;flex-direction:column">
         <div class="flts">
-            <input class="f q" placeholder="เลขที่ / SKU / เลขอ้างอิง / ทะเบียนรถ" x-model="q" x-ref="q" @@keydown.enter.prevent="search()" aria-label="ค้นหา">
+            <input class="f q" placeholder="เลขที่ / SKU / เลขอ้างอิง / ทะเบียนรถ" x-model="q" x-ref="q" @@keydown.enter.prevent="if (!$event.ctrlKey && !$event.metaKey) { search() }" aria-label="ค้นหา">
             <select class="f" x-model="status" @@change="search()" aria-label="สถานะ">
                 <option value="" x-text="'สถานะ: ทั้งหมด (' + countAll() + ')'"></option>
                 <template x-for="s in ['Draft','Submitted','Approved','InTransit','Received','Cancelled','Lost']" :key="s"><option :value="s" x-text="statusLabel(s) + ' (' + (counts[s] || 0) + ')'"></option></template>
@@ -181,11 +181,11 @@
                                                     <td class="mono plus" style="text-align:center"><i class="ti ti-plus"></i></td>
                                                     <td><div class="sc">
                                                         <input class="in" x-ref="entScan" placeholder="สแกน Stock ID / LPN / ตำแหน่ง หรือพิมพ์ SKU แล้ว Enter" x-model="ent.scan"
-                                                               @@keydown.enter.prevent="ent.pick ? $refs.entQty.focus() : scan()" @@input="ent.pick = null" :class="{ bad: bad('lines') }">
+                                                               @@keydown.enter.prevent="if (!$event.ctrlKey && !$event.metaKey) { ent.pick ? $refs.entQty.focus() : scan() }" @@input="ent.pick = null" :class="{ bad: bad('lines') }">
                                                         <button type="button" class="bt sm" style="height:30px" @@click="openPicker()"><i class="ti ti-list-search"></i>เลือกจากสต็อก<kbd>F2</kbd></button>
                                                     </div></td>
                                                     <td class="num mono" x-text="ent.pick ? fmt(entAvail()) : '—'"></td>
-                                                    <td><input class="in mono num" x-ref="entQty" inputmode="decimal" placeholder="0" x-model="ent.qty" :disabled="!ent.pick" @@keydown.enter.prevent="addEnt()"></td>
+                                                    <td><input class="in mono num" x-ref="entQty" inputmode="decimal" placeholder="0" x-model="ent.qty" :disabled="!ent.pick" @@keydown.enter.prevent="if (!$event.ctrlKey && !$event.metaKey) { addEnt() }"></td>
                                                     <td><select class="in" x-model="ent.uomId" :disabled="!ent.pick">
                                                         <template x-if="!ent.pick"><option value="">—</option></template>
                                                         <template x-for="u in (ent.pick ? unitsOf(ent.pick.productId) : [])" :key="u.uomId"><option :value="u.uomId" x-text="u.code + (u.qtyPerBase !== 1 ? ' ×' + fmt(u.qtyPerBase) : '')" :selected="u.uomId === ent.uomId"></option></template>

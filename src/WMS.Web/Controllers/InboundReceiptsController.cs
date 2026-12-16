@@ -30,17 +30,19 @@ public sealed class InboundReceiptsController : Controller
 
     private readonly IReceiptDocRepositoryFactory _docs;
     private readonly IPoDocRepositoryFactory _po;
+    private readonly IAsnDocRepositoryFactory _asn;
     private readonly IReceivingHeaderService _svc;
     private readonly ILotAttributeRulesService _lotRules;
     private readonly IChangeLogRepositoryFactory _audit;
     private readonly ITenantContext _tenant;
     private readonly ICurrentUser _user;
 
-    public InboundReceiptsController(IReceiptDocRepositoryFactory docs, IPoDocRepositoryFactory po, IReceivingHeaderService svc,
+    public InboundReceiptsController(IReceiptDocRepositoryFactory docs, IPoDocRepositoryFactory po, IAsnDocRepositoryFactory asn, IReceivingHeaderService svc,
         ILotAttributeRulesService lotRules, IChangeLogRepositoryFactory audit, ITenantContext tenant, ICurrentUser user)
     {
         _docs = docs;
         _po = po;
+        _asn = asn;
         _svc = svc;
         _lotRules = lotRules;
         _audit = audit;
@@ -85,10 +87,14 @@ public sealed class InboundReceiptsController : Controller
             po = await repo.GetOpenPoAsync(poId, ct);
             if (doc.Status == "Draft") poLines = await repo.PoLinesAsync(poId, ct);
         }
-        var pids = doc.Lines.Select(l => l.ProductId).Concat(poLines.Select(l => l.ProductId)).Distinct().ToList();
+        AsnEdit? asn = null;
+        if (doc.AsnId is { } asnId) asn = await _asn.For(TenantId).GetAsync(asnId, ct);
+        var asnLines = asn?.Lines ?? new List<AsnLine>();
+        var pids = doc.Lines.Select(l => l.ProductId).Concat(poLines.Select(l => l.ProductId)).Concat(asnLines.Select(l => l.ProductId)).Distinct().ToList();
         var units = await repo.GetUnitsAsync(pids, ct);
-        var rules = await RulesAsync(doc.OwnerId, pids, doc.Lines.Select(l => (l.ProductId, l.TrackingMethod)).Concat(poLines.Select(l => (l.ProductId, l.TrackingMethod))), ct);
-        return Json(new { doc, po, poLines, units, rules });
+        var rules = await RulesAsync(doc.OwnerId, pids, doc.Lines.Select(l => (l.ProductId, l.TrackingMethod))
+            .Concat(poLines.Select(l => (l.ProductId, l.TrackingMethod))).Concat(asnLines.Select(l => (l.ProductId, l.TrackingMethod))), ct);
+        return Json(new { doc, po, poLines, asn, units, rules });
     }
 
     [HttpGet("Locations/{warehouseId:guid}")]
@@ -110,6 +116,21 @@ public sealed class InboundReceiptsController : Controller
         var units = await repo.GetUnitsAsync(lines.Select(l => l.ProductId), ct);
         var rules = await RulesAsync(po.OwnerId, lines.Select(l => l.ProductId), lines.Select(l => (l.ProductId, l.TrackingMethod)), ct);
         return Json(new { po, lines, units, rules });
+    }
+
+    // Receive by ASN: F2 picker + ASN / supplier DN / LPN scan box.
+    [HttpGet("OpenAsns")]
+    public async Task<IActionResult> OpenAsns(Guid? owner, Guid? wh, string? q, int take = 100, CancellationToken ct = default) =>
+        Json(await _asn.For(TenantId).OpenAsnsAsync(owner, wh, q, take, ct));
+
+    [HttpGet("AsnLines/{asnId:guid}")]
+    public async Task<IActionResult> AsnLines(Guid asnId, CancellationToken ct)
+    {
+        var asn = await _asn.For(TenantId).GetAsync(asnId, ct);
+        if (asn is null) return NotFound();
+        var units = await _docs.For(TenantId).GetUnitsAsync(asn.Lines.Select(l => l.ProductId), ct);
+        var rules = await RulesAsync(asn.OwnerId, asn.Lines.Select(l => l.ProductId), asn.Lines.Select(l => (l.ProductId, l.TrackingMethod)), ct);
+        return Json(new { asn, units, rules });
     }
 
     // Blind mode: scan / F2 product search in the Storer's SKUs.
@@ -141,6 +162,15 @@ public sealed class InboundReceiptsController : Controller
             var repo = _docs.For(TenantId);
             await repo.NormalizeAsync(body, ct);
             var lots = await LotsAsync(body, ct);
+            if (body.AsnId is { } asnId)
+            {
+                // the receipt closes the ASN: anything short needs a reason
+                var asn = await _asn.For(TenantId).GetAsync(asnId, ct) ?? throw new InvalidOperationException("ไม่พบ ASN");
+                var got = body.Lines.GroupBy(l => l.AsnLineId).ToDictionary(g => g.Key!.Value, g => g.Sum(x => x.ReceivedQuantity));
+                var shortLines = asn.Lines.Count(l => l.ReceivedQuantity + got.GetValueOrDefault(l.Id!.Value) < l.Quantity);
+                if (shortLines > 0 && (body.AsnCloseReason?.Trim().Length ?? 0) < 3)
+                    throw new InvalidOperationException($"รับไม่ครบ ASN {shortLines} บรรทัด · ใส่เหตุผลที่ต่างจาก ASN");
+            }
 
             using var scope = new TransactionScope(TransactionScopeOption.Required,
                 new TransactionOptions { IsolationLevel = System.Transactions.IsolationLevel.ReadCommitted },
@@ -160,7 +190,7 @@ public sealed class InboundReceiptsController : Controller
                 lots[i], string.IsNullOrWhiteSpace(l.PalletNumber) ? null : new PalletInfo(l.PalletNumber))).ToList();
             var detail = await _svc.PostReceivingAsync(TenantId,
                 new PostReceivingRequest(number, body.PurchaseOrderId, body.WarehouseId, body.ReceivedAt, body.Notes, lines), UserId, ct);
-            await repo.StampAfterPostAsync(detail.Header.Id, body, UserId, ct);
+            await repo.AfterPostAsync(detail.Header.Id, body, UserId, ct);
             scope.Complete();
             return new { id = detail.Header.Id, number };
         });
@@ -179,9 +209,25 @@ public sealed class InboundReceiptsController : Controller
         Run(async () =>
         {
             if (string.IsNullOrWhiteSpace(body.Reason) || body.Reason.Trim().Length < 3) throw new InvalidOperationException("ใส่เหตุผล (อย่างน้อย 3 ตัวอักษร)");
+            using var scope = new TransactionScope(TransactionScopeOption.Required,
+                new TransactionOptions { IsolationLevel = System.Transactions.IsolationLevel.ReadCommitted },
+                TransactionScopeAsyncFlowOption.Enabled);
             await _svc.CancelReceivingAsync(TenantId, id, body.Reason.Trim(), UserId, ct);
+            await _docs.For(TenantId).AfterCancelAsync(id, UserId, ct);
+            scope.Complete();
             return new { id };
         });
+
+    // Link a posted blind receipt to a PO later (stock unchanged; PO received quantities go up).
+    [HttpPost("Link/{id:guid}")]
+    [RequirePermission("INBOUND.RECEIVING", PermissionAction.Edit)]
+    public Task<IActionResult> Link(Guid id, [FromBody] LinkBody body, CancellationToken ct) =>
+        Run(async () => new { id, count = await _docs.For(TenantId).LinkAsync(id, body, UserId, ct) });
+
+    [HttpPost("Unlink/{id:guid}")]
+    [RequirePermission("INBOUND.RECEIVING", PermissionAction.Edit)]
+    public Task<IActionResult> Unlink(Guid id, CancellationToken ct) =>
+        Run(async () => new { id, count = await _docs.For(TenantId).UnlinkAsync(id, UserId, ct) });
 
     [HttpGet("Export")]
     public async Task<IActionResult> Export(string? q, string? status, string? mode, Guid? owner, Guid? wh, CancellationToken ct)

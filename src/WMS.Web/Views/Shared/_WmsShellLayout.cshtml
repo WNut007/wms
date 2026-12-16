@@ -18,7 +18,7 @@
         ["pack"] = ("งานขาออก", "สถานีแพ็ก"), ["pack-settings"] = ("ตั้งค่าคลัง", "ตั้งค่าสถานีแพ็ก"),
         ["transfer"] = ("สต็อก", "โอนข้ามคลัง"), ["sku"] = ("ข้อมูลหลัก", "สินค้า (SKU)"), ["packkey"] = ("ข้อมูลหลัก", "Pack Key"),
         ["boxes"] = ("ตั้งค่าคลัง", "กล่องบรรจุ"), ["stations"] = ("ตั้งค่าคลัง", "โต๊ะแพ็ก"), ["serial"] = ("สต็อก", "ประวัติ Serial"),
-        ["po"] = ("งานขาเข้า", "ใบสั่งซื้อ (PO)"), ["gr"] = ("งานขาเข้า", "รับสินค้า"),
+        ["po"] = ("งานขาเข้า", "ใบสั่งซื้อ (PO)"), ["gr"] = ("งานขาเข้า", "รับสินค้า"), ["asn"] = ("งานขาเข้า", "แจ้งส่งของ (ASN)"),
     };
     var (groupLabel, activeLabel) = navMap.TryGetValue(active, out var nm) ? nm : ((string?)null, (string?)null);
 }
@@ -64,7 +64,8 @@
             <div class="sx-cap">งานคลัง</div>
             @Nav.GroupOpen(active, "inbound", "ti-truck-delivery", "งานขาเข้า", new[] { "po", "gr", "putaway" })
                 @Nav.Item(active, "po", Url.Action("Index", "InboundPurchaseOrders"), "ti-file-invoice", "ใบสั่งซื้อ", "PO + ยอดค้างรับ", 0, "")
-                @Nav.Item(active, "gr", Url.Action("Index", "InboundReceipts"), "ti-truck-delivery", "รับสินค้า", "ตาม PO / ไม่มี PO", 0, "")
+                @Nav.Item(active, "asn", Url.Action("Index", "InboundAsns"), "ti-truck-loading", "แจ้งส่งของ (ASN)", "รายการตาม LPN · หลาย PO", 0, "")
+                @Nav.Item(active, "gr", Url.Action("Index", "InboundReceipts"), "ti-truck-delivery", "รับสินค้า", "ตาม PO / ASN / ไม่มี PO", 0, "")
                 @Nav.Item(active, "putaway", Url.Action("Index", "Putaway"), "ti-arrow-bar-to-down", "จัดเก็บ", null, 0, "")
             @Nav.GroupClose()
             @Nav.GroupOpen(active, "outbound", "ti-package-export", "งานขาออก", new[] { "so", "pick", "pack", "ship" })

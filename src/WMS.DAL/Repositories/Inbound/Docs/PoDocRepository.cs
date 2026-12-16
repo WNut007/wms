@@ -24,6 +24,8 @@ public interface IPoDocRepository
     Task<(IReadOnlyList<InboundLookupItem> Owners, IReadOnlyList<InboundLookupItem> Suppliers, IReadOnlyList<InboundLookupItem> Warehouses)> GetLookupsAsync(CancellationToken ct = default);
     // Insert / update. InvalidOperationException carries a Thai message.
     Task<Guid> SaveAsync(PoDocEdit doc, Guid userId, CancellationToken ct = default);
+    // Excel import: everything needed to resolve the file's codes in one round trip.
+    Task<PoImportRefs> ImportRefsAsync(IEnumerable<string> skus, IEnumerable<string> externalRefs, CancellationToken ct = default);
     Task ConfirmAsync(Guid id, Guid userId, CancellationToken ct = default);
     Task CancelAsync(Guid id, string? reason, Guid userId, CancellationToken ct = default);
     Task ShortCloseAsync(Guid id, string reason, Guid userId, CancellationToken ct = default);
@@ -149,6 +151,8 @@ internal sealed class PoDocRepository : IPoDocRepository
                          LEFT JOIN master.UnitsOfMeasure eu ON eu.Id = rl.EntryUomId
                          WHERE rl.ReceivingHeaderId = h.Id) a
             WHERE h.PurchaseOrderId = @poId
+               OR EXISTS (SELECT 1 FROM inbound.ReceivingLines rl JOIN inbound.PurchaseOrderLines pl ON pl.Id = rl.PurchaseOrderLineId
+                          WHERE rl.ReceivingHeaderId = h.Id AND pl.PurchaseOrderId = @poId)
             ORDER BY h.ReceivedAt DESC", new { poId }, cancellationToken: ct));
         return rows.AsList();
     }
@@ -332,6 +336,27 @@ internal sealed class PoDocRepository : IPoDocRepository
         return id;
     }
 
+    public async Task<PoImportRefs> ImportRefsAsync(IEnumerable<string> skus, IEnumerable<string> externalRefs, CancellationToken ct = default)
+    {
+        var sk = skus.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        var refs = externalRefs.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        var r = new PoImportRefs();
+        r.Owners = (await _db.QueryAsync<ImportOwner>(new CommandDefinition(
+            "SELECT Id, Code, Name, OwnerType FROM master.Owners WHERE IsActive = 1", cancellationToken: ct))).AsList();
+        r.Warehouses = (await _db.QueryAsync<InboundLookupItem>(new CommandDefinition(
+            "SELECT Id, Code, Name FROM master.Warehouses WHERE IsActive = 1", cancellationToken: ct))).AsList();
+        // chunks of 1,000 codes (SQL Server parameter limit)
+        foreach (var chunk in sk.Chunk(1000))
+            r.Products.AddRange(await _db.QueryAsync<ImportProduct>(new CommandDefinition(
+                "SELECT Id, OwnerId, Code, Name, BaseUomId FROM master.Products WHERE Code IN @chunk", new { chunk }, cancellationToken: ct)));
+        r.Units = (await GetUnitsAsync(r.Products.Select(p => p.Id), ct)).ToList();
+        foreach (var chunk in refs.Chunk(1000))
+            r.Existing.AddRange(await _db.QueryAsync<ImportExistingPo>(new CommandDefinition(
+                "SELECT Id, PoNumber, Status, ExternalRef, SupplierId FROM inbound.PurchaseOrders WHERE ExternalRef IN @chunk AND Status <> 'Cancelled'",
+                new { chunk }, cancellationToken: ct)));
+        return r;
+    }
+
     public async Task ConfirmAsync(Guid id, Guid userId, CancellationToken ct = default)
     {
         var n = await _db.ExecuteAsync(new CommandDefinition(@"
@@ -347,8 +372,12 @@ internal sealed class PoDocRepository : IPoDocRepository
             "SELECT Status FROM inbound.PurchaseOrders WHERE Id = @id", new { id }, cancellationToken: ct));
         if (st is null) throw new InvalidOperationException("ไม่พบ PO");
         var hasReceipts = await _db.ExecuteScalarAsync<int>(new CommandDefinition(
-            "SELECT COUNT(*) FROM inbound.ReceivingHeaders WHERE PurchaseOrderId = @id AND Status <> 'Cancelled'", new { id }, cancellationToken: ct));
-        if (hasReceipts > 0) throw new InvalidOperationException("PO มีใบรับแล้ว ใช้ \"ปิดแบบขาด\" แทน");
+            @"SELECT COUNT(*) FROM inbound.ReceivingHeaders h WHERE h.Status <> 'Cancelled' AND (h.PurchaseOrderId = @id
+                OR EXISTS (SELECT 1 FROM inbound.ReceivingLines rl JOIN inbound.PurchaseOrderLines pl ON pl.Id = rl.PurchaseOrderLineId
+                           WHERE rl.ReceivingHeaderId = h.Id AND pl.PurchaseOrderId = @id))
+              + (SELECT COUNT(*) FROM inbound.AsnLines al JOIN inbound.Asns a ON a.Id = al.AsnId JOIN inbound.PurchaseOrderLines pl ON pl.Id = al.PurchaseOrderLineId
+                 WHERE pl.PurchaseOrderId = @id AND a.Status IN ('Draft','Expected','Receiving'))", new { id }, cancellationToken: ct));
+        if (hasReceipts > 0) throw new InvalidOperationException("PO มีใบรับหรือ ASN ที่ยังเปิดอยู่ ใช้ \"ปิดแบบขาด\" แทน");
         if (st == "Draft")
         {
             await _db.ExecuteAsync(new CommandDefinition(@"

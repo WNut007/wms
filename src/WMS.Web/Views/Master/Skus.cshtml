@@ -17,7 +17,7 @@
 @section Head {
     <script defer src="~/js/wms-master.js" asp-append-version="true"></script>
 }
-<div class="pg" x-data='skuPage(@Html.Raw(cfg))' x-init="init()" @@keydown.window="listKey($event)">
+<div class="pg" x-data='skuPage(@Html.Raw(cfg))' @@keydown.window="listKey($event)">
     <section class="card" style="display:flex;flex-direction:column">
         <div class="flts">
             <input class="f q" placeholder="รหัส / ชื่อ / บาร์โค้ด" x-model="q" x-ref="q" @@keydown.enter.prevent="search()" aria-label="ค้นหา">

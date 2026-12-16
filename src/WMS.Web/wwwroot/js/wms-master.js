@@ -27,7 +27,7 @@
         OverReceivePct: 'ยอมรับเกิน %', CloseReason: 'เหตุผลปิด', ExpectedQuantity: 'สั่ง (ฐาน)', ReceivedQuantity: 'รับ (ฐาน)', ExpectedLot: 'Lot ที่คาด',
         ExpectedExpiry: 'หมดอายุที่คาด', ReceivingNumber: 'เลขที่ใบรับ', Mode: 'แบบ', BlindReason: 'เหตุผลไม่มี PO', LocationId: 'ตำแหน่ง',
         LotNumber: 'Lot', PalletNumber: 'LPN', EntryUomId: 'หน่วย', EntryQuantity: 'จำนวน', ManufactureDate: 'วันผลิต', ExpiryDate: 'วันหมดอายุ',
-        PurchaseOrderId: 'PO', PurchaseOrderLineId: 'บรรทัด PO', WarehouseId: 'คลัง', OrderQuantity: 'จำนวน', OrderUomId: 'หน่วย', StockId: 'แถวสต็อก', LotId: 'Lot', PalletId: 'LPN', TransitLocationId: 'ตำแหน่งระหว่างทาง', QtyWrittenOff: 'ตัดสูญหาย'
+        PurchaseOrderId: 'PO', PurchaseOrderLineId: 'บรรทัด PO', LinkedAt: 'ผูก PO ภายหลังเมื่อ', AsnId: 'ASN', AsnCloseReason: 'เหตุผลที่ต่างจาก ASN', LpnNumber: 'LPN', LpnType: 'ชนิด LPN', WarehouseId: 'คลัง', OrderQuantity: 'จำนวน', OrderUomId: 'หน่วย', StockId: 'แถวสต็อก', LotId: 'Lot', PalletId: 'LPN', TransitLocationId: 'ตำแหน่งระหว่างทาง', QtyWrittenOff: 'ตัดสูญหาย'
     };
     var SKIP = { CreatedAt: 1, UpdatedAt: 1, CreatedBy: 1, UpdatedBy: 1, Id: 1, ProductId: 1, PackKeyId_parent: 1, Version: 1 };
     var ENT = { 'inventory.TransferOrders': 'ใบโอน', 'inventory.TransferOrderLines': 'รายการ', 'master.Products': 'สินค้า', 'master.ProductBarcodes': 'บาร์โค้ด', 'master.PackKeys': 'Pack Key', 'master.PackKeyLevels': 'ระดับหน่วย', 'master.InventoryPolicies': 'นโยบาย Lot', 'inbound.PurchaseOrders': 'PO', 'inbound.PurchaseOrderLines': 'รายการ', 'inbound.ReceivingHeaders': 'ใบรับ', 'inbound.ReceivingLines': 'รายการ' };

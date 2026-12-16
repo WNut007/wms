@@ -19,13 +19,14 @@
         Draft: ['ร่าง', 'mute'], Open: ['เปิด · รอรับ', 'info'], Receiving: ['รับบางส่วน', 'warn'], Closed: ['รับครบ', 'ok'],
         ShortClosed: ['ปิดแบบขาด', 'mute'], Cancelled: ['ยกเลิก', 'mute']
     };
-    var GR = { Draft: ['ร่าง', 'mute'], Posted: ['โพสต์แล้ว', 'ok'], Cancelled: ['ยกเลิก', 'mute'] };
+    var GR = { Draft: ['ร่าง', 'mute'], Posted: ['รับเข้าแล้ว', 'ok'], Cancelled: ['ยกเลิก', 'mute'] };
 
     var KEYS = [
         ['แผง', [['Ctrl+1..4', 'ไปที่กล่อง'], ['F11', 'เต็มจอ ↔ แผงข้าง'], ['Alt+↑ / Alt+↓', 'PO ก่อนหน้า / ถัดไป'], ['Esc', 'ปิด (ถามก่อนถ้ายังไม่บันทึก)']]],
         ['บันทึก', [['Ctrl+S', 'บันทึก'], ['Ctrl+Enter', 'ยืนยัน PO / รับสินค้าตาม PO นี้']]],
         ['รายการสั่งซื้อ', [['สแกน + Enter', 'บาร์โค้ด / SKU'], ['F2', 'ค้นหา SKU'], ['Enter ในช่องจำนวน', 'เพิ่มรายการ'], ['Delete', 'ลบรายการที่เลือก (ถามก่อน)']]],
-        ['รายการ', [['/', 'ไปช่องค้นหา'], ['↑ / ↓', 'เลื่อนแถว'], ['Enter', 'เปิด PO'], ['N', 'สร้าง PO ใหม่']]]
+        ['รายการ', [['/', 'ไปช่องค้นหา'], ['↑ / ↓', 'เลื่อนแถว'], ['Enter', 'เปิด PO'], ['N', 'สร้าง PO ใหม่'], ['I', 'นำเข้า PO จาก Excel']]],
+        ['นำเข้า Excel', [['Ctrl+Enter', 'นำเข้า PO ที่ผ่านการตรวจ'], ['Esc', 'ปิด']]]
     ];
 
     window.poPage = function (cfg) {
@@ -36,6 +37,8 @@
             cfg: cfg, owner: '', supplier: '', wh: '', source: '', counts: {}, units: {}, receipts: [], lq: '', onlyOpen: false, lineIdx: -1, acting: false,
             ent: { scan: '', pick: null, qty: '', uomId: '' },
             pk: { open: false, q: '', rows: [], idx: 0, loading: false, slow: false },
+            unlinked: [],
+            imp: { open: false, step: 1, confirm: false, replace: false, busy: false, slow: false, res: null, done: null, drag: false, err: '' },
             init: function () {
                 var self = this, u = new URLSearchParams(location.search);
                 self.q = u.get('q') || ''; self.status = u.get('status') || 'Pending';
@@ -112,7 +115,65 @@
                     })
                 };
             },
-            afterOpen: function () { this.lineIdx = -1; this.lq = ''; this.onlyOpen = false; this.resetEnt(); },
+            afterOpen: function () {
+                var self = this;
+                self.lineIdx = -1; self.lq = ''; self.onlyOpen = false; self.resetEnt(); self.unlinked = [];
+                if (self.rec && self.rec.id && ['Open', 'Receiving'].includes(self.rec.status)) {
+                    var id = self.rec.id;
+                    P.getJson('/Inbound/PurchaseOrders/Unlinked/' + id).then(function (rows) { if (self.rec && self.rec.id === id) self.unlinked = rows; }).catch(function () { });
+                }
+            },
+            hintText: function () {
+                var u = this.unlinked, r = this.rec, o = this.ownerOf(r.ownerId), w = this.find(this.cfg.warehouses, r.warehouseId);
+                var first = u[0];
+                return 'มีใบรับไม่มี PO ของ <b>' + P.esc((o ? o.code : '') + ' · ' + (w ? w.code : '')) + '</b> ที่ยังไม่ผูก <b>' + u.length + ' ใบ</b> (' +
+                    P.esc(first.receivingNumber + (first.summary ? ' · ' + first.summary : '')) + (u.length > 1 ? ' · อีก ' + (u.length - 1) + ' ใบ' : '') + ') ซึ่งมี SKU ตรงกับ PO นี้';
+            },
+            linkHere: function () {
+                var self = this, g = self.unlinked[0];
+                if (!g) return;
+                self.guard().then(function (y) { if (y) location.href = '/Inbound/Receipts?id=' + g.id + '&link=' + self.rec.id; });
+            },
+
+            // ---------- Excel import (mockups 31 / 32) ----------
+            openImport: function () {
+                var m = this.imp;
+                m.open = true; m.step = 1; m.res = null; m.done = null; m.err = ''; m.busy = false; m.drag = false;
+            },
+            impPick: function (ev) { var f = ev.target.files && ev.target.files[0]; ev.target.value = ''; if (f) this.impCheck(f); },
+            impDrop: function (ev) { this.imp.drag = false; var f = ev.dataTransfer && ev.dataTransfer.files[0]; if (f) this.impCheck(f); },
+            impCheck: function (file) {
+                var self = this, m = self.imp;
+                if (m.busy) return;
+                if (!/\.(xlsx|csv)$/i.test(file.name)) { m.err = 'รองรับเฉพาะ .xlsx หรือ .csv'; return; }
+                var fd = new FormData();
+                fd.append('file', file);
+                m.busy = true; m.err = '';
+                var pr = fetch('/Inbound/PurchaseOrders/ImportCheck?' + new URLSearchParams({ confirm: m.confirm, replace: m.replace }).toString(),
+                    { method: 'POST', headers: { RequestVerificationToken: P.csrf() }, body: fd })
+                    .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) throw new Error(j.error || 'ตรวจไฟล์ไม่สำเร็จ (' + r.status + ')'); return j; }); });
+                P.slow(pr, function (v) { m.slow = v; });
+                pr.then(function (j) { m.res = j; m.step = 2; })
+                    .catch(function (e) { m.err = e.message; }).finally(function () { m.busy = false; });
+            },
+            impCount: function (k) { return this.imp.res ? this.imp.res.pos.filter(function (p) { return p.result === k; }).length : 0; },
+            impLinesOf: function (k) { return this.imp.res ? this.imp.res.pos.filter(function (p) { return p.result === k; }).reduce(function (a, p) { return a + p.lines; }, 0) : 0; },
+            impChip: function (k) { return ({ ok: ['ok', 'ผ่าน'], warn: ['warn', 'มีข้อสังเกต'], error: ['error', 'ผิด'], skip: ['mute', 'ข้าม'] })[k] || ['mute', k]; },
+            impApply: function () {
+                var self = this, m = self.imp;
+                if (m.busy || !m.res || !m.res.importPos) return;
+                m.busy = true; m.err = '';
+                P.postJson('/Inbound/PurchaseOrders/ImportApply', { token: m.res.token, confirm: m.confirm }).then(function (j) {
+                    m.done = j; m.step = 3;
+                    oms.toast('นำเข้า ' + j.imported + ' PO แล้ว');
+                    self.status = m.confirm ? 'Pending' : 'Draft'; self.source = 'Excel'; self.search();
+                }).catch(function (e) { m.err = e.message; }).finally(function () { m.busy = false; });
+            },
+            impKey: function (e) {
+                var m = this.imp;
+                if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (!m.busy) m.open = false; return; }
+                if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); if (m.step === 2) this.impApply(); }
+            },
             add: function () {
                 var self = this;
                 self.guard().then(function (y) {
@@ -413,12 +474,14 @@
 
             listKey: function (e) {
                 var self = this;
+                if (self.imp.open) { self.impKey(e); return; }
                 if (self.pk.open) return;
                 if (self.open && !document.querySelector('.mdl, .kb')) {
                     if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); self.next(); return; }
                     if (e.key === 'F2') { e.preventDefault(); self.openPicker(); return; }
                     if (e.key === 'Delete' && self.editable() && self.lineIdx >= 0 && !typing(e)) { e.preventDefault(); self.delLine(self.lineIdx); return; }
                 }
+                if (!self.open && !typing(e) && (e.key === 'i' || e.key === 'I') && !e.ctrlKey && !e.metaKey && !e.altKey && !document.querySelector('.mdl, .kb')) { e.preventDefault(); self.openImport(); return; }
                 baseKey.call(self, e);
             }
         });

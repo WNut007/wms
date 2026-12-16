@@ -17,15 +17,20 @@
     var r4 = function (n) { return Math.round(n * 10000) / 10000; };
     var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
     var typing = function (e) { var t = e.target; return t && (t.isContentEditable || /^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName)); };
+    var low = function (s) { return String(s || '').toUpperCase(); };
     var today = function () { return new Date().toISOString().slice(0, 10); };
 
     var STATUS = { Draft: ['ร่าง', 'mute'], Posted: ['รับเข้าแล้ว', 'ok'], Cancelled: ['ยกเลิก', 'mute'] };
+    var ASN_ST = { Draft: ['ร่าง', 'mute'], Expected: ['รอของเข้า', 'info'], Receiving: ['กำลังรับ', 'warn'], Received: ['รับครบ', 'ok'], ShortReceived: ['รับไม่ครบ', 'warn'], Cancelled: ['ยกเลิก', 'mute'] };
+    var hm = function () { var d = new Date(); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
     var PO_ST = { Draft: ['ร่าง', 'mute'], Open: ['เปิด · รอรับ', 'info'], Receiving: ['รับบางส่วน', 'warn'], Closed: ['รับครบ', 'ok'], ShortClosed: ['ปิดแบบขาด', 'mute'], Cancelled: ['ยกเลิก', 'mute'] };
 
     var KEYS = [
         ['แผง', [['Ctrl+1..3', 'ไปที่กล่อง'], ['F11', 'เต็มจอ ↔ แผงข้าง'], ['Alt+↑ / Alt+↓', 'ใบก่อนหน้า / ถัดไป'], ['Esc', 'ปิด (ถามก่อนถ้ายังไม่บันทึก)']]],
         ['บันทึก', [['Ctrl+S', 'บันทึกร่าง'], ['Ctrl+Enter', 'รับเข้าสต็อก']]],
         ['รับตาม PO', [['F2', 'เลือก PO (หรือค้นหา SKU ในแบบไม่มี PO)'], ['สแกน PO + Enter', 'ดึงรายการค้างรับ'], ['Alt+F', 'เติมจำนวนค้างรับทั้งหมด'], ['สแกน SKU + Enter', 'ไปที่บรรทัดนั้น'], ['Enter ในช่องจำนวน', 'ไปบรรทัดถัดไป']]],
+        ['รับตาม ASN', [['F2', 'เลือก ASN'], ['สแกน ASN / ใบส่งของ / LPN', 'ดึงรายการตาม ASN'], ['สแกน LPN + Enter', 'ยืนยันทั้งพาเลทตาม ASN'], ['Alt+F', 'ยืนยันทุก LPN ตาม ASN']]],
+        ['ใบรับที่โพสต์แล้ว', [['Alt+L', 'ผูก PO (ใบรับที่ไม่มี PO)'], ['F2 ในหน้าต่างผูก', 'เลือก PO'], ['Ctrl+Enter ในหน้าต่างผูก', 'ผูก']]],
         ['รายการ', [['/', 'ไปช่องค้นหา'], ['↑ / ↓', 'เลื่อนแถว'], ['Enter', 'เปิดใบรับ'], ['N', 'รับสินค้าใหม่']]]
     ];
 
@@ -38,6 +43,9 @@
             ent: { scan: '' },
             pp: { open: false, q: '', owner: '', wh: '', rows: [], idx: 0, loading: false, slow: false },
             pk: { open: false, q: '', rows: [], idx: 0, loading: false },
+            asn: null, asnScan: '', lpnTime: {},
+            ap: { open: false, q: '', wh: '', rows: [], idx: 0, loading: false, slow: false },
+            lk: { open: false, q: '', po: null, lines: [], items: [] }, ppFor: '',
             init: function () {
                 var self = this, u = new URLSearchParams(location.search);
                 self.q = u.get('q') || '';
@@ -46,11 +54,13 @@
                     if (!self.open || !self.rec) return null;
                     return self.isNew ? { rec: 'รับสินค้า', isNew: true } : { rec: self.rec.receivingNumber + ' (' + self.statusLabel(self.rec.status) + ')' };
                 };
-                P.histSkip = { ReceivingHeaderId: 1, CancelledBy: 1, UomId: 1, ProductId: 1, OwnerId: 1, LotId: 1, PalletId: 1, PurchaseOrderLineId: 1 };
+                P.histSkip = { ReceivingHeaderId: 1, CancelledBy: 1, UomId: 1, ProductId: 1, OwnerId: 1, LotId: 1, PalletId: 1, PurchaseOrderLineId: 1, LinkedBy: 1, AsnLineId: 1 };
                 P.histResolve = function (f, v) {
                     if (/At$/.test(f) && v) return when(v);
                     if (/Date$/.test(f) && v) return dmy(v);
                     if (f === 'WarehouseId') return self.whCode(v);
+                    if (f === 'PurchaseOrderId') { var k0 = String(v).toUpperCase(), pl = (self.rec ? self.rec.lines : []).find(function (l) { return l.purchaseOrderId && String(l.purchaseOrderId).toUpperCase() === k0; }); return pl ? pl.poNumber : (self.po && String(self.po.id).toUpperCase() === k0 ? self.po.poNumber : 'PO ที่ผูกไว้เดิม'); }
+                    if (f === 'AsnId') return self.asn && String(self.asn.id).toUpperCase() === String(v).toUpperCase() ? self.asn.asnNumber : 'ASN';
                     if (f === 'EntryUomId') { var k = String(v).toUpperCase(), c = null; Object.keys(self.units).some(function (p) { var x = self.units[p].find(function (u) { return String(u.uomId).toUpperCase() === k; }); if (x) c = x.code; return !!x; }); return c; }
                     if (f === 'Status') return STATUS[v] ? STATUS[v][0] : null;
                     if (f === 'Mode') return self.modeLabel(v);
@@ -59,8 +69,11 @@
                     return null;
                 };
                 self.load().then(function () {
-                    if (u.get('id')) self.fetchRec(u.get('id'));
-                    else if (u.get('new')) self.add().then(function (y) { if (y && u.get('po')) self.loadPo(u.get('po')); });
+                    if (u.get('id')) self.fetchRec(u.get('id')).then(function () { if (u.get('link') && self.rec && self.rec.status === 'Posted') self.openLink(u.get('link')); });
+                    else if (u.get('new')) self.add().then(function (y) {
+                        if (y && u.get('po')) self.loadPo(u.get('po'));
+                        if (y && u.get('asn')) { self.rec.mode = 'ASN'; self.loadAsn(u.get('asn')); }
+                    });
                 });
             },
             params: function () {
@@ -92,6 +105,8 @@
             statusChip: function (s) { return (STATUS[s] || [s, 'mute'])[1]; },
             poLabel: function (s) { return (PO_ST[s] || [s])[0]; },
             poChip: function (s) { return (PO_ST[s] || [s, 'mute'])[1]; },
+            asnLabel: function (s) { return (ASN_ST[s] || [s])[0]; },
+            asnChip: function (s) { return (ASN_ST[s] || [s, 'mute'])[1]; },
             modeLabel: function (m) { return ({ PO: 'ตาม PO', Blind: 'ไม่มี PO', ASN: 'ตาม ASN' })[m] || m; },
             pct: function (a, b) { return b > 0 ? Math.min(100, Math.round(a / b * 100)) : 0; },
             fmt: fmt, dmy: dmy, when: when, num: num,
@@ -116,16 +131,30 @@
                         return fresh;
                     });
                 }
+                self.asn = j.asn || null; self.lpnTime = {};
+                if (d.mode === 'ASN' && j.asn) {
+                    var byAl = {}; lines.forEach(function (l) { if (l.asnLineId) byAl[l.asnLineId] = l; });
+                    if (d.status === 'Draft') {
+                        lines = j.asn.lines.filter(function (al) { return al.receivedQuantity < al.quantity || byAl[al.id]; }).map(function (al) {
+                            var fresh = self.asnLineToLine(al, str(d.defaultLocationId)), had = byAl[al.id];
+                            if (had) ['entryQuantity', 'entryUomId', 'locationId', 'lotNumber', 'manufactureDate', 'expiryDate', 'palletNumber'].forEach(function (k) { fresh[k] = had[k]; });
+                            return fresh;
+                        });
+                    } else lines.forEach(function (l) { var al = j.asn.lines.find(function (a) { return a.id === l.asnLineId; }); if (al) l.lpnType = al.lpnType; });
+                }
+                self.asnScan = j.asn ? j.asn.asnNumber : '';
                 self.poScan = d.poNumber || '';
                 return {
                     id: d.id, receivingNumber: d.receivingNumber, status: d.status, mode: d.mode, purchaseOrderId: str(d.purchaseOrderId), ownerId: str(d.ownerId),
                     warehouseId: str(d.warehouseId), receivedAt: localInput(d.receivedAt), blindReason: str(d.blindReason), vehicleRef: str(d.vehicleRef),
-                    notes: str(d.notes), defaultLocationId: str(d.defaultLocationId), createdByName: d.createdByName, cancelReason: d.cancelReason, lines: lines
+                    notes: str(d.notes), defaultLocationId: str(d.defaultLocationId), createdByName: d.createdByName, cancelReason: d.cancelReason, lines: lines,
+                    asnId: str(d.asnId), asnCloseReason: d.asnCloseReason || '' 
                 };
             },
             mapLine: function (l) {
                 return {
-                    key: l.id || ('n' + Math.random()), purchaseOrderLineId: l.purchaseOrderLineId, poLineNumber: l.poLineNumber, productId: l.productId,
+                    key: l.id || ('n' + Math.random()), id: l.id, poNumber: l.poNumber, purchaseOrderId: l.purchaseOrderId, linkedAt: l.linkedAt, asnLineId: l.asnLineId,
+                    asnQty: l.asnQuantity, purchaseOrderLineId: l.purchaseOrderLineId, poLineNumber: l.poLineNumber, productId: l.productId,
                     productCode: l.productCode, productName: l.productName, baseUomCode: l.baseUomCode, entryUomId: str(l.entryUomId || l.uomId),
                     entryUomCode: l.entryUomCode, entryQuantity: l.entryQuantity != null ? String(l.entryQuantity) : String(l.receivedQuantity),
                     receivedQuantity: l.receivedQuantity, locationId: str(l.locationId), locationCode: l.locationCode, lotNumber: str(l.lotNumber),
@@ -141,16 +170,25 @@
                     ordered: pl.ordered, receivedBefore: pl.received, expectedLot: pl.expectedLot, expectedExpiry: pl.expectedExpiry
                 };
             },
+            asnLineToLine: function (al, loc) {
+                var self = this, left = Math.max(0, r4(al.quantity - (al.receivedQuantity || 0)));
+                return {
+                    key: 'a' + al.id, asnLineId: al.id, asnQty: left, purchaseOrderLineId: al.purchaseOrderLineId, poNumber: al.poNumber, poLineNumber: al.poLineNumber,
+                    productId: al.productId, productCode: al.productCode, productName: al.productName, baseUomCode: al.baseUomCode,
+                    entryUomId: str(al.entryUomId || al.uomId), entryQuantity: '', locationId: loc || '', lotNumber: str(al.lotNumber),
+                    manufactureDate: day(al.manufactureDate), expiryDate: day(al.expiryDate), palletNumber: str(al.lpnNumber), lpnType: al.lpnType
+                };
+            },
             afterOpen: function () { this.lineIdx = -1; this.lq = ''; this.ent.scan = ''; this.loadLocs(); },
             add: function () {
                 var self = this;
                 return self.guard().then(function (y) {
                     if (!y) return false;
-                    self.units = {}; self.rules = {}; self.po = null; self.poScan = '';
+                    self.units = {}; self.rules = {}; self.po = null; self.poScan = ''; self.asn = null; self.asnScan = ''; self.lpnTime = {};
                     var wh = self.cfg.currentWh && self.find(self.cfg.warehouses, self.cfg.currentWh);
                     self.startNew({
                         id: null, receivingNumber: '', status: 'Draft', mode: 'PO', purchaseOrderId: '', ownerId: '', warehouseId: wh ? wh.id : '',
-                        receivedAt: localInput(null), blindReason: '', vehicleRef: '', notes: '', defaultLocationId: '', lines: []
+                        receivedAt: localInput(null), blindReason: '', vehicleRef: '', notes: '', defaultLocationId: '', lines: [], asnId: '', asnCloseReason: ''
                     });
                     self.tab = 0;
                     self.$nextTick(function () { self.$refs.poScan && self.$refs.poScan.focus(); });
@@ -162,9 +200,10 @@
                 return {
                     id: r.id, mode: r.mode, purchaseOrderId: nul(r.purchaseOrderId), ownerId: nul(r.ownerId), warehouseId: r.warehouseId || EMPTY,
                     receivedAt: r.receivedAt ? new Date(r.receivedAt).toISOString() : null, blindReason: nul(r.blindReason), vehicleRef: nul(r.vehicleRef), notes: nul(r.notes),
+                    asnId: r.mode === 'ASN' ? nul(r.asnId) : null, asnCloseReason: nul(r.asnCloseReason),
                     lines: r.lines.filter(function (l) { return num(l.entryQuantity) !== null; }).map(function (l) {
                         return {
-                            purchaseOrderLineId: l.purchaseOrderLineId || null, productId: l.productId, entryUomId: nul(l.entryUomId), entryQuantity: num(l.entryQuantity),
+                            purchaseOrderLineId: l.purchaseOrderLineId || null, asnLineId: l.asnLineId || null, productId: l.productId, entryUomId: nul(l.entryUomId), entryQuantity: num(l.entryQuantity),
                             locationId: nul(l.locationId), lotNumber: nul(l.lotNumber), manufactureDate: nul(l.manufactureDate), expiryDate: nul(l.expiryDate), palletNumber: nul(l.palletNumber)
                         };
                     })
@@ -193,9 +232,9 @@
                 var self = this, r = self.rec;
                 if (!self.editable() || r.mode === m) return;
                 var go = function () {
-                    r.mode = m; r.lines = []; self.po = null; r.purchaseOrderId = ''; self.poScan = '';
-                    if (m === 'PO') { r.ownerId = ''; r.blindReason = ''; }
-                    self.$nextTick(function () { var f = m === 'PO' ? self.$refs.poScan : null; if (f) f.focus(); });
+                    r.mode = m; r.lines = []; self.po = null; r.purchaseOrderId = ''; self.poScan = ''; self.asn = null; r.asnId = ''; self.asnScan = ''; self.lpnTime = {};
+                    if (m !== 'Blind') { r.ownerId = ''; r.blindReason = ''; }
+                    self.$nextTick(function () { var f = m === 'PO' ? self.$refs.poScan : m === 'ASN' ? self.$refs.asnScan : null; if (f) f.focus(); });
                 };
                 if (!r.lines.length) { go(); return; }
                 oms.ask({ title: 'เปลี่ยนแบบการรับ?', message: 'รายการ ' + r.lines.length + ' รายการจะถูกล้าง', ok: 'เปลี่ยน', danger: true }).then(function (y) { if (y) go(); });
@@ -261,11 +300,16 @@
                 P.slow(pr, function (v) { pp.slow = v; });
                 pr.then(function (rows) { pp.rows = rows; pp.idx = 0; }).catch(function (e) { oms.toast(e.message); }).finally(function () { pp.loading = false; });
             },
-            ppChoose: function (r) { if (!r) return; this.pp.open = false; this.loadPo(r.id); },
+            ppChoose: function (r) {
+                if (!r) return;
+                this.pp.open = false;
+                if (this.ppFor === 'link') { this.ppFor = ''; this.lkLoadPo(r.id); var self = this; self.$nextTick(function () { self.$refs.lkQ && self.$refs.lkQ.focus(); }); return; }
+                this.loadPo(r.id);
+            },
             ppKey: function (e) { this.modalKey(e, this.pp, this.$refs.ppQ, this.$refs.ppGrid, this.ppLoad.bind(this), this.ppChoose.bind(this)); },
             modalKey: function (e, m, qEl, grid, reload, choose) {
                 var self = this;
-                if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); m.open = false; return; }
+                if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); m.open = false; if (m === self.pp) self.ppFor = ''; return; }
                 if (e.key === 'Enter') {
                     e.preventDefault(); e.stopPropagation();
                     if (e.target === qEl && e.target.dataset.last !== m.q) { e.target.dataset.last = m.q; reload(); return; }
@@ -276,6 +320,223 @@
                     m.idx = Math.max(0, Math.min(m.rows.length - 1, m.idx + (e.key === 'ArrowDown' ? 1 : -1)));
                     self.$nextTick(function () { var tr = grid.querySelector('tr.sel'); if (tr) tr.scrollIntoView({ block: 'nearest' }); });
                 }
+            },
+
+            // ---------- ASN ----------
+            findAsn: function () {
+                var self = this, q = self.asnScan.trim();
+                if (!q) { self.openAsnPicker(); return; }
+                P.getJson('/Inbound/Receipts/OpenAsns?' + new URLSearchParams({ q: q, take: 20 }).toString()).then(function (rows) {
+                    var exact = rows.filter(function (r) { return low(r.asnNumber) === low(q) || low(r.supplierRef) === low(q); });
+                    if (exact.length === 1) self.loadAsn(exact[0].id);
+                    else if (rows.length === 1) self.loadAsn(rows[0].id, q);
+                    else if (!rows.length) oms.toast('ไม่พบ ASN ที่รอของเข้า: ' + q);
+                    else self.openAsnPicker(q);
+                }).catch(function (e) { oms.toast(e.message); });
+            },
+            loadAsn: function (id, lpn) {
+                var self = this;
+                var go = function () {
+                    P.getJson('/Inbound/Receipts/AsnLines/' + id).then(function (j) {
+                        var r = self.rec, a = j.asn;
+                        if (!r) return;
+                        if (!['Expected', 'Receiving'].includes(a.status)) { oms.toast('ASN ' + a.asnNumber + ' ไม่ได้รอรับ (' + self.asnLabel(a.status) + ')'); return; }
+                        self.asn = a; self.setUnits(j.units); self.setRules(j.rules); self.lpnTime = {};
+                        r.mode = 'ASN'; r.asnId = a.id; r.ownerId = a.ownerId; r.warehouseId = a.warehouseId; r.purchaseOrderId = '';
+                        if (!r.vehicleRef) r.vehicleRef = a.vehicleRef || a.supplierRef || '';
+                        self.asnScan = a.asnNumber;
+                        var e = Object.assign({}, self.errs); delete e.asn; delete e.owner; delete e.wh; self.errs = e;
+                        self.loadLocs().then(function () {
+                            r.lines = a.lines.filter(function (al) { return al.receivedQuantity < al.quantity; }).map(function (al) { return self.asnLineToLine(al, r.defaultLocationId); });
+                            if (!r.lines.length) oms.toast('ASN นี้ไม่มีรายการค้างรับ');
+                            self.goTab(1);
+                            if (lpn && r.lines.some(function (l) { return low(l.palletNumber) === low(lpn); })) self.confirmLpn(lpn);
+                            self.$nextTick(function () { self.$refs.lpnScan && self.$refs.lpnScan.focus(); });
+                        });
+                    }).catch(function (e) { oms.toast(e.message); });
+                };
+                if (self.rec.lines.some(function (l) { return num(l.entryQuantity) > 0; }))
+                    oms.ask({ title: 'เปลี่ยน ASN?', message: 'จำนวนที่ใส่ไว้จะถูกล้าง', ok: 'เปลี่ยน ASN', danger: true }).then(function (y) { if (y) go(); });
+                else go();
+            },
+            asnPos: function () { var s = {}; (this.asn ? this.asn.lines : []).forEach(function (l) { s[l.poNumber] = 1; }); return Object.keys(s); },
+            openAsnPicker: function (q) {
+                if (!this.editable()) return;
+                var self = this, ap = self.ap;
+                ap.open = true; ap.q = q || ''; ap.idx = 0; ap.rows = []; ap.wh = self.rec.warehouseId || '';
+                self.apLoad();
+                self.$nextTick(function () { self.$refs.apQ && self.$refs.apQ.focus(); });
+            },
+            apLoad: function () {
+                var self = this, ap = self.ap, p = { take: 200 };
+                if (ap.q) p.q = ap.q; if (ap.wh) p.wh = ap.wh;
+                ap.loading = true;
+                var pr = P.getJson('/Inbound/Receipts/OpenAsns?' + new URLSearchParams(p).toString());
+                P.slow(pr, function (v) { ap.slow = v; });
+                pr.then(function (rows) { ap.rows = rows; ap.idx = 0; }).catch(function (e) { oms.toast(e.message); }).finally(function () { ap.loading = false; });
+            },
+            apChoose: function (r) { if (!r) return; this.ap.open = false; this.loadAsn(r.id); },
+            apKey: function (e) { this.modalKey(e, this.ap, this.$refs.apQ, this.$refs.apGrid, this.apLoad.bind(this), this.apChoose.bind(this)); },
+            // fill a line with what the ASN announced, in the line's unit when it divides, else base
+            fillAsn: function (l) {
+                if (l.asnQty == null) return;
+                var f = this.factor(l.productId, l.entryUomId);
+                if (f > 1 && r4(l.asnQty / f) === Math.round(l.asnQty / f)) { l.entryQuantity = String(r4(l.asnQty / f)); return; }
+                var baseU = this.unitsOf(l.productId).find(function (u) { return u.qtyPerBase === 1; });
+                if (baseU) l.entryUomId = baseU.uomId;
+                l.entryQuantity = String(l.asnQty);
+            },
+            confirmLpn: function (lpn) {
+                var self = this, n = 0;
+                self.rec.lines.forEach(function (l) { if (low(l.palletNumber) === low(lpn)) { self.fillAsn(l); n++; } });
+                if (!n) return false;
+                var t = Object.assign({}, self.lpnTime); t[low(lpn)] = hm(); self.lpnTime = t;
+                if (self.errs.lines) { var e = Object.assign({}, self.errs); delete e.lines; self.errs = e; }
+                oms.toast('ยืนยัน ' + lpn + ' ตาม ASN · ' + n + ' รายการ');
+                return true;
+            },
+            asnProg: function () {
+                var self = this, g = {}, got = 0, want = 0, diff = 0;
+                (self.rec ? self.rec.lines : []).forEach(function (l) {
+                    var k = low(l.palletNumber) || '-', b = self.baseOf(l), q = num(l.entryQuantity);
+                    g[k] = g[k] || { all: 0, done: 0 }; g[k].all++; if (q !== null) g[k].done++;
+                    got += b; want += l.asnQty || 0;
+                    if (q !== null && b !== l.asnQty) diff++;
+                });
+                var ks = Object.keys(g);
+                return { lpn: ks.length, lpnDone: ks.filter(function (k) { return g[k].done === g[k].all; }).length, got: r4(got), want: r4(want), diff: diff };
+            },
+            asnShort: function () {
+                var self = this, n = 0, q = 0, lp = [];
+                self.rec.lines.forEach(function (l) {
+                    var b = self.baseOf(l);
+                    if (b < (l.asnQty || 0)) { n++; q += l.asnQty - b; if (num(l.entryQuantity) === null && l.palletNumber && lp.indexOf(l.palletNumber) < 0) lp.push(l.palletNumber); }
+                });
+                return { n: n, q: r4(q), lpns: lp };
+            },
+            viewGroups: function () {
+                var self = this, ls = self.viewLines();
+                if (self.rec.mode !== 'ASN') return [{ key: 'all', lpn: null, rows: ls }];
+                var map = {}, out = [];
+                ls.forEach(function (x) {
+                    var k = x.l.palletNumber || '';
+                    if (!map[k]) { map[k] = { key: k || '-', lpn: k, type: x.l.lpnType, rows: [] }; out.push(map[k]); }
+                    map[k].rows.push(x);
+                });
+                return out;
+            },
+            grpDone: function (g) { var self = this; return g.rows.length > 0 && g.rows.every(function (x) { return num(x.l.entryQuantity) !== null || (!self.editable() && x.l.receivedQuantity > 0); }); },
+            grpText: function (g) {
+                if (!this.editable()) return g.rows.length + ' รายการ';
+                var t = this.lpnTime[low(g.lpn)];
+                return g.rows.length + ' รายการ · ' + (this.grpDone(g) ? 'สแกนแล้ว' + (t ? ' ' + t : '') : 'ยังไม่สแกน');
+            },
+            lineCls: function (x) {
+                var c = { lsel: this.lineIdx === x.i, nz: this.editable() && num(x.l.entryQuantity) > 0 };
+                if (this.editable() && this.rec.mode === 'ASN' && num(x.l.entryQuantity) !== null) { if (this.baseOf(x.l) === x.l.asnQty) c.scn = true; else c.diff = true; }
+                return c;
+            },
+
+            // ---------- link a posted blind receipt to a PO later ----------
+            unlinkedCount: function () { return this.rec ? this.rec.lines.filter(function (l) { return !l.purchaseOrderLineId; }).length : 0; },
+            linkedCount: function () { return this.rec ? this.rec.lines.filter(function (l) { return l.linkedAt; }).length : 0; },
+            openLink: function (poId) {
+                var self = this, lk = self.lk;
+                if (!self.rec || self.rec.status !== 'Posted' || !self.unlinkedCount()) return;
+                lk.open = true; lk.q = ''; lk.po = null; lk.lines = []; lk.items = [];
+                if (poId) self.lkLoadPo(poId);
+                self.$nextTick(function () { self.$refs.lkQ && self.$refs.lkQ.focus(); });
+            },
+            lkFind: function () {
+                var self = this, q = self.lk.q.trim();
+                if (!q) { self.lkPick(); return; }
+                P.getJson('/Inbound/Receipts/OpenPos?' + new URLSearchParams({ q: q, owner: self.rec.ownerId, wh: self.rec.warehouseId, take: 20 }).toString()).then(function (rows) {
+                    var exact = rows.filter(function (r) { return low(r.poNumber) === low(q) || low(r.externalRef) === low(q); });
+                    if (exact.length === 1) self.lkLoadPo(exact[0].id);
+                    else if (rows.length === 1) self.lkLoadPo(rows[0].id);
+                    else if (!rows.length) oms.toast('ไม่พบ PO ที่รอรับของ ' + self.ownerCode(self.rec.ownerId) + ': ' + q);
+                    else self.lkPick(q);
+                }).catch(function (e) { oms.toast(e.message); });
+            },
+            lkPick: function (q) {
+                var self = this, pp = self.pp;
+                self.ppFor = 'link';
+                pp.open = true; pp.q = q || ''; pp.idx = 0; pp.rows = []; pp.owner = self.rec.ownerId; pp.wh = self.rec.warehouseId;
+                self.ppLoad();
+                self.$nextTick(function () { self.$refs.ppQ && self.$refs.ppQ.focus(); });
+            },
+            lkLoadPo: function (id) {
+                var self = this, lk = self.lk;
+                P.getJson('/Inbound/Receipts/PoLines/' + id).then(function (j) {
+                    if (low(j.po.ownerId) !== low(self.rec.ownerId) || low(j.po.warehouseId) !== low(self.rec.warehouseId)) { oms.toast('PO ' + j.po.poNumber + ' เป็นของ Storer / คลังอื่น'); return; }
+                    if (!['Open', 'Receiving'].includes(j.po.status)) { oms.toast('PO ' + j.po.poNumber + ' ไม่ได้รอรับ'); return; }
+                    lk.po = j.po; lk.lines = j.lines; lk.q = j.po.poNumber;
+                    lk.items = self.rec.lines.filter(function (l) { return !l.purchaseOrderLineId; }).map(function (l) {
+                        return { lineId: l.id, productId: l.productId, productCode: l.productCode, productName: l.productName, qty: l.receivedQuantity, baseUomCode: l.baseUomCode, plId: '', take: '' };
+                    });
+                    // auto-match: same SKU, most remaining first; earlier items use up what is left
+                    lk.items.forEach(function (it) {
+                        var c = self.lkCands(it).map(function (pl) { return { pl: pl, left: self.lkMax(Object.assign({}, it, { plId: pl.purchaseOrderLineId })) }; })
+                            .filter(function (x) { return x.left > 0; }).sort(function (a, b) { return b.left - a.left; })[0];
+                        if (c) { it.plId = c.pl.purchaseOrderLineId; it.take = String(self.lkDefault(it)); }
+                    });
+                }).catch(function (e) { oms.toast(e.message); });
+            },
+            lkCands: function (it) { return this.lk.lines.filter(function (pl) { return pl.productId === it.productId && pl.status !== 'Cancelled'; }); },
+            lkPl: function (it) { return this.lk.lines.find(function (pl) { return pl.purchaseOrderLineId === it.plId; }); },
+            // still expected on the PO line before this item (other items of this link come first)
+            lkBefore: function (it) {
+                var pl = this.lkPl(it); if (!pl) return 0;
+                var used = 0; this.lk.items.some(function (x) { if (x === it) return true; if (x.plId === it.plId) used += num(x.take) || 0; return false; });
+                return Math.max(0, r4(pl.ordered - pl.received - used));
+            },
+            lkMax: function (it) {
+                var pl = this.lkPl(it); if (!pl) return 0;
+                var lim = r4(pl.ordered * (1 + (this.lk.po.overReceivePct || 0) / 100)), used = 0;
+                this.lk.items.some(function (x) { if (x === it) return true; if (x.plId === it.plId) used += num(x.take) || 0; return false; });
+                return Math.max(0, Math.min(it.qty, r4(lim - pl.received - used)));
+            },
+            lkDefault: function (it) { return it.plId ? Math.min(it.qty, Math.max(this.lkBefore(it), 0)) || this.lkMax(it) : 0; },
+            lkState: function (it) {
+                if (!it.plId) return 'none';
+                var q = num(it.take);
+                if (!(q > 0) || q > this.lkMax(it) + 1e-9) return 'err';
+                return q < it.qty ? 'part' : 'ok';
+            },
+            lkCount: function () { var self = this; return self.lk.items.filter(function (it) { var s = self.lkState(it); return s === 'ok' || s === 'part'; }).length; },
+            lkBad: function () { var self = this; return self.lk.items.some(function (it) { return self.lkState(it) === 'err'; }); },
+            lkTotal: function () { var self = this; return r4(self.lk.items.reduce(function (a, it) { var s = self.lkState(it); return a + (s === 'ok' || s === 'part' ? num(it.take) : 0); }, 0)); },
+            lkNote: function () {
+                var r = this.rec;
+                return 'ผูกแล้ว: ยอดรับของ ' + this.lk.po.poNumber + ' เพิ่ม ' + fmt(this.lkTotal()) + ' ' + this.baseCodes() + ' · สต็อกไม่เปลี่ยน (รับเข้าไปแล้ว) · ใบรับยังเก็บเหตุผล "' + (r.blindReason || '—') + '" ไว้ · ยกเลิกการผูกได้ถ้ายังไม่ปิด PO';
+            },
+            lkSave: function () {
+                var self = this, lk = self.lk, r = self.rec;
+                if (!lk.po || !self.lkCount() || self.lkBad() || self.acting) return;
+                var items = lk.items.filter(function (it) { var s = self.lkState(it); return s === 'ok' || s === 'part'; })
+                    .map(function (it) { return { receivingLineId: it.lineId, purchaseOrderLineId: it.plId, quantity: num(it.take) }; });
+                self.acting = true;
+                P.postJson('/Inbound/Receipts/Link/' + r.id, { purchaseOrderId: lk.po.id, items: items }).then(function () {
+                    oms.toast('ผูก ' + items.length + ' รายการเข้า ' + lk.po.poNumber + ' แล้ว');
+                    lk.open = false; self.load(r.id); return self.fetchRec(r.id);
+                }).catch(function (e) { oms.toast(e.message); }).finally(function () { self.acting = false; });
+            },
+            lkKey: function (e) {
+                if (this.pp.open) return;
+                if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); this.lk.open = false; return; }
+                if (e.key === 'F2') { e.preventDefault(); e.stopPropagation(); this.lkPick(); return; }
+                if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); this.lkSave(); }
+            },
+            unlink: function () {
+                var self = this, r = self.rec, pos = {};
+                r.lines.forEach(function (l) { if (l.linkedAt && l.poNumber) pos[l.poNumber] = 1; });
+                oms.ask({ title: 'ยกเลิกการผูก PO?', message: self.linkedCount() + ' รายการที่ผูกภายหลังกับ ' + Object.keys(pos).join(', ') + ' จะกลับเป็นไม่มี PO · ยอดรับของ PO ลดลง · สต็อกไม่เปลี่ยน', ok: 'ยกเลิกการผูก', danger: true })
+                    .then(function (y) {
+                        if (!y) return;
+                        self.acting = true;
+                        P.postJson('/Inbound/Receipts/Unlink/' + r.id, {}).then(function () { oms.toast('ยกเลิกการผูกแล้ว'); self.load(r.id); return self.fetchRec(r.id); })
+                            .catch(function (e) { self.err = e.message; }).finally(function () { self.acting = false; });
+                    });
             },
 
             // ---------- units / rules ----------
@@ -314,6 +575,12 @@
                 return '';
             },
             lineSub: function (l) {
+                if (this.rec.mode === 'ASN' && l.asnQty != null && this.editable()) {
+                    return 'ASN <b>' + esc(this.inUnits(l.productId, l.asnQty)) + '</b> (' + fmt(l.asnQty) + ' ' + esc(l.baseUomCode) + ') · ' + esc(l.poNumber || '') + ' บรรทัด ' + esc(l.poLineNumber || '') +
+                        (l.lotNumber ? ' · Lot ' + esc(l.lotNumber) : '') + (this.lotOn(l) ? '' : ' · ไม่ใช้ Lot');
+                }
+                if (!this.editable() && l.poNumber && this.rec.mode !== 'PO') return esc(l.poNumber) + ' บรรทัด ' + esc(l.poLineNumber || '') + (l.linkedAt ? ' · <span style="color:var(--info)">ผูกภายหลัง ' + esc(when(l.linkedAt)) + '</span>' : '');
+                if (!this.editable() && !l.purchaseOrderLineId && this.rec.status === 'Posted') return '<span style="color:var(--warn)">ยังไม่ผูก PO</span>';
                 if (this.rec.mode === 'PO' && l.ordered != null) {
                     var rem = this.remainingOf(l);
                     return 'สั่ง <b>' + fmt(l.ordered) + '</b> · รับแล้ว <b>' + fmt(l.receivedBefore || 0) + '</b> · ค้าง <b style="color:var(--info)">' + esc(this.inUnits(l.productId, rem)) + '</b> (' + fmt(rem) + ' ' + esc(l.baseUomCode) + ')' +
@@ -343,7 +610,14 @@
             },
             fillAll: function () {
                 var self = this;
-                if (!self.editable() || self.rec.mode !== 'PO') return;
+                if (!self.editable()) return;
+                if (self.rec.mode === 'ASN') {
+                    var lp = {}; self.rec.lines.forEach(function (l) { if (num(l.entryQuantity) === null) { if (l.palletNumber) lp[l.palletNumber] = 1; else self.fillAsn(l); } });
+                    var ks = Object.keys(lp); ks.forEach(function (k) { var t = Object.assign({}, self.lpnTime); t[low(k)] = hm(); self.lpnTime = t; self.rec.lines.forEach(function (l) { if (l.palletNumber === k && num(l.entryQuantity) === null) self.fillAsn(l); }); });
+                    oms.toast(ks.length ? 'ยืนยันตาม ASN ' + ks.length + ' LPN' : 'ทุกบรรทัดมีจำนวนแล้ว');
+                    return;
+                }
+                if (self.rec.mode !== 'PO') return;
                 var n = 0;
                 self.rec.lines.forEach(function (l) { if (!(num(l.entryQuantity) > 0) && self.remainingOf(l) > 0) { self.fillOne(l); n++; } });
                 oms.toast(n ? 'เติมจำนวนค้างรับ ' + n + ' บรรทัด' : 'ทุกบรรทัดมีจำนวนแล้ว');
@@ -364,16 +638,17 @@
             scan: function () {
                 var self = this, q = self.ent.scan.trim(), r = self.rec;
                 if (!q) { if (r.mode === 'Blind') self.openPicker(); return; }
+                if (r.mode === 'ASN' && r.lines.some(function (l) { return low(l.palletNumber) === low(q); })) { self.confirmLpn(q); self.ent.scan = ''; return; }
                 if (r.mode === 'Blind' && !r.ownerId) { self.errs = Object.assign({}, self.errs, { owner: 1 }); oms.toast('เลือกเจ้าของสินค้า (Storer) ก่อน'); return; }
                 P.getJson('/Inbound/Receipts/Products?' + new URLSearchParams({ owner: r.ownerId, q: q, take: 20 }).toString()).then(function (j) {
                     self.setUnits(j.units); self.setRules(j.rules);
                     var exact = j.rows.filter(function (x) { return x.matchedBarcode || x.code.toLowerCase() === q.toLowerCase(); });
                     var hit = exact.length === 1 ? exact[0] : j.rows.length === 1 ? j.rows[0] : null;
-                    if (r.mode === 'PO') {
+                    if (r.mode === 'PO' || r.mode === 'ASN') {
                         var ids = (hit ? [hit] : j.rows).map(function (x) { return x.productId; });
                         var i = r.lines.findIndex(function (l) { return ids.indexOf(l.productId) >= 0 && self.remainingOf(l) > 0; });
                         if (i < 0) i = r.lines.findIndex(function (l) { return ids.indexOf(l.productId) >= 0; });
-                        if (i < 0) { oms.toast('ไม่อยู่ใน PO นี้: ' + q); return; }
+                        if (i < 0) { oms.toast((r.mode === 'ASN' ? 'ไม่อยู่ใน ASN นี้: ' : 'ไม่อยู่ใน PO นี้: ') + q); return; }
                         self.ent.scan = ''; self.lineIdx = i; self.lq = '';
                         self.$nextTick(function () { var tr = self.$refs.body.querySelector('.gr-g tr[data-line="' + i + '"]'); var inp = tr && tr.querySelector('.qty'); if (inp) { tr.scrollIntoView({ block: 'nearest' }); inp.focus(); inp.select(); } });
                         return;
@@ -418,6 +693,7 @@
                 var r = this.rec, e = {}, self = this;
                 if (r.mode === 'PO' && !r.purchaseOrderId) e.po = 1;
                 if (r.mode === 'Blind' && !r.blindReason) e.reason = 1;
+                if (r.mode === 'ASN' && !r.asnId) e.asn = 1;
                 if (!r.ownerId) e.owner = 1;
                 if (!r.warehouseId) e.wh = 1;
                 var any = false;
@@ -441,7 +717,7 @@
             },
             errMsg: function () {
                 var e = this.errs, m = [], k = Object.keys(e);
-                if (e.po) m.push('เลือก PO'); if (e.reason) m.push('เหตุผลที่ไม่มี PO'); if (e.owner) m.push('เจ้าของสินค้า'); if (e.wh) m.push('คลัง');
+                if (e.po) m.push('เลือก PO'); if (e.asn) m.push('เลือก ASN'); if (e.reason) m.push('เหตุผลที่ไม่มี PO'); if (e.owner) m.push('เจ้าของสินค้า'); if (e.wh) m.push('คลัง');
                 if (e.lines) m.push('ใส่จำนวนรับอย่างน้อย 1 รายการ');
                 if (k.some(function (x) { return /^q\d/.test(x); })) m.push('จำนวน');
                 if (k.some(function (x) { return /^l\d/.test(x); })) m.push('ตำแหน่ง');
@@ -449,10 +725,10 @@
                 if (k.some(function (x) { return /^(exp|mfg)\d/.test(x); })) m.push('วันผลิต / วันหมดอายุ');
                 return m.join(' · ');
             },
-            firstBadTab: function () { var e = this.errs; if (e.po || e.reason || e.owner || e.wh) return 0; return Object.keys(e).length ? 1 : -1; },
+            firstBadTab: function () { var e = this.errs; if (e.po || e.asn || e.reason || e.owner || e.wh) return 0; return Object.keys(e).length ? 1 : -1; },
             tabIcon: function (i) {
                 var e = this.errs;
-                var bad = i === 0 ? (e.po || e.reason || e.owner || e.wh) : i === 1 ? Object.keys(e).some(function (k) { return /^(q|l|lot|exp|mfg)\d|lines/.test(k); }) : false;
+                var bad = i === 0 ? (e.po || e.asn || e.reason || e.owner || e.wh) : i === 1 ? Object.keys(e).some(function (k) { return /^(q|l|lot|exp|mfg)\d|lines/.test(k); }) : false;
                 return bad ? 'ti-alert-circle er' : '';
             },
             baseCodes: function () { var s = {}; (this.rec ? this.rec.lines : []).forEach(function (l) { s[l.baseUomCode] = 1; }); var k = Object.keys(s); return k.length === 1 ? k[0] : 'หน่วยฐาน'; },
@@ -464,29 +740,37 @@
             badCount: function () { return Object.keys(this.errs).filter(function (k) { return /\d$/.test(k); }).length; },
             sumHead: function () {
                 var r = this.rec; if (!r) return '';
-                var s = r.mode === 'PO' ? (this.po ? 'ตาม ' + this.po.poNumber : 'เลือก PO') : 'ไม่มี PO' + (r.blindReason ? ' (' + r.blindReason + ')' : '');
+                var s = r.mode === 'PO' ? (this.po ? 'ตาม ' + this.po.poNumber : 'เลือก PO') : r.mode === 'ASN' ? (this.asn ? 'ตาม ' + this.asn.asnNumber + ' · ' + this.asnPos().join(', ') : 'เลือก ASN') : 'ไม่มี PO' + (r.blindReason ? ' (' + r.blindReason + ')' : '');
                 return [s, this.ownerCode(r.ownerId), this.whCode(r.warehouseId)].filter(Boolean).join(' · ');
             },
             sumLines: function () {
                 var r = this.rec; if (!r) return '';
                 var t = this.totals(), b = this.baseCodes(), bad = this.badCount();
                 if (!this.editable()) return r.lines.length + ' รายการ · ' + fmt(t.t) + ' ' + b;
+                if (r.mode === 'ASN') { var g = this.asnProg(); return 'สแกนแล้ว ' + g.lpnDone + ' / ' + g.lpn + ' LPN · รับ ' + fmt(t.t) + ' / ' + fmt(g.want) + ' ' + b + (bad ? ' · มี ' + bad + ' ช่องต้องแก้' : ''); }
                 var s = r.mode === 'PO' ? r.lines.length + ' บรรทัดค้างรับ · รับครั้งนี้ ' + t.n + ' บรรทัด ' + fmt(t.t) + ' ' + b : r.lines.length + ' รายการ · ' + fmt(t.t) + ' ' + b;
                 return s + (bad ? ' · มี ' + bad + ' ช่องต้องแก้' : '');
             },
             subText: function () {
                 var r = this.rec; if (!r) return '';
-                if (this.isNew) return r.mode === 'PO' ? 'สแกนเลข PO หรือกด F2 เลือก PO แล้วใส่จำนวนที่มาจริง' : 'เลือกเจ้าของสินค้า + เหตุผล แล้วสแกนสินค้า';
-                return [this.modeLabel(r.mode), r.createdByName && 'โดย ' + r.createdByName, r.cancelReason && 'ยกเลิก: ' + r.cancelReason].filter(Boolean).join(' · ');
+                if (this.isNew) return r.mode === 'PO' ? 'สแกนเลข PO หรือกด F2 เลือก PO แล้วใส่จำนวนที่มาจริง' : r.mode === 'ASN' ? 'ตาม ASN · สแกน LPN เพื่อยืนยันทีละพาเลท' : 'เลือกเจ้าของสินค้า + เหตุผล แล้วสแกนสินค้า';
+                var lp = {}; if (r.mode === 'Blind') r.lines.forEach(function (l) { if (l.linkedAt && l.poNumber) lp[l.poNumber] = 1; });
+                var link = [Object.keys(lp).length ? 'ผูกภายหลังกับ ' + Object.keys(lp).join(', ') : '', this.unlinkedCount() && r.status === 'Posted' ? 'ยังไม่ผูก PO ' + this.unlinkedCount() + ' รายการ' : ''].filter(Boolean).join(' · ');
+                return [this.modeLabel(r.mode) + (this.asn ? ' ' + this.asn.asnNumber : ''), link, r.asnCloseReason && 'ต่างจาก ASN: ' + r.asnCloseReason, r.createdByName && 'โดย ' + r.createdByName, r.cancelReason && 'ยกเลิก: ' + r.cancelReason].filter(Boolean).join(' · ');
             },
             footText: function () {
                 var r = this.rec, t = this.totals();
+                if (this.editable() && r.mode === 'ASN' && this.asn) {
+                    var sh = this.asnShort();
+                    return (this.dirty() ? 'มีการแก้ไข · ยังไม่บันทึก · ' : '') + (sh.lpns.length ? 'ยังไม่สแกน ' + sh.lpns.length + ' LPN (' + sh.lpns.slice(0, 2).join(', ') + ') · ' : '') + (this.asnProg().diff ? 'ต่างจาก ASN ' + this.asnProg().diff + ' บรรทัด · ' : '') + 'รับครั้งนี้ ' + fmt(t.t) + ' ' + this.baseCodes();
+                }
                 if (this.editable()) return (this.dirty() ? 'มีการแก้ไข · ยังไม่บันทึก · ' : '') + 'รับครั้งนี้ ' + t.n + ' รายการ · ' + fmt(t.t) + ' ' + this.baseCodes() + ' · ยังไม่เข้าสต็อกจนกว่าจะกด “รับเข้าสต็อก”';
                 return this.statusLabel(r.status) + ' · ' + r.lines.length + ' รายการ · ' + fmt(t.t) + ' ' + this.baseCodes();
             },
             emptyText: function () {
                 var r = this.rec;
                 if (r.mode === 'PO') return this.po ? 'PO นี้ไม่มีรายการค้างรับ' : 'สแกนเลข PO หรือกด F2 เลือก PO ก่อน';
+                if (r.mode === 'ASN') return this.asn ? 'ASN นี้ไม่มีรายการค้างรับ' : 'สแกนเลข ASN / ใบส่งของ / LPN หรือกด F2 เลือก ASN ก่อน';
                 return 'สแกนบาร์โค้ด / พิมพ์ SKU หรือกด F2';
             },
 
@@ -512,16 +796,27 @@
                 var self = this, r = self.rec;
                 if (!self.editable() || self.acting || !self.check(true)) return;
                 var t = self.totals();
-                oms.ask({ title: 'รับเข้าสต็อก?', message: t.n + ' รายการ · ' + fmt(t.t) + ' ' + self.baseCodes() + (r.mode === 'PO' && self.po ? ' · ตาม ' + self.po.poNumber : ' · ไม่มี PO') + ' · สต็อกจะเพิ่มทันที', ok: 'รับเข้าสต็อก' })
-                    .then(function (y) {
-                        if (!y) return;
+                if (r.mode === 'ASN' && self.asn) {
+                    var sh = self.asnShort();
+                    if (sh.n > 0) {
+                        var msg = (sh.lpns.length ? 'ยังไม่สแกน ' + sh.lpns.length + ' LPN (' + sh.lpns.join(', ') + ') · ' : '') + 'ขาดจาก ASN ' + sh.n + ' บรรทัด รวม ' + fmt(sh.q) + ' ' + self.baseCodes() +
+                            ' · ส่วนที่ไม่ได้รับจะคงเป็นยอดค้างรับใน PO และ ASN จะปิดเป็น "รับไม่ครบ"';
+                        oms.ask({ title: 'รับเข้าสต็อกทั้งที่ยังไม่ครบ ASN?', message: msg, ok: 'รับเข้า ' + fmt(t.t) + ' ' + self.baseCodes(), cancel: 'กลับไปสแกน', input: { label: 'เหตุผลที่ต่างจาก ASN', placeholder: 'อย่างน้อย 3 ตัวอักษร', min: 3 } })
+                            .then(function (v) { if (v) { r.asnCloseReason = v; self.doPost(); } });
+                        return;
+                    }
+                }
+                oms.ask({ title: 'รับเข้าสต็อก?', message: t.n + ' รายการ · ' + fmt(t.t) + ' ' + self.baseCodes() + (r.mode === 'PO' && self.po ? ' · ตาม ' + self.po.poNumber : r.mode === 'ASN' && self.asn ? ' · ครบตาม ' + self.asn.asnNumber : ' · ไม่มี PO') + ' · สต็อกจะเพิ่มทันที', ok: 'รับเข้าสต็อก' })
+                    .then(function (y) { if (y) self.doPost(); });
+            },
+            doPost: function () {
+                var self = this;
                         self.acting = true; self.err = '';
                         P.postJson('/Inbound/Receipts/Post', self.payload()).then(function (j) {
                             oms.toast('รับเข้าแล้ว ' + j.number);
                             self.orig = JSON.stringify(self.payload());
                             self.load(j.id); return self.fetchRec(j.id);
                         }).catch(function (e) { self.err = e.message; }).finally(function () { self.acting = false; });
-                    });
             },
             discard: function () {
                 var self = this, r = self.rec;
@@ -544,10 +839,11 @@
 
             listKey: function (e) {
                 var self = this;
-                if (self.pk.open || self.pp.open) return;
+                if (self.pk.open || self.pp.open || self.ap.open || self.lk.open) return;
                 if (self.open && !document.querySelector('.mdl, .kb')) {
                     if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); self.post(); return; }
-                    if (e.key === 'F2') { e.preventDefault(); if (self.rec.mode === 'PO') self.openPoPicker(); else self.openPicker(); return; }
+                    if (e.key === 'F2') { e.preventDefault(); if (self.rec.mode === 'PO') self.openPoPicker(); else if (self.rec.mode === 'ASN') self.openAsnPicker(); else self.openPicker(); return; }
+                    if (e.altKey && (e.key === 'l' || e.key === 'L')) { e.preventDefault(); self.openLink(); return; }
                     if (e.altKey && (e.key === 'f' || e.key === 'F')) { e.preventDefault(); self.fillAll(); return; }
                     if (e.key === 'Delete' && self.editable() && self.rec.mode === 'Blind' && self.lineIdx >= 0 && !typing(e)) { e.preventDefault(); self.delLine(self.lineIdx); return; }
                 }

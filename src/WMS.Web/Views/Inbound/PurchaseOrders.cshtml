@@ -17,10 +17,10 @@
     <script defer src="~/js/wms-master.js" asp-append-version="true"></script>
     <script defer src="~/js/wms-po.js" asp-append-version="true"></script>
 }
-<div class="pg" x-data='poPage(@Html.Raw(cfg))' x-init="init()" @@keydown.window="listKey($event)">
+<div class="pg" x-data='poPage(@Html.Raw(cfg))' @@keydown.window="listKey($event)">
     <section class="card" style="display:flex;flex-direction:column">
         <div class="flts">
-            <input class="f q" placeholder="เลขที่ PO / เลข PO ผู้ขาย / SKU / ผู้ขาย" x-model="q" x-ref="q" @@keydown.enter.prevent="search()" aria-label="ค้นหา">
+            <input class="f q" placeholder="เลขที่ PO / เลข PO ผู้ขาย / SKU / ผู้ขาย" x-model="q" x-ref="q" @@keydown.enter.prevent="if (!$event.ctrlKey && !$event.metaKey) { search() }" aria-label="ค้นหา">
             <select class="f" x-model="status" @@change="search()" aria-label="สถานะ">
                 <option value="" x-text="'สถานะ: ทั้งหมด (' + countAll() + ')'"></option>
                 <option value="Pending" x-text="'ยังไม่ปิด (ร่าง + รอรับ) (' + ((counts.Draft || 0) + (counts.Open || 0) + (counts.Receiving || 0)) + ')'"></option>
@@ -46,7 +46,7 @@
             <span class="sp"></span>
             <span class="hint" x-text="total.toLocaleString() + ' ใบ'"></span>
             <a class="bt" :href="exportUrl()"><i class="ti ti-file-download"></i>Excel</a>
-            <button type="button" class="bt" disabled title="นำเข้าจาก Excel / EDI — รอบถัดไป"><i class="ti ti-file-upload"></i>Import</button>
+            <button type="button" class="bt" @@click="openImport()"><i class="ti ti-file-upload"></i>Import<kbd>I</kbd></button>
             <button type="button" class="bt pri" @@click="add()"><i class="ti ti-plus"></i>สร้าง PO<kbd>N</kbd></button>
         </div>
         <div class="gw gfix gfull">
@@ -135,6 +135,10 @@
                                 </div>
                             </template>
 
+                            <template x-if="unlinked.length">
+                                <div class="hint-b"><i class="ti ti-info-circle" style="font-size:18px"></i><span x-html="hintText()"></span><span class="sp"></span>
+                                    <button type="button" class="bt sm" @@click="linkHere()"><i class="ti ti-link"></i>ผูกเข้า PO นี้</button></div>
+                            </template>
                             <section class="of-sec" data-sec="po.head" :class="{ on: tab === 0 }">
                                 <h2><span class="n">1</span>หัว PO<small class="sec-sum" x-text="sumHead()"></small></h2>
                                 <div class="sec-b"><div class="fg">
@@ -180,11 +184,11 @@
                                                     <td class="mono plus" style="text-align:center"><i class="ti ti-plus"></i></td>
                                                     <td><div class="sc">
                                                         <input class="in" x-ref="entScan" placeholder="สแกนบาร์โค้ด หรือพิมพ์ SKU / ชื่อ แล้ว Enter" x-model="ent.scan"
-                                                               @@keydown.enter.prevent="ent.pick ? $refs.entQty.focus() : scan()" @@input="ent.pick = null" :class="{ bad: bad('lines') }">
+                                                               @@keydown.enter.prevent="if (!$event.ctrlKey && !$event.metaKey) { ent.pick ? $refs.entQty.focus() : scan() }" @@input="ent.pick = null" :class="{ bad: bad('lines') }">
                                                         <button type="button" class="bt sm" style="height:30px" @@click="openPicker()"><i class="ti ti-list-search"></i><span x-show="full">ค้นหา SKU</span><kbd>F2</kbd></button>
                                                     </div></td>
-                                                    <td><input class="in mono num" x-ref="entQty" inputmode="decimal" placeholder="0" x-model="ent.qty" :disabled="!ent.pick" @@keydown.enter.prevent="addEnt()"></td>
-                                                    <td><select class="in" x-model="ent.uomId" :disabled="!ent.pick" @@keydown.enter.prevent="addEnt()">
+                                                    <td><input class="in mono num" x-ref="entQty" inputmode="decimal" placeholder="0" x-model="ent.qty" :disabled="!ent.pick" @@keydown.enter.prevent="if (!$event.ctrlKey && !$event.metaKey) { addEnt() }"></td>
+                                                    <td><select class="in" x-model="ent.uomId" :disabled="!ent.pick" @@keydown.enter.prevent="if (!$event.ctrlKey && !$event.metaKey) { addEnt() }">
                                                         <template x-if="!ent.pick"><option value="">—</option></template>
                                                         <template x-for="u in (ent.pick ? unitsOf(ent.pick.productId) : [])" :key="u.uomId"><option :value="u.uomId" x-text="u.code + (u.qtyPerBase !== 1 ? ' ×' + fmt(u.qtyPerBase) : '')" :selected="u.uomId === ent.uomId"></option></template>
                                                     </select></td>
@@ -302,6 +306,104 @@
                     <span class="sp" style="flex:1"></span>
                     <button type="button" class="bt" @@click="pk.open = false">ยกเลิก<kbd>Esc</kbd></button>
                     <button type="button" class="bt pri" @@click="pkChoose(pk.rows[pk.idx])"><i class="ti ti-check"></i>เลือก<kbd>Enter</kbd></button>
+                </div>
+            </div>
+        </div>
+    </template>
+    <template x-if="imp.open">
+        <div class="pkm mk-imp" @@keydown="impKey($event)" @@click.self="imp.busy || (imp.open = false)">
+            <div class="box" role="dialog" aria-modal="true" aria-labelledby="impT" tabindex="-1" x-init="$nextTick(() => $el.focus())">
+                <div class="hd"><i class="ti ti-file-spreadsheet" style="font-size:20px"></i>
+                    <h3 id="impT">นำเข้า PO จาก Excel</h3>
+                    <small :class="{ mono: imp.res }" x-text="imp.res ? imp.res.fileName + ' · ' + imp.res.rowCount + ' แถว · ' + imp.res.pos.length + ' PO' : 'หลาย PO ในไฟล์เดียว · ระบบตรวจก่อนบันทึกเสมอ'"></small>
+                    <span class="sp" style="flex:1"></span>
+                    <button type="button" class="ib" title="ปิด (Esc)" :disabled="imp.busy" @@click="imp.open = false"><i class="ti ti-x"></i></button>
+                </div>
+                <div class="xl-steps" style="padding:0 18px">
+                    <span :class="{ on: imp.step >= 1 }"><i class="ti ti-upload"></i>1 · เลือกไฟล์</span>
+                    <span :class="{ on: imp.step >= 2 }"><i class="ti ti-list-check"></i>2 · ตรวจผล</span>
+                    <span :class="{ on: imp.step >= 3 }"><i class="ti ti-check"></i>3 · นำเข้า</span>
+                </div>
+                <div class="bd">
+                    <template x-if="imp.err"><div class="alert error" x-text="imp.err"></div></template>
+                    <template x-if="imp.step === 1">
+                        <div class="two">
+                            <div style="display:flex;flex-direction:column;gap:14px">
+                                <div class="opt"><b>1 · เทมเพลต</b><a class="bt" style="justify-content:flex-start;align-self:flex-start" href="/Inbound/PurchaseOrders/ImportTemplate"><i class="ti ti-download"></i>ดาวน์โหลดเทมเพลตนำเข้า PO</a>
+                                    <span class="rule" style="padding:0">1 แถว = 1 บรรทัดสินค้า · แถวที่ <b>เลข PO ผู้ขาย</b> เหมือนกัน = PO ใบเดียวกัน</span></div>
+                                <div class="opt"><b>2 · อัปโหลดไฟล์</b>
+                                    <label class="drop" :class="{ 'over-on': imp.drag }" @@dragover.prevent="imp.drag = true" @@dragleave="imp.drag = false" @@drop.prevent="impDrop($event)">
+                                        <input type="file" accept=".xlsx,.csv" @@change="impPick($event)">
+                                        <i class="ti" :class="imp.busy ? 'ti-loader-2' : 'ti-upload'"></i>
+                                        <b x-text="imp.busy ? 'กำลังตรวจไฟล์…' : 'ลากไฟล์มาวาง หรือคลิกเพื่อเลือก'"></b>
+                                        <span style="font-size:12px;color:var(--text-dim)">.xlsx หรือ .csv · สูงสุด 5,000 แถว · 10 MB</span>
+                                        <template x-if="imp.slow"><span class="skel" style="width:60%"></span></template>
+                                    </label></div>
+                            </div>
+                            <div style="display:flex;flex-direction:column;gap:14px">
+                                <div class="opt"><b>สร้าง PO เป็น</b>
+                                    <label class="radio"><input type="radio" name="impSt" value="false" x-model.boolean="imp.confirm">ร่าง (ตรวจแล้วกดยืนยันทีละใบ)</label>
+                                    <label class="radio"><input type="radio" name="impSt" value="true" x-model.boolean="imp.confirm">ยืนยันเลย (คลังรับได้ทันที)</label></div>
+                                <div class="opt"><b>ถ้าเลข PO ผู้ขายซ้ำกับที่มีอยู่</b>
+                                    <label class="radio"><input type="radio" name="impDp" value="false" x-model.boolean="imp.replace">ข้าม PO นั้น (แจ้งในผลตรวจ)</label>
+                                    <label class="radio"><input type="radio" name="impDp" value="true" x-model.boolean="imp.replace">แทนที่รายการ ถ้า PO ยังเป็นร่าง</label></div>
+                                <div class="opt"><b>คอลัมน์ในเทมเพลต</b>
+                                    <ul class="rule">
+                                        <li><b>ต้องมี:</b> เลข PO ผู้ขาย · Storer · ผู้ขาย · คลัง · SKU · จำนวน · หน่วย (ตาม Pack Key)</li>
+                                        <li><b>ไม่บังคับ:</b> วันที่สั่ง · นัดส่ง · ยอมรับเกิน % · Lot ที่คาด · วันหมดอายุที่คาด · หมายเหตุ</li>
+                                        <li>หน่วยต้องอยู่ใน Pack Key ของ SKU นั้น เช่น BOX, EA</li></ul></div>
+                            </div>
+                        </div>
+                    </template>
+                    <template x-if="imp.step === 2 && imp.res">
+                        <div style="display:contents">
+                            <div class="sum">
+                                <div class="ok"><b class="mono" x-text="impCount('ok')"></b><span x-text="'PO พร้อมนำเข้า (' + impLinesOf('ok') + ' บรรทัด)'"></span></div>
+                                <div class="warn"><b class="mono" x-text="impCount('warn')"></b><span>PO มีข้อสังเกต (นำเข้าได้)</span></div>
+                                <div class="error"><b class="mono" x-text="impCount('error') + impCount('skip')"></b><span x-text="'PO ผิด ' + impCount('error') + ' + ซ้ำ ' + impCount('skip') + ' (ไม่นำเข้า)'"></span></div>
+                            </div>
+                            <div class="gw" style="border:1px solid var(--border);flex:0 0 auto;max-height:280px"><table class="g">
+                                <colgroup><col style="width:120px"><col style="width:120px"><col style="width:90px"><col style="width:260px"><col style="width:90px"><col style="width:100px"><col style="width:70px"><col style="width:100px"><col></colgroup>
+                                <thead><tr><th>ผลตรวจ</th><th>เลข PO ผู้ขาย</th><th>Storer</th><th>ผู้ขาย</th><th>คลัง</th><th>นัดส่ง</th><th class="num">รายการ</th><th class="num">สั่ง (ฐาน)</th><th>หมายเหตุ</th></tr></thead>
+                                <tbody>
+                                    <template x-for="r in imp.res.pos" :key="r.ref">
+                                        <tr><td><span class="chip" :class="impChip(r.result)[0]" x-text="impChip(r.result)[1]"></span></td><td class="mono"><b x-text="r.ref"></b></td><td x-text="r.ownerCode || '—'"></td>
+                                            <td style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis" x-text="r.supplier || '—'"></td><td class="mono" x-text="r.warehouseCode || '—'"></td><td class="mono" x-text="dmy(r.expectedDate) || '—'"></td>
+                                            <td class="num mono" x-text="r.lines"></td><td class="num mono" x-text="r.result === 'error' ? '—' : fmt(r.orderedBase)"></td>
+                                            <td :class="r.result === 'error' ? 'er' : (r.result === 'warn' || r.result === 'skip') ? 'wr' : ''" x-text="r.note"></td></tr>
+                                    </template>
+                                </tbody>
+                            </table></div>
+                            <template x-if="imp.res.problems.length">
+                                <div class="gw" style="border:1px solid var(--border);flex:0 0 auto;max-height:220px"><table class="g">
+                                    <colgroup><col style="width:70px"><col style="width:130px"><col style="width:160px"><col></colgroup>
+                                    <thead><tr><th>แถว</th><th>เลข PO ผู้ขาย</th><th>คอลัมน์</th><th>ปัญหา</th></tr></thead>
+                                    <tbody>
+                                        <template x-for="(p, k) in imp.res.problems" :key="k">
+                                            <tr><td class="mono" x-text="p.row || '—'"></td><td class="mono" x-text="p.ref || '—'"></td><td x-text="p.column"></td><td :class="p.error ? 'er' : 'wr'" x-text="p.message"></td></tr>
+                                        </template>
+                                    </tbody>
+                                </table></div>
+                            </template>
+                            <template x-if="imp.res.problems.length">
+                                <a class="bt" style="justify-content:flex-start;align-self:flex-start" :href="'/Inbound/PurchaseOrders/ImportProblems/' + imp.res.token"><i class="ti ti-download"></i><span x-text="'ดาวน์โหลดไฟล์เฉพาะแถวที่มีปัญหา พร้อมเหตุผล (' + imp.res.problemCount + ')'"></span></a>
+                            </template>
+                        </div>
+                    </template>
+                    <template x-if="imp.step === 3 && imp.done">
+                        <div style="display:contents">
+                            <div class="alert ok" x-text="'นำเข้าแล้ว ' + imp.done.imported + ' PO · ' + imp.done.lines + ' บรรทัด · ' + (imp.confirm ? 'ยืนยันแล้ว คลังรับได้ทันที' : 'เป็นร่าง ตรวจแล้วกดยืนยันทีละใบ')"></div>
+                            <template x-for="f in imp.done.failed" :key="f"><div class="alert error" x-text="f"></div></template>
+                        </div>
+                    </template>
+                </div>
+                <div class="ft">
+                    <small x-show="imp.step === 1">ยังไม่มีอะไรถูกบันทึกจนกว่าจะกดนำเข้า</small>
+                    <small x-show="imp.step === 2" x-html="'สร้างเป็น <b>' + (imp.confirm ? 'ยืนยันแล้ว' : 'ร่าง') + '</b> · PO ที่ผิดจะไม่ถูกนำเข้าทั้งใบ'"></small>
+                    <span class="sp" style="flex:1"></span>
+                    <template x-if="imp.step === 2"><button type="button" class="bt" :disabled="imp.busy" @@click="imp.step = 1; imp.res = null; imp.err = ''">เลือกไฟล์ใหม่</button></template>
+                    <template x-if="imp.step !== 2"><button type="button" class="bt" :disabled="imp.busy" @@click="imp.open = false" x-text="imp.step === 3 ? 'ปิด' : 'ยกเลิก'"></button></template>
+                    <template x-if="imp.step === 2"><button type="button" class="bt pri" :disabled="imp.busy || !imp.res.importPos" @@click="impApply()"><i class="ti" :class="imp.busy ? 'ti-loader-2' : 'ti-check'"></i><span x-text="imp.busy ? 'กำลังนำเข้า…' : 'นำเข้า ' + imp.res.importPos + ' PO (' + imp.res.importLines + ' บรรทัด)'"></span><kbd>Ctrl+Enter</kbd></button></template>
                 </div>
             </div>
         </div>
