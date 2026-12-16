@@ -43,7 +43,7 @@ internal sealed class OmsCatalogRepository : IOmsCatalogRepository
                    OR po.OwnerSku LIKE @prefix ESCAPE '\'
                    OR EXISTS (SELECT 1 FROM master.ProductBarcodes b2
                               WHERE b2.ProductId = p.Id AND b2.IsActive = 1 AND b2.Barcode LIKE @prefix ESCAPE '\')
-                   OR (LEN(@term) >= 2 AND p.Name LIKE @contains ESCAPE '\'))
+                   OR (LEN(@term) >= 2 AND (p.Name LIKE @contains ESCAPE '\' OR p.NameEn LIKE @contains ESCAPE '\')))
             ORDER BY p.Code";
         return (await _db.QueryAsync<OwnerProductHit>(new CommandDefinition(sql,
             new { ownerId, top, term, prefix, contains = "%" + EscapeLike(term) + "%" },

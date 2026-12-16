@@ -52,7 +52,7 @@ internal sealed class SkuRepository : ISkuRepository
             WHERE (@ownerId IS NULL OR p.OwnerId = @ownerId)
               AND (@packKeyId IS NULL OR p.PackKeyId = @packKeyId)
               AND (@status IS NULL OR p.Status = @status)
-              AND (@search IS NULL OR p.Code LIKE @like OR p.Name LIKE @like
+              AND (@search IS NULL OR p.Code LIKE @like OR p.Name LIKE @like OR p.NameEn LIKE @like
                    OR EXISTS (SELECT 1 FROM master.ProductBarcodes b WHERE b.ProductId = p.Id AND b.Barcode = @search))";
         var args = new
         {
@@ -62,7 +62,7 @@ internal sealed class SkuRepository : ISkuRepository
         };
         using var multi = await _db.QueryMultipleAsync(new CommandDefinition($@"
             SELECT COUNT(*) FROM master.Products p {where};
-            SELECT p.Id, p.Code, p.Name, p.OwnerId, o.Code AS OwnerCode, p.PackKeyId, k.Code AS PackKeyCode,
+            SELECT p.Id, p.Code, p.Name, p.NameEn, p.OwnerId, o.Code AS OwnerCode, p.PackKeyId, k.Code AS PackKeyCode,
                    u.Code AS BaseUomCode, p.TrackingMethod, p.Status,
                    (SELECT COUNT(*) FROM master.ProductBarcodes b WHERE b.ProductId = p.Id AND b.IsActive = 1) AS BarcodeCount
             FROM master.Products p
@@ -84,7 +84,7 @@ internal sealed class SkuRepository : ISkuRepository
     public async Task<SkuEdit?> GetAsync(Guid id, CancellationToken ct = default)
     {
         var sku = await _db.QueryFirstOrDefaultAsync<SkuEdit>(new CommandDefinition(@"
-            SELECT p.Id, p.Code, p.Name, p.OwnerId, p.CategoryId, p.Brand, p.SellPrice, p.CostPrice, p.VelocityClass,
+            SELECT p.Id, p.Code, p.Name, p.NameEn, p.OwnerId, p.CategoryId, p.Brand, p.SellPrice, p.CostPrice, p.VelocityClass,
                    p.Status, p.TrackingMethod, p.UseCatchWeight, p.ShelfLifeDays, p.PackKeyId,
                    pol.LotAttributeTemplateId AS LotTemplateId, pol.MinRemainingShelfLifeDays,
                    COALESCE(p.UpdatedAt, p.CreatedAt) AS UpdatedAt,
@@ -118,10 +118,12 @@ internal sealed class SkuRepository : ISkuRepository
     {
         s.Code = (s.Code ?? "").Trim();
         s.Name = (s.Name ?? "").Trim();
+        s.NameEn = Blank(s.NameEn?.Trim());
         var errors = new List<string>();
         if (s.Code.Length == 0) errors.Add("ใส่รหัส SKU");
         if (s.Code.Length > 50) errors.Add("รหัส SKU ยาวเกิน 50 ตัว");
-        if (s.Name.Length == 0) errors.Add("ใส่ชื่อสินค้า");
+        if (s.Name.Length == 0) errors.Add("ใส่ชื่อสินค้า (ไทย)");
+        if (s.Name.Length > 200 || (s.NameEn?.Length ?? 0) > 200) errors.Add("ชื่อสินค้ายาวเกิน 200 ตัว");
         if (s.OwnerId == Guid.Empty) errors.Add("เลือกเจ้าของสินค้า (Storer)");
         if (s.CategoryId == Guid.Empty) errors.Add("เลือกหมวดสินค้า");
         if (s.PackKeyId == Guid.Empty) errors.Add("เลือก Pack Key");
@@ -158,7 +160,7 @@ internal sealed class SkuRepository : ISkuRepository
         var id = s.Id ?? Guid.NewGuid();
         var args = new
         {
-            id, s.Code, s.Name, s.OwnerId, s.CategoryId, Brand = Blank(s.Brand), s.SellPrice, s.CostPrice,
+            id, s.Code, s.Name, s.NameEn, s.OwnerId, s.CategoryId, Brand = Blank(s.Brand), s.SellPrice, s.CostPrice,
             VelocityClass = Blank(s.VelocityClass), s.Status, s.TrackingMethod, s.UseCatchWeight, s.ShelfLifeDays,
             s.PackKeyId, baseUom = key.BaseUomId, userId,
             lot = s.LotTemplateId == Guid.Empty ? null : s.LotTemplateId, s.MinRemainingShelfLifeDays,
@@ -170,11 +172,11 @@ internal sealed class SkuRepository : ISkuRepository
             try
             {
                 await _db.ExecuteAsync(new CommandDefinition(s.Id is null ? @"
-                    INSERT master.Products (Id, Code, Name, CategoryId, BaseUomId, TrackingMethod, VelocityClass, UseCatchWeight,
+                    INSERT master.Products (Id, Code, Name, NameEn, CategoryId, BaseUomId, TrackingMethod, VelocityClass, UseCatchWeight,
                            Status, Brand, OwnerId, PackKeyId, SellPrice, CostPrice, Currency, ShelfLifeDays, CreatedAt, CreatedBy)
-                    VALUES (@id, @Code, @Name, @CategoryId, @baseUom, @TrackingMethod, @VelocityClass, @UseCatchWeight,
+                    VALUES (@id, @Code, @Name, @NameEn, @CategoryId, @baseUom, @TrackingMethod, @VelocityClass, @UseCatchWeight,
                            @Status, @Brand, @OwnerId, @PackKeyId, @SellPrice, @CostPrice, 'THB', @ShelfLifeDays, SYSUTCDATETIME(), @userId);" : @"
-                    UPDATE master.Products SET Code = @Code, Name = @Name, CategoryId = @CategoryId, BaseUomId = @baseUom,
+                    UPDATE master.Products SET Code = @Code, Name = @Name, NameEn = @NameEn, CategoryId = @CategoryId, BaseUomId = @baseUom,
                            TrackingMethod = @TrackingMethod, VelocityClass = @VelocityClass, UseCatchWeight = @UseCatchWeight,
                            Status = @Status, Brand = @Brand, OwnerId = @OwnerId, PackKeyId = @PackKeyId, SellPrice = @SellPrice,
                            CostPrice = @CostPrice, Currency = COALESCE(Currency, 'THB'), ShelfLifeDays = @ShelfLifeDays,

@@ -52,6 +52,13 @@
                     <option value="@m" selected="@(s.AllocateMode == m)">@AllocText(m)</option>
                 }
             </select></label>
+        <label class="fld" style="width: 280px"><span>ภาษาชื่อสินค้าในเอกสารคลัง</span>
+            <select class="f" name="docLanguage" disabled="@(!Model.CanEdit)">
+                @foreach (var (v, t) in new[] { ("th", "ไทย"), ("en", "อังกฤษ (ถ้าไม่มี ใช้ชื่อไทย)"), ("both", "ไทย + อังกฤษ") })
+                {
+                    <option value="@v" selected="@(s.DocLanguage == v)">@t</option>
+                }
+            </select></label>
         <label style="display: flex; gap: 8px; align-items: center; min-height: 36px; font-size: 13px">
             <input type="checkbox" name="autoAllocate" value="true" checked="@s.AutoAllocate" disabled="@(!Model.CanEdit)" />
             จองสต็อกในคลังทันทีที่ส่งเข้าคลัง (ถ้าของยังไม่พอ ระบบจองเพิ่มให้เองเมื่อของเข้า)

@@ -87,6 +87,8 @@ public sealed class CartonItemRow
     public Guid ProductId { get; set; }
     public string ProductCode { get; set; } = "";
     public string ProductName { get; set; } = "";
+    public string? ProductNameEn { get; set; }
+    public string DocLanguage { get; set; } = "th";   // Storer setting, for printed manifests
     public string UomCode { get; set; } = "";
     public decimal Quantity { get; set; }
     public DateTime LastScanAt { get; set; }

@@ -10,7 +10,7 @@ public interface IDispatchRepository
 {
     Task<DispatchSettings> GetSettingsAsync(Guid ownerId, CancellationToken ct = default);
     // allocateMode (order configuration, Partial | FullOnly; shops also Inherit): null = keep.
-    Task SaveOwnerSettingsAsync(Guid ownerId, string incompleteStockMode, bool autoAllocate, Guid? userId, string? allocateMode = null, CancellationToken ct = default);
+    Task SaveOwnerSettingsAsync(Guid ownerId, string incompleteStockMode, bool autoAllocate, Guid? userId, string? allocateMode = null, CancellationToken ct = default, string? docLanguage = null);
     Task<bool> SaveShopSettingsAsync(Guid ownerId, Guid shopId, string incompleteStockMode, bool allowSplit, Guid? userId, string? allocateMode = null, CancellationToken ct = default);
 
     Task<IReadOnlyList<WarehouseNameRow>> GetWarehouseNamesAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default);
@@ -47,6 +47,8 @@ public sealed class DispatchSettings
     public string IncompleteStockMode { get; set; } = "HoldForDecision";
     public bool AutoAllocate { get; set; } = true;
     public string AllocateMode { get; set; } = "Partial";
+    // th | en | both: product-name language on printed WMS documents for this Storer.
+    public string DocLanguage { get; set; } = "th";
     public IReadOnlyList<DispatchShopSettings> Shops { get; set; } = Array.Empty<DispatchShopSettings>();
 }
 
@@ -88,7 +90,7 @@ internal sealed class DispatchRepository : IDispatchRepository
     public async Task<DispatchSettings> GetSettingsAsync(Guid ownerId, CancellationToken ct = default)
     {
         var s = await _db.QuerySingleOrDefaultAsync<DispatchSettings>(new CommandDefinition(
-            "SELECT IncompleteStockMode, AutoAllocate, AllocateMode FROM oms.OwnerSettings WHERE OwnerId = @ownerId",
+            "SELECT IncompleteStockMode, AutoAllocate, AllocateMode, DocLanguage FROM oms.OwnerSettings WHERE OwnerId = @ownerId",
             new { ownerId }, cancellationToken: ct)) ?? new DispatchSettings();
         s.Shops = (await _db.QueryAsync<DispatchShopSettings>(new CommandDefinition(
             @"SELECT s.Id, s.ShopName AS Name, c.Code AS ChannelCode, s.IncompleteStockMode, s.AllowSplitShipment, s.AllocateMode
@@ -99,15 +101,15 @@ internal sealed class DispatchRepository : IDispatchRepository
         return s;
     }
 
-    public Task SaveOwnerSettingsAsync(Guid ownerId, string incompleteStockMode, bool autoAllocate, Guid? userId, string? allocateMode = null, CancellationToken ct = default) =>
+    public Task SaveOwnerSettingsAsync(Guid ownerId, string incompleteStockMode, bool autoAllocate, Guid? userId, string? allocateMode = null, CancellationToken ct = default, string? docLanguage = null) =>
         _db.ExecuteAsync(new CommandDefinition(
             @"MERGE oms.OwnerSettings WITH (HOLDLOCK) AS t
               USING (SELECT @ownerId AS OwnerId) AS src ON t.OwnerId = src.OwnerId
               WHEN MATCHED THEN UPDATE SET IncompleteStockMode = @incompleteStockMode, AutoAllocate = @autoAllocate,
-                  AllocateMode = COALESCE(@allocateMode, t.AllocateMode), UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId, Version = t.Version + 1
-              WHEN NOT MATCHED THEN INSERT (OwnerId, IncompleteStockMode, AutoAllocate, AllocateMode, CreatedBy)
-                  VALUES (@ownerId, @incompleteStockMode, @autoAllocate, COALESCE(@allocateMode, 'Partial'), @userId);",
-            new { ownerId, incompleteStockMode, autoAllocate, userId, allocateMode }, cancellationToken: ct));
+                  AllocateMode = COALESCE(@allocateMode, t.AllocateMode), DocLanguage = COALESCE(@docLanguage, t.DocLanguage), UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId, Version = t.Version + 1
+              WHEN NOT MATCHED THEN INSERT (OwnerId, IncompleteStockMode, AutoAllocate, AllocateMode, DocLanguage, CreatedBy)
+                  VALUES (@ownerId, @incompleteStockMode, @autoAllocate, COALESCE(@allocateMode, 'Partial'), COALESCE(@docLanguage, 'th'), @userId);",
+            new { ownerId, incompleteStockMode, autoAllocate, userId, allocateMode, docLanguage }, cancellationToken: ct));
 
     public async Task<bool> SaveShopSettingsAsync(Guid ownerId, Guid shopId, string incompleteStockMode, bool allowSplit, Guid? userId, string? allocateMode = null, CancellationToken ct = default) =>
         await _db.ExecuteAsync(new CommandDefinition(

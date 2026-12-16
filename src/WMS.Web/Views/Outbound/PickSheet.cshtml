@@ -33,9 +33,14 @@ td{padding:5px 4px;border-bottom:1px solid #ccc;vertical-align:top} td.n{text-al
 <body>
 <div class="bar">
     <b>ใบหยิบ @m.No</b><span style="flex:1"></span>
-    <a href="?mode=batch" class="@(m.Mode == "batch" && !m.Break ? "on" : "")">รวมทั้งงาน (ตามลำดับช่อง)</a>
-    <a href="?mode=batch&brk=true" class="@(m.Mode == "batch" && m.Break ? "on" : "")">รวม + แยกหัวข้อต่อออเดอร์</a>
-    <a href="?mode=order" class="@(m.Mode == "order" ? "on" : "")">แยกใบต่อออเดอร์</a>
+    <a href="?mode=batch@(m.Lang is null ? "" : "&lang=" + m.Lang)" class="@(m.Mode == "batch" && !m.Break ? "on" : "")">รวมทั้งงาน (ตามลำดับช่อง)</a>
+    <a href="?mode=batch&brk=true@(m.Lang is null ? "" : "&lang=" + m.Lang)" class="@(m.Mode == "batch" && m.Break ? "on" : "")">รวม + แยกหัวข้อต่อออเดอร์</a>
+    <a href="?mode=order@(m.Lang is null ? "" : "&lang=" + m.Lang)" class="@(m.Mode == "order" ? "on" : "")">แยกใบต่อออเดอร์</a>
+    <span style="width:12px"></span><span style="color:#666">ชื่อสินค้า:</span>
+    <a href="?mode=@m.Mode@(m.Break ? "&brk=true" : "")" class="@(m.Lang is null ? "on" : "")">ตาม Storer</a>
+    <a href="?mode=@m.Mode@(m.Break ? "&brk=true" : "")&lang=th" class="@(m.Lang == "th" ? "on" : "")">ไทย</a>
+    <a href="?mode=@m.Mode@(m.Break ? "&brk=true" : "")&lang=en" class="@(m.Lang == "en" ? "on" : "")">อังกฤษ</a>
+    <a href="?mode=@m.Mode@(m.Break ? "&brk=true" : "")&lang=both" class="@(m.Lang == "both" ? "on" : "")">ไทย + อังกฤษ</a>
     <button type="button" onclick="window.print()"><i class="ti ti-printer"></i> พิมพ์</button>
 </div>
 @{

@@ -163,7 +163,7 @@ internal sealed class AsnDocRepository : IAsnDocRepository
               AND pl.Status IN ('Open','PartiallyReceived') AND pl.ReceivedQuantity < pl.ExpectedQuantity
               AND (@supplierId IS NULL OR po.SupplierId = @supplierId)
               AND (@s IS NULL OR po.PoNumber = @s OR po.ExternalRef = @s OR po.PoNumber LIKE @like OR po.ExternalRef LIKE @like
-                   OR p.Code LIKE @like OR p.Name LIKE @like)
+                   OR p.Code LIKE @like OR p.Name LIKE @like OR p.NameEn LIKE @like)
             ORDER BY po.ExpectedDate, po.PoNumber, pl.LineNumber",
             new { take = Math.Clamp(take, 1, 500), ownerId, warehouseId, supplierId, exceptAsnId, s, like = $"%{s}%" }, cancellationToken: ct));
         return rows.AsList();
