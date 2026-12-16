@@ -1,0 +1,39 @@
+/* Control Room 3D + rack-run setup (ADR-021). Viewer fills the card below the toolbar (.gfull rules in oms.css). */
+.c3d{position:relative;border-top:1px solid var(--border);background:#f4f5f8;overflow:hidden}
+.c3d.gfull{flex:1 1 0;min-height:420px}
+.c3d canvas{display:block;outline:none;cursor:grab}
+.c3d canvas:active{cursor:grabbing}
+.c3d .tip{position:absolute;pointer-events:none;z-index:4;background:var(--surface);border:1px solid var(--border-bright);border-radius:2px;padding:6px 10px;font-size:12px;box-shadow:0 6px 18px rgba(15,20,25,.14);white-space:nowrap;transform:translate(12px,12px)}
+.c3d .tip b{font-family:var(--mono,'JetBrains Mono',monospace);font-size:13px}
+.c3d .tip .dim{color:var(--text-dim)}
+.c3d .ctl{position:absolute;right:12px;top:12px;display:flex;flex-direction:column;gap:4px;z-index:3}
+.c3d .ctl .ib{background:var(--surface);border:1px solid var(--border);width:32px;height:32px}
+.c3d .lg{position:absolute;left:12px;bottom:12px;z-index:3;display:flex;flex-wrap:wrap;gap:4px 12px;background:color-mix(in srgb,var(--surface) 92%,transparent);border:1px solid var(--border);border-radius:2px;padding:6px 10px;font-size:12px;color:var(--text-dim);max-width:calc(100% - 80px)}
+.c3d .lg span{display:inline-flex;align-items:center;gap:6px}
+.c3d .lg i.sw{width:10px;height:10px;border-radius:2px;display:inline-block}
+.c3d .msg{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;z-index:2;background:#f4f5f8}
+.c3d .msg .empty{border:0;background:transparent}
+.c3d .load{position:absolute;left:0;right:0;top:0;height:2px;z-index:5;background:linear-gradient(90deg,transparent,var(--accent),transparent);background-size:40% 100%;background-repeat:no-repeat;animation:c3dbar 1s linear infinite}
+@keyframes c3dbar{from{background-position:-40% 0}to{background-position:140% 0}}
+.c3d:fullscreen{background:#f4f5f8}
+.sx{position:relative;flex:0 1 340px;min-width:220px}
+.sx .f{width:100%}
+.sx ul{position:absolute;left:0;right:0;top:calc(100% + 2px);z-index:20;margin:0;padding:4px 0;list-style:none;background:var(--surface);border:1px solid var(--border-bright);border-radius:2px;box-shadow:0 10px 28px rgba(15,20,25,.16);max-height:360px;overflow:auto;scrollbar-width:thin}
+.sx li{display:flex;align-items:center;gap:8px;padding:6px 10px;font-size:13px;cursor:pointer}
+.sx li.on,.sx li:hover{background:var(--surface-2)}
+.sx li .k{font-size:11px;color:var(--text-dim);flex:none;width:52px}
+.sx li .n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-dim)}
+.sx li .q{flex:none;font-family:var(--mono,'JetBrains Mono',monospace);font-size:12px}
+.fillbar{height:6px;border-radius:3px;background:var(--surface-3);overflow:hidden;margin-top:6px}
+.fillbar i{display:block;height:100%}
+.dl3{display:grid;grid-template-columns:140px 1fr;gap:6px 12px;font-size:13px;margin:0}
+.dl3 dt{color:var(--text-dim)}
+.dl3 dd{margin:0}
+.c3d.mini{height:300px;border:1px solid var(--border);border-radius:2px}
+.codes{display:flex;flex-wrap:wrap;gap:6px}
+.codes .chip{font-family:var(--mono,'JetBrains Mono',monospace)}
+.pv{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:8px 0 4px}
+.pv div{border:1px solid var(--border);border-radius:2px;padding:8px 10px}
+.pv b{display:block;font-size:20px;font-family:var(--mono,'JetBrains Mono',monospace)}
+.pv small{color:var(--text-dim);font-size:12px}
+.pv .bad b{color:var(--error)}

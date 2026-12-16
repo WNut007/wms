@@ -1,0 +1,131 @@
+@{
+    Layout = "_WmsShellLayout";
+    ViewData["Title"] = "Control Room 3D";
+    ViewData["WmsNav"] = "ctrlroom";
+    var cfg = System.Text.Json.JsonSerializer.Serialize(new { wh = (string?)ViewBag.WarehouseCode, owners = ViewBag.Owners });
+    var cards = new[]
+    {
+        (Key: "all", Label: "โลเคชันใน 3D", Pill: "รวม", Tone: "acc", Art: "all"),
+        (Key: "empty", Label: "ว่าง", Pill: "0%", Tone: "mute", Art: "new"),
+        (Key: "low", Label: "มีของบางส่วน", Pill: "เขียว", Tone: "ok", Art: "ship"),
+        (Key: "mid", Label: "ใกล้เต็ม", Pill: "เหลือง", Tone: "warn", Art: "run"),
+        (Key: "high", Label: "เต็ม / เกิน", Pill: "แดง", Tone: "err", Art: "chk"),
+        (Key: "blocked", Label: "งดใช้ / ซ่อม", Pill: "ม่วง", Tone: "info", Art: "ignore"),
+    };
+}
+@section Head {
+    <link rel="stylesheet" href="~/css/wms-3d.css" asp-append-version="true">
+    <script type="importmap">{ "imports": { "three": "/lib/three/three.module.min.js", "three/addons/": "/lib/three/addons/" } }</script>
+    <script type="module" src="~/js/wms-3d.js" asp-append-version="true"></script>
+    <script defer src="~/js/kpi-stacks.js" asp-append-version="true"></script>
+    <script defer src="~/js/wms-ctrl.js" asp-append-version="true"></script>
+}
+<div class="pg" x-data='ctrlRoom(@Html.Raw(cfg))' @@keydown.window="keys($event)">
+    <div role="tablist" aria-label="ความเต็มของโลเคชัน" class="kstrip" style="--kn: @cards.Length">
+        @foreach (var c in cards)
+        {
+            <button type="button" role="tab" class="kc @c.Tone" :class="{ on: band === '@c.Key' }" :aria-selected="band === '@c.Key'" @@click="setBand('@c.Key')">
+                <span class="kt">@c.Label<span class="pill">@c.Pill</span></span>
+                <b><span x-text="(counts['@c.Key'] || 0).toLocaleString()">0</span><u>ช่อง</u></b>
+                <small x-text="caption('@c.Key')"></small>
+                <partial name="_OmsKpiArt" model="c.Art" />
+            </button>
+        }
+    </div>
+
+    <section class="card" aria-label="ผังคลัง 3D" style="flex: 1 1 auto">
+        <div class="flts">
+            <div class="sx" @@click.outside="sugg = []">
+                <input class="f q" x-ref="q" placeholder="ค้นหาโลเคชัน เช่น 03-12 หรือ SKU / ชื่อ / บาร์โค้ด" x-model="q" autocomplete="off"
+                       @@input.debounce.250ms="suggest()" @@keydown.down.prevent="move(1)" @@keydown.up.prevent="move(-1)" @@keydown.enter.prevent="choose(sel)" @@keydown.escape="sugg = []" aria-label="ค้นหา">
+                <ul x-show="sugg.length" x-cloak role="listbox">
+                    <template x-for="(h, i) in sugg" :key="h.kind + h.code">
+                        <li :class="{ on: i === sel }" @@mousedown.prevent="choose(i)" role="option">
+                            <span class="k"><i class="ti" :class="h.kind === 'loc' ? 'ti-map-pin' : 'ti-package'"></i> <span x-text="h.kind === 'loc' ? 'โลเคชัน' : 'SKU'"></span></span>
+                            <b class="mono" x-text="h.code"></b><span class="n" x-text="h.name"></span>
+                            <span class="q" x-text="h.kind === 'sku' ? h.locationIds.length + ' ช่อง · ' + fmt(h.qty) : ''"></span>
+                        </li>
+                    </template>
+                </ul>
+            </div>
+            <select class="f" style="width:220px" x-model="owner" @@change="loadScene(true)" aria-label="เจ้าของสินค้า (Storer)">
+                <option value="">เจ้าของสินค้าทั้งหมด</option>
+                <template x-for="o in cfg.owners" :key="o.id"><option :value="o.id" x-text="o.code + ' · ' + o.name"></option></template>
+            </select>
+            <span class="chip info" x-show="found" x-cloak style="height:32px;display:inline-flex;align-items:center;gap:6px;padding:0 10px">
+                <i class="ti ti-focus-centered"></i><span x-text="found"></span>
+                <a href="#" @@click.prevent="clearFind()" title="ล้าง" style="color:inherit"><i class="ti ti-x"></i></a>
+            </span>
+            <span class="sp"></span>
+            <span class="hint" x-text="hint()"></span>
+            <a class="bt" href="/Site/Layout"><i class="ti ti-building-factory-2"></i>ผังคลัง / แถวชั้นวาง</a>
+        </div>
+        <div class="c3d gfull" x-ref="view">
+            <div class="load" x-show="busy" x-cloak></div>
+            <div class="ctl">
+                <button type="button" class="ib" title="มุมมองเริ่มต้น (R)" @@click="view && view.reset()"><i class="ti ti-zoom-reset"></i></button>
+                <button type="button" class="ib" title="เต็มจอ (F)" @@click="fullscreen()"><i class="ti ti-arrows-maximize"></i></button>
+            </div>
+            <div class="lg" x-show="locs.length" x-cloak>
+                <template x-for="b in LEGEND" :key="b[0]"><span><i class="sw" :style="'background:' + color(b[0])"></i><span x-text="b[1]"></span></span></template>
+            </div>
+            <div class="tip" x-show="tip" x-cloak :style="tip ? 'left:' + tip.x + 'px;top:' + tip.y + 'px' : ''">
+                <template x-if="tip"><div><b x-text="tip.c"></b> <span class="dim" x-text="tipText(tip)"></span></div></template>
+            </div>
+            <div class="msg" x-show="!busy && loaded && !locs.length" x-cloak>
+                <div class="empty"><i class="ti ti-box-off" aria-hidden="true"></i><h3>ยังไม่มีโลเคชันที่มีพิกัด 3D</h3>
+                    <p>ตั้งแถวชั้นวางในหน้า "ผังคลัง 3D" แล้วกดสร้างโลเคชัน ระบบจะใส่พิกัด X / Y / Z ให้เอง</p>
+                    <a class="bt pri" href="/Site/Layout"><i class="ti ti-building-factory-2"></i>ไปตั้งผังคลัง</a></div>
+            </div>
+            <div class="msg" x-show="err" x-cloak><div class="empty"><i class="ti ti-alert-triangle" aria-hidden="true"></i><h3 x-text="err"></h3></div></div>
+        </div>
+    </section>
+
+    <template x-if="bin">
+        <div>
+            <aside class="dr" :class="{ loading: binBusy }" role="complementary" aria-labelledby="drT">
+                <div class="dr-head">
+                    <div><h2 id="drT"><span class="mono" x-text="bin.code"></span>
+                        <span class="chip" style="margin-left:8px;vertical-align:2px" :class="bin.status === 'Active' ? 'ok' : 'warn'" x-text="bin.status === 'Active' ? 'ใช้งาน' : bin.status"></span></h2>
+                        <div class="sub" x-text="'โซน ' + bin.zone + ' · ' + bin.zoneName + ' · คลัง ' + (cfg.wh || '')"></div></div>
+                    <div class="acts">
+                        <button type="button" class="ib" title="ซูมไปที่ช่องนี้" @@click="view.flyTo([bin.id], cover())"><i class="ti ti-focus-centered"></i></button>
+                        <button type="button" class="ib" title="ปิด (Esc)" @@click="closeBin()"><i class="ti ti-x"></i></button>
+                    </div>
+                </div>
+                <div class="dr-body">
+                    <section class="of-sec on" data-sec="cr.loc">
+                        <h2><span class="n">1</span>โลเคชัน<small class="sec-sum" x-text="fillText(bin.fill)"></small></h2>
+                        <div class="sec-b">
+                            <dl class="dl3">
+                                <dt>แถว (Aisle)</dt><dd class="mono" x-text="bin.aisle || '—'"></dd>
+                                <dt>ตู้ / ชั้น / ช่อง</dt><dd class="mono" x-text="[bin.bay, bin.level, bin.positionNo].map(v => v == null ? '—' : v).join(' / ')"></dd>
+                                <dt>รับได้สูงสุด</dt><dd class="mono" x-text="bin.maxQuantity == null ? 'ตาม Pack Key (1 พาเลท)' : fmt(bin.maxQuantity)"></dd>
+                                <dt>ความเต็ม</dt><dd><span x-text="fillText(bin.fill)"></span><div class="fillbar"><i :style="'width:' + Math.min(100, bin.fill || 0) + '%;background:' + color(binKey())"></i></div></dd>
+                            </dl>
+                        </div>
+                    </section>
+                    <section class="of-sec on" data-sec="cr.stock">
+                        <h2><span class="n">2</span>สินค้าในช่อง<small class="sec-sum" x-text="bin.rows.length + ' รายการ'"></small></h2>
+                        <div class="sec-b flush">
+                            <div class="dg"><div class="gs dg-s dgx" style="height:auto;max-height:460px"><table class="g tl-g" style="min-width:620px">
+                                <colgroup><col><col style="width:110px"><col style="width:120px"><col style="width:90px"><col style="width:90px"></colgroup>
+                                <thead><tr><th>สินค้า</th><th>เจ้าของ</th><th>Lot · หมดอายุ</th><th class="num">คงเหลือ</th><th class="num">จองแล้ว</th></tr></thead>
+                                <tbody>
+                                    <template x-for="(r, i) in bin.rows" :key="i">
+                                        <tr><td><span class="pc"><b class="mono" x-text="r.sku"></b><span class="pn" x-text="r.name"></span></span></td>
+                                            <td class="mono" x-text="r.owner"></td>
+                                            <td class="mono"><span x-text="r.lot || '—'"></span><span class="dim" x-text="r.expiry ? ' · ' + r.expiry.substring(0, 10) : ''"></span></td>
+                                            <td class="num mono"><span x-text="fmt(r.onHand)"></span> <span class="dim" x-text="r.unit || ''"></span></td>
+                                            <td class="num mono" x-text="fmt(r.allocated)"></td></tr>
+                                    </template>
+                                    <tr class="emp" x-show="!bin.rows.length"><td colspan="5"><div class="empty"><i class="ti ti-box-off" aria-hidden="true"></i><h3>ช่องนี้ว่าง</h3><p x-text="owner ? 'ไม่มีสินค้าของเจ้าของที่เลือก' : 'ยังไม่มีสินค้าในช่องนี้'"></p></div></td></tr>
+                                </tbody>
+                            </table></div></div>
+                        </div>
+                    </section>
+                </div>
+            </aside>
+        </div>
+    </template>
+</div>
