@@ -217,6 +217,7 @@ builder.Services.AddScoped<IPickTaskRepositoryFactory, PickTaskRepositoryFactory
 builder.Services.AddScoped<IPickTaskService, PickTaskService>();
 builder.Services.AddScoped<WMS.DAL.Repositories.Outbound.Docs.IStrategyRepositoryFactory, WMS.DAL.Repositories.Outbound.Docs.StrategyRepositoryFactory>();
 builder.Services.AddScoped<WMS.DAL.Repositories.Outbound.Docs.IPickWaveRepositoryFactory, WMS.DAL.Repositories.Outbound.Docs.PickWaveRepositoryFactory>();
+builder.Services.AddScoped<WMS.DAL.Repositories.Outbound.Docs.IShipLoadRepositoryFactory, WMS.DAL.Repositories.Outbound.Docs.ShipLoadRepositoryFactory>();
 builder.Services.AddScoped<IPickShortHandler, WMS.BLL.Services.Outbound.Picking.PickShortHandler>();
 builder.Services.AddScoped<WMS.BLL.Services.Outbound.Picking.IPickWaveService, WMS.BLL.Services.Outbound.Picking.PickWaveService>();
 

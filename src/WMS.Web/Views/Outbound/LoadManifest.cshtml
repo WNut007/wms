@@ -1,7 +1,7 @@
 @model WMS.Web.Controllers.LoadManifest
 @{
     Layout = null;
-    string L(DateTime d) => d.ToLocalTime().ToString("dd/MM/yy HH:mm");
+    string L(DateTime d) => d.AddHours(7).ToString("dd/MM/yy HH:mm"); // DB times are UTC; warehouse shows Thai time (+7)
     var m = Model;
     var byOrder = m.Lines.GroupBy(l => l.So).ToList();
 }
@@ -41,7 +41,7 @@ table.l{width:100%;border-collapse:collapse} .l th{font-size:10.5px;text-align:l
         <div><small>ขนส่ง</small>@m.Carrier</div>
         <div><small>ทะเบียนรถ · ซีล</small><span class="mono">@m.Plate · @(m.Seal ?? "—")</span></div>
         <div><small>คนขับ</small>@m.Driver · <span class="mono">@m.Phone</span></div>
-        <div><small>Cut-off</small><span class="mono">@L(m.CutOff)</span></div>
+        <div><small>Cut-off</small><span class="mono">@(m.CutOff is { } co ? L(co) : "—")</span></div>
         <div><small>ปิดรถ</small><span class="mono">@L(m.ClosedAt)</span></div>
         <div><small>พิมพ์เมื่อ</small><span class="mono">@L(DateTime.UtcNow)</span></div>
     </div>
