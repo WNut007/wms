@@ -59,7 +59,8 @@ internal sealed partial class PackStationRepository
     {
         EnsureOpen();
         var rows = await _db.QueryAsync<CartonItemRow>(Cmd(@"
-            SELECT cl.Id, cl.PackTaskLineId, cl.ProductId, p.Code ProductCode, p.Name ProductName, u.Code UomCode,
+            SELECT cl.Id, cl.PackTaskLineId, cl.ProductId, p.Code ProductCode, p.Name ProductName, p.NameEn ProductNameEn,
+                   ISNULL(os.DocLanguage, 'th') DocLanguage, u.Code UomCode,
                    cl.Quantity, cl.LastScanAt,
                    (SELECT STRING_AGG(s.SerialNo, ',') WITHIN GROUP (ORDER BY ls.At)
                       FROM outbound.CartonLineSerials ls JOIN inventory.SerialNumbers s ON s.Id = ls.SerialId
@@ -67,6 +68,7 @@ internal sealed partial class PackStationRepository
             FROM outbound.CartonLines cl
             JOIN master.Products p ON p.Id = cl.ProductId
             JOIN master.UnitsOfMeasure u ON u.Id = cl.UomId
+            LEFT JOIN oms.OwnerSettings os ON os.OwnerId = p.OwnerId
             WHERE cl.CartonId = @c
             ORDER BY cl.LastScanAt DESC", new { c = cartonId }, ct));
         return rows.AsList();

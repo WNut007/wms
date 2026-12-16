@@ -232,12 +232,12 @@
         var getJson = function (url) { return fetch(url, { headers: { Accept: 'application/json' } }).then(function (r) { return r.ok ? r.json() : []; }); };
         var uomsUrl = function (id) { return cfg.urls.uoms.replace('00000000-0000-0000-0000-000000000000', id); };
         var toRow = function (p) {
-            return { uid: ++uid, id: p.id, code: p.code, name: p.name, uomId: p.uomId, qty: p.qty == null ? 1 : +p.qty, gift: !!p.gift,
+            return { uid: ++uid, id: p.id, code: p.code, name: p.name, nameEn: p.nameEn || null, uomId: p.uomId, qty: p.qty == null ? 1 : +p.qty, gift: !!p.gift,
                      uoms: [{ id: p.uomId, code: p.uomCode || p.uom || '', factor: 1 }] };
         };
         return {
             type: cfg.type,
-            single: cfg.product ? toRow({ id: cfg.product.id, code: cfg.product.code, name: cfg.product.name, uomId: cfg.product.uomId, qty: cfg.qty }) : null,
+            single: cfg.product ? toRow({ id: cfg.product.id, code: cfg.product.code, name: cfg.product.name, nameEn: cfg.product.nameEn, uomId: cfg.product.uomId, qty: cfg.qty }) : null,
             comps: (cfg.comps || []).map(toRow),
             q: '', hits: [], hi: 0, busy: false, searched: false, seq: 0, error: '', saving: false,
 
@@ -267,7 +267,7 @@
             pick: function (i) {
                 var o = this.hits[i == null ? this.hi : i];
                 if (!o) return;
-                var row = toRow({ id: o.id, code: o.code, name: o.name, uomId: o.uomId, uom: o.uom, qty: 1 });
+                var row = toRow({ id: o.id, code: o.code, name: o.name, nameEn: o.nameEn, uomId: o.uomId, uom: o.uom, qty: 1 });
                 if (this.type === 'Single') {
                     if (this.single) row.qty = this.single.qty;
                     this.single = row;

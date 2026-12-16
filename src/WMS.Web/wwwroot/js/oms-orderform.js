@@ -159,7 +159,7 @@
                     .then(function (c) {
                         if (!c) return;
                         c.byId = {};
-                        c.items.forEach(function (p) { p.h = (p.c + ' ' + p.n + ' ' + (p.s || '') + ' ' + (p.b || '')).toLowerCase(); c.byId[p.id] = p; });
+                        c.items.forEach(function (p) { p.h = (p.c + ' ' + p.n + ' ' + (p.e || '') + ' ' + (p.s || '') + ' ' + (p.b || '')).toLowerCase(); c.byId[p.id] = p; });
                         self.catalog = c;
                     }).catch(function () { });
             },
@@ -190,7 +190,7 @@
                     });
                     local = local.slice(0, 12).map(function (p) {
                         var base = p.u.find(function (x) { return x.b; }) || p.u[0] || {};
-                        return { id: p.id, code: p.c, name: p.n, sku: p.s, barcode: p.b, uom: base.c, price: base.p, isSku: false };
+                        return { id: p.id, code: p.c, name: p.n, nameEn: p.e, sku: p.s, barcode: p.b, uom: base.c, price: base.p, isSku: false };
                     });
                 }
                 this.e.hits = local; this.e.hi = 0; this.e.open = true; this.$nextTick(function () { self.ePlace(); });

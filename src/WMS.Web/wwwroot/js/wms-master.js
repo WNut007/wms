@@ -388,7 +388,7 @@
             levelLabel: levelLabel, dims: dims, uses: uses,
             fromServer: function (j) {
                 return {
-                    id: j.id, code: str(j.code), name: str(j.name), ownerId: str(j.ownerId), categoryId: str(j.categoryId), brand: str(j.brand),
+                    id: j.id, code: str(j.code), name: str(j.name), nameEn: str(j.nameEn), ownerId: str(j.ownerId), categoryId: str(j.categoryId), brand: str(j.brand),
                     sellPrice: str(j.sellPrice), costPrice: str(j.costPrice), velocityClass: str(j.velocityClass), status: j.status || 'Active',
                     trackingMethod: j.trackingMethod || 'None', useCatchWeight: !!j.useCatchWeight, shelfLifeDays: str(j.shelfLifeDays),
                     lotTemplateId: str(j.lotTemplateId), minRemainingShelfLifeDays: str(j.minRemainingShelfLifeDays), packKeyId: str(j.packKeyId),
@@ -399,7 +399,7 @@
             payload: function () {
                 var r = this.rec;
                 return {
-                    id: r.id || null, code: r.code.trim(), name: r.name.trim(), ownerId: nul(r.ownerId) || EMPTY, categoryId: nul(r.categoryId) || EMPTY,
+                    id: r.id || null, code: r.code.trim(), name: r.name.trim(), nameEn: nul(r.nameEn), ownerId: nul(r.ownerId) || EMPTY, categoryId: nul(r.categoryId) || EMPTY,
                     brand: nul(r.brand), sellPrice: num(r.sellPrice), costPrice: num(r.costPrice), velocityClass: nul(r.velocityClass), status: r.status,
                     trackingMethod: r.trackingMethod, useCatchWeight: r.useCatchWeight, shelfLifeDays: num(r.shelfLifeDays),
                     lotTemplateId: r.trackingMethod === 'None' ? null : nul(r.lotTemplateId), minRemainingShelfLifeDays: num(r.minRemainingShelfLifeDays),
@@ -414,7 +414,7 @@
                     var c = carry || {};
                     var shared = self.cfg.packKeys.find(function (k) { return k.code === 'PK-EA'; });
                     self.startNew({
-                        id: null, code: '', name: '', ownerId: c.ownerId || self.owner || (self.cfg.owners.length === 1 ? self.cfg.owners[0].id : ''),
+                        id: null, code: '', name: '', nameEn: '', ownerId: c.ownerId || self.owner || (self.cfg.owners.length === 1 ? self.cfg.owners[0].id : ''),
                         categoryId: c.categoryId || (self.cfg.categories.length === 1 ? self.cfg.categories[0].id : ''), brand: '', sellPrice: '', costPrice: '',
                         velocityClass: '', status: 'Active', trackingMethod: c.trackingMethod || 'None', useCatchWeight: false, shelfLifeDays: '', lotTemplateId: '',
                         minRemainingShelfLifeDays: '', packKeyId: c.packKeyId || (shared ? shared.id : ''), hasStock: false, barcodes: []

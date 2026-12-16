@@ -129,7 +129,7 @@
                             <tbody>
                                 <template x-for="(o, i) in e.hits" :key="o.id + (o.isSku ? 's' : '')">
                                     <tr :aria-selected="i === e.hi" @@mousedown.prevent="ePick(i)" @@mouseenter="e.hi = i">
-                                        <td class="mono" x-html="mark(o.code)"></td><td x-html="mark(o.name)"></td><td class="mono" x-html="o.sku ? mark(o.sku) : '—'"></td><td class="mono dim" x-html="o.barcode ? mark(o.barcode) : '—'"></td><td x-text="o.uom"></td><td class="mono" style="text-align: right" x-text="o.price == null ? '—' : fmt(o.price)"></td>
+                                        <td class="mono" x-html="mark(o.code)"></td><td><span x-html="mark(o.name)"></span><div class="dim" style="font-size: 11.5px" x-show="o.nameEn" x-html="o.nameEn ? mark(o.nameEn) : ''"></div></td><td class="mono" x-html="o.sku ? mark(o.sku) : '—'"></td><td class="mono dim" x-html="o.barcode ? mark(o.barcode) : '—'"></td><td x-text="o.uom"></td><td class="mono" style="text-align: right" x-text="o.price == null ? '—' : fmt(o.price)"></td>
                                     </tr>
                                 </template>
                             </tbody>
