@@ -1,0 +1,43 @@
+@using System.Globalization
+@using System.Security.Claims
+@{
+    Layout = "_WmsShellLayout";
+    ViewData["Title"] = "แดชบอร์ด";
+    ViewData["WmsNav"] = "home";
+    var th = new CultureInfo("th-TH");
+    var now = DateTime.UtcNow.AddHours(7);
+    var name = User.FindFirst(ClaimTypes.Name)?.Value ?? "";
+    var first = name.Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? name;
+    var wh = User.FindFirst(WMS.Common.Auth.WmsClaimTypes.WarehouseCode)?.Value ?? "—";
+}
+@section Head {
+    <link rel="stylesheet" href="~/css/wms-dash.css" asp-append-version="true" />
+    <script>
+        window.wmsPage = window.wmsPage || {};
+        wmsPage.keys = [
+            ['แดชบอร์ด', [['R', 'รีเฟรชตัวเลข'], ['1 – 5', 'เปิดงานตามการ์ด (รอรับเข้า … ส่งออกวันนี้)'], ['/', 'ค้นหาสต็อก']]],
+        ];
+    </script>
+}
+<div class="db" x-data="{ at: '', busy: false }"
+     @@keydown.window="if ($event.target.closest('input,textarea,select') || $event.ctrlKey || $event.metaKey || $event.altKey) return;
+        if ($event.key === 'r' || $event.key === 'R') { $event.preventDefault(); htmx.trigger('#dbBoard', 'refresh'); }
+        else if ($event.key >= '1' && $event.key <= '5') { const a = document.querySelectorAll('#dbBoard .kc')[$event.key - 1]; if (a) { $event.preventDefault(); a.click(); } }
+        else if ($event.key === '/') { $event.preventDefault(); location.href = '@Url.Action("Index", "Locate")'; }">
+    <div class="db-head">
+        <div>
+            <div class="db-eb">@now.ToString("dddd'ที่' d MMMM yyyy", th) · คลัง <b>@wh</b></div>
+            <h1>สวัสดี คุณ@(first)</h1>
+        </div>
+        <span class="sp"></span>
+        <span class="db-at" id="dbAt" title="ตัวเลขรีเฟรชเองทุก 1 นาที"></span>
+        <button type="button" class="gb" title="รีเฟรช  R" aria-label="รีเฟรช" onclick="htmx.trigger('#dbBoard','refresh')"><i class="ti ti-refresh"></i></button>
+        <button type="button" class="gb" title="ปุ่มลัด  F1" aria-label="ปุ่มลัด" onclick="wmsPage.kbHelp()"><i class="ti ti-keyboard"></i></button>
+        <a class="bt" href="@Url.Action("Index", "Locate")"><i class="ti ti-map-search"></i>ค้นหาสต็อก</a>
+        <a class="bt" href="@Url.Action("Index", "PackStation")"><i class="ti ti-package"></i>สถานีแพ็ก</a>
+        <a class="bt pri" href="@Url.Action("Index", "InboundReceipts")"><i class="ti ti-truck-delivery"></i>รับสินค้า</a>
+    </div>
+    <div id="dbBoard" class="db-board" hx-get="@Url.Action("Board", "Home")" hx-trigger="load, refresh, every 60s" hx-swap="innerHTML">
+        <partial name="_DashboardSkeleton" />
+    </div>
+</div>
