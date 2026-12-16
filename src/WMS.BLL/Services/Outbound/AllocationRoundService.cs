@@ -57,7 +57,7 @@ public sealed class AllocCriteria
 }
 
 public sealed record NewRound(Guid WarehouseId, AllocCriteria Criteria, string OrderBy, string FullMode, string Source,
-    Guid? RuleId = null, string? Label = null);
+    Guid? RuleId = null, string? Label = null, Guid? StrategyId = null);
 
 public sealed class AllocationRoundService : IAllocationRoundService
 {
@@ -90,7 +90,7 @@ public sealed class AllocationRoundService : IAllocationRoundService
         {
             WarehouseId = r.WarehouseId, RuleId = r.RuleId, Source = r.Source == "rule" ? "rule" : "manual", OwnerId = c.OwnerId,
             CriteriaJson = c.ToJson(), CriteriaText = r.Label ?? Describe(c), OrderBy = orderBy, FullMode = fullMode,
-            Status = lines.Count == 0 ? "Done" : "Queued", RequestedBy = userId,
+            Status = lines.Count == 0 ? "Done" : "Queued", RequestedBy = userId, StrategyId = r.StrategyId,
         }, lines, ct);
         if (lines.Count == 0)
             await _rounds.For(tenantId).FinishAsync(round.Id, "Done", "ไม่มีออเดอร์ที่ตรงเงื่อนไข", ct);
@@ -130,7 +130,7 @@ public sealed class AllocationRoundService : IAllocationRoundService
             ct.ThrowIfCancellationRequested();
             await repo.SetCurrentAsync(round.Id, l.SoNumber, ct);
             string result, message;
-            if (l.SoStatus is not ("Open" or "Allocating"))
+            if (l.SoStatus is not ("Open" or "Allocating" or "PartiallyPicked"))
             {
                 (result, message) = ("skip", l.SoStatus == "Allocated" ? "จัดสรรครบไปแล้วก่อนถึงคิว" : $"ออเดอร์อยู่สถานะ {l.SoStatus} แล้ว");
             }
@@ -138,9 +138,7 @@ public sealed class AllocationRoundService : IAllocationRoundService
             {
                 try
                 {
-                    var r = l.FullOnly
-                        ? await _alloc.AllocateAsync(tenantId, l.SalesOrderId, null, userId, true, ct)
-                        : await _alloc.AllocateAsync(tenantId, l.SalesOrderId, null, userId, ct);
+                    var r = await _alloc.AllocateWithStrategyAsync(tenantId, l.SalesOrderId, round.StrategyId, userId, l.FullOnly, ct);
                     var short_ = r.ShortfallByLineId.Values.Sum();
                     (result, message) = r.SkippedNotFull ? ("skip", "สต็อกไม่พอทั้งใบ (ตั้งค่าให้จัดสรรเฉพาะใบที่ได้ครบ)")
                         : r.IsFullyAllocated ? ("ok", "จัดสรรครบ")
@@ -184,7 +182,7 @@ public sealed class AllocationRoundService : IAllocationRoundService
         c.OwnerId = rule.OwnerId;
         c.Ids = null;
         if (rule.ScheduleType == "cutoff" && rule.BeforeCutoffMinutes is { } before) c.ShipWithinMinutes = before;
-        return CreateAsync(tenantId, new NewRound(rule.WarehouseId, c, rule.OrderBy, rule.FullMode, "rule", rule.Id), userId, ct);
+        return CreateAsync(tenantId, new NewRound(rule.WarehouseId, c, rule.OrderBy, rule.FullMode, "rule", rule.Id, null, rule.StrategyId), userId, ct);
     }
 
     public async Task<AllocRoundRow> RunRuleNowAsync(Guid tenantId, Guid warehouseId, Guid ruleId, Guid? userId, CancellationToken ct = default)

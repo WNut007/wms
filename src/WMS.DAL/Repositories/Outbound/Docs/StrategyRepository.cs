@@ -18,7 +18,7 @@ public interface IStrategyRepository
     Task<StrategyBinding?> GetBindingByIdAsync(Guid strategyId, CancellationToken ct = default);
     Task<bool> CodeExistsAsync(string kind, string code, Guid? exceptId, CancellationToken ct = default);
     // Insert/update the strategy and replace its assignments in this warehouse (one transaction).
-    Task<Guid> SaveAsync(StrategyRow s, Guid warehouseId, IReadOnlyList<StrategyAssignmentRow> use, Guid? userId, CancellationToken ct = default);
+    Task<Guid> SaveAsync(StrategyRow s, Guid warehouseId, IReadOnlyList<StrategyAssignmentRow> use, Guid? userId, CancellationToken ct = default, bool moveDefault = false);
     Task<IReadOnlyList<StrategyJobRow>> GetJobsAsync(Guid strategyId, string kind, int top, CancellationToken ct = default);
     Task<StrategyLookups> GetLookupsAsync(CancellationToken ct = default);
     Task<Guid?> FindProductAsync(string code, CancellationToken ct = default);
@@ -183,7 +183,7 @@ SELECT Id AS StrategyId, Code, Name, IsActive, SettingsJson FROM outbound.Strate
             "SELECT COUNT(*) FROM outbound.Strategies WHERE Kind = @kind AND Code = @code AND (@exceptId IS NULL OR Id <> @exceptId)",
             new { kind, code, exceptId }, cancellationToken: ct)) > 0;
 
-    public async Task<Guid> SaveAsync(StrategyRow s, Guid warehouseId, IReadOnlyList<StrategyAssignmentRow> use, Guid? userId, CancellationToken ct = default)
+    public async Task<Guid> SaveAsync(StrategyRow s, Guid warehouseId, IReadOnlyList<StrategyAssignmentRow> use, Guid? userId, CancellationToken ct = default, bool moveDefault = false)
     {
         // Audited table: no INSERT .. OUTPUT, the Id is made here.
         var id = s.Id == Guid.Empty ? Guid.NewGuid() : s.Id;
@@ -203,6 +203,13 @@ UPDATE outbound.Strategies SET Name = @Name, Note = @Note, IsActive = @IsActive,
 WHERE Id = @id AND Kind = @Kind;", new { id, s.Kind, s.Name, s.Note, s.IsActive, s.SettingsJson, userId }, tx, cancellationToken: ct));
             if (n == 0) throw new InvalidOperationException("ไม่พบกลยุทธ์นี้");
         }
+        if (moveDefault)
+            // The warehouse default moves to this strategy: one default per kind per warehouse.
+            await _db.ExecuteAsync(new CommandDefinition(@"
+DELETE FROM outbound.StrategyAssignments
+WHERE Kind = @Kind AND WarehouseId = @warehouseId AND StrategyId <> @id
+  AND OwnerId IS NULL AND ChannelId IS NULL AND ProductId IS NULL AND CategoryId IS NULL;",
+                new { id, s.Kind, warehouseId }, tx, cancellationToken: ct));
         await _db.ExecuteAsync(new CommandDefinition(
             "DELETE FROM outbound.StrategyAssignments WHERE StrategyId = @id AND WarehouseId = @warehouseId;",
             new { id, warehouseId }, tx, cancellationToken: ct));

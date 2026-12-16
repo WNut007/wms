@@ -26,14 +26,14 @@ internal sealed class OrderAllocationRepository : IOrderAllocationRepository
         _connection.ExecuteAsync(new CommandDefinition(
             @"INSERT INTO outbound.OrderAllocations
                   (Id, SalesOrderLineId, StockId, AllocatedQuantity,
-                   Status, AllocatedBy, CreatedBy)
+                   Status, AllocatedBy, CreatedBy, StrategyId)
               VALUES
                   (@Id, @SalesOrderLineId, @StockId, @AllocatedQuantity,
-                   'Active', @UserId, @UserId);",
+                   'Active', @UserId, @UserId, @StrategyId);",
             new
             {
                 a.Id, a.SalesOrderLineId, a.StockId, a.AllocatedQuantity,
-                UserId = userId,
+                UserId = userId, a.StrategyId,
             },
             cancellationToken: ct));
 

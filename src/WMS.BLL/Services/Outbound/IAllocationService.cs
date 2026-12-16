@@ -42,6 +42,17 @@ public interface IAllocationService
     // allocated, no-op). The caller owns the TransactionScope —
     // typically SalesOrderService.CancelAsync, where the scope also
     // wraps the matching SO header status flip.
+    // Same as AllocateAsync, run with a named Allocation Strategy (outbound.Strategies). strategyId null =
+    // resolve per order / line from the strategy assignments (most specific wins), then InventoryPolicies.
+    // Strategy "if stock is short" = full | partial overrides fullOnly; "config" keeps the caller's value.
+    Task<AllocationResult> AllocateWithStrategyAsync(
+        Guid tenantId,
+        Guid salesOrderId,
+        Guid? strategyId,
+        Guid currentUserId,
+        bool fullOnly,
+        CancellationToken ct = default);
+
     Task<int> ReleaseAllForSalesOrderAsync(
         Guid tenantId,
         Guid salesOrderId,

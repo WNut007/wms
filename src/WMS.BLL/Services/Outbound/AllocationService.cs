@@ -1,6 +1,8 @@
 using System.Transactions;
 using Microsoft.Extensions.Logging;
 using WMS.BLL.Strategies.Allocation;
+using WMS.BLL.Strategies.Outbound;
+using WMS.DAL.Repositories.Outbound.Docs;
 using WMS.DAL.Repositories.Master;
 using WMS.DAL.Repositories.Inventory;
 using WMS.DAL.Repositories.Outbound;
@@ -22,6 +24,7 @@ public sealed class AllocationService : IAllocationService
     private readonly IAllocationStrategyResolver _strategyResolver;
     private readonly ILogger<AllocationService> _logger;
     private readonly IInventoryPolicyRepositoryFactory? _policyFactory;
+    private readonly IStrategyRepositoryFactory? _strategyFactory;
 
     public AllocationService(
         ISalesOrderRepositoryFactory soRepoFactory,
@@ -29,9 +32,11 @@ public sealed class AllocationService : IAllocationService
         IStockRepositoryFactory stockRepoFactory,
         IAllocationStrategyResolver strategyResolver,
         ILogger<AllocationService> logger,
-        IInventoryPolicyRepositoryFactory? policyFactory = null)
+        IInventoryPolicyRepositoryFactory? policyFactory = null,
+        IStrategyRepositoryFactory? strategyFactory = null)
     {
         _policyFactory = policyFactory;
+        _strategyFactory = strategyFactory;
         _soRepoFactory = soRepoFactory;
         _allocRepoFactory = allocRepoFactory;
         _stockRepoFactory = stockRepoFactory;
@@ -47,13 +52,32 @@ public sealed class AllocationService : IAllocationService
         CancellationToken ct = default) =>
         AllocateAsync(tenantId, salesOrderId, strategyName, currentUserId, false, ct);
 
-    public async Task<AllocationResult> AllocateAsync(
+    public Task<AllocationResult> AllocateAsync(
         Guid tenantId,
         Guid salesOrderId,
         string? strategyName,
         Guid currentUserId,
         bool fullOnly,
-        CancellationToken ct = default)
+        CancellationToken ct = default) =>
+        AllocateCoreAsync(tenantId, salesOrderId, strategyName, null, currentUserId, fullOnly, ct);
+
+    public Task<AllocationResult> AllocateWithStrategyAsync(
+        Guid tenantId,
+        Guid salesOrderId,
+        Guid? strategyId,
+        Guid currentUserId,
+        bool fullOnly,
+        CancellationToken ct = default) =>
+        AllocateCoreAsync(tenantId, salesOrderId, null, strategyId, currentUserId, fullOnly, ct);
+
+    private async Task<AllocationResult> AllocateCoreAsync(
+        Guid tenantId,
+        Guid salesOrderId,
+        string? strategyName,
+        Guid? strategyId,
+        Guid currentUserId,
+        bool fullOnly,
+        CancellationToken ct)
     {
         var soRepo = _soRepoFactory.For(tenantId);
         var detail = await soRepo.GetByIdAsync(salesOrderId, ct)
@@ -66,9 +90,9 @@ public sealed class AllocationService : IAllocationService
             // Idempotent — caller may re-trigger; nothing to do.
             return BuildResult(detail.Lines, Array.Empty<(Guid, decimal)>());
         }
-        if (status is not "Open" and not "Allocating")
+        if (status is not "Open" and not "Allocating" and not "PartiallyPicked")
             throw new InvalidOperationException(
-                $"Cannot allocate SO in '{status}' state — only Open or Allocating allowed.");
+                $"Cannot allocate SO in '{status}' state — only Open, Allocating or PartiallyPicked allowed.");
 
         var explicitStrategy = string.IsNullOrWhiteSpace(strategyName)
             ? null
@@ -76,6 +100,35 @@ public sealed class AllocationService : IAllocationService
         var stockRepo = _stockRepoFactory.For(tenantId);
         var allocRepo = _allocRepoFactory.For(tenantId);
         var policyRepo = _policyFactory?.For(tenantId);
+
+        // Allocation Strategy: the one named by the caller, else the most specific assignment of this
+        // warehouse for (Storer, channel, product / category), else InventoryPolicies (older setup).
+        var strategyRepo = explicitStrategy is null ? _strategyFactory?.For(tenantId) : null;
+        StrategyBinding? chosen = null;
+        IReadOnlyList<StrategyBinding> bindings = Array.Empty<StrategyBinding>();
+        (Guid? OwnerId, Guid? ChannelId) orderScope = (null, null);
+        IReadOnlyDictionary<Guid, Guid?> categories = new Dictionary<Guid, Guid?>();
+        if (strategyRepo is not null)
+        {
+            if (strategyId is { } sid)
+                chosen = await strategyRepo.GetBindingByIdAsync(sid, ct)
+                    ?? throw new InvalidOperationException($"Allocation strategy {sid} not found.");
+            else
+            {
+                bindings = await strategyRepo.GetBindingsAsync("alloc", detail.Header.WarehouseId, ct);
+                if (bindings.Count > 0)
+                {
+                    orderScope = await strategyRepo.GetOrderScopeAsync(salesOrderId, ct);
+                    if (bindings.Any(b => b.ProductId is not null || b.CategoryId is not null))
+                        categories = await strategyRepo.GetProductCategoriesAsync(
+                            detail.Lines.Select(l => l.ProductId).Distinct().ToList(), ct);
+                }
+            }
+        }
+        var orderStrategy = StrategyMatcher.ToResolved<AllocStrategySettings>(
+            chosen ?? StrategyMatcher.Best(bindings, orderScope.OwnerId, orderScope.ChannelId, null, null));
+        if (orderStrategy?.Settings.Short == "full") fullOnly = true;
+        else if (orderStrategy?.Settings.Short == "partial") fullOnly = false;
 
         using var scope = new TransactionScope(
             TransactionScopeOption.Required,
@@ -89,7 +142,7 @@ public sealed class AllocationService : IAllocationService
         // of both reading the same "available" and one failing on the CHECK. Pool locks
         // are taken in sorted order so allocators never deadlock. Released on commit.
         var poolLocks = detail.Lines
-            .Where(l => l.OrderedQuantity - l.AllocatedQuantity > 0m)
+            .Where(l => Outstanding(l) > 0m)
             .Select(l => PoolLock(detail.Header.WarehouseId, l.ProductId, l.OwnerId))
             .Distinct()
             .OrderBy(r => r, StringComparer.Ordinal);
@@ -101,9 +154,9 @@ public sealed class AllocationService : IAllocationService
         status = detail.Header.Status;
         if (status == "Allocated")
             return BuildResult(detail.Lines, Array.Empty<(Guid, decimal)>());
-        if (status is not "Open" and not "Allocating")
+        if (status is not "Open" and not "Allocating" and not "PartiallyPicked")
             throw new InvalidOperationException(
-                $"Cannot allocate SO in '{status}' state — only Open or Allocating allowed.");
+                $"Cannot allocate SO in '{status}' state — only Open, Allocating or PartiallyPicked allowed.");
 
         // Per-line allocation accumulator. Recorded in this loop so the
         // result can surface line-level shortfall without a re-query.
@@ -112,18 +165,32 @@ public sealed class AllocationService : IAllocationService
 
         foreach (var line in detail.Lines)
         {
-            var outstanding = line.OrderedQuantity - line.AllocatedQuantity;
-            if (outstanding <= 0m) continue; // already fully allocated
+            var outstanding = Outstanding(line);
+            if (outstanding <= 0m) continue; // already fully allocated (or picked)
 
-            // Strategy + shelf life come from master.InventoryPolicies (Owner+Product >
-            // Product > Owner > tenant default) unless the caller named a strategy.
-            var policy = policyRepo is null
-                ? EffectiveInventoryPolicy.Default
-                : await policyRepo.ResolveAsync(line.OwnerId, line.ProductId, ct);
-            var strategy = explicitStrategy ?? ResolveOrDefault(policy.AllocationStrategy);
-            strategiesUsed.Add(strategy.Name);
-            var minExpiry = DateOnly.FromDateTime(DateTime.UtcNow.Date)
-                .AddDays(policy.MinRemainingShelfLifeDays);
+            var lineStrategy = chosen is not null ? orderStrategy
+                : StrategyMatcher.ToResolved<AllocStrategySettings>(StrategyMatcher.Best(
+                    bindings, orderScope.OwnerId, orderScope.ChannelId, line.ProductId, categories.GetValueOrDefault(line.ProductId)));
+            IAllocationStrategy strategy;
+            int shelfDays;
+            if (explicitStrategy is null && lineStrategy is not null)
+            {
+                strategy = ResolveOrDefault(lineStrategy.Settings.Rotation);
+                shelfDays = lineStrategy.Settings.ShelfDays;
+                strategiesUsed.Add(lineStrategy.Code);
+            }
+            else
+            {
+                // Older setup: rotation + shelf life from master.InventoryPolicies (Owner+Product >
+                // Product > Owner > tenant default) unless the caller named a rotation.
+                var policy = policyRepo is null
+                    ? EffectiveInventoryPolicy.Default
+                    : await policyRepo.ResolveAsync(line.OwnerId, line.ProductId, ct);
+                strategy = explicitStrategy ?? ResolveOrDefault(policy.AllocationStrategy);
+                shelfDays = policy.MinRemainingShelfLifeDays;
+                strategiesUsed.Add(strategy.Name);
+            }
+            var minExpiry = DateOnly.FromDateTime(DateTime.UtcNow.Date).AddDays(shelfDays);
 
             var candidates = await stockRepo.GetAllocationCandidatesAsync(
                 detail.Header.WarehouseId,
@@ -164,6 +231,7 @@ public sealed class AllocationService : IAllocationService
                     StockId = pick.StockId,
                     AllocatedQuantity = pick.Quantity,
                     Status = "Active",
+                    StrategyId = explicitStrategy is null ? lineStrategy?.Id : null,
                 };
                 await allocRepo.CreateAsync(allocation, ActorOrNull(currentUserId), ct);
                 await stockRepo.AdjustQuantityAllocatedAsync(
@@ -186,13 +254,21 @@ public sealed class AllocationService : IAllocationService
             {
                 var added = newAllocByLine
                     .FirstOrDefault(t => t.LineId == l.Id).AddedQty;
-                var newTotalAllocated = l.AllocatedQuantity + added;
-                var shortfall = l.OrderedQuantity - newTotalAllocated;
+                var shortfall = Outstanding(l) - added;
                 return shortfall > 0m ? shortfall : 0m;
             });
 
         var totalShortfall = perLineShortfall.Values.Sum();
         var targetStatus = totalShortfall <= 0m ? "Allocated" : "Allocating";
+        var addedTotal = newAllocByLine.Sum(t => t.AddedQty);
+        if (status == "PartiallyPicked")
+        {
+            // Re-allocating what a short pick left open: anything found -> Allocated (a new pick job
+            // picks it; the rest stays short). Nothing found -> stays PartiallyPicked (pack what was picked).
+            if (addedTotal <= 0m)
+                return BuildResult(detail.Lines, Array.Empty<(Guid, decimal)>());
+            targetStatus = "Allocated";
+        }
 
         // Order configuration "full orders only": not enough stock for the whole order -> write
         // nothing (scope not completed = rolled back) and leave the SO as it was.
@@ -206,7 +282,8 @@ public sealed class AllocationService : IAllocationService
         // hits; the other is a no-op via WHERE Status=@from filter.
         var changed =
                await soRepo.SetStatusAsync(salesOrderId, "Open",       targetStatus, ActorOrNull(currentUserId), ct)
-            || await soRepo.SetStatusAsync(salesOrderId, "Allocating", targetStatus, ActorOrNull(currentUserId), ct);
+            || await soRepo.SetStatusAsync(salesOrderId, "Allocating", targetStatus, ActorOrNull(currentUserId), ct)
+            || await soRepo.SetStatusAsync(salesOrderId, "PartiallyPicked", targetStatus, ActorOrNull(currentUserId), ct);
 
         if (!changed)
             throw new InvalidOperationException(
@@ -285,8 +362,7 @@ public sealed class AllocationService : IAllocationService
             l =>
             {
                 var added = byLine.GetValueOrDefault(l.Id, 0m);
-                var newTotal = l.AllocatedQuantity + added;
-                var shortfall = l.OrderedQuantity - newTotal;
+                var shortfall = Outstanding(l) - added;
                 return shortfall > 0m ? shortfall : 0m;
             });
 
@@ -298,6 +374,9 @@ public sealed class AllocationService : IAllocationService
             FullyAllocatedLineCount: fullyAllocated,
             ShortfallByLineId: shortfallByLineId);
     }
+
+    // Still to allocate: ordered - reserved now - already picked (a short pick released its reservation).
+    private static decimal Outstanding(SalesOrderLine l) => l.OrderedQuantity - l.AllocatedQuantity - l.PickedQuantity;
 
     private static string SoLock(Guid soId) => $"wms:alloc:so:{soId:N}";
 

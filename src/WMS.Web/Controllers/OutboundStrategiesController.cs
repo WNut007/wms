@@ -1,125 +1,181 @@
+using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using WMS.BLL.Strategies.Outbound;
 using WMS.Common.Auth;
+using WMS.Common.Multitenancy;
+using WMS.DAL.Repositories.Outbound.Docs;
 using WMS.Web.Filters;
 
 namespace WMS.Web.Controllers;
 
-// MOCKUP 2026-12-16: Allocation Strategy + Picking Strategy setup (Nut007: "แล้วต้องทำ strategy มาดีกว่า").
-// Named strategy records assigned per warehouse / Storer / channel (most specific wins). Mock data only.
+// Allocation Strategy + Picking Strategy (Nut007 2026-12-16): named records assigned per warehouse / Storer /
+// channel / product or category; most specific wins; each round / rule / pick job records the strategy it ran with.
+//   GET  Allocation | Picking            page
+//   GET  Data?kind=&tab=&q=               list (counts per card)
+//   GET  Get/{id}                         pane: strategy + assignments in this warehouse + work that used it
+//   GET  Options?kind=                    active strategies for the "use strategy" selects (batch dialog, pick dialog, rules)
+//   POST Save                             create / update + replace this warehouse's assignments
 [Authorize]
 [Route("Outbound/Strategies")]
 [RequirePermission("OUTBOUND.ORDERS", PermissionAction.View)]
 public sealed class OutboundStrategiesController : Controller
 {
-    [HttpGet("Allocation")] public IActionResult Allocation() => Page("alloc");
-    [HttpGet("Picking")] public IActionResult Picking() => Page("pick");
+    private readonly IStrategyRepositoryFactory _repo;
+    private readonly ITenantContext _tenant;
+    private readonly ICurrentUser _user;
 
-    private IActionResult Page(string kind)
+    public OutboundStrategiesController(IStrategyRepositoryFactory repo, ITenantContext tenant, ICurrentUser user)
+    {
+        _repo = repo; _tenant = tenant; _user = user;
+    }
+
+    private Guid TenantId => _tenant.CurrentTenantId ?? throw new InvalidOperationException("No tenant");
+    private Guid Wh => _user.WarehouseId ?? Guid.Empty;
+
+    [HttpGet("Allocation")] public Task<IActionResult> Allocation(CancellationToken ct) => Page("alloc", ct);
+    [HttpGet("Picking")] public Task<IActionResult> Picking(CancellationToken ct) => Page("pick", ct);
+
+    private async Task<IActionResult> Page(string kind, CancellationToken ct)
     {
         ViewBag.Kind = kind;
         ViewBag.WarehouseCode = User.FindFirst(WmsClaimTypes.WarehouseCode)?.Value;
+        ViewBag.Lookups = await _repo.For(TenantId).GetLookupsAsync(ct);
         return View("~/Views/Outbound/Strategies.cshtml");
     }
 
-    private sealed record Asg(string Wh, string? Owner, string? Channel, string? Product);
-    private sealed class S
-    {
-        public Guid Id; public string Kind = ""; public string Code = ""; public string Name = ""; public bool Active = true; public bool Default; public string Note = "";
-        public Dictionary<string, object?> V = new(); public List<Asg> Use = new(); public DateTime UpdatedAt; public string UpdatedBy = "";
-    }
-    private static List<S>? _all;
-    private static List<S> All()
-    {
-        if (_all is not null) return _all;
-        var now = DateTime.UtcNow; int n = 0;
-        S Mk(string kind, string code, string name, bool def, string note, Dictionary<string, object?> v, params Asg[] use) => new()
-        {
-            Id = new Guid($"5e000000-0000-4000-8000-{++n:000000000000}"), Kind = kind, Code = code, Name = name, Default = def, Note = note, V = v, Use = use.ToList(),
-            UpdatedAt = now.AddHours(-n * 7), UpdatedBy = n % 2 == 0 ? "System Administrator" : "หัวหน้าคลัง",
-        };
-        _all = new()
-        {
-            Mk("alloc", "STD-FIFO", "มาตรฐาน FIFO", true, "ใช้กับทุกออเดอร์ที่ไม่มีกลยุทธ์เฉพาะ", new() {
-                ["rotation"] = "fifo", ["shelfDays"] = 0, ["lotMix"] = true, ["loc"] = "pickface", ["uom"] = "match", ["keepPallet"] = true, ["order"] = "fifo", ["short"] = "config", ["backorder"] = true },
-                new Asg("WH-DM01", null, null, null)),
-            Mk("alloc", "FOOD-FEFO", "อาหาร / เครื่องสำอาง FEFO", false, "หมดอายุก่อนออกก่อน · เหลืออายุอย่างน้อย 90 วัน", new() {
-                ["rotation"] = "fefo", ["shelfDays"] = 90, ["lotMix"] = false, ["loc"] = "pickface", ["uom"] = "match", ["keepPallet"] = true, ["order"] = "shipby", ["short"] = "partial", ["backorder"] = true },
-                new Asg("WH-DM01", "SAMPLE", null, null), new Asg("WH-DM01", null, null, "หมวด: อาหาร")),
-            Mk("alloc", "B2B-FULL", "B2B ส่งครบทั้งใบ", false, "ร้านค้าส่ง ต้องได้ครบจึงจอง · ใช้ลังเต็มก่อน", new() {
-                ["rotation"] = "fifo", ["shelfDays"] = 30, ["lotMix"] = true, ["loc"] = "reserve", ["uom"] = "largest", ["keepPallet"] = false, ["order"] = "priority", ["short"] = "full", ["backorder"] = false },
-                new Asg("WH-DM01", "B2B01", "MANUAL", null)),
-            Mk("alloc", "CLEAR-BIN", "เคลียร์ช่องเศษก่อน", false, "ตัดช่องที่เหลือน้อยก่อน คืนพื้นที่", new() {
-                ["rotation"] = "fifo", ["shelfDays"] = 0, ["lotMix"] = true, ["loc"] = "smallest", ["uom"] = "base", ["keepPallet"] = true, ["order"] = "small", ["short"] = "partial", ["backorder"] = true }),
-            Mk("pick", "STD-BATCH", "มาตรฐาน รวมออเดอร์", true, "ออเดอร์ออนไลน์ทั่วไป", new() {
-                ["method"] = "batch", ["smallMax"] = 3, ["maxOrders"] = 12, ["maxQty"] = 60, ["maxLines"] = 40, ["byCarrier"] = true, ["noCross"] = false, ["window"] = 60,
-                ["route"] = "sequence", ["tote"] = "one", ["scan"] = "loc_sku", ["short"] = "supervisor", ["altBin"] = true, ["assign"] = "queue", ["release"] = "manual", ["print"] = "batch", ["breakOrder"] = false },
-                new Asg("WH-DM01", null, null, null)),
-            Mk("pick", "FLASH-SALE", "แฟลชเซล Shopee", false, "วันแคมเปญ ออเดอร์ชิ้นเดียวเยอะ", new() {
-                ["method"] = "batch", ["smallMax"] = 1, ["maxOrders"] = 20, ["maxQty"] = 80, ["maxLines"] = 60, ["byCarrier"] = true, ["noCross"] = true, ["window"] = 30,
-                ["route"] = "snake", ["tote"] = "one", ["scan"] = "sku", ["short"] = "auto", ["altBin"] = true, ["assign"] = "queue", ["release"] = "auto", ["print"] = "batch", ["breakOrder"] = false },
-                new Asg("WH-DM01", null, "SHOPEE", null)),
-            Mk("pick", "B2B-SINGLE", "B2B ใบเดียว", false, "ออเดอร์ใหญ่ หยิบทีละใบ ใส่พาเลท", new() {
-                ["method"] = "single", ["smallMax"] = 0, ["maxOrders"] = 1, ["maxQty"] = 0, ["maxLines"] = 0, ["byCarrier"] = false, ["noCross"] = false, ["window"] = 0,
-                ["route"] = "sequence", ["tote"] = "multi", ["scan"] = "loc_sku_qty", ["short"] = "supervisor", ["altBin"] = false, ["assign"] = "fixed", ["release"] = "manual", ["print"] = "order", ["breakOrder"] = true },
-                new Asg("WH-DM01", "B2B01", null, null)),
-            Mk("pick", "ZONE-COLD", "แยกโซนห้องเย็น", false, "ห้องเย็นหยิบแยก รวมที่จุดพัก", new() {
-                ["method"] = "zone", ["smallMax"] = 0, ["maxOrders"] = 16, ["maxQty"] = 100, ["maxLines"] = 60, ["byCarrier"] = false, ["noCross"] = true, ["window"] = 60,
-                ["route"] = "sequence", ["tote"] = "one", ["scan"] = "loc_sku", ["short"] = "pack", ["altBin"] = false, ["assign"] = "zone", ["release"] = "manual", ["print"] = "batch", ["breakOrder"] = true }),
-        };
-        _all.Last().Active = false;
-        return _all;
-    }
+    private static object Settings(string kind, string json) => kind == "alloc"
+        ? StrategyJson.Read<AllocStrategySettings>(json) : StrategyJson.Read<PickStrategySettings>(json);
 
-    private static object Row(S s) => new
+    private static object Row(StrategyRow s) => new
     {
-        id = s.Id, code = s.Code, name = s.Name, active = s.Active, isDefault = s.Default, note = s.Note, v = s.V,
-        uses = s.Use.Count, useText = s.Default ? "ค่าเริ่มต้นของคลัง" : s.Use.Count == 0 ? "ยังไม่ได้ผูก" : string.Join(", ", s.Use.Select(Txt)),
-        updatedAt = s.UpdatedAt, updatedBy = s.UpdatedBy,
+        id = s.Id, code = s.Code, name = s.Name, active = s.IsActive, isDefault = s.IsDefault, note = s.Note ?? "", version = s.Version,
+        v = Settings(s.Kind, s.SettingsJson), uses = s.Uses,
+        useText = s.IsDefault ? "ค่าเริ่มต้นของคลัง" : s.Uses == 0 ? "ยังไม่ได้ผูก" : s.UseText,
+        updatedAt = s.UpdatedAt ?? s.CreatedAt, updatedBy = s.UpdatedByName ?? "",
     };
-    private static string Txt(Asg a) => a.Product ?? (a.Owner is null && a.Channel is null ? "ทั้งคลัง " + a.Wh : string.Join(" + ", new[] { a.Owner is null ? null : "Storer " + a.Owner, a.Channel is null ? null : "ช่องทาง " + a.Channel }.Where(x => x is not null)));
-
-    // Work bound to this strategy: allocation rounds / auto rules, or pick jobs (each records the strategy it ran with).
-    private static object[] Jobs(S s)
-    {
-        var now = DateTime.UtcNow; var r = new Random(s.Code.Length * 7);
-        if (s.Kind == "alloc")
-            return new object[]
-            {
-                new { kind = "rule", no = "รอบอัตโนมัติ", name = s.Code == "STD-FIFO" ? "ทุก 30 นาที · ทุก Storer" : "ก่อน cut-off 120 นาที", at = (DateTime?)null, result = "ผูกไว้ · ใช้ทุกครั้งที่รอบนี้รัน" },
-                new { kind = "round", no = "ALB-2612-0012", name = "รอบอัตโนมัติ", at = (DateTime?)now.AddMinutes(-14), result = "ครบ 38 · บางส่วน 4 · ไม่สำเร็จ 1" },
-                new { kind = "round", no = "ALB-2612-0009", name = "สั่งเอง · หัวหน้ากะ", at = (DateTime?)now.AddHours(-2), result = "ครบ 21 · บางส่วน 0 · ไม่สำเร็จ 0" },
-                new { kind = "round", no = "ALB-2612-0007", name = "รอบอัตโนมัติ", at = (DateTime?)now.AddHours(-3), result = "ครบ 52 · บางส่วน 6 · ไม่สำเร็จ 2" },
-            };
-        return Enumerable.Range(0, 5).Select(i => (object)new
-        {
-            kind = "pick", no = $"PK-2612-{114 - i * 3:0000}", name = i % 2 == 0 ? "สร้างจากหน้าหยิบสินค้า" : "สร้างอัตโนมัติหลังรอบจัดสรร",
-            at = (DateTime?)now.AddMinutes(-(20 + i * 47)), result = $"{4 + r.Next(9)} ออเดอร์ · {18 + r.Next(30)} ชิ้น · " + (i == 1 ? "หยิบไม่ครบ" : i == 0 ? "กำลังหยิบ" : "หยิบครบ"),
-        }).ToArray();
-    }
 
     [HttpGet("Data")]
-    public IActionResult Data(string kind, string? q, string? tab)
+    public async Task<IActionResult> Data(string kind, string? q, string? tab, CancellationToken ct)
     {
-        var all = All().Where(s => s.Kind == kind).ToList();
-        IEnumerable<S> x = all;
-        if (tab == "on") x = x.Where(s => s.Active); else if (tab == "off") x = x.Where(s => !s.Active); else if (tab == "def") x = x.Where(s => s.Default); else if (tab == "free") x = x.Where(s => s.Use.Count == 0);
+        if (Wh == Guid.Empty) return BadRequest(new { error = "เลือกคลังก่อน" });
+        kind = kind == "pick" ? "pick" : "alloc";
+        var all = await _repo.For(TenantId).ListAsync(kind, Wh, null, ct);
+        IEnumerable<StrategyRow> x = all;
+        x = tab switch
+        {
+            "on" => x.Where(s => s.IsActive), "off" => x.Where(s => !s.IsActive), "def" => x.Where(s => s.IsDefault),
+            "free" => x.Where(s => s.Uses == 0 && !s.IsDefault), _ => x,
+        };
         if (!string.IsNullOrWhiteSpace(q)) x = x.Where(s => s.Code.Contains(q, StringComparison.OrdinalIgnoreCase) || s.Name.Contains(q, StringComparison.OrdinalIgnoreCase));
         var items = x.ToList();
-        var counts = new[] { new { status = "all", count = all.Count }, new { status = "on", count = all.Count(s => s.Active) }, new { status = "def", count = all.Count(s => s.Default) }, new { status = "free", count = all.Count(s => s.Use.Count == 0) }, new { status = "off", count = all.Count(s => !s.Active) } };
-        return Json(new { items = items.Select(Row), total = items.Count, page = 1, pageSize = 50, totalPages = 1, counts });
+        var counts = new[]
+        {
+            new { status = "all", count = all.Count }, new { status = "on", count = all.Count(s => s.IsActive) },
+            new { status = "def", count = all.Count(s => s.IsDefault) }, new { status = "free", count = all.Count(s => s.Uses == 0 && !s.IsDefault) },
+            new { status = "off", count = all.Count(s => !s.IsActive) },
+        };
+        return Json(new { items = items.Select(Row), total = items.Count, page = 1, pageSize = Math.Max(1, items.Count), totalPages = 1, counts });
     }
 
     [HttpGet("Get/{id:guid}")]
-    public IActionResult Get(Guid id)
+    public async Task<IActionResult> Get(Guid id, CancellationToken ct)
     {
-        var s = All().FirstOrDefault(x => x.Id == id);
+        var repo = _repo.For(TenantId);
+        var s = await repo.GetAsync(id, Wh, ct);
         if (s is null) return NotFound(new { error = "ไม่พบกลยุทธ์" });
-        return Json(new
+        var use = (await repo.GetAssignmentsAsync(id, Wh, ct)).Where(a => !a.IsWarehouseDefault).Select(a => new
         {
-            id = s.Id, head = Row(s),
-            jobs = Jobs(s),
-            use = s.Use.Select(a => new { wh = a.Wh, owner = a.Owner ?? "", channel = a.Channel ?? "", product = a.Product ?? "", level = a.Product is not null ? 4 : a.Owner is not null && a.Channel is not null ? 3 : a.Owner is not null || a.Channel is not null ? 2 : 1 }),
+            wh = a.WarehouseCode, ownerId = a.OwnerId, channelId = a.ChannelId,
+            pkind = a.ProductId is not null ? "product" : a.CategoryId is not null ? "category" : "",
+            code = a.ProductCode ?? a.CategoryCode ?? "",
         });
+        var jobs = (await repo.GetJobsAsync(id, s.Kind, 20, ct)).Select(j => new
+        {
+            kind = j.Kind, id = j.Id, no = j.No, name = j.Name, at = j.At,
+            result = j.Kind switch
+            {
+                "rule" => j.Status == "on" ? "ผูกไว้ · ใช้ทุกครั้งที่รอบนี้รัน" : "ผูกไว้ · ปิดอยู่",
+                "round" => $"ครบ {j.A} · บางส่วน {j.B} · ไม่สำเร็จ {j.C}",
+                _ => $"{j.A} ออเดอร์ · {j.B} ชิ้น · " + (j.Status switch
+                {
+                    "Pending" => "รอหยิบ", "InProgress" => "กำลังหยิบ", "PartiallyPicked" => "หยิบไม่ครบ", "Picked" => "หยิบครบ", _ => "ยกเลิก",
+                }),
+            },
+        });
+        return Json(new { id = s.Id, head = Row(s), use, jobs });
+    }
+
+    [HttpGet("Options")]
+    public async Task<IActionResult> Options(string kind, CancellationToken ct)
+    {
+        kind = kind == "pick" ? "pick" : "alloc";
+        var all = await _repo.For(TenantId).ListAsync(kind, Wh, null, ct);
+        return Json(all.Where(s => s.IsActive).Select(s => new { id = s.Id, code = s.Code, name = s.Name, isDefault = s.IsDefault, v = Settings(kind, s.SettingsJson) }));
+    }
+
+    public sealed record UseBody(Guid? OwnerId, Guid? ChannelId, string? Pkind, string? Code);
+    public sealed record HeadBody(string? Code, string? Name, bool Active, bool IsDefault, string? Note, JsonElement V);
+    public sealed record SaveBody(Guid? Id, string Kind, HeadBody Head, List<UseBody>? Use);
+
+    [HttpPost("Save")]
+    [RequirePermission("OUTBOUND.ORDERS", PermissionAction.Edit)]
+    public async Task<IActionResult> Save([FromBody] SaveBody b, CancellationToken ct)
+    {
+        if (Wh == Guid.Empty) return BadRequest(new { error = "เลือกคลังก่อน" });
+        var kind = b.Kind == "pick" ? "pick" : "alloc";
+        var repo = _repo.For(TenantId);
+        var code = (b.Head.Code ?? "").Trim().ToUpperInvariant();
+        var name = (b.Head.Name ?? "").Trim();
+        if (code.Length == 0 || name.Length == 0) return BadRequest(new { error = "กรอกรหัสและชื่อกลยุทธ์" });
+        if (code.Length > 20) return BadRequest(new { error = "รหัสยาวได้ไม่เกิน 20 ตัว" });
+        if (b.Id is null && await repo.CodeExistsAsync(kind, code, null, ct)) return BadRequest(new { error = $"มีรหัส {code} อยู่แล้ว" });
+
+        // Settings: round-trip through the typed class so only known options are stored.
+        var raw = b.Head.V.ValueKind == JsonValueKind.Object ? b.Head.V.GetRawText() : "{}";
+        var json = kind == "alloc" ? StrategyJson.Write(StrategyJson.Read<AllocStrategySettings>(raw)) : StrategyJson.Write(StrategyJson.Read<PickStrategySettings>(raw));
+
+        var use = new List<StrategyAssignmentRow>();
+        foreach (var u in b.Use ?? new())
+        {
+            var a = new StrategyAssignmentRow { OwnerId = u.OwnerId, ChannelId = u.ChannelId };
+            var c = (u.Code ?? "").Trim();
+            if (u.Pkind == "product" && c.Length > 0)
+            {
+                a.ProductId = await repo.FindProductAsync(c, ct);
+                if (a.ProductId is null) return BadRequest(new { error = $"ไม่พบสินค้า {c}" });
+            }
+            else if (u.Pkind == "category" && c.Length > 0)
+            {
+                a.CategoryId = await repo.FindCategoryAsync(c, ct);
+                if (a.CategoryId is null) return BadRequest(new { error = $"ไม่พบหมวด {c}" });
+            }
+            if (kind == "pick" && (a.ProductId is not null || a.CategoryId is not null))
+                return BadRequest(new { error = "กลยุทธ์การหยิบผูกได้ระดับ Storer / ช่องทาง (งานหยิบเป็นทั้งออเดอร์)" });
+            if (a.IsWarehouseDefault) return BadRequest(new { error = "เงื่อนไขว่างทั้งแถว ถ้าต้องการใช้กับทั้งคลังให้ติ๊ก “ใช้เป็นค่าเริ่มต้นของคลังนี้”" });
+            use.Add(a);
+        }
+        if (b.Head.IsDefault) use.Add(new StrategyAssignmentRow());
+        var dup = use.GroupBy(a => (a.OwnerId, a.ChannelId, a.ProductId, a.CategoryId)).FirstOrDefault(g => g.Count() > 1);
+        if (dup is not null) return BadRequest(new { error = "มีเงื่อนไขซ้ำกัน" });
+
+        // One strategy per exact scope in a warehouse: tell which strategy already holds it (the default moves over).
+        var taken = await repo.GetBindingsAsync(kind, Wh, ct);
+        foreach (var a in use.Where(a => !a.IsWarehouseDefault))
+        {
+            var other = taken.FirstOrDefault(t => t.StrategyId != b.Id && t.OwnerId == a.OwnerId && t.ChannelId == a.ChannelId
+                && t.ProductId == a.ProductId && t.CategoryId == a.CategoryId);
+            if (other is not null) return BadRequest(new { error = $"เงื่อนไขนี้ผูกกับ {other.Code} อยู่แล้ว เอาออกจากกลยุทธ์นั้นก่อน" });
+        }
+        try
+        {
+            var id = await repo.SaveAsync(new StrategyRow
+            {
+                Id = b.Id ?? Guid.Empty, Kind = kind, Code = code, Name = name, Note = string.IsNullOrWhiteSpace(b.Head.Note) ? null : b.Head.Note.Trim(),
+                IsActive = b.Head.Active, SettingsJson = json,
+            }, Wh, use, _user.UserId, ct, moveDefault: b.Head.IsDefault);
+            return Json(new { id });
+        }
+        catch (InvalidOperationException e) { return BadRequest(new { error = e.Message }); }
     }
 }

@@ -40,7 +40,7 @@ public sealed partial class OutboundOrdersController
     private static object RoundJson(AllocRoundRow r) => new
     {
         id = r.Id, no = r.RoundNumber, status = r.Status, source = r.Source, ruleId = r.RuleId, ruleName = r.RuleName, owner = r.OwnerCode,
-        criteria = r.CriteriaText, order = r.OrderBy, fullMode = r.FullMode, total = r.Total, done = r.Done, ok = r.OkCount, part = r.PartCount,
+        criteria = r.CriteriaText, order = r.OrderBy, fullMode = r.FullMode, strategy = r.StrategyCode, total = r.Total, done = r.Done, ok = r.OkCount, part = r.PartCount,
         fail = r.FailCount, skip = r.SkipCount, cur = r.CurrentSoNumber, stopRequested = r.StopRequested, error = r.Error,
         by = r.Source == "rule" && r.RequestedBy is null ? "ระบบ (รอบอัตโนมัติ)" : r.RequestedByName ?? "",
         createdAt = r.CreatedAt, startedAt = r.StartedAt ?? r.CreatedAt, finishedAt = r.FinishedAt,
@@ -86,7 +86,7 @@ public sealed partial class OutboundOrdersController
     }
 
     public sealed record RoundBody(Guid? OwnerId, string? Channel, string? Carrier, Guid? ShopId, string? Province, DateTime? ShipByUntil,
-        bool OverdueOnly, string? OrderType, string? Sku, int? MinPriority, string? Order, string? FullMode, List<Guid>? Ids);
+        bool OverdueOnly, string? OrderType, string? Sku, int? MinPriority, string? Order, string? FullMode, List<Guid>? Ids, Guid? StrategyId = null);
 
     private static AllocCriteria Criteria(RoundBody b) => new()
     {
@@ -104,7 +104,7 @@ public sealed partial class OutboundOrdersController
         if (NeedWarehouse(out var wh) is { } bad) return bad;
         var c = Criteria(b);
         var label = await LabelAsync(c, ct);
-        var r = await _roundSvc.CreateAsync(TenantId, new NewRound(wh, c, b.Order ?? "fifo", b.FullMode ?? "config", "manual", null, label), UserId, ct);
+        var r = await _roundSvc.CreateAsync(TenantId, new NewRound(wh, c, b.Order ?? "fifo", b.FullMode ?? "config", "manual", null, label, b.StrategyId), UserId, ct);
         return Json(new { id = r.Id, no = r.RoundNumber, total = r.Total, live = r.Total <= LiveThreshold, threshold = LiveThreshold });
     }
 
@@ -143,7 +143,7 @@ public sealed partial class OutboundOrdersController
         if (ids.Count == 0) return BadRequest(new { error = "ไม่มีออเดอร์ที่ยังรอจัดสรรในรอบนี้" });
         var c = new AllocCriteria { Ids = ids, OwnerId = r.OwnerId };
         var n = await _roundSvc.CreateAsync(TenantId, new NewRound(wh, c, r.OrderBy, r.FullMode, "manual", null,
-            $"รันใหม่จาก {r.RoundNumber} · {ids.Count} ใบที่ยังไม่ครบ"), UserId, ct);
+            $"รันใหม่จาก {r.RoundNumber} · {ids.Count} ใบที่ยังไม่ครบ", r.StrategyId), UserId, ct);
         return Json(new { id = n.Id, no = n.RoundNumber, total = n.Total });
     }
 
@@ -157,7 +157,7 @@ public sealed partial class OutboundOrdersController
             id = r.Id, version = r.Version, name = r.Name, ownerId = r.OwnerId, ownerCode = r.OwnerCode, ownerName = r.OwnerName,
             mode = r.Mode, scheduleType = r.ScheduleType, every = r.EveryMinutes, from = r.FromTime?.ToString(@"hh\:mm"), to = r.ToTime?.ToString(@"hh\:mm"),
             times = AllocationRoundService.ParseTimes(r.Times).Select(t => t.ToString(@"hh\:mm")).ToList(), beforeMin = r.BeforeCutoffMinutes,
-            order = r.OrderBy, fullMode = r.FullMode, enabled = r.IsEnabled, nextRun = r.NextRunAt, channel = c.Channel,
+            order = r.OrderBy, fullMode = r.FullMode, strategyId = r.StrategyId, strategy = r.StrategyCode, enabled = r.IsEnabled, nextRun = r.NextRunAt, channel = c.Channel,
             criteria = r.Mode == "instant" ? "ทุกออเดอร์ที่เข้าคลัง" : r.Mode == "manual" ? "ไม่มีรอบอัตโนมัติ · ใช้จัดสรรแบบกลุ่มจากหน้าออเดอร์"
                 : AllocationRoundService.Describe(new AllocCriteria
                 {
@@ -198,7 +198,7 @@ public sealed partial class OutboundOrdersController
     public sealed record RuleCrit(string? Channel, string? Carrier, Guid? ShopId, string? Province, int? ShipWithin, bool OverdueOnly,
         string? OrderType, string? Sku, int? MinPriority);
     public sealed record RuleBody(Guid? Id, int Version, string Name, Guid? OwnerId, string Mode, string? ScheduleType, int? Every,
-        string? From, string? To, List<string>? Times, int? BeforeMin, string Order, string FullMode, bool Enabled, RuleCrit? Crit);
+        string? From, string? To, List<string>? Times, int? BeforeMin, string Order, string FullMode, bool Enabled, RuleCrit? Crit, Guid? StrategyId = null);
 
     private static TimeSpan? Hm(string? s) => TimeSpan.TryParse(s, out var t) ? t : null;
 
@@ -213,7 +213,7 @@ public sealed partial class OutboundOrdersController
             Id = b.Id ?? Guid.Empty, Version = b.Version, WarehouseId = wh, OwnerId = b.OwnerId, Name = (b.Name ?? "").Trim(), Mode = b.Mode,
             ScheduleType = b.ScheduleType, EveryMinutes = b.Every, FromTime = Hm(b.From), ToTime = Hm(b.To),
             Times = b.Times is null ? null : string.Join(",", b.Times), BeforeCutoffMinutes = b.BeforeMin, OrderBy = b.Order, FullMode = b.FullMode,
-            IsEnabled = b.Enabled,
+            IsEnabled = b.Enabled, StrategyId = b.StrategyId,
             CriteriaJson = new AllocCriteria
             {
                 Channel = Nz(c?.Channel), Carrier = Nz(c?.Carrier), ShopId = c?.ShopId, Province = Nz(c?.Province), ShipWithinMinutes = c?.ShipWithin,

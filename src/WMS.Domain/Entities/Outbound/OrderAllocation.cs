@@ -19,6 +19,8 @@ public sealed class OrderAllocation : BaseEntity
     public Guid SalesOrderLineId { get; set; }
     public Guid StockId { get; set; }
     public decimal AllocatedQuantity { get; set; }
+    // Allocation strategy the allocation ran with (migration 20261216_045); null = InventoryPolicies fallback.
+    public Guid? StrategyId { get; set; }
     public string Status { get; set; } = "Active";
 
     public DateTime AllocatedAt { get; set; }

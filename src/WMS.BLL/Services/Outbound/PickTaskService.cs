@@ -25,14 +25,17 @@ public sealed class PickTaskService : IPickTaskService
     private readonly IStockRepositoryFactory _stockRepoFactory;
     private readonly IPickTaskRepositoryFactory _pickRepoFactory;
     private readonly ILogger<PickTaskService> _logger;
+    private readonly IPickShortHandler? _shortHandler;
 
     public PickTaskService(
         ISalesOrderRepositoryFactory soRepoFactory,
         IOrderAllocationRepositoryFactory allocRepoFactory,
         IStockRepositoryFactory stockRepoFactory,
         IPickTaskRepositoryFactory pickRepoFactory,
-        ILogger<PickTaskService> logger)
+        ILogger<PickTaskService> logger,
+        IPickShortHandler? shortHandler = null)
     {
+        _shortHandler = shortHandler;
         _soRepoFactory = soRepoFactory;
         _allocRepoFactory = allocRepoFactory;
         _stockRepoFactory = stockRepoFactory;
@@ -345,6 +348,10 @@ public sealed class PickTaskService : IPickTaskService
                 $"Failed to flip SO {detail.Header.SalesOrderId} Picking→'{targetSoStatus}' — concurrent state change?");
 
         scope.Complete();
+        scope.Dispose();
+
+        if (targetSoStatus == "PartiallyPicked" && _shortHandler is not null)
+            await _shortHandler.OnShortPickedAsync(tenantId, request.PickTaskId, detail.Header.SalesOrderId, currentUserId, ct);
 
         _logger.LogInformation(
             "Submitted pick task {PickNumber} ({PickId}) — task={TaskStatus} so={SoStatus} full={Full} short={Short} skip={Skip} totalPicked={Total}",

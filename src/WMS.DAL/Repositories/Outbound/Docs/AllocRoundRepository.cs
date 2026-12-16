@@ -73,6 +73,8 @@ public sealed class AllocRuleRow
     public string OrderBy { get; set; } = "fifo";
     public string FullMode { get; set; } = "config";
     public bool IsEnabled { get; set; } = true;
+    public Guid? StrategyId { get; set; }                    // null = per order from strategy assignments
+    public string? StrategyCode { get; set; }
     public DateTime? NextRunAt { get; set; }
     public DateTime? LastRunAt { get; set; }
     public int Version { get; set; }
@@ -99,6 +101,8 @@ public sealed class AllocRoundRow
     public string? CriteriaText { get; set; }
     public string OrderBy { get; set; } = "fifo";
     public string FullMode { get; set; } = "config";
+    public Guid? StrategyId { get; set; }
+    public string? StrategyCode { get; set; }
     public string Status { get; set; } = "Queued";
     public int Total { get; set; }
     public int Done { get; set; }
@@ -143,11 +147,12 @@ internal sealed class AllocRoundRepository : IAllocRoundRepository
     private const string RuleSelect = @"
         SELECT r.Id, r.WarehouseId, r.OwnerId, o.Code AS OwnerCode, o.Name AS OwnerName, r.Name, r.Mode, r.ScheduleType,
                r.EveryMinutes, r.FromTime, r.ToTime, r.Times, r.BeforeCutoffMinutes, r.CriteriaJson, r.OrderBy, r.FullMode,
-               r.IsEnabled, r.NextRunAt, r.LastRunAt, r.Version,
+               r.IsEnabled, r.NextRunAt, r.LastRunAt, r.Version, r.StrategyId, st.Code AS StrategyCode,
                lr.RoundNumber AS LastNumber, lr.Status AS LastStatus, ISNULL(lr.OkCount, 0) AS LastOk, ISNULL(lr.PartCount, 0) AS LastPart,
                ISNULL(lr.FailCount, 0) AS LastFail, lr.CreatedAt AS LastAt
         FROM outbound.AllocationRules r
         LEFT JOIN master.Owners o ON o.Id = r.OwnerId
+        LEFT JOIN outbound.Strategies st ON st.Id = r.StrategyId
         OUTER APPLY (SELECT TOP 1 x.RoundNumber, x.Status, x.OkCount, x.PartCount, x.FailCount, x.CreatedAt
                      FROM outbound.AllocationRounds x WHERE x.RuleId = r.Id ORDER BY x.CreatedAt DESC) lr";
 
@@ -168,7 +173,7 @@ internal sealed class AllocRoundRepository : IAllocRoundRepository
         var args = new
         {
             r.Id, r.WarehouseId, r.OwnerId, r.Name, r.Mode, r.ScheduleType, r.EveryMinutes, r.FromTime, r.ToTime, r.Times,
-            r.BeforeCutoffMinutes, r.CriteriaJson, r.OrderBy, r.FullMode, r.IsEnabled, r.NextRunAt, r.Version, userId,
+            r.BeforeCutoffMinutes, r.CriteriaJson, r.OrderBy, r.FullMode, r.IsEnabled, r.NextRunAt, r.Version, userId, r.StrategyId,
         };
         if (r.Id == Guid.Empty)
         {
@@ -176,18 +181,18 @@ internal sealed class AllocRoundRepository : IAllocRoundRepository
             var newId = Guid.NewGuid();
             await _db.ExecuteAsync(new CommandDefinition(@"
                 INSERT outbound.AllocationRules (Id, WarehouseId, OwnerId, Name, Mode, ScheduleType, EveryMinutes, FromTime, ToTime, Times,
-                    BeforeCutoffMinutes, CriteriaJson, OrderBy, FullMode, IsEnabled, NextRunAt, CreatedBy)
+                    BeforeCutoffMinutes, CriteriaJson, OrderBy, FullMode, IsEnabled, NextRunAt, CreatedBy, StrategyId)
                 VALUES (@newId, @WarehouseId, @OwnerId, @Name, @Mode, @ScheduleType, @EveryMinutes, @FromTime, @ToTime, @Times,
-                    @BeforeCutoffMinutes, @CriteriaJson, @OrderBy, @FullMode, @IsEnabled, @NextRunAt, @userId);",
+                    @BeforeCutoffMinutes, @CriteriaJson, @OrderBy, @FullMode, @IsEnabled, @NextRunAt, @userId, @StrategyId);",
                 new { newId, r.WarehouseId, r.OwnerId, r.Name, r.Mode, r.ScheduleType, r.EveryMinutes, r.FromTime, r.ToTime, r.Times,
-                    r.BeforeCutoffMinutes, r.CriteriaJson, r.OrderBy, r.FullMode, r.IsEnabled, r.NextRunAt, userId }, cancellationToken: ct));
+                    r.BeforeCutoffMinutes, r.CriteriaJson, r.OrderBy, r.FullMode, r.IsEnabled, r.NextRunAt, userId, r.StrategyId }, cancellationToken: ct));
             return newId;
         }
         var n = await _db.ExecuteAsync(new CommandDefinition(@"
             UPDATE outbound.AllocationRules SET OwnerId = @OwnerId, Name = @Name, Mode = @Mode, ScheduleType = @ScheduleType,
                 EveryMinutes = @EveryMinutes, FromTime = @FromTime, ToTime = @ToTime, Times = @Times, BeforeCutoffMinutes = @BeforeCutoffMinutes,
                 CriteriaJson = @CriteriaJson, OrderBy = @OrderBy, FullMode = @FullMode, IsEnabled = @IsEnabled, NextRunAt = @NextRunAt,
-                UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId, Version = Version + 1
+                StrategyId = @StrategyId, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId, Version = Version + 1
             WHERE Id = @Id AND WarehouseId = @WarehouseId AND Version = @Version", args, cancellationToken: ct));
         if (n == 0) throw new InvalidOperationException("รอบนี้ถูกแก้ไขโดยคนอื่นแล้ว โหลดใหม่แล้วลองอีกครั้ง");
         return r.Id;
@@ -222,8 +227,9 @@ internal sealed class AllocRoundRepository : IAllocRoundRepository
         SELECT a.Id, a.RoundNumber, a.WarehouseId, w.Code AS WarehouseCode, a.RuleId, r.Name AS RuleName, a.Source, a.OwnerId, o.Code AS OwnerCode,
                a.CriteriaJson, a.CriteriaText, a.OrderBy, a.FullMode, a.Status, a.Total, a.Done, a.OkCount, a.PartCount, a.FailCount, a.SkipCount,
                a.CurrentSoNumber, a.StopRequested, a.Error, a.RequestedBy, COALESCE(u.FullName, u.Email) AS RequestedByName,
-               a.CreatedAt, a.StartedAt, a.FinishedAt
+               a.CreatedAt, a.StartedAt, a.FinishedAt, a.StrategyId, st.Code AS StrategyCode
         FROM outbound.AllocationRounds a
+        LEFT JOIN outbound.Strategies st ON st.Id = a.StrategyId
         JOIN master.Warehouses w ON w.Id = a.WarehouseId
         LEFT JOIN outbound.AllocationRules r ON r.Id = a.RuleId
         LEFT JOIN master.Owners o ON o.Id = a.OwnerId
@@ -246,10 +252,10 @@ internal sealed class AllocRoundRepository : IAllocRoundRepository
             r.Total = lines.Count;
             r.Id = await _db.ExecuteScalarAsync<Guid>(new CommandDefinition(@"
                 INSERT outbound.AllocationRounds (RoundNumber, WarehouseId, RuleId, Source, OwnerId, CriteriaJson, CriteriaText, OrderBy, FullMode,
-                    Status, Total, RequestedBy)
+                    Status, Total, RequestedBy, StrategyId)
                 OUTPUT inserted.Id
                 VALUES (@RoundNumber, @WarehouseId, @RuleId, @Source, @OwnerId, @CriteriaJson, @CriteriaText, @OrderBy, @FullMode,
-                    @Status, @Total, @RequestedBy);", r, tx, cancellationToken: ct));
+                    @Status, @Total, @RequestedBy, @StrategyId);", r, tx, cancellationToken: ct));
             if (lines.Count > 0)
                 await _db.ExecuteAsync(new CommandDefinition(@"
                     INSERT outbound.AllocationRoundLines (RoundId, Seq, SalesOrderId, SoNumber, Need, FullOnly) VALUES (@roundId, @Seq, @SalesOrderId, @SoNumber, @Need, @FullOnly)",
