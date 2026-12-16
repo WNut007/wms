@@ -45,5 +45,10 @@ END");
 DROP INDEX [IX_Products_Owner] ON [master].[Products];
 CREATE INDEX [IX_Products_Owner] ON [master].[Products] ([OwnerId], [Status]) INCLUDE ([Code], [Name], [PackKeyId], [BaseUomId]);
 ALTER TABLE [master].[Products] DROP COLUMN [NameEn];");
+        // 049 rebuilt the audit triggers with the new columns: rebuild again without them.
+        Execute.Sql(@"
+EXEC [audit].[usp_EnableAudit] @Table = 'master.Products';
+IF EXISTS (SELECT 1 FROM audit.AuditConfig WHERE TableName = 'oms.OwnerSettings')
+    EXEC [audit].[usp_EnableAudit] @Table = 'oms.OwnerSettings';");
     }
 }
