@@ -19,7 +19,7 @@
         ["home"] = (null, "แดชบอร์ด"), ["pack"] = ("งานขาออก", "สถานีแพ็ก"), ["pack-settings"] = ("ตั้งค่าคลัง", "ตั้งค่าสถานีแพ็ก"),
         ["transfer"] = ("สต็อก", "โอนข้ามคลัง"), ["sku"] = ("ข้อมูลหลัก", "สินค้า (SKU)"), ["packkey"] = ("ข้อมูลหลัก", "Pack Key"),
         ["boxes"] = ("ตั้งค่าคลัง", "กล่องบรรจุ"), ["stations"] = ("ตั้งค่าคลัง", "โต๊ะแพ็ก"), ["serial"] = ("สต็อก", "ประวัติ Serial"),
-        ["po"] = ("งานขาเข้า", "ใบสั่งซื้อ (PO)"), ["gr"] = ("งานขาเข้า", "รับสินค้า"), ["asn"] = ("งานขาเข้า", "แจ้งส่งของ (ASN)"), ["so"] = ("งานขาออก", "ออเดอร์ขาออก"), ["alr"] = ("งานขาออก", "รอบจัดสรร"), ["pick"] = ("งานขาออก", "หยิบสินค้า"), ["load"] = ("งานขาออก", "โหลดขึ้นรถ"), ["ship"] = ("งานขาออก", "จัดส่ง"), ["st-alloc"] = ("ตั้งค่าคลัง", "กลยุทธ์จัดสรร"), ["st-pick"] = ("ตั้งค่าคลัง", "กลยุทธ์การหยิบ"), ["alrule"] = ("ตั้งค่าคลัง", "รอบจัดสรรอัตโนมัติ"), ["docks"] = ("คลังและตำแหน่ง", "ช่องโหลด"),
+        ["po"] = ("งานขาเข้า", "ใบสั่งซื้อ (PO)"), ["gr"] = ("งานขาเข้า", "รับสินค้า"), ["asn"] = ("งานขาเข้า", "แจ้งส่งของ (ASN)"), ["so"] = ("งานขาออก", "ออเดอร์ขาออก"), ["alr"] = ("งานขาออก", "รอบจัดสรร"), ["pick"] = ("งานขาออก", "หยิบสินค้า"), ["load"] = ("งานขาออก", "โหลดขึ้นรถ"), ["ship"] = ("งานขาออก", "จัดส่ง"), ["st-alloc"] = ("ตั้งค่าคลัง", "กลยุทธ์จัดสรร"), ["st-pick"] = ("ตั้งค่าคลัง", "กลยุทธ์การหยิบ"), ["alrule"] = ("ตั้งค่าคลัง", "รอบจัดสรรอัตโนมัติ"), ["docks"] = ("คลังและตำแหน่ง", "ช่องโหลด"), ["layout3d"] = ("คลังและตำแหน่ง", "แถวชั้นวาง → โลเคชัน"), ["floor"] = ("คลังและตำแหน่ง", "ผังคลัง (Layout)"), ["equip"] = ("คลังและตำแหน่ง", "อุปกรณ์ (Equipment)"), ["ctrlroom"] = (null, "Control Room 3D"),
     };
     var navK = await NavCounts.GetAsync(Context.RequestAborted);
     var (groupLabel, activeLabel) = navMap.TryGetValue(active, out var nm) ? nm : ((string?)null, (string?)null);
@@ -70,6 +70,7 @@
            "รอทำ" = planned screen, not built yet (disabled). Pills = work waiting in this warehouse (60 s cache). *@
         <nav class="sx-nav" id="sxNav" data-find-hint="ลองคำอื่น เช่น po, sku, แพ็ก, ล็อต">
             @Nav.Item(active, "home", Url.Action("Index", "Home"), "ti-layout-dashboard", "แดชบอร์ด", null, 0, "")
+            @Nav.Item(active, "ctrlroom", "/ControlRoom", "ti-view-360", "Control Room 3D", "ผังคลัง 3D · ค้นหาโลเคชัน / SKU · ความเต็ม", 0, "")
             <div class="sx-cap">งานคลัง</div>
             @Nav.GroupOpen(active, "inbound", "ti-truck-delivery", "งานขาเข้า", new[] { "po", "asn", "gr", "putaway" })
                 @Nav.Item(active, "po", Url.Action("Index", "InboundPurchaseOrders"), "ti-file-invoice", "ใบสั่งซื้อ (PO)", "PO + ยอดค้างรับ", navK?.PoOpen ?? 0, "")
@@ -103,10 +104,13 @@
                 @Nav.ItemTag(active, "consignee", Url.Action("Index", "Customers"), "ti-users", "ผู้รับ (Consignee)", "ปลายทางส่งของ", 0, "", "เดิม", "old")
                 @Nav.ItemTag(active, "supplier", null, "ti-truck-loading", "ผู้ขาย (Supplier)", "ผู้ส่งของเข้าคลัง (ใช้ใน PO)", 0, "", "รอทำ", "plan")
             @Nav.GroupClose()
-            @Nav.GroupOpen(active, "site", "ti-building-warehouse", "คลังและตำแหน่ง", new[] { "wh", "locations", "docks" })
+            @Nav.GroupOpen(active, "site", "ti-building-warehouse", "คลังและตำแหน่ง", new[] { "wh", "locations", "floor", "layout3d", "docks", "equip" })
                 @Nav.ItemTag(active, "wh", Url.Action("Index", "Warehouses"), "ti-building-warehouse", "คลังสินค้า", null, 0, "", "เดิม", "old")
                 @Nav.ItemTag(active, "locations", null, "ti-grid-dots", "โซนและตำแหน่ง", "สร้างช่องอัตโนมัติ 03-12-04-02 · ความจุ · บล็อก", 0, "", "รอทำ", "plan")
+                @Nav.Item(active, "floor", "/Site/Floor", "ti-layout-board-split", "ผังคลัง (Layout)", "ผนัง · ประตู Dock · โซน · Staging · ออฟฟิศ · เสา · อุปกรณ์", 0, "")
+                @Nav.Item(active, "layout3d", "/Site/Layout", "ti-building-factory-2", "แถวชั้นวาง → โลเคชัน", "แถวชั้นวาง → สร้างโลเคชัน + พิกัด XYZ", 0, "")
                 @Nav.Item(active, "docks", "/Outbound/Docks", "ti-door", "ช่องโหลด", "ช่องโหลด / ประตูรับส่งของ · ใช้ในรอบรถ", 0, "")
+                @Nav.Item(active, "equip", "/Master/Equipment", "ti-forklift", "อุปกรณ์ (Equipment)", "โฟล์คลิฟท์ · กล้อง IP · เซนเซอร์อุณหภูมิ · การ์ดติดตามตำแหน่ง", 0, "")
             @Nav.GroupClose()
             <div class="sx-cap">รายงาน</div>
             @Nav.GroupOpen(active, "reports", "ti-chart-bar", "รายงาน", new[] { "rep-stock", "rep-orders", "rep-kpi" })

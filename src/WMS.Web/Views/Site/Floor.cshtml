@@ -1,0 +1,112 @@
+@{
+    Layout = "_WmsShellLayout";
+    ViewData["Title"] = "ผังคลัง (Floor plan)";
+    ViewData["WmsNav"] = "floor";
+    var cfg = System.Text.Json.JsonSerializer.Serialize(new { wh = (string?)ViewBag.WarehouseCode });
+}
+@section Head {
+    <link rel="stylesheet" href="~/css/wms-3d.css" asp-append-version="true">
+    <link rel="stylesheet" href="~/css/wms-cr.css" asp-append-version="true">
+    <script defer src="~/js/wms-floor.js" asp-append-version="true"></script>
+}
+<div class="pg" style="height: calc(100vh - 92px)" x-data='floorPage(@Html.Raw(cfg))' @@keydown.window="keys($event)" @@pointermove.window="moveDrag($event)" @@pointerup.window="up()">
+    <div class="fbar" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <label class="lbl" style="display:flex;gap:6px;align-items:center;font-size:13px">อาคาร กว้าง (X)
+            <input class="inp" type="number" min="5" step="0.5" style="width:84px;height:32px" x-model.number="w"> ม.</label>
+        <label class="lbl" style="display:flex;gap:6px;align-items:center;font-size:13px">ลึก (Y)
+            <input class="inp" type="number" min="5" step="0.5" style="width:84px;height:32px" x-model.number="l"> ม.</label>
+        <span style="font-size:12px;color:var(--text-dim)">จุด (0,0) = มุมซ้ายหน้า ฝั่ง Dock · แกน X ขวา · Y เข้าอาคาร</span>
+        <span style="flex:1"></span>
+        <a class="bt" href="/Site/Layout"><i class="ti ti-stack-2"></i>แถวชั้นวาง → โลเคชัน</a>
+        <a class="bt" href="/Master/Equipment"><i class="ti ti-forklift"></i>อุปกรณ์</a>
+        <a class="bt" href="/ControlRoom"><i class="ti ti-view-360"></i>Control Room</a>
+        <button type="button" class="bt" @@click="window.wmsPage.kbHelp && window.wmsPage.kbHelp()" title="คีย์ลัด (F1)"><i class="ti ti-keyboard"></i></button>
+    </div>
+    <div class="fp">
+        <div class="fp-stage">
+            <template x-if="loading"><div class="sk" style="position:absolute;inset:16px;border-radius:8px"></div></template>
+            <svg x-ref="svg" :view-box.camel="vb()" preserveAspectRatio="xMidYMid meet" @@pointerdown="hit($event)">
+                <defs>
+                    <pattern id="fpg" width="1" height="1" patternUnits="userSpaceOnUse"><path d="M1 0H0V1" fill="none" stroke="#e3e7ee" stroke-width=".03"/></pattern>
+                    <pattern id="fpg5" width="5" height="5" patternUnits="userSpaceOnUse"><path d="M5 0H0V5" fill="none" stroke="#cfd5e0" stroke-width=".06"/></pattern>
+                    <pattern id="hatch" width=".6" height=".6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><path d="M0 0V.6" stroke="#9aa3b2" stroke-width=".12"/></pattern>
+                </defs>
+                <!-- building -->
+                <rect x="0" :y="0" :width="w" :height="l" fill="#fff"/>
+                <rect x="0" :y="0" :width="w" :height="l" fill="url(#fpg)"/>
+                <rect x="0" :y="0" :width="w" :height="l" fill="url(#fpg5)"/>
+                <rect x="0" :y="0" :width="w" :height="l" fill="none" stroke="#2b3345" stroke-width=".35"/>
+                <!-- yard below the dock wall -->
+                <rect x="0" :y="l + .6" :width="w" height="4" fill="#e9ecf2" rx=".3"/>
+                <text :x="w / 2" :y="l + 3" text-anchor="middle" font-size="1.1" fill="#6b7385">ลานจอดรถบรรทุก · ด้าน Dock (Y = 0)</text>
+                <g x-html="layers()"></g>
+            </svg>
+            <div class="fp-scale" x-text="w + ' × ' + l + ' ม. · กริด 1 ม. / เส้นเข้ม 5 ม.'"></div>
+        </div>
+        <div class="fp-side">
+            <div>
+                <h3><i class="ti ti-plus"></i>วางบนผัง</h3>
+                <div class="fp-pal" style="margin-top:8px">
+                    <template x-for="k in KINDS" :key="k[0]">
+                        <button type="button" class="bt" @@click="add(k[0])"><i class="ti" :class="k[2]"></i><span x-text="k[1]"></span></button>
+                    </template>
+                </div>
+            </div>
+            <div x-show="sel" x-cloak>
+                <h3><i class="ti" :class="sel && !isZone(sel) ? kindIcon(sel.kind) : 'ti-square'"></i><span x-text="sel ? (isZone(sel) ? 'โซน ' + sel.code : kindText(sel.kind)) : ''"></span>
+                    <span style="flex:1"></span>
+                    <button type="button" class="bt" title="หมุน 90° (R)" @@click="rotate()"><i class="ti ti-rotate-clockwise"></i></button>
+                    <button type="button" class="bt" title="ลบ (Delete)" x-show="sel && !isZone(sel)" @@click="remove()"><i class="ti ti-trash"></i></button>
+                </h3>
+                <template x-if="sel">
+                    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px">
+                        <template x-if="sel.kind === 'Dock'">
+                            <div class="fld" style="grid-column:1/-1"><label>ช่องโหลด (Dock)</label>
+                                <select class="inp" :value="sel.dockId" @@change="setDock($event.target.value)">
+                                    <option value="">— เลือก —</option>
+                                    <template x-for="d in freeDocks()" :key="d.id"><option :value="d.id" :selected="d.id === sel.dockId" x-text="d.code + ' · ' + (d.name || d.type)"></option></template>
+                                </select></div>
+                        </template>
+                        <template x-if="!isZone(sel) && sel.kind !== 'Dock'">
+                            <div class="fld" style="grid-column:1/-1"><label>ป้ายชื่อ</label><input class="inp" x-model="sel.label" maxlength="60"></div>
+                        </template>
+                        <div class="fld"><label>X (ม.)</label><input class="inp" type="number" step="0.1" x-model.number="sel.x" @@change="clamp(sel)"></div>
+                        <div class="fld"><label>Y (ม.)</label><input class="inp" type="number" step="0.1" x-model.number="sel.y" @@change="clamp(sel)"></div>
+                        <div class="fld"><label>กว้าง (ม.)</label><input class="inp" type="number" step="0.1" x-model.number="sel.w" @@change="clamp(sel)"></div>
+                        <div class="fld"><label>ลึก (ม.)</label><input class="inp" type="number" step="0.1" x-model.number="sel.l" @@change="clamp(sel)"></div>
+                        <template x-if="sel.kind !== 'Dock'">
+                            <div class="fld" style="grid-column:1/-1"><label>สี</label><input class="inp" type="color" style="height:32px;padding:2px" :value="sel.color || fill(sel)" @@input="sel.color = $event.target.value"></div>
+                        </template>
+                        <template x-if="sel.kind === 'Dock' && dockOf(sel)">
+                            <div style="grid-column:1/-1;font-size:12px;color:var(--text-dim)">
+                                สถานะตอนนี้: <b x-text="dockOf(sel).state"></b><span x-show="dockOf(sel).loadNumber" x-text="' · ' + dockOf(sel).loadNumber + ' · ' + (dockOf(sel).carrier || '')"></span>
+                            </div>
+                        </template>
+                    </div>
+                </template>
+            </div>
+            <div>
+                <h3><i class="ti ti-layout-grid"></i>โซน</h3>
+                <div style="display:flex;flex-direction:column;gap:4px;margin-top:8px">
+                    <template x-for="z in zones" :key="z.id">
+                        <div style="display:flex;align-items:center;gap:8px;font-size:13px;padding:4px 6px;border-radius:6px;cursor:pointer" :style="sel === z ? { background: '#eef5fc' } : {}" @@click="placeZone(z)">
+                            <span style="display:inline-block;flex:none;width:10px;height:10px;border-radius:3px" :style="'background:' + z.color"></span>
+                            <b x-text="z.code" style="font-family:JetBrains Mono"></b><span x-text="z.name" style="color:var(--text-dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1"></span>
+                            <small x-text="z.w != null ? z.w + '×' + z.l + ' ม.' : 'ยังไม่วาง'" :style="z.w == null ? { color: '#c77700' } : {}"></small>
+                        </div>
+                    </template>
+                </div>
+            </div>
+            <div style="font-size:12px;color:var(--text-dim);line-height:1.6">
+                แถวชั้นวาง (สีเทาเข้ม) แก้ที่หน้า <a href="/Site/Layout">แถวชั้นวาง → โลเคชัน</a> · จุดอุปกรณ์ (กล้อง เซนเซอร์ รถ) แก้ที่หน้า <a href="/Master/Equipment">อุปกรณ์</a>
+            </div>
+        </div>
+    </div>
+    <div class="sbar" style="position:sticky;bottom:0">
+        <small x-text="els.length + ' ชิ้นบนผัง · ' + zones.filter(z => z.w != null).length + '/' + zones.length + ' โซน · ' + runs.length + ' แถวชั้นวาง'"></small>
+        <span class="err" x-show="err" x-text="err"></span>
+        <span class="sp"></span>
+        <small x-show="dirty()" style="color:#c77700">มีการแก้ไขที่ยังไม่บันทึก</small>
+        <button type="button" class="bt pri" :disabled="!dirty() || saving" @@click="save()"><i class="ti ti-device-floppy"></i>บันทึก<kbd>Ctrl+S</kbd></button>
+    </div>
+</div>

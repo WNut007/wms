@@ -1,0 +1,140 @@
+// Floor plan editor (/Site/Floor): top view in metres. Drag to move, drag the corner handle to resize, arrow keys nudge
+// 0.1 m (Shift = 1 m), Delete removes (in-app confirm). Zones are edited here too (their floor rectangle). Rack runs and
+// equipment are shown read-only with links to their own pages. One Save posts building size + zones + elements.
+(function () {
+    var P = window.wmsPage = window.wmsPage || {};
+    var KINDS = [['Dock', 'ประตู Dock', 'ti-truck-loading', 2.2, 1.2], ['Staging', 'พื้นที่ Staging', 'ti-layout-grid', 6, 4], ['Office', 'ออฟฟิศ / ห้อง', 'ti-building', 8, 6],
+        ['Wall', 'ผนังกั้น', 'ti-wall', 6, 0.25], ['Column', 'เสาอาคาร', 'ti-square', 0.5, 0.5], ['Charger', 'จุดชาร์จ', 'ti-bolt', 5, 3], ['Walkway', 'ทางเดินคน', 'ti-walk', 10, 1.2], ['Label', 'ป้าย / ข้อความ', 'ti-tag', 4, 1]];
+    var COLORS = { Dock: '#35d07f', Staging: '#2bb3c0', Office: '#9fc4e8', Wall: '#6b7385', Column: '#55627c', Charger: '#f2c230', Walkway: '#35d07f', Label: '#ffffff' };
+    var r1 = function (v) { return Math.round(v * 10) / 10; };
+    window.floorPage = function (cfg) {
+        return {
+            cfg: cfg, KINDS: KINDS, w: 60, l: 40, zones: [], els: [], runs: [], docks: [], equip: [], sel: null, orig: '', loading: true, saving: false, err: '',
+            zoom: 1, panX: 0, panY: 0, drag: null, snap: 0.1,
+            init: function () {
+                var self = this;
+                P.keys = [['ผังคลัง', [['ลาก', 'ย้าย'], ['ลากมุมขวาล่าง', 'ปรับขนาด'], ['← → ↑ ↓', 'ขยับ 0.1 ม. (Shift = 1 ม.)'], ['R', 'หมุน 90°'], ['Delete', 'ลบ'], ['Ctrl+S', 'บันทึก'], ['Esc', 'ยกเลิกเลือก']]]];
+                P.slow(P.getJson('/Site/Floor/Data').then(function (d) {
+                    self.w = +d.layout.width; self.l = +d.layout.length;
+                    self.zones = (d.zones || []).map(function (z) { return { id: z.id, code: z.code, name: z.name, x: z.x, y: z.y, w: z.w, l: z.l, color: z.color || '#8f88d6' }; });
+                    self.els = (d.elements || []).map(function (e) { return { id: e.id, kind: e.kind, label: e.label || '', x: +e.x, y: +e.y, w: +e.w, l: +e.l, rotation: e.rotation || 0, dockId: e.dockId || '', color: e.color || '' }; });
+                    self.runs = d.runs || []; self.docks = d.docks || [];
+                    self.orig = self.snapshot(); self.loading = false;
+                    return P.getJson('/Master/Equipment/Data');
+                }).then(function (r) { self.equip = (r.items || []).filter(function (e) { return e.x != null || e.lastX != null; }); })
+                  .catch(function (e) { self.err = e.message; self.loading = false; }), function () { });
+                window.addEventListener('beforeunload', function (e) { if (self.dirty()) { e.preventDefault(); e.returnValue = ''; } });
+            },
+            snapshot: function () { return JSON.stringify([this.w, this.l, this.zones, this.els]); },
+            dirty: function () { return !this.loading && this.snapshot() !== this.orig; },
+            vb: function () { var m = 4; return (-m) + ' ' + (-m) + ' ' + (this.w + m * 2) + ' ' + (this.l + m * 2 + 6); },
+            Y: function (y, l) { return this.l - y - (l || 0); },  // warehouse Y (into building) -> svg y (dock wall at the bottom)
+            kindText: function (k) { var x = KINDS.filter(function (o) { return o[0] === k; })[0]; return x ? x[1] : k === 'Zone' ? 'โซน' : k; },
+            kindIcon: function (k) { var x = KINDS.filter(function (o) { return o[0] === k; })[0]; return x ? x[2] : 'ti-square'; },
+            fill: function (e) { return e.kind === 'Dock' ? this.dockColor(e) : (e.color || COLORS[e.kind] || '#999'); },
+            dockOf: function (e) { var self = this; return self.docks.filter(function (d) { return d.id === e.dockId; })[0]; },
+            dockColor: function (e) { var d = this.dockOf(e); return d ? ({ Free: '#35d07f', Waiting: '#ffb020', Loading: '#3cc8ff', Ready: '#b48cff', Blocked: '#ff5a5f' }[d.state] || '#35d07f') : '#9aa3b2'; },
+            freeDocks: function () { var used = {}; this.els.forEach(function (e) { if (e.dockId) used[e.dockId] = 1; }); var s = this.sel; return this.docks.filter(function (d) { return !used[d.id] || (s && s.dockId === d.id); }); },
+            runLine: function (r) { var a = (90 - r.dir) * Math.PI / 180; return { x1: +r.x, y1: this.l - r.y, x2: +r.x + Math.cos(a) * r.len, y2: this.l - (+r.y + Math.sin(a) * r.len), nx: -Math.sin(a) * r.depth / 2, ny: -Math.cos(a) * r.depth / 2 }; },
+            runPoly: function (r) { var k = this.runLine(r), d = r.depth, a = (90 - r.dir) * Math.PI / 180, px = Math.sin(a) * d, py = Math.cos(a) * d;
+                return [[k.x1, k.y1], [k.x2, k.y2], [k.x2 - px, k.y2 + py * -1], [k.x1 - px, k.y1 + py * -1]].map(function (p) { return r1(p[0]) + ',' + r1(p[1]); }).join(' '); },
+            eqXY: function (q) { return { x: +(q.lastX != null ? q.lastX : q.x), y: this.l - (q.lastY != null ? q.lastY : q.y) }; },
+            eqGlyph: function (q) { return { Camera: '📹', TempSensor: '🌡', HumiditySensor: '💧', Forklift: '🚜', ReachTruck: '🚜', PalletJack: '🛒', Tag: '🪪' }[q.type] || '•'; },
+            // SVG layers as markup (x-for can't run inside <svg>): zones, rack runs, elements, equipment. data-k/data-i drive hit().
+            layers: function () {
+                var self = this, o = [], esc = function (t) { return String(t == null ? '' : t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
+                var hd = function (k, i, x, y, s) { return '<rect class="hd" data-k="' + k + '" data-i="' + i + '" data-hd="1" x="' + (x - s / 2) + '" y="' + (y - s / 2) + '" width="' + s + '" height="' + s + '"/>'; };
+                self.zones.forEach(function (z, i) {
+                    if (z.w == null) return; var c = esc(z.color), y = self.Y(z.y, z.l);
+                    o.push('<g class="el' + (self.sel === z ? ' sel' : '') + '" data-k="z" data-i="' + i + '"><rect x="' + z.x + '" y="' + y + '" width="' + z.w + '" height="' + z.l + '" fill="' + c + '" fill-opacity=".14" stroke="' + c + '" stroke-width=".12" stroke-dasharray=".5 .3" rx=".2"/>' +
+                        '<text x="' + (+z.x + .5) + '" y="' + (y + 1.3) + '" font-size="1.1" font-weight="700" fill="' + c + '">โซน ' + esc(z.code) + '</text>' + (self.sel === z ? hd('z', i, +z.x + +z.w, y + +z.l, 1) : '') + '</g>');
+                });
+                self.runs.forEach(function (r) {
+                    var k = self.runLine(r);
+                    o.push('<polygon points="' + self.runPoly(r) + '" fill="' + (r.generated ? '#5b6b86' : '#b9c2d3') + '" fill-opacity=".85" stroke="#2b3345" stroke-width=".05"/>' +
+                        '<text x="' + (k.x1 + .15) + '" y="' + (k.y1 - .3) + '" font-size=".75" font-weight="700" fill="#fff" font-family="JetBrains Mono" transform="rotate(' + (-(90 - r.dir)) + ' ' + k.x1 + ' ' + k.y1 + ')"><title>' + r.racks + ' ช่อง × ' + r.levels + ' ชั้น</title>' + esc(r.aisle) + '</text>');
+                });
+                self.els.forEach(function (e, i) {
+                    var y = self.Y(e.y, e.l), f = self.fill(e), solid = e.kind === 'Wall' || e.kind === 'Column' || e.kind === 'Dock', d = self.dockOf(e);
+                    var txt = e.kind === 'Dock' ? (d ? d.code : '?') : (e.label || self.kindText(e.kind));
+                    o.push('<g class="el' + (self.sel === e ? ' sel' : '') + '" data-k="e" data-i="' + i + '"><rect x="' + e.x + '" y="' + y + '" width="' + e.w + '" height="' + e.l + '" rx=".1" fill="' +
+                        (e.kind === 'Column' ? 'url(#hatch)' : e.kind === 'Label' ? 'transparent' : f) + '" fill-opacity="' + (solid ? 1 : .28) + '" stroke="' + (e.kind === 'Label' ? '#9aa3b2' : f) + '"' +
+                        (e.kind === 'Label' || e.kind === 'Walkway' ? ' stroke-dasharray=".3 .2"' : '') + ' stroke-width=".1"/>' +
+                        (e.kind === 'Column' || e.kind === 'Wall' ? '' : '<text x="' + (+e.x + e.w / 2) + '" y="' + (y + e.l / 2 + .35) + '" text-anchor="middle" font-size="' + (e.kind === 'Dock' ? .75 : Math.max(.45, Math.min(1, e.w / (String(txt).length * .58)))) + '" font-weight="' + (e.kind === 'Dock' ? 700 : 600) + '" fill="' + (e.kind === 'Dock' ? '#fff' : '#2b3345') + '">' + esc(txt) + '</text>') +
+                        (self.sel === e ? hd('e', i, +e.x + +e.w, y + +e.l, .8) : '') + '</g>');
+                });
+                self.equip.forEach(function (q) {
+                    var p = self.eqXY(q), st = q.state === 'error' ? '#ff5a5f' : q.state === 'warn' ? '#ffb020' : q.state === 'offline' ? '#9aa3b2' : '#35d07f';
+                    o.push('<g pointer-events="none"><circle cx="' + p.x + '" cy="' + p.y + '" r=".55" fill="#fff" stroke="' + st + '" stroke-width=".14"/><text x="' + p.x + '" y="' + (p.y + .28) + '" text-anchor="middle" font-size=".7">' + self.eqGlyph(q) + '</text>' +
+                        '<text x="' + (p.x + .8) + '" y="' + (p.y + .25) + '" font-size=".6" fill="#4a5468" font-family="JetBrains Mono">' + esc(q.code) + '</text></g>');
+                });
+                return o.join('');
+            },
+            hit: function (ev) {
+                var t = ev.target.closest && ev.target.closest('[data-k]');
+                if (!t) { this.sel = null; return; }
+                var o = t.dataset.k === 'z' ? this.zones[+t.dataset.i] : this.els[+t.dataset.i];
+                if (o) this.down(ev, o, t.dataset.hd ? 'size' : 'move');
+            },
+            // ---------- edit ----------
+            add: function (k) {
+                var d = KINDS.filter(function (o) { return o[0] === k; })[0];
+                var e = { id: null, kind: k, label: k === 'Label' ? 'ป้าย' : '', x: r1(this.w / 2 - d[3] / 2), y: k === 'Dock' ? 0 : r1(this.l / 2 - d[4] / 2), w: d[3], l: d[4], rotation: 0, dockId: '', color: '' };
+                if (k === 'Dock') { var f = this.freeDocks()[0]; if (f) { e.dockId = f.id; e.label = f.code; } }
+                this.els.push(e); this.sel = e;
+            },
+            selZone: function (z) { this.sel = z; },
+            isZone: function (o) { return o && o.kind == null; },
+            remove: function () {
+                var self = this, s = self.sel; if (!s || self.isZone(s)) return;
+                oms.ask({ title: 'ลบ ' + self.kindText(s.kind) + (s.label ? ' ' + s.label : '') + ' ออกจากผัง?', message: 'ลบเฉพาะบนผัง ยังไม่บันทึกจนกว่าจะกดบันทึก', cancel: 'ไม่ลบ', ok: 'ลบ', danger: true }).then(function (yes) {
+                    if (!yes) return; self.els = self.els.filter(function (e) { return e !== s; }); self.sel = null;
+                });
+            },
+            rotate: function () { var s = this.sel; if (!s) return; var t = s.w; s.w = s.l; s.l = t; if (!this.isZone(s)) s.rotation = ((s.rotation || 0) + 90) % 360; this.clamp(s); },
+            clamp: function (o) { o.w = Math.max(0.1, r1(o.w)); o.l = Math.max(0.1, r1(o.l)); o.x = r1(Math.min(Math.max(0, o.x), this.w - o.w)); o.y = r1(Math.min(Math.max(0, o.y), this.l - o.l)); },
+            pt: function (ev) { var svg = this.$refs.svg, p = svg.createSVGPoint(); p.x = ev.clientX; p.y = ev.clientY; return p.matrixTransform(svg.getScreenCTM().inverse()); },
+            down: function (ev, o, mode) {
+                if (ev.button !== 0) return; ev.stopPropagation(); this.sel = o;
+                var p = this.pt(ev); this.drag = { o: o, mode: mode, sx: p.x, sy: p.y, x: +o.x, y: +o.y, w: +o.w, l: +o.l };
+                try { ev.target.setPointerCapture(ev.pointerId); } catch (x) { }
+            },
+            moveDrag: function (ev) {
+                var d = this.drag; if (!d) return; var p = this.pt(ev), dx = p.x - d.sx, dy = p.y - d.sy, o = d.o, s = ev.shiftKey ? 1 : 0.1;
+                var sn = function (v) { return Math.round(v / s) * s; };
+                if (d.mode === 'move') { o.x = sn(d.x + dx); o.y = sn(d.y - dy); }
+                else { o.w = Math.max(0.1, sn(d.w + dx)); var nl = Math.max(0.1, sn(d.l + dy)); o.y = sn(d.y + d.l - nl); o.l = nl; }
+                this.clamp(o);
+            },
+            up: function () { this.drag = null; },
+            keys: function (e) {
+                var tag = (e.target.tagName || '').toLowerCase();
+                if ((e.ctrlKey || e.metaKey) && e.key === 's') { e.preventDefault(); this.save(); return; }
+                if (tag === 'input' || tag === 'select' || tag === 'textarea' || !this.sel) return;
+                var s = this.sel, st = e.shiftKey ? 1 : 0.1;
+                if (e.key === 'Escape') this.sel = null;
+                else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); this.remove(); }
+                else if (e.key === 'r' || e.key === 'R') this.rotate();
+                else if (e.key.indexOf('Arrow') === 0) {
+                    e.preventDefault();
+                    if (e.key === 'ArrowLeft') s.x -= st; if (e.key === 'ArrowRight') s.x += st; if (e.key === 'ArrowUp') s.y += st; if (e.key === 'ArrowDown') s.y -= st;
+                    this.clamp(s);
+                }
+            },
+            setDock: function (id) { var s = this.sel; s.dockId = id; var d = this.docks.filter(function (x) { return x.id === id; })[0]; if (d && !s.label) s.label = d.code; },
+            save: function () {
+                var self = this; if (self.saving) return;
+                var unplaced = self.els.filter(function (e) { return e.kind === 'Dock' && !e.dockId; });
+                if (unplaced.length) { self.err = 'ประตู Dock ต้องเลือกว่าเป็นช่องโหลดไหน'; self.sel = unplaced[0]; return; }
+                self.err = ''; self.saving = true;
+                var body = { width: +self.w, length: +self.l,
+                    zones: self.zones.map(function (z) { return { id: z.id, x: z.x === '' ? null : z.x, y: z.y === '' ? null : z.y, w: z.w === '' ? null : z.w, l: z.l === '' ? null : z.l, color: z.color }; }),
+                    elements: self.els.map(function (e) { return { id: e.id || '00000000-0000-0000-0000-000000000000', kind: e.kind, label: e.label, x: +e.x, y: +e.y, w: +e.w, l: +e.l, rotation: +e.rotation || 0, dockId: e.dockId || null, color: e.color || null }; }) };
+                P.postJson('/Site/Floor/Save', body).then(function () {
+                    self.saving = false; self.orig = self.snapshot(); oms.toast('บันทึกผังคลังแล้ว', { href: '/ControlRoom', link: 'ดูใน Control Room' });
+                }).catch(function (e) { self.saving = false; self.err = e.message; });
+            },
+            placeZone: function (z) { if (z.w == null) { z.x = 1; z.y = 1; z.w = 8; z.l = 6; } this.sel = z; },
+        };
+    };
+})();
