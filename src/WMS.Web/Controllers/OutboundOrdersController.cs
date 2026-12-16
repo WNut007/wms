@@ -16,7 +16,7 @@ namespace WMS.Web.Controllers;
 [Route("Outbound/Orders")]
 [RequirePermission("OUTBOUND.ORDERS", PermissionAction.View)]
 [AutoValidateAntiforgeryToken]
-public sealed class OutboundOrdersController : Controller
+public sealed partial class OutboundOrdersController : Controller
 {
     private readonly ISoDocRepositoryFactory _docs;
     private readonly IAllocationService _alloc;

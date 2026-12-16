@@ -339,3 +339,27 @@ fieldset.bt-crit{border:0;margin:0;padding:0 4px 0 0;min-width:0}fieldset.bt-cri
 .bt-g tr.cur td{background:var(--accent-bg)!important}
 .bt-g .chip i{font-size:13px;margin-right:3px}
 @keyframes spin{to{transform:rotate(360deg)}}.spin{display:inline-block;animation:spin 1s linear infinite}
+/* allocation rounds + rules (mockup) */
+.rprg{display:inline-flex;width:96px;height:8px;margin-right:8px;vertical-align:middle;background:var(--surface-2);border:1px solid var(--border);overflow:hidden}
+.rprg i{display:block;height:100%}.rprg i.ok{background:var(--ok)}.rprg i.warn{background:var(--warn)}.rprg i.err{background:var(--error)}
+.rn{font-weight:600}.rn.ok{color:var(--ok)}.rn.warn{color:var(--warn)}.rn.err{color:var(--error)}
+.dr-body .bt-run{margin-bottom:16px}.dr.full .dr-body .bt-run{margin-bottom:0}
+.g tbody tr.off td{color:var(--text-muted)}
+.sw{position:relative;display:inline-block;width:34px;height:18px;vertical-align:middle;cursor:pointer}
+.sw input{position:absolute;opacity:0;width:0;height:0}
+.sw span{position:absolute;inset:0;border-radius:9px;background:var(--border-bright);transition:background .15s}
+.sw span::after{content:"";position:absolute;left:2px;top:2px;width:14px;height:14px;border-radius:50%;background:#fff;transition:transform .15s}
+.sw input:checked+span{background:var(--accent)}.sw input:checked+span::after{transform:translateX(16px)}
+.sw input:focus-visible+span{outline:1px solid var(--accent);outline-offset:2px}
+.mode3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.dr:not(.full) .mode3{grid-template-columns:1fr}
+.mode3 button{display:grid;grid-template-columns:28px 1fr;column-gap:8px;row-gap:2px;align-items:center;text-align:left;padding:10px 12px;border:1px solid var(--border-bright);background:var(--surface);font:inherit;color:var(--text);cursor:pointer}
+.mode3 button i{grid-row:span 2;font-size:20px;color:var(--text-muted)}.mode3 button b{font-size:13.5px}.mode3 button small{font-size:12px;color:var(--text-dim)}
+.mode3 button[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-bg)}.mode3 button[aria-pressed="true"] i{color:var(--accent)}
+.tchips{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.tchip{display:inline-flex;align-items:center;gap:4px;height:32px;padding:0 4px 0 10px;border:1px solid var(--border-bright);background:var(--surface);font-size:13px}
+.tchip button{width:24px;height:24px;border:0;background:transparent;color:var(--text-muted);cursor:pointer}.tchip button:hover{color:var(--error)}
+.nruns{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:14px;padding-top:12px;border-top:1px dashed var(--border);font-size:12.5px;color:var(--text-dim)}
+.nruns span{padding:2px 8px;background:var(--surface-2);border:1px solid var(--border);color:var(--text)}
+.fld .radio{margin-top:4px}
+.g td .ell{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

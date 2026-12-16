@@ -350,10 +350,11 @@
                     </div>
                 </div>
                 <div class="ft">
-                    <small>ผลจัดสรรคำนวณจากสต็อกว่างตอนนี้ ตามลำดับที่เลือก · ระบบจัดสรรจริงทีละใบตามลำดับเดียวกัน</small>
+                    <small>ผลจัดสรรคำนวณจากสต็อกว่างตอนนี้ · กดแล้วเซิร์ฟเวอร์ทำเป็นงานเบื้องหลังทีละใบ ปิดหน้านี้ได้</small>
                     <span class="sp" style="flex:1"></span>
                     <template x-if="!bt.run">
                         <span style="display:contents"><button type="button" class="bt" @@click="closeBatch()">ยกเลิก<kbd>Esc</kbd></button>
+                        <button type="button" class="bt" @@click="oms.toast('ตัวอย่างหน้าจอ: บันทึกเงื่อนไขนี้เป็นรอบอัตโนมัติ (ยังไม่ได้สร้างจริง)')"><i class="ti ti-clock-play"></i>บันทึกเป็นรอบอัตโนมัติ</button>
                         <button type="button" class="bt pri" :disabled="!bt.p || !targets().length" @@click="runBatch()"><i class="ti ti-stack-2"></i><span x-text="'จัดสรร ' + targets().length + ' ออเดอร์'"></span><kbd>Ctrl+Enter</kbd></button></span>
                     </template>
                     <template x-if="bt.run && !bt.run.finished"><button type="button" class="bt" :disabled="bt.run.stop" @@click="bt.run.stop = true"><i class="ti ti-player-stop"></i><span x-text="bt.run.stop ? 'กำลังหยุดหลังใบนี้…' : 'หยุด'"></span></button></template>

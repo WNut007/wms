@@ -35,7 +35,7 @@
                 self.q = u.get('q') || ''; self.stage = u.get('stage') || 'all';
                 P.keys = KEYS;
                 P.ctx = function () { return self.open && self.rec ? { rec: self.rec.head.soNumber + ' (' + self.statusLabel(self.rec.head.status) + ')' } : null; };
-                self.load().then(function () { if (u.get('id')) self.fetchRec(u.get('id')); });
+                self.load().then(function () { if (u.get('id')) self.fetchRec(u.get('id')); if (u.get('batch')) self.openBatch(); });
             },
             params: function () {
                 var p = { page: this.page, size: this.size, tab: this.stage };
