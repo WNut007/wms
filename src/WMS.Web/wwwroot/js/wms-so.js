@@ -29,7 +29,7 @@
         return Object.assign(base, {
             cfg: cfg, stage: 'all', other: '', owner: '', channel: '', carrier: '', due: '', counts: {}, lq: '', lineIdx: -1,
             FILTERS: ['q', 'owner', 'channel', 'carrier', 'due', 'other'],
-            bt: { open: false, c: {}, p: null, slow: false, busy: false, t: 0 },
+            bt: { open: false, c: {}, p: null, slow: false, busy: false, t: 0, run: null },
             init: function () {
                 var self = this, u = new URLSearchParams(location.search);
                 self.q = u.get('q') || ''; self.stage = u.get('stage') || 'all';
@@ -140,7 +140,7 @@
             openBatch: function () {
                 var self = this;
                 self.bt.c = { ownerId: self.owner, channel: self.channel, carrier: self.carrier, shipByUntil: '', orderType: '', sku: '', minPriority: '', overdueOnly: false, order: 'shipby', fullOnly: true };
-                self.bt.p = null; self.bt.open = true; self.preview();
+                self.bt.p = null; self.bt.run = null; self.bt.open = true; self.preview();
             },
             preview: function () {
                 var self = this, c = self.bt.c, t = ++self.bt.t;
@@ -157,18 +157,42 @@
                 var full = this.bt.c.fullOnly;
                 return (this.bt.p ? this.bt.p.rows : []).filter(function (r) { return full ? r.outcome === 'full' : r.outcome !== 'none'; });
             },
+            // Batch run = one order per request so the dialog can show live progress (Nut007: progress bar of what it is doing)
             runBatch: function () {
-                var self = this, ids = self.targets().map(function (r) { return r.id; });
-                if (!ids.length || self.bt.busy) return;
-                self.bt.busy = true;
-                P.postJson('/Outbound/Orders/Allocate', { ids: ids }).then(function (j) {
-                    oms.toast('จัดสรรแล้ว ' + j.ok + ' ออเดอร์' + (j.failed ? ' · ไม่สำเร็จ ' + j.failed : ''));
-                    self.bt.open = false; self.load();
-                }).catch(function (e) { oms.toast(e.message); }).finally(function () { self.bt.busy = false; });
+                var self = this, list = self.targets();
+                if (!list.length || self.bt.busy) return;
+                var run = { total: list.length, done: 0, ok: 0, part: 0, fail: 0, cur: '', stop: false, finished: false, res: {}, t0: Date.now(), sec: 0 };
+                self.bt.run = run; run = self.bt.run; self.bt.busy = true;
+                var tick = setInterval(function () { run.sec = Math.round((Date.now() - run.t0) / 1000); }, 500);
+                var next = function (i) {
+                    if (i >= list.length || run.stop) {
+                        clearInterval(tick); run.cur = ''; run.finished = true; self.bt.busy = false; self.load();
+                        oms.toast((run.stop ? 'หยุดแล้ว · ' : '') + 'จัดสรรแล้ว ' + (run.ok + run.part) + ' ออเดอร์' + (run.fail ? ' · ไม่สำเร็จ ' + run.fail : ''));
+                        return;
+                    }
+                    var r = list[i]; run.cur = r.soNumber;
+                    self.$nextTick(function () { var el = document.querySelector('.bt-g tr[data-id="' + r.id + '"]'); if (el) el.scrollIntoView({ block: 'nearest' }); });
+                    P.postJson('/Outbound/Orders/Allocate', { ids: [r.id], fullOnly: self.bt.c.fullOnly }).then(function (j) {
+                        var x = (j.results || [])[0] || { ok: false, message: 'ไม่มีผลตอบกลับ' };
+                        var full = x.ok && /ครบ/.test(x.message || '');
+                        run.res[r.id] = { k: !x.ok ? 'fail' : full ? 'ok' : 'part', m: x.message };
+                        if (!x.ok) run.fail++; else if (full) run.ok++; else run.part++;
+                    }).catch(function (e) { run.res[r.id] = { k: 'fail', m: e.message }; run.fail++; })
+                    .finally(function () { run.done++; next(i + 1); });
+                };
+                next(0);
             },
+            runPct: function () { var r = this.bt.run; return r ? Math.round(r.done * 100 / Math.max(1, r.total)) : 0; },
+            runRes: function (id) { var r = this.bt.run; return r ? r.res[id] : null; },
+            runLeft: function () {
+                var r = this.bt.run; if (!r || !r.done || r.finished) return '';
+                var s = Math.round((Date.now() - r.t0) / r.done * (r.total - r.done) / 1000);
+                return s < 60 ? 'เหลืออีกราว ' + s + ' วินาที' : 'เหลืออีกราว ' + Math.ceil(s / 60) + ' นาที';
+            },
+            closeBatch: function () { if (this.bt.busy) return; this.bt.open = false; this.bt.run = null; },
             batchKey: function (e) {
-                if (e.key === 'Escape' && !this.bt.busy) { e.preventDefault(); e.stopPropagation(); this.bt.open = false; }
-                else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); e.stopPropagation(); this.runBatch(); }
+                if (e.key === 'Escape' && !this.bt.busy) { e.preventDefault(); e.stopPropagation(); this.closeBatch(); }
+                else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); e.stopPropagation(); if (!this.bt.run) this.runBatch(); }
             },
             listKey: function (e) {
                 if (this.bt.open) return;
