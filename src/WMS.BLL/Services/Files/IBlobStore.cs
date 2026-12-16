@@ -6,6 +6,8 @@ public interface IBlobStore
     short Id { get; }
     string Name { get; }
     string Kind { get; }
+    // For the settings page: disk path, or host/bucket. Never contains secrets.
+    string Location { get; }
     Task PutAsync(string key, Stream data, string contentType, CancellationToken ct);
     Task<Stream?> OpenReadAsync(string key, CancellationToken ct);
     // Null when the store can't sign (local disk) — the app streams the file itself.

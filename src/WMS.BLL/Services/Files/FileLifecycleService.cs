@@ -169,7 +169,9 @@ public sealed class FileLifecycleService : IFileLifecycleService
     public async Task<(int Files, long Bytes)> PreviewShortenAsync(Guid tenantId, string fileClass, Guid? ownerId, int? deleteAfterDays, CancellationToken ct = default)
     {
         if (deleteAfterDays is null) return (0, 0);
-        return await _life.For(tenantId).CountWouldPurgeAsync(FileClasses.Get(fileClass).Name, ownerId, deleteAfterDays.Value, _clock(), ct);
+        // Files whose new delete date falls inside the grace window: they go on the grace day.
+        return await _life.For(tenantId).CountWouldPurgeAsync(FileClasses.Get(fileClass).Name, ownerId, deleteAfterDays.Value,
+            _clock().AddDays(_options.ShortenGraceDays), ct);
     }
 
     public async Task SetPolicyAsync(Guid tenantId, string fileClass, Guid? ownerId, int? coldAfterDays, int? deleteAfterDays, Guid? userId, CancellationToken ct = default)

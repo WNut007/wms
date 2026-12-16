@@ -18,6 +18,7 @@ public sealed class S3BlobStore : IBlobStore, IDisposable
         Id = o.Id;
         Name = o.Name;
         _bucket = o.Bucket;
+        Location = (string.IsNullOrWhiteSpace(o.ServiceUrl) ? $"s3://{o.Region}" : new Uri(o.ServiceUrl).Host) + "/" + o.Bucket;
         _storageClass = o.StorageClass;
         var cfg = new AmazonS3Config
         {
@@ -35,6 +36,7 @@ public sealed class S3BlobStore : IBlobStore, IDisposable
     public short Id { get; }
     public string Name { get; }
     public string Kind => "S3";
+    public string Location { get; }
 
     public async Task PutAsync(string key, Stream data, string contentType, CancellationToken ct)
     {

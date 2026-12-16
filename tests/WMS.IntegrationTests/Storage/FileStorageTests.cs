@@ -292,5 +292,11 @@ public sealed class FileStorageTests : IDisposable
         public Task<int> RefreshHoldFlagsAsync(Guid? fileId, string? et, string? eid, Guid? ownerId, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<IReadOnlyList<FileEventRow>> GetEventsAsync(Guid fileId, int take, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<IReadOnlyList<OwnerStorageUsageRow>> GetUsageAsync(CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<DocumentFile?> GetFileAsync(Guid fileId, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<FileOwnerRow>> GetOwnersAsync(CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<FileClassStatRow>> GetClassStatsAsync(Guid? ownerId, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<FileUpcomingRow> GetUpcomingAsync(Guid? ownerId, DateTime now, DateTime until, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<LegalHoldListRow>> GetHoldListAsync(CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<PackTaskRef>> FindPackTasksAsync(string orderOrPackNumber, CancellationToken ct = default) => throw new NotSupportedException();
     }
 }

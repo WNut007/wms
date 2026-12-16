@@ -1,3 +1,5 @@
+using WMS.DAL.Repositories.Documents;
+using WMS.Domain.Entities.Documents;
 using WMS.Domain.Entities.Outbound;
 
 namespace WMS.Web.Services.Outbound;
@@ -50,5 +52,12 @@ public interface IPackVideoService
     Task<PackVideo?> GetLatestForPackTaskAsync(
         Guid tenantId,
         Guid packTaskId,
+        CancellationToken ct = default);
+
+    // File metadata (Tier / RetainUntil / PurgedAt) + recent history
+    // for the video panel. File is null when the row is gone.
+    Task<(DocumentFile? File, IReadOnlyList<FileEventRow> Events)> GetFileInfoAsync(
+        Guid tenantId,
+        Guid documentFileId,
         CancellationToken ct = default);
 }

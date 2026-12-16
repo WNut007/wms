@@ -16,6 +16,7 @@ public sealed class LocalBlobStore : IBlobStore
     public short Id { get; }
     public string Name { get; }
     public string Kind => "Local";
+    public string Location => _root;
 
     private string Resolve(string key)
     {

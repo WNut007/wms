@@ -1,6 +1,8 @@
 using Microsoft.Extensions.Logging;
 using WMS.BLL.Services.Files;
+using WMS.DAL.Repositories.Documents;
 using WMS.DAL.Repositories.Outbound;
+using WMS.Domain.Entities.Documents;
 using WMS.Domain.Entities.Outbound;
 using WMS.Web.Services.Storage;
 
@@ -16,13 +18,16 @@ public sealed class PackVideoService : IPackVideoService
     private readonly IPackTaskRepositoryFactory _packRepoFactory;
     private readonly IDocumentStorageService _storage;
     private readonly ILogger<PackVideoService> _logger;
+    private readonly IFileLifecycleRepositoryFactory? _life;
 
     public PackVideoService(
         IPackVideoRepositoryFactory videoRepoFactory,
         IPackTaskRepositoryFactory packRepoFactory,
         IDocumentStorageService storage,
-        ILogger<PackVideoService> logger)
+        ILogger<PackVideoService> logger,
+        IFileLifecycleRepositoryFactory? life = null)
     {
+        _life = life;
         _videoRepoFactory = videoRepoFactory;
         _packRepoFactory = packRepoFactory;
         _storage = storage;
@@ -134,4 +139,14 @@ public sealed class PackVideoService : IPackVideoService
         Guid packTaskId,
         CancellationToken ct = default) =>
         _videoRepoFactory.For(tenantId).GetLatestByPackTaskAsync(packTaskId, ct);
+
+    public async Task<(DocumentFile? File, IReadOnlyList<FileEventRow> Events)> GetFileInfoAsync(
+        Guid tenantId, Guid documentFileId, CancellationToken ct = default)
+    {
+        if (_life is null) return (null, Array.Empty<FileEventRow>());
+        var repo = _life.For(tenantId);
+        var file = await repo.GetFileAsync(documentFileId, ct);
+        if (file is null) return (null, Array.Empty<FileEventRow>());
+        return (file, await repo.GetEventsAsync(documentFileId, 20, ct));
+    }
 }

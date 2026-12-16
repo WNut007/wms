@@ -141,6 +141,9 @@ public sealed class PackTasksController : Controller
         var latestVideo = isPacked
             ? await _videoService.GetLatestForPackTaskAsync(tenantId, id, ct)
             : null;
+        var videoInfo = latestVideo is not null
+            ? await _videoService.GetFileInfoAsync(tenantId, latestVideo.DocumentFileId, ct)
+            : default;
 
         var canSubmit = isPending;
         var canCancel = isPending;
@@ -227,6 +230,8 @@ public sealed class PackTasksController : Controller
         ViewBag.Carton          = carton;
         ViewBag.BoxTypes        = boxTypes;
         ViewBag.LatestVideo     = latestVideo;
+        ViewBag.VideoFile       = videoInfo.File;
+        ViewBag.VideoEvents     = videoInfo.Events;
         ViewBag.PackTaskMessage = TempData["PackTaskMessage"] as string;
         ViewBag.PackTaskError   = TempData["PackTaskError"]   as string;
         return View("~/Views/Shared/_DetailLayout.cshtml", vm);

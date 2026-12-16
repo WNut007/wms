@@ -179,11 +179,24 @@ BEGIN
     VALUES ('documents.RetentionPolicies', 'All', NULL, 'FileClass', NULL, NULL);
     EXEC [audit].[usp_ApplyAuditConfig] @Table = 'documents.RetentionPolicies';
 END");
+        // Permission for Settings > File storage (View / Edit policies, Approve = legal hold).
+        Execute.Sql(@"
+INSERT INTO [security].[Functions] (Id, Code, Name, Module, DisplayOrder, IsActive, CreatedAt)
+SELECT NEWID(), 'MASTER.FILE_STORAGE', N'File storage & retention', 'Master', 90, 1, SYSUTCDATETIME()
+WHERE NOT EXISTS (SELECT 1 FROM [security].[Functions] WHERE Code = 'MASTER.FILE_STORAGE');
+INSERT INTO [security].[RoleFunctionPermissions] (Id, RoleId, FunctionId, CanView, CanAdd, CanEdit, CanDelete, CanApprove, CreatedAt)
+SELECT NEWID(), r.Id, f.Id, 1, 1, 1, 0, 1, SYSUTCDATETIME()
+FROM [security].[Roles] r CROSS JOIN [security].[Functions] f
+WHERE r.Code = 'MANAGER' AND f.Code = 'MASTER.FILE_STORAGE'
+  AND NOT EXISTS (SELECT 1 FROM [security].[RoleFunctionPermissions] x WHERE x.RoleId = r.Id AND x.FunctionId = f.Id);");
     }
 
     public override void Down()
     {
         Execute.Sql(@"
+DELETE x FROM [security].[RoleFunctionPermissions] x JOIN [security].[Functions] f ON f.Id = x.FunctionId
+WHERE f.Code = 'MASTER.FILE_STORAGE';
+DELETE FROM [security].[Functions] WHERE Code = 'MASTER.FILE_STORAGE';
 IF OBJECT_ID(N'audit.AuditConfig', N'U') IS NOT NULL
 BEGIN
     UPDATE [audit].[AuditConfig] SET Mode = 'Off' WHERE TableName = 'documents.RetentionPolicies';

@@ -1,0 +1,287 @@
+@model WMS.Web.Controllers.FileStoragePageModel
+@using WMS.BLL.Services.Files
+@{
+    Layout = "_WmsShellLayout";
+    ViewData["Title"] = "การเก็บไฟล์";
+    var ownerRow = Model.Owners.FirstOrDefault(o => o.Id == Model.OwnerId);
+    static (string N, string U) Tile(long b) => b >= 1024L * 1024 * 1024 ? ($"{b / 1024d / 1024 / 1024:N1}", "GB") : b >= 1024 * 1024 ? ($"{b / 1024d / 1024:N1}", "MB") : b > 0 ? ($"{b / 1024d:N0}", "KB") : ("0", "GB");
+    static string Size(long b) => b >= 1024L * 1024 * 1024 ? $"{b / 1024d / 1024 / 1024:N1} GB" : b >= 1024 * 1024 ? $"{b / 1024d / 1024:N1} MB" : $"{b / 1024d:N0} KB";
+    var icons = new Dictionary<string, string>
+    {
+        ["PackVideo"] = "ti-video", ["PackPhoto"] = "ti-photo", ["ReceivingPhoto"] = "ti-camera", ["ReturnPhoto"] = "ti-arrow-back-up",
+        ["PaymentSlip"] = "ti-receipt", ["ShippingLabel"] = "ti-file-barcode", ["CartonDoc"] = "ti-box", ["Signature"] = "ti-signature",
+        ["AccountingDoc"] = "ti-file-invoice", ["ProductImage"] = "ti-photo-star", ["Attachment"] = "ti-paperclip", ["ApiPayload"] = "ti-api", ["Export"] = "ti-file-spreadsheet",
+    };
+    string ModuleTh(string cls) => FileClasses.Get(cls).Module switch
+    {
+        WMS.Common.Multitenancy.ProductModule.Wms => "WMS",
+        WMS.Common.Multitenancy.ProductModule.Oms => "OMS",
+        _ => "WMS / OMS",
+    };
+    var hotBytes = Model.Stats.Where(s => s.Tier == "Hot").Sum(s => s.Bytes);
+    var hotFiles = Model.Stats.Where(s => s.Tier == "Hot").Sum(s => s.FileCount);
+    var coldBytes = Model.Stats.Where(s => s.Tier == "Cold").Sum(s => s.Bytes);
+    var coldFiles = Model.Stats.Where(s => s.Tier == "Cold").Sum(s => s.FileCount);
+    var rows = Model.Policies.Select(p => new
+    {
+        cls = p.FileClass, label = p.LabelTh, sub = $"{p.FileClass} · {ModuleTh(p.FileClass)}" + (p.MinKeepDays is { } m ? $" · ขั้นต่ำ {m / 365} ปี" : ""),
+        icon = icons.GetValueOrDefault(p.FileClass, "ti-file"),
+        own = p.IsOwnerOverride,
+        cold = p.ColdAfterDays?.ToString() ?? "", del = p.DeleteAfterDays?.ToString() ?? "",
+        dCold = p.DefaultColdAfterDays?.ToString() ?? "", dDel = p.DefaultDeleteAfterDays?.ToString() ?? "",
+        minKeep = p.MinKeepDays,
+        files = Model.Stats.Where(s => s.FileClass == p.FileClass).Sum(s => s.FileCount),
+        bytes = Model.Stats.Where(s => s.FileClass == p.FileClass).Sum(s => s.Bytes),
+    }).ToList();
+    var json = System.Text.Json.JsonSerializer.Serialize(rows);
+    var ownersJson = System.Text.Json.JsonSerializer.Serialize(Model.Owners.Select(o => new { id = o.Id, label = o.Code + " · " + o.Name }));
+}
+@section Head {
+    <link rel="stylesheet" href="~/css/pack-station.css" asp-append-version="true" />
+    <style>
+        .fs td { height: 44px !important; }
+        .fs td .f { height: 30px; font-size: 13px; padding: 0 8px; width: 84px; text-align: right; font-family: 'Roboto Mono', monospace; }
+        .fs td .f.inh { color: var(--text-muted); background: var(--surface-2); }
+        .fs td .f.chg { border-color: var(--warn); background: var(--warn-bg); }
+        .fs .cls { display: flex; align-items: center; gap: 10px; }
+        .fs .cls i { font-size: 18px; color: var(--accent); }
+        .fs .cls small { display: block; font-size: 11px; color: var(--text-muted); }
+        .fs .num { text-align: right; font-family: 'Roboto Mono', monospace; }
+        .fs .inf { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--text-dim); }
+        .fs-tiles { display: grid; grid-template-columns: repeat(4, 1fr); border-bottom: 1px solid var(--border); }
+        .fs-tiles > div { padding: 12px 16px; border-right: 1px solid var(--border); }
+        .fs-tiles > div:last-child { border-right: 0; }
+        .fs-tiles small { display: block; font-size: 12px; color: var(--text-muted); }
+        .fs-tiles b { font: 600 20px 'Roboto Mono', monospace; }
+        .fs-tiles span { font-size: 12px; color: var(--text-dim); margin-left: 6px; }
+        .fs-two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 16px; align-items: start; }
+        .fs-st { display: flex; gap: 12px; align-items: flex-start; padding: 14px 16px; }
+        .fs-st + .fs-st { border-top: 1px solid var(--border); }
+        .fs-st .ic { width: 40px; height: 40px; display: grid; place-items: center; background: var(--accent-bg); color: var(--accent); font-size: 22px; flex: none; }
+        .fs-st .ic.off { background: var(--surface-3); color: var(--text-muted); }
+        .fs-st b { font-size: 14px; }
+        .fs-st small { display: block; color: var(--text-muted); font-size: 12px; margin-top: 2px; }
+        .fs-st .chip { margin-left: 6px; }
+        .fs-hold td { height: 40px !important; }
+        .fs-hold { table-layout: auto; } .fs-hold td:first-child { overflow: visible; text-overflow: clip; width: 1%; }
+        .fs-cmp { display: grid; grid-template-columns: 1fr auto 1fr; gap: 10px; align-items: center; margin: 4px 0 8px; font-size: 13px; }
+        .fs-cmp div { padding: 8px 12px; background: var(--surface-2); border: 1px solid var(--border); }
+        .fs-cmp b { font: 600 15px 'Roboto Mono', monospace; display: block; color: var(--text); }
+        .mdl-box.wide { width: min(560px, 100%); }
+        .fs-kv { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; font-size: 13px; margin: 0 0 12px; }
+        .fs-kv dt { color: var(--text-muted); }
+        .fs-kv dd { margin: 0; color: var(--text); font-weight: 600; }
+        .fs-seg { display: flex; gap: 8px; margin-bottom: 12px; }
+    </style>
+}
+<div x-data='filesPage(@Html.Raw(json), @Html.Raw(ownersJson), "@Model.OwnerId")' @@keydown.ctrl.s.window.prevent="save()">
+<div class="card" style="display:flex;flex-direction:column">
+    <div class="card-h stk"><i class="ti ti-archive" style="color:var(--accent)"></i>การเก็บไฟล์ ·
+        <span class="chip mute">@(ownerRow is null ? "ค่าเริ่มต้นทั้ง tenant" : $"{ownerRow.Code} · {ownerRow.Name}")</span>
+        <small>Hot = ที่เก็บหลัก เปิดเร็ว · Cold = ที่เก็บราคาถูก ยังเปิดดูได้ · ครบวันลบ = ลบไฟล์ (ประวัติยังอยู่)</small>
+        <span class="sp"></span>
+        <select class="f" style="width:auto;height:30px;font-size:13px" onchange="location.href='@Url.Action("Index", "FileStorage")' + (this.value ? '?owner=' + this.value : '')">
+            <option value="">ค่าเริ่มต้น (ทุกเจ้า)</option>
+            @foreach (var o in Model.Owners) { <option value="@o.Id" selected="@(o.Id == Model.OwnerId)">@o.Code · @o.Name</option> }
+        </select>
+    </div>
+    <div class="fs-tiles">
+        <div><small>@(ownerRow is null ? "ใช้พื้นที่ทั้งหมด (Hot)" : "ใช้พื้นที่ของเจ้านี้ (Hot)")</small><b>@Tile(hotBytes).N</b><span>@Tile(hotBytes).U · @hotFiles.ToString("N0") ไฟล์</span></div>
+        <div><small>Cold</small><b>@Tile(coldBytes).N</b><span>@Tile(coldBytes).U · @coldFiles.ToString("N0") ไฟล์</span></div>
+        <div><small>จะย้ายไป Cold ใน 7 วัน</small><b>@Tile(Model.ColdConfigured ? Model.Upcoming.ColdBytes : 0).N</b><span>@Tile(Model.ColdConfigured ? Model.Upcoming.ColdBytes : 0).U@(Model.ColdConfigured ? "" : " · ยังไม่ได้ตั้ง Cold")</span></div>
+        <div><small>จะลบใน 7 วัน</small><b>@Tile(Model.Upcoming.PurgeBytes).N</b><span>@Tile(Model.Upcoming.PurgeBytes).U · @Model.Upcoming.PurgeFiles.ToString("N0") ไฟล์</span></div>
+    </div>
+    <div class="alert info" style="margin:12px 12px 0;display:flex;gap:8px"><i class="ti ti-info-circle" style="font-size:18px"></i>
+        <span>@(ownerRow is null ? "ค่าเริ่มต้นใช้กับทุกเจ้าที่ไม่ได้ตั้งเฉพาะ" : "ช่องสีเทา = ใช้ค่าเริ่มต้นของ tenant อยู่ · แก้ช่องไหน = ตั้งเฉพาะเจ้านี้") · ว่าง = ไม่ย้าย / เก็บถาวร · ลดวันลบมีช่วงผ่อนผัน 7 วันก่อนลบจริง · ไฟล์ที่ติด legal hold ไม่ถูกลบ</span></div>
+    <div class="gw" style="margin-top:12px">
+        <table class="g fs">
+            <colgroup><col><col style="width:150px"><col style="width:170px"><col style="width:150px"><col style="width:150px"><col style="width:110px"><col style="width:100px"><col style="width:56px"></colgroup>
+            <thead><tr><th>ประเภทไฟล์</th><th>ใช้ค่า</th><th>ย้ายไป Cold หลัง (วัน)</th><th>ลบหลัง (วัน)</th><th>ขั้นต่ำตามกฎหมาย</th><th class="num">ไฟล์ตอนนี้</th><th class="num">ขนาด</th><th></th></tr></thead>
+            <tbody>
+                <template x-for="r in rows" :key="r.cls">
+                    <tr>
+                        <td><div class="cls"><i class="ti" :class="r.icon"></i><div><span x-text="r.label"></span><small x-text="r.sub"></small></div></div></td>
+                        <td>
+                            <span class="chip info" x-show="owner && r.own">ตั้งเฉพาะเจ้านี้</span>
+                            <span class="chip mute" x-show="!owner || !r.own">ค่าเริ่มต้น</span>
+                        </td>
+                        <td><input class="f" inputmode="numeric" maxlength="5" :class="cellCls(r, 'cold')" x-model="r.cold" @@input="edit(r)" :placeholder="'ไม่ย้าย'" :aria-label="'ย้ายไป Cold หลังกี่วัน ' + r.label"></td>
+                        <td><input class="f" inputmode="numeric" maxlength="5" :class="cellCls(r, 'del')" x-model="r.del" @@input="edit(r)" :placeholder="'ถาวร'" :aria-label="'ลบหลังกี่วัน ' + r.label"></td>
+                        <td><span class="inf" x-show="r.minKeep"><i class="ti ti-scale"></i><span x-text="'≥ ' + (r.minKeep || 0).toLocaleString() + ' วัน'"></span></span><span x-show="!r.minKeep" style="color:var(--text-muted)">—</span></td>
+                        <td class="num" x-text="r.files.toLocaleString()"></td>
+                        <td class="num" x-text="size(r.bytes)"></td>
+                        <td><button type="button" class="ib" title="กลับไปใช้ค่าเริ่มต้น" x-show="owner && r.own" @@click="reset(r)"><i class="ti ti-restore"></i></button></td>
+                    </tr>
+                </template>
+            </tbody>
+        </table>
+    </div>
+    <div class="alert error" style="margin:12px" x-show="errors.length" x-cloak><template x-for="e in errors"><div x-text="e"></div></template></div>
+    <div class="sbar">
+        <i class="ti ti-pencil" style="color:var(--warn)" x-show="changed().length" x-cloak></i>
+        <small x-text="changed().length ? 'มีการแก้ไข ' + changed().length + ' ประเภท · ยังไม่บันทึก' : 'ยังไม่มีการแก้ไข'"></small>
+        <span class="sp"></span>
+        <a class="bt" href="@Url.Action("Index", "FileStorage", new { owner = Model.OwnerId })">ยกเลิก</a>
+        <button type="button" class="bt pri" :class="{ isbusy: busy }" :disabled="busy || !changed().length" @@click="save()"><span class="spin" x-show="busy" x-cloak></span><i class="ti ti-device-floppy" x-show="!busy"></i><span x-text="busy ? 'กำลังบันทึก…' : 'บันทึก'"></span><kbd>Ctrl+S</kbd></button>
+    </div>
+</div>
+
+<div class="fs-two">
+    <div class="card">
+        <div class="card-h"><i class="ti ti-database" style="color:var(--accent)"></i>ที่เก็บไฟล์<small>ตั้งในไฟล์คอนฟิกของเซิร์ฟเวอร์ (FileStorage)</small></div>
+        @foreach (var s in Model.Stores)
+        {
+            <div class="fs-st">
+                @if (s.Name is null)
+                {
+                    <div class="ic off"><i class="ti ti-cloud"></i></div>
+                    <div style="flex:1"><b>@s.Role · ยังไม่ได้ตั้ง</b><span class="chip warn"><span class="led warn"></span>ไฟล์จะอยู่ Hot จนถึงวันลบ</span>
+                        <small>รองรับ NAS (โฟลเดอร์แชร์) หรือ S3-compatible: Cloudflare R2 · Wasabi · MinIO · AWS S3 · ตั้ง ColdStoreId ในคอนฟิก</small></div>
+                }
+                else
+                {
+                    <div class="ic"><i class="ti @(s.Kind == "S3" ? "ti-cloud" : "ti-server")"></i></div>
+                    <div style="flex:1;min-width:0"><b>@s.Role · @s.Name</b>
+                        @if (s.State == "ok") { <span class="chip ok"><span class="led ok"></span>ใช้งานได้</span> }
+                        else { <span class="chip error"><span class="led err"></span>ติดต่อไม่ได้</span> }
+                        <small class="mono" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">@s.Kind · @s.Location@(s.FreeBytes is { } f ? $" · ว่าง {Size(f)}" : "")</small></div>
+                }
+            </div>
+        }
+    </div>
+    <div class="card">
+        <div class="card-h"><i class="ti ti-lock" style="color:var(--accent)"></i>Legal hold<small>ล็อกไฟล์ไว้ ห้ามลบ (เคลม / ข้อพิพาท)</small><span class="sp"></span>
+            <button type="button" class="bt" style="min-height:30px;font-size:13px" @@click="openHold()"><i class="ti ti-plus"></i>ล็อกไฟล์</button></div>
+        @if (Model.Holds.Count == 0)
+        {
+            <div class="empty" style="padding:28px">ยังไม่มีไฟล์ที่ล็อกไว้</div>
+        }
+        else
+        {
+            <div class="gw"><table class="g fs-hold"><thead><tr><th>ขอบเขต</th><th>เหตุผล</th><th>โดย</th><th style="width:90px"></th></tr></thead><tbody>
+            @foreach (var h in Model.Holds)
+            {
+                <tr>
+                    <td style="white-space:nowrap">@if (h.Scope == "Owner") { <span class="chip mute">เจ้าของ</span> <span class="mono">@h.OwnerCode</span> }
+                        else if (h.PackNumber is not null) { <span class="chip mute">ออเดอร์</span> <span class="mono" title="@h.PackNumber">@h.SoNumber</span> }
+                        else { <span class="chip mute">@h.EntityType</span> <span class="mono">@h.EntityId</span> }</td>
+                    <td title="@h.Reason">@h.Reason</td>
+                    <td>@(h.CreatedByName ?? "ระบบ") · <span style="color:var(--text-muted)">@h.CreatedAt.ToLocalTime().ToString("dd/MM/yy")</span></td>
+                    <td><button type="button" class="bt" style="min-height:28px;font-size:12px" @@click="release('@h.Id')">ปลดล็อก</button></td>
+                </tr>
+            }
+            </tbody></table></div>
+        }
+    </div>
+</div>
+
+@* Confirm before shortening (files would be deleted within the grace window). *@
+<div class="mdl" x-show="preview" x-cloak @@keydown.escape.window="preview = null">
+    <div class="mdl-box wide" role="alertdialog" aria-modal="true">
+        <div class="mdl-h"><i class="ti ti-alert-triangle" style="color:var(--error)"></i><b x-text="'ลดวันเก็บไฟล์' + (ownerLabel() ? ' ของ ' + ownerLabel() : '') + '?'"></b></div>
+        <div class="mdl-b">
+            <template x-for="p in (preview ? preview.rows : [])" :key="p.fileClass">
+                <div>
+                    <div style="font-weight:600;color:var(--text);margin-top:4px" x-text="p.label"></div>
+                    <div class="fs-cmp"><div>เดิม<b x-text="p.from == null ? 'ถาวร' : p.from + ' วัน'"></b></div><i class="ti ti-arrow-right"></i><div>ใหม่<b style="color:var(--error)" x-text="p.to + ' วัน'"></b></div></div>
+                    <dl class="fs-kv"><dt>ไฟล์ที่จะถูกลบ</dt><dd x-text="p.files.toLocaleString() + ' ไฟล์ · ' + size(p.bytes)"></dd></dl>
+                </div>
+            </template>
+            <dl class="fs-kv"><dt>เริ่มลบ</dt><dd x-text="preview ? new Date(preview.startsAt).toLocaleString('th-TH', { dateStyle: 'medium', timeStyle: 'short' }) + ' (ผ่อนผัน ' + preview.graceDays + ' วัน)' : ''"></dd>
+                <dt>ไม่ถูกลบ</dt><dd>ไฟล์ที่ติด legal hold</dd></dl>
+            <p style="margin:0">ไฟล์ที่ลบแล้วกู้คืนไม่ได้ ประวัติว่าใครอัป ใครเปิดดู และลบเมื่อไหร่ ยังเก็บไว้</p>
+        </div>
+        <div class="mdl-f"><button type="button" class="bt" @@click="preview = null">ยกเลิก</button>
+            <button type="button" class="bt pri dan-pri" @@click="preview = null; commit()"><i class="ti ti-trash"></i>ยืนยัน ลดวันเก็บ</button></div>
+    </div>
+</div>
+
+@* Add legal hold *@
+<div class="mdl" x-show="holdOpen" x-cloak @@keydown.escape.window="holdOpen = false">
+    <div class="mdl-box wide" role="dialog" aria-modal="true">
+        <div class="mdl-h"><i class="ti ti-lock"></i><b>ล็อกไฟล์ (legal hold)</b></div>
+        <div class="mdl-b">
+            <div class="fs-seg">
+                <label class="opt2" :class="{ on: hold.scope === 'Order' }"><input type="radio" value="Order" x-model="hold.scope"><div>ออเดอร์<small>เลข SO หรือเลขงานแพ็ก</small></div></label>
+                <label class="opt2" :class="{ on: hold.scope === 'Owner' }"><input type="radio" value="Owner" x-model="hold.scope"><div>ทั้งเจ้าของ<small>ทุกไฟล์ของเจ้านี้</small></div></label>
+            </div>
+            <label class="fld" x-show="hold.scope === 'Order'"><span>เลขออเดอร์ / งานแพ็ก</span><input class="f mono" x-model="hold.number" placeholder="SO-20261202-0148" x-ref="holdNo"></label>
+            <label class="fld" x-show="hold.scope === 'Owner'"><span>เจ้าของสินค้า</span>
+                <select class="f" x-model="hold.ownerId"><option value="">เลือก…</option><template x-for="o in owners" :key="o.id"><option :value="o.id" x-text="o.label"></option></template></select></label>
+            <label class="fld" style="margin-top:10px"><span>เหตุผล</span><textarea class="f" rows="2" maxlength="500" x-model="hold.reason" placeholder="เช่น ลูกค้าเคลมของแตก"></textarea></label>
+            <small class="mdl-err" x-show="holdErr" x-text="holdErr"></small>
+        </div>
+        <div class="mdl-f"><button type="button" class="bt" @@click="holdOpen = false">ยกเลิก</button>
+            <button type="button" class="bt pri" :class="{ isbusy: busy }" :disabled="busy" @@click="saveHold()"><span class="spin" x-show="busy" x-cloak></span><i class="ti ti-lock" x-show="!busy"></i>ล็อกไฟล์</button></div>
+    </div>
+</div>
+</div>
+
+<script>
+    function filesPage(rows, owners, owner) {
+        const s = v => v == null ? '' : String(v);
+        return {
+            owner: owner || null, owners, busy: false, errors: [], preview: null, hold: { scope: 'Order', number: '', ownerId: '', reason: '' }, holdOpen: false, holdErr: '',
+            rows: rows.map(r => ({ ...r, cold: s(r.cold), del: s(r.del), origCold: s(r.cold), origDel: s(r.del), origOwn: r.own, useDefault: false })),
+            ownerLabel() { const o = this.owners.find(x => x.id === this.owner); return o ? o.label.split(' · ')[0] : ''; },
+            size(b) { return b >= 1073741824 ? (b / 1073741824).toFixed(1) + ' GB' : b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.round(b / 1024).toLocaleString() + ' KB'; },
+            cellCls(r, k) {
+                const orig = k === 'cold' ? r.origCold : r.origDel;
+                if (r[k] !== orig || r.own !== r.origOwn) return 'chg';
+                return this.owner && !r.own ? 'inh' : '';
+            },
+            edit(r) { r.useDefault = false; if (this.owner) r.own = true; },
+            reset(r) { r.cold = s(r.dCold); r.del = s(r.dDel); r.own = false; r.useDefault = true; },
+            changed() { return this.rows.filter(r => r.cold !== r.origCold || r.del !== r.origDel || r.own !== r.origOwn); },
+            body() {
+                const n = v => v === '' ? null : +v;
+                return { owner: this.owner, rows: this.changed().map(r => ({ fileClass: r.cls, useDefault: !!this.owner && !r.own, coldAfterDays: n(r.cold), deleteAfterDays: n(r.del) })) };
+            },
+            async post(url, body) {
+                const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'RequestVerificationToken': document.querySelector('meta[name=csrf]').content }, body: JSON.stringify(body) });
+                const j = await r.json().catch(() => ({}));
+                if (!r.ok) throw (j.errors || ['ทำรายการไม่สำเร็จ (' + r.status + ')']);
+                return j;
+            },
+            async save() {
+                if (this.busy || !this.changed().length) return;
+                const bad = this.changed().find(r => !/^\d*$/.test(r.cold) || !/^\d*$/.test(r.del));
+                if (bad) { this.errors = [bad.label + ': ใส่เป็นจำนวนวัน (ตัวเลข) หรือเว้นว่าง']; return; }
+                this.busy = true; this.errors = [];
+                try {
+                    const p = await this.post('@Url.Action("Preview", "FileStorage")', this.body());
+                    if (p.rows.length) { this.preview = p; return; }
+                    await this.commit(true);
+                } catch (e) { this.errors = Array.isArray(e) ? e : ['เชื่อมต่อเซิร์ฟเวอร์ไม่ได้']; }
+                finally { if (!this.preview) this.busy = false; }
+            },
+            async commit() {
+                this.busy = true; this.errors = [];
+                try {
+                    const j = await this.post('@Url.Action("Save", "FileStorage")', this.body());
+                    oms.toast(j.message || 'บันทึกแล้ว');
+                    this.rows.forEach(r => { r.origCold = r.cold; r.origDel = r.del; r.origOwn = r.own; });
+                    setTimeout(() => location.reload(), 400);
+                } catch (e) { this.errors = Array.isArray(e) ? e : ['เชื่อมต่อเซิร์ฟเวอร์ไม่ได้']; }
+                finally { this.busy = false; }
+            },
+            openHold() { this.holdErr = ''; this.holdOpen = true; this.hold = { scope: 'Order', number: '', ownerId: this.owner || '', reason: '' }; this.$nextTick(() => this.$refs.holdNo && this.$refs.holdNo.focus()); },
+            async saveHold() {
+                if (this.busy) return;
+                this.busy = true; this.holdErr = '';
+                try {
+                    const j = await this.post('@Url.Action("Hold", "FileStorage")', { scope: this.hold.scope, number: this.hold.number, ownerId: this.hold.ownerId || null, reason: this.hold.reason });
+                    this.holdOpen = false; oms.toast(j.message); setTimeout(() => location.reload(), 400);
+                } catch (e) { this.holdErr = Array.isArray(e) ? e.join(' · ') : 'เชื่อมต่อเซิร์ฟเวอร์ไม่ได้'; }
+                finally { this.busy = false; }
+            },
+            release(id) {
+                oms.confirm('ปลดล็อกแล้ว ไฟล์ที่เลยวันลบจะถูกลบในรอบคืนนี้', { title: 'ปลดล็อกไฟล์?', ok: 'ปลดล็อก', danger: true }).then(async ok => {
+                    if (!ok) return;
+                    try { const j = await this.post('@Url.Action("Release", "FileStorage")/' + id, {}); oms.toast(j.message); setTimeout(() => location.reload(), 400); }
+                    catch (e) { this.errors = Array.isArray(e) ? e : ['เชื่อมต่อเซิร์ฟเวอร์ไม่ได้']; }
+                });
+            },
+        };
+    }
+</script>

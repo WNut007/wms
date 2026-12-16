@@ -32,7 +32,7 @@ public sealed class ModuleGateFilter : IAsyncAuthorizationFilter
     private static readonly HashSet<string> Shared = new(StringComparer.OrdinalIgnoreCase)
     {
         "Account", "Auth", "Error", "SuperAdmin", "SuperAdminAuth", "Users", "Roles", "AuditLog",
-        "Documents", "Products", "Customers", "Warehouses", "Home", "TaxRequest", "OmsWebhook",
+        "Documents", "Products", "Customers", "Warehouses", "Home", "TaxRequest", "OmsWebhook", "FileStorage",
     };
 
     private readonly ITenantModuleReader _modules;

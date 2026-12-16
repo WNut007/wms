@@ -19,6 +19,14 @@ public sealed record LegalHoldRow(
     Guid Id, string Scope, Guid? FileId, string? EntityType, string? EntityId, Guid? OwnerId,
     string Reason, DateTime CreatedAt, Guid? CreatedBy);
 
+public sealed record FileOwnerRow(Guid Id, string Code, string Name);
+public sealed record FileClassStatRow(string FileClass, string Tier, int FileCount, long Bytes);
+public sealed record FileUpcomingRow(long ColdBytes, int ColdFiles, long PurgeBytes, int PurgeFiles);
+// Active hold for the settings page: what it covers in words the user knows (SO / pack number, owner code).
+public sealed record LegalHoldListRow(Guid Id, string Scope, string? EntityType, string? EntityId, Guid? OwnerId,
+    string? OwnerCode, string? SoNumber, string? PackNumber, string Reason, DateTime CreatedAt, string? CreatedByName);
+public sealed record PackTaskRef(Guid PackTaskId, string PackNumber, string SoNumber);
+
 public sealed record OwnerStorageUsageRow(Guid? OwnerId, string FileClass, string Tier, int FileCount, long Bytes);
 
 public interface IFileLifecycleRepository
@@ -55,9 +63,19 @@ public interface IFileLifecycleRepository
     // ----- events -----
     Task LogAsync(Guid fileId, string eventType, Guid? userId, string? clientIp, string? detail, CancellationToken ct = default);
     Task<IReadOnlyList<FileEventRow>> GetEventsAsync(Guid fileId, int take, CancellationToken ct = default);
+    // Metadata of any file, purged ones included (tombstone display).
+    Task<DocumentFile?> GetFileAsync(Guid fileId, CancellationToken ct = default);
 
     // ----- reports -----
     Task<IReadOnlyList<OwnerStorageUsageRow>> GetUsageAsync(CancellationToken ct = default);
+
+    // ----- settings page -----
+    Task<IReadOnlyList<FileOwnerRow>> GetOwnersAsync(CancellationToken ct = default);
+    // ownerId NULL = whole tenant.
+    Task<IReadOnlyList<FileClassStatRow>> GetClassStatsAsync(Guid? ownerId, CancellationToken ct = default);
+    Task<FileUpcomingRow> GetUpcomingAsync(Guid? ownerId, DateTime now, DateTime until, CancellationToken ct = default);
+    Task<IReadOnlyList<LegalHoldListRow>> GetHoldListAsync(CancellationToken ct = default);
+    Task<IReadOnlyList<PackTaskRef>> FindPackTasksAsync(string orderOrPackNumber, CancellationToken ct = default);
 }
 
 public interface IFileLifecycleRepositoryFactory
@@ -130,8 +148,10 @@ WHERE f.FileClass = @fileClass AND f.PurgedAt IS NULL
 SELECT COUNT(*), ISNULL(SUM(f.FileSize), 0)
 FROM [documents].[Files] f
 WHERE f.FileClass = @fileClass AND f.PurgedAt IS NULL AND f.LegalHold = 0
-  AND ((@ownerId IS NULL AND f.OwnerId IS NULL) OR f.OwnerId = @ownerId)
-  AND DATEADD(DAY, @deleteAfterDays, f.CapturedAt) < @now
+  AND ( (@ownerId IS NOT NULL AND f.OwnerId = @ownerId)
+     OR (@ownerId IS NULL AND (f.OwnerId IS NULL OR NOT EXISTS (
+            SELECT 1 FROM [documents].[RetentionPolicies] p WHERE p.FileClass = f.FileClass AND p.OwnerId = f.OwnerId))) )
+  AND DATEADD(DAY, @deleteAfterDays, f.CapturedAt) <= @now
   AND (f.RetainUntil IS NULL OR f.RetainUntil > @now);",
             new { fileClass, ownerId, deleteAfterDays, now }, cancellationToken: ct));
         return r;
@@ -234,6 +254,10 @@ INSERT INTO [documents].[FileEvents] (FileId, EventType, UserId, ClientIp, Detai
 VALUES (@fileId, @eventType, @userId, @clientIp, @detail);",
             new { fileId, eventType, userId, clientIp, detail = detail is { Length: > 400 } d ? d[..400] : detail }, ct);
 
+    public Task<DocumentFile?> GetFileAsync(Guid fileId, CancellationToken ct = default) =>
+        _c.QueryFirstOrDefaultAsync<DocumentFile>(new CommandDefinition(
+            "SELECT * FROM [documents].[Files] WHERE Id = @fileId", new { fileId }, cancellationToken: ct));
+
     public async Task<IReadOnlyList<FileEventRow>> GetEventsAsync(Guid fileId, int take, CancellationToken ct = default)
     {
         var rows = await _c.QueryAsync<FileEventRow>(new CommandDefinition(@"
@@ -255,4 +279,48 @@ WHERE PurgedAt IS NULL
 GROUP BY OwnerId, FileClass, Tier;", cancellationToken: ct));
         return rows.AsList();
     }
+    public async Task<IReadOnlyList<FileOwnerRow>> GetOwnersAsync(CancellationToken ct = default) =>
+        (await _c.QueryAsync<FileOwnerRow>(new CommandDefinition(
+            "SELECT Id, Code, Name FROM [master].[Owners] WHERE IsActive = 1 ORDER BY Code;", cancellationToken: ct))).AsList();
+
+    public async Task<IReadOnlyList<FileClassStatRow>> GetClassStatsAsync(Guid? ownerId, CancellationToken ct = default) =>
+        // IX_Files_Owner (OwnerId, FileClass) INCLUDE (FileSize, Tier) WHERE PurgedAt IS NULL.
+        (await _c.QueryAsync<FileClassStatRow>(new CommandDefinition(@"
+SELECT FileClass, Tier, COUNT(*) AS FileCount, ISNULL(SUM(FileSize), 0) AS Bytes
+FROM [documents].[Files]
+WHERE PurgedAt IS NULL AND (@ownerId IS NULL OR OwnerId = @ownerId)
+GROUP BY FileClass, Tier;", new { ownerId }, cancellationToken: ct))).AsList();
+
+    public async Task<FileUpcomingRow> GetUpcomingAsync(Guid? ownerId, DateTime now, DateTime until, CancellationToken ct = default) =>
+        // IX_Files_ToCold / IX_Files_Purge ranges.
+        await _c.QueryFirstAsync<FileUpcomingRow>(new CommandDefinition(@"
+SELECT
+  (SELECT ISNULL(SUM(FileSize), 0) FROM [documents].[Files] WHERE Tier = 'Hot' AND MoveToColdAt IS NOT NULL AND MoveToColdAt <= @until
+      AND (@ownerId IS NULL OR OwnerId = @ownerId)) AS ColdBytes,
+  (SELECT COUNT(*) FROM [documents].[Files] WHERE Tier = 'Hot' AND MoveToColdAt IS NOT NULL AND MoveToColdAt <= @until
+      AND (@ownerId IS NULL OR OwnerId = @ownerId)) AS ColdFiles,
+  (SELECT ISNULL(SUM(FileSize), 0) FROM [documents].[Files] WHERE PurgedAt IS NULL AND LegalHold = 0 AND RetainUntil IS NOT NULL
+      AND RetainUntil <= @until AND (@ownerId IS NULL OR OwnerId = @ownerId)) AS PurgeBytes,
+  (SELECT COUNT(*) FROM [documents].[Files] WHERE PurgedAt IS NULL AND LegalHold = 0 AND RetainUntil IS NOT NULL
+      AND RetainUntil <= @until AND (@ownerId IS NULL OR OwnerId = @ownerId)) AS PurgeFiles;",
+            new { ownerId, now, until }, cancellationToken: ct));
+
+    public async Task<IReadOnlyList<LegalHoldListRow>> GetHoldListAsync(CancellationToken ct = default) =>
+        (await _c.QueryAsync<LegalHoldListRow>(new CommandDefinition(@"
+SELECT h.Id, h.Scope, h.EntityType, h.EntityId, h.OwnerId, o.Code AS OwnerCode, so.SoNumber, pt.PackNumber,
+       h.Reason, h.CreatedAt, COALESCE(u.FullName, u.Email) AS CreatedByName
+FROM [documents].[LegalHolds] h
+LEFT JOIN [master].[Owners] o ON o.Id = h.OwnerId
+LEFT JOIN [outbound].[PackTasks] pt ON h.Scope = 'Entity' AND h.EntityType = 'PackTask' AND pt.Id = TRY_CONVERT(UNIQUEIDENTIFIER, h.EntityId)
+LEFT JOIN [outbound].[SalesOrders] so ON so.Id = pt.SalesOrderId
+LEFT JOIN [security].[Users] u ON u.Id = h.CreatedBy
+WHERE h.ReleasedAt IS NULL
+ORDER BY h.CreatedAt DESC;", cancellationToken: ct))).AsList();
+
+    public async Task<IReadOnlyList<PackTaskRef>> FindPackTasksAsync(string orderOrPackNumber, CancellationToken ct = default) =>
+        (await _c.QueryAsync<PackTaskRef>(new CommandDefinition(@"
+SELECT pt.Id AS PackTaskId, pt.PackNumber, so.SoNumber
+FROM [outbound].[PackTasks] pt
+JOIN [outbound].[SalesOrders] so ON so.Id = pt.SalesOrderId
+WHERE so.SoNumber = @no OR pt.PackNumber = @no;", new { no = orderOrPackNumber.Trim() }, cancellationToken: ct))).AsList();
 }

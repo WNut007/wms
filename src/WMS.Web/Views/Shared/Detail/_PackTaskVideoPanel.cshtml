@@ -2,6 +2,15 @@
 @{
     var headerId = (Guid)ViewBag.HeaderId;
     var latest = ViewBag.LatestVideo as WMS.Domain.Entities.Outbound.PackVideo;
+    var vfile = ViewBag.VideoFile as WMS.Domain.Entities.Documents.DocumentFile;
+    var vevents = ViewBag.VideoEvents as IReadOnlyList<WMS.DAL.Repositories.Documents.FileEventRow> ?? Array.Empty<WMS.DAL.Repositories.Documents.FileEventRow>();
+    var purged = vfile?.PurgedAt is not null;
+    var bkk = TimeZoneInfo.FindSystemTimeZoneById(OperatingSystem.IsWindows() ? "SE Asia Standard Time" : "Asia/Bangkok");
+    string Bkk(DateTime? d) => d is null ? "—" : TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(d.Value, DateTimeKind.Utc), bkk).ToString("dd/MM/yyyy HH:mm");
+    string EvTh(string t) => t switch {
+        "Created" or "Uploaded" => "บันทึกไฟล์", "MoveFailed" => "ย้ายไม่สำเร็จ", "Viewed" => "เปิดดู", "Downloaded" => "ดาวน์โหลด", "MovedToCold" => "ย้ายไปที่เก็บระยะยาว",
+        "Purged" => "ลบตามนโยบาย", "PurgeFailed" => "ลบไม่สำเร็จ", "HoldAdded" => "ล็อกห้ามลบ", "HoldReleased" => "ปลดล็อกห้ามลบ",
+        "PolicyChanged" => "เปลี่ยนนโยบายเก็บ", _ => t };
 }
 
 <section class="wmsd-section">
@@ -9,10 +18,20 @@
     <h2>@(latest is null ? "Record video" : "Pack video")</h2>
 
     <p style="font-size:12px;color:var(--wms-text-secondary);margin-bottom:12px;">
-        Record a short video showing the carton contents at sealing time. WebM/VP9 (Chromium browsers); microphone is muted by default. Soft cap 60 seconds. Auto-deleted after 10 days per ADR-009 retention policy.
+        Record a short video showing the carton contents at sealing time. WebM/VP9 (Chromium browsers); microphone is muted by default. Soft cap 60 seconds. ระยะเวลาเก็บตามนโยบายใน ตั้งค่า › การเก็บไฟล์.
     </p>
 
-    @if (latest is not null)
+    @if (latest is not null && purged)
+    {
+        <div style="margin-bottom:16px;border:1px dashed var(--wms-border,#d4d4d8);border-radius:8px;padding:24px;text-align:center;background:#fafafa;">
+            <i class="ti ti-video-off" style="font-size:32px;color:#a1a1aa;"></i>
+            <div style="font-weight:600;margin-top:8px;">วิดีโอนี้ถูกลบตามนโยบายการเก็บไฟล์แล้ว</div>
+            <div style="font-size:12px;color:var(--wms-text-secondary);margin-top:4px;">
+                อัดเมื่อ @Bkk(latest.RecordedAt) · ลบเมื่อ @Bkk(vfile!.PurgedAt) · เหตุผล @(vfile.PurgeReason == "Policy" ? "ครบกำหนดเก็บ" : vfile.PurgeReason)
+            </div>
+        </div>
+    }
+    else if (latest is not null)
     {
         <div style="margin-bottom:16px;">
             <video controls preload="metadata"
@@ -21,9 +40,32 @@
                 Your browser does not support HTML5 video playback.
             </video>
             <div style="font-size:11px;color:var(--wms-text-tertiary);margin-top:6px;">
-                Recorded @latest.RecordedAt.ToString("yyyy-MM-dd HH:mm:ss UTC") · Duration @latest.DurationSec s
+                Recorded @Bkk(latest.RecordedAt) · Duration @latest.DurationSec s
+                @if (vfile is not null)
+                {
+                    <text> · ที่เก็บ @(vfile.Tier == "Cold" ? "ระยะยาว" : "หลัก") · เก็บถึง @(vfile.RetainUntil is null ? "ไม่กำหนด" : Bkk(vfile.RetainUntil))</text>
+                    @if (vfile.LegalHold) { <text> · </text><span style="color:#A32D2D;font-weight:600;"><i class="ti ti-lock"></i> ล็อกห้ามลบ</span> }
+                }
             </div>
         </div>
+    }
+
+    @if (vevents.Count > 0)
+    {
+        <details style="margin-bottom:16px;" @(purged ? "open" : "")>
+            <summary style="cursor:pointer;font-size:12px;font-weight:600;">ประวัติไฟล์ (@vevents.Count)</summary>
+            <table style="width:100%;font-size:12px;margin-top:8px;border-collapse:collapse;">
+                @foreach (var e in vevents)
+                {
+                    <tr style="border-top:1px solid #f0f0f0;">
+                        <td style="padding:6px 8px;white-space:nowrap;color:var(--wms-text-secondary);">@Bkk(e.At)</td>
+                        <td style="padding:6px 8px;">@EvTh(e.EventType)</td>
+                        <td style="padding:6px 8px;">@(e.UserName ?? "ระบบ")</td>
+                        <td style="padding:6px 8px;color:var(--wms-text-secondary);">@e.Detail</td>
+                    </tr>
+                }
+            </table>
+        </details>
     }
 
     @* Hidden form solely to render an anti-forgery token the
