@@ -24,10 +24,10 @@ table{width:100%;border-collapse:collapse} th{font-size:10.5px;text-align:left;b
 td{padding:5px 4px;border-bottom:1px solid #ccc;vertical-align:top} td.n{text-align:right} .ck{width:18px;height:18px;border:1.5px solid #111;display:inline-block}
 .sub{color:#555;font-size:10.5px} .loc{font-size:14px;font-weight:700}
 .ord{margin:12px 0 4px;padding:5px 8px;background:#f1f1f1;border-left:4px solid #111;display:flex;gap:16px;font-weight:600}
-.brk{page-break-before:always} .ft{margin-top:14px;display:grid;grid-template-columns:1fr 1fr 1fr;gap:20px;font-size:11px}.ft div{border-top:1px solid #111;padding-top:4px}
+.brk{page-break-before:always} .pg{display:flex;flex-direction:column} .ft{margin-top:auto;padding-top:18px;display:grid;grid-template-columns:1fr 1fr 1fr;gap:20px;font-size:11px}.ft div{border-top:1px solid #111;padding-top:4px} .pw{border-collapse:collapse;width:auto;margin:0 auto}.pw>tbody>tr>td,.pw>tfoot>tr>td{padding:0;border:0} .pft,.pw>tfoot{display:none}
 .bar{position:sticky;top:0;background:#1f4d2b;color:#fff;padding:8px 16px;display:flex;gap:10px;align-items:center;font-family:sans-serif}
 .bar a,.bar button{color:#fff;border:1px solid rgba(255,255,255,.5);background:none;padding:5px 10px;font:inherit;cursor:pointer;text-decoration:none}.bar a.on{background:#fff;color:#1f4d2b}
-@@media print{body{background:#fff}.pg{box-shadow:none;margin:0;width:auto;min-height:0;padding:0}.bar{display:none}}
+@@media print{body{background:#fff}.pg{box-shadow:none;margin:0;width:auto;min-height:0;padding:0}.bar{display:none}.pg{display:block}.pg>.ft{display:none}.pw{width:100%}.pw>tfoot{display:table-footer-group}.pw>tfoot td{height:20mm}.pft{display:grid;position:fixed;left:0;right:0;bottom:0;margin:0}}
 </style>
 </head>
 <body>
@@ -67,6 +67,7 @@ td{padding:5px 4px;border-bottom:1px solid #ccc;vertical-align:top} td.n{text-al
         </div>
     }
 }
+<table class="pw"><tbody><tr><td>
 @if (m.Mode == "order")
 {
     var first = true;
@@ -126,6 +127,8 @@ else
         <div class="ft"><div>ผู้หยิบ</div><div>ผู้ตรวจ</div><div>เวลาเสร็จ</div></div>
     </div>
 }
+</td></tr></tbody><tfoot><tr><td></td></tr></tfoot></table>
+<div class="ft pft"><div>ผู้หยิบ</div><div>ผู้ตรวจ</div><div>เวลาเสร็จ</div></div>
 </body>
 </html>
 @functions {
