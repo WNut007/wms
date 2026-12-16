@@ -187,6 +187,7 @@ public sealed class OwnerProductHit
     public Guid ProductId { get; set; }
     public string Code { get; set; } = "";
     public string Name { get; set; } = "";
+    public string? NameEn { get; set; }
     public string? OwnerSku { get; set; }
     public string? Barcode { get; set; }
     public string? Brand { get; set; }
@@ -235,6 +236,7 @@ public sealed class OwnerCatalogProduct
     public Guid ProductId { get; set; }
     public string Code { get; set; } = "";
     public string Name { get; set; } = "";
+    public string? NameEn { get; set; }
     public string? OwnerSku { get; set; }
     public string? Barcode { get; set; }
     public Guid BaseUomId { get; set; }

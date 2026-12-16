@@ -32,6 +32,7 @@ public sealed class SkuItemRow
     public DateTime? MappedAt { get; set; }
     public string? ProductCode { get; set; }
     public string? ProductName { get; set; }
+    public string? ProductNameEn { get; set; }
     public string? UomCode { get; set; }
     public decimal? QuantityPerUnit { get; set; }
     public int ComponentCount { get; set; }
@@ -46,6 +47,7 @@ public sealed class SkuComponentRow
     public Guid ProductId { get; set; }
     public string ProductCode { get; set; } = "";
     public string ProductName { get; set; } = "";
+    public string? ProductNameEn { get; set; }
     public Guid UomId { get; set; }
     public string UomCode { get; set; } = "";
     public decimal Quantity { get; set; }
