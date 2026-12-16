@@ -469,12 +469,101 @@ def icon_inventory():
     return s
 
 
+
+def open_box(s, x, y, z, w, d, h, col=None):
+    col = col or CARD
+    t, l, r = col
+    inner = "#C9A06C"
+    # floor + back walls (inside), seen through the open top
+    s.poly([(x, y, z), (x + w, y, z), (x + w, y + d, z), (x, y + d, z)], inner)
+    s.poly([(x, y, z), (x + w, y, z), (x + w, y, z + h), (x, y, z + h)], r)          # back wall (-y), inner side
+    s.poly([(x, y, z), (x, y + d, z), (x, y + d, z + h), (x, y, z + h)], l)          # left wall (-x), inner side
+    # item inside (white small box + bubble)
+    s.box(x + 4, y + 4, z, w * 0.45, d * 0.5, h * 0.7, CARD_W, sw=0.8)
+    # front walls
+    s.box(x, y + d, z, w, 0.01, h, col, faces="l")
+    s.box(x + w, y, z, 0.01, d, h, col, faces="r")
+    # flaps: back flap leaning back, right flap folded out
+    fz = z + h
+    s.poly([(x, y, fz), (x + w, y, fz), (x + w, y - d * 0.35, fz + d * 0.45), (x, y - d * 0.35, fz + d * 0.45)], t)
+    s.poly([(x + w, y, fz), (x + w, y + d, fz), (x + w + d * 0.45, y + d, fz + d * 0.15), (x + w + d * 0.45, y, fz + d * 0.15)], t)
+    s.poly([(x, y + d, fz), (x + w, y + d, fz), (x + w, y + d + d * 0.4, fz - d * 0.2), (x, y + d + d * 0.4, fz - d * 0.2)], l)
+
+
+def packing_station(s, x, y, L=150, D=62, H=48):
+    shadow(s, x, y, L, D, pad=8)
+    leg = 4
+    # back legs
+    s.box(x + 2, y + 2, 0, leg, leg, H, SLATE, sw=1)
+    s.box(x + L - 6, y + 2, 0, leg, leg, H, SLATE, sw=1)
+    # back upright frame + overhead shelf (tools / tape / film roll)
+    s.box(x + 2, y, H, 4, 4, 56, SLATE, sw=1)
+    s.box(x + L - 6, y, H, 4, 4, 56, SLATE, sw=1)
+    s.box(x + 2, y, H + 30, L - 4, 3, 26, PUR_D, sw=1)                 # pegboard
+    s.face_L(x + 2, y + 3, H + 56, "".join(
+        f'<circle cx="{8+i*9}" cy="{5+j*7}" r="0.9" fill="#FFFFFF" opacity="0.7"/>' for i in range(16) for j in range(3)))
+    s.box(x + 2, y, H + 56, L - 4, 18, 3, GREY, sw=1)                  # top shelf
+    # rolls on top shelf (film + tape)
+    s.face_L(x + 20, y + 12, H + 59, '')
+    for i, cx_ in enumerate((x + 18, x + 34, x + 50)):
+        X, Y = P(cx_, y + 9, H + 66)
+        s._track(X, Y - 10)
+        s.raw(f'<ellipse cx="{X:.1f}" cy="{Y:.1f}" rx="7" ry="7" fill="{CARD[1]}" stroke="{OUT}" stroke-width="1"/>'
+              f'<ellipse cx="{X:.1f}" cy="{Y:.1f}" rx="2.6" ry="2.6" fill="{GREY[0]}" stroke="{OUT}" stroke-width="0.8"/>')
+    s.box(x + L - 44, y + 3, H + 59, 30, 12, 12, CARD_W)               # label roll box
+    # lower shelf with flat cartons
+    s.box(x + 2, y + 2, 10, L - 4, D - 4, 2, GREY, sw=1)
+    for k in range(4):
+        s.box(x + 10, y + 8, 12 + k * 2.4, 56, D - 16, 2.4, CARD, sw=0.8)
+    parcel(s, x + 80, y + 10, 12, 26, D - 20, 20, label=False)
+    parcel(s, x + 108, y + 12, 12, 24, D - 24, 16, col=CARD_W, label=False)
+    # front legs
+    s.box(x + 2, y + D - 6, 0, leg, leg, H, SLATE, sw=1)
+    s.box(x + L - 6, y + D - 6, 0, leg, leg, H, SLATE, sw=1)
+    # table top (thick light wood) + front apron with Ship Code mark
+    s.box(x, y, H, L, D, 5, WOOD)
+    s.face_L(x, y + D, H + 5, f'<rect x="0" y="0" width="{L}" height="5" fill="{PUR[1]}" opacity="0.9"/>')
+    # monitor on arm at back-left, screen facing +y
+    s.box(x + 18, y + 6, H + 5, 4, 4, 20, SLATE, sw=1)
+    s.box(x + 6, y + 8, H + 20, 34, 3, 24, NAVY, sw=1)
+    s.face_L(x + 6, y + 11, H + 44,
+             f'<rect x="2" y="2" width="30" height="20" fill="#F3F0FF"/>'
+             f'<rect x="2" y="2" width="30" height="4" fill="{PUR[1]}"/>'
+             f'<rect x="5" y="9" width="12" height="1.8" fill="{PUR[2]}"/><rect x="5" y="13" width="20" height="1.8" fill="#CBD5E1"/>'
+             f'<rect x="5" y="17" width="16" height="1.8" fill="#CBD5E1"/><rect x="24" y="9" width="6" height="10" fill="#BBF7D0"/>')
+    # scale with open box being packed
+    s.box(x + 54, y + 10, H + 5, 50, 42, 3, NAVY, sw=1)
+    s.box(x + 56, y + 12, H + 8, 46, 38, 1.5, SLATE, sw=0.8)
+    open_box(s, x + 60, y + 16, H + 9.5, 34, 28, 22)
+    # label printer at right
+    s.box(x + L - 36, y + 10, H + 5, 26, 22, 14, GREY)
+    s.face_L(x + L - 36, y + 32, H + 19, f'<rect x="4" y="4" width="10" height="2" fill="{OUT}"/>'
+                                         f'<rect x="17" y="3" width="5" height="4" fill="#BBF7D0" stroke="{OUT}" stroke-width="0.6"/>')
+    s.poly([(x + L - 30, y + 32, H + 13), (x + L - 16, y + 32, H + 13), (x + L - 16, y + 40, H + 7), (x + L - 30, y + 40, H + 7)], "#FFFFFF", sw=0.8)
+    # tape gun + scanner on the table front
+    s.box(x + 18, y + 40, H + 5, 18, 8, 5, ORANGE, sw=1)
+    X, Y = P(x + 22, y + 44, H + 14)
+    s._track(X, Y - 8)
+    s.raw(f'<circle cx="{X:.1f}" cy="{Y:.1f}" r="5.5" fill="{CARD[1]}" stroke="{OUT}" stroke-width="1"/><circle cx="{X:.1f}" cy="{Y:.1f}" r="2" fill="#FFFFFF"/>')
+    s.box(x + 112, y + 42, H + 5, 14, 6, 4, NAVY, sw=1)
+    s.box(x + 122, y + 42, H + 9, 6, 6, 7, NAVY, sw=1)
+    s.face_R(x + 128, y + 48, H + 16, f'<rect x="1" y="1" width="4" height="3" fill="#FCA5A5"/>')
+    # Ship Code mark sticker on the front lower panel
+
+
+def icon_packing():
+    s = Scene()
+    packing_station(s, 0, 0)
+    return s
+
+
 ICONS = {
     "inbound": (icon_inbound, "Inbound"),
     "outbound": (icon_outbound, "Outbound"),
     "delivery": (icon_delivery, "Delivery"),
     "warehouse": (icon_warehouse, "Warehouse"),
     "inventory": (icon_inventory, "Inventory"),
+    "packing": (icon_packing, "Packing station"),
 }
 
 if __name__ == "__main__":
