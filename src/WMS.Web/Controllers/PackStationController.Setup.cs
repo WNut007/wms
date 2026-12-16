@@ -146,7 +146,10 @@ public sealed partial class PackStationController
         var order = await repo.GetOrderHeaderAsync(carton.PackTaskId, ct);
         var totals = await repo.GetCartonTotalsAsync(carton.PackTaskId, ct);
         ViewBag.Order = order;
-        ViewBag.Items = await repo.GetCartonItemsAsync(cartonId, ct);
+        var items = await repo.GetCartonItemsAsync(cartonId, ct);
+        var forced = WMS.Web.Services.Wms.ProductNames.Pick(Request.Query["lang"]);
+        foreach (var it in items) it.ProductName = WMS.Web.Services.Wms.ProductNames.Doc(it.ProductName, it.ProductNameEn, forced ?? it.DocLanguage);
+        ViewBag.Items = items;
         ViewBag.Total = totals.Count;
         ViewBag.Auto = Request.Query["auto"] == "1";
         return View(what.Equals("casemark", StringComparison.OrdinalIgnoreCase) ? "PrintCaseMark" : "PrintManifest", carton);

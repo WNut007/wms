@@ -50,7 +50,7 @@
                         <template x-for="(r, i) in rows" :key="r.id">
                             <tr :class="{ sel: i === selIdx }" x-show="!slowList" @@click="openRow(i)">
                                 <td class="mono"><b x-text="r.code"></b></td>
-                                <td x-text="r.name"></td>
+                                <td><span x-text="r.name"></span><div class="p2 dim" style="font-size:11.5px" x-show="r.nameEn" x-text="r.nameEn"></div></td>
                                 <td x-text="r.ownerCode"></td>
                                 <td class="mono" x-text="r.packKeyCode"></td>
                                 <td class="mono" x-text="r.baseUomCode"></td>
@@ -118,7 +118,8 @@
                                         </select>
                                         <small class="hint" x-show="!isNew && rec.hasStock">มีสต็อกแล้ว เปลี่ยนเจ้าไม่ได้</small></label>
                                     <label class="fld"><span>รหัส SKU <span class="rq">*</span></span><input class="f mono" maxlength="50" x-model.trim="rec.code" :class="{ bad: bad('code') }"><small class="hint">ไม่ซ้ำทั้งระบบ</small></label>
-                                    <label class="fld w2"><span>ชื่อสินค้า <span class="rq">*</span></span><input class="f" maxlength="200" x-model="rec.name" :class="{ bad: bad('name') }"></label>
+                                    <label class="fld w2"><span>ชื่อสินค้า (ไทย) <span class="rq">*</span></span><input class="f" maxlength="200" x-model="rec.name" :class="{ bad: bad('name') }"></label>
+                                    <label class="fld w2"><span>ชื่อสินค้า (อังกฤษ)</span><input class="f" maxlength="200" lang="en" x-model="rec.nameEn" placeholder="Product name in English"></label>
                                     <label class="fld"><span>หมวดสินค้า <span class="rq">*</span></span>
                                         <select class="f" x-model="rec.categoryId" :class="{ bad: bad('categoryId') }">
                                             <option value="">เลือก…</option>

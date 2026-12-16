@@ -168,7 +168,7 @@ internal sealed class PoDocRepository : IPoDocRepository
             JOIN master.UnitsOfMeasure u ON u.Id = p.BaseUomId
             LEFT JOIN master.PackKeys k ON k.Id = p.PackKeyId
             WHERE p.OwnerId = @ownerId AND p.Status = 'Active'
-              AND (@s IS NULL OR p.Code = @s OR p.Code LIKE @like OR p.Name LIKE @like
+              AND (@s IS NULL OR p.Code = @s OR p.Code LIKE @like OR p.Name LIKE @like OR p.NameEn LIKE @like
                    OR EXISTS (SELECT 1 FROM master.ProductBarcodes b WHERE b.ProductId = p.Id AND b.Barcode = @s))
             ORDER BY CASE WHEN p.Code = @s THEN 0 WHEN EXISTS (SELECT 1 FROM master.ProductBarcodes b WHERE b.ProductId = p.Id AND b.Barcode = @s) THEN 0 ELSE 1 END, p.Code",
             new { take = Math.Clamp(take, 1, 200), ownerId, s, like = $"%{s}%" }, cancellationToken: ct));

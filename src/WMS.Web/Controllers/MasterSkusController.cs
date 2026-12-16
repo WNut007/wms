@@ -82,15 +82,15 @@ public sealed class MasterSkusController : Controller
         var rows = (await _skus.For(TenantId).GetPagedAsync(new SkuFilter(q, owner, packKey, status, 1, 500), ct)).Items;
         using var wb = new XLWorkbook();
         var ws = wb.Worksheets.Add("SKU");
-        string[] head = { "SKU", "ชื่อสินค้า", "Storer", "Pack Key", "หน่วยฐาน", "ติดตาม", "บาร์โค้ด", "สถานะ" };
+        string[] head = { "SKU", "ชื่อสินค้า (ไทย)", "ชื่อสินค้า (อังกฤษ)", "Storer", "Pack Key", "หน่วยฐาน", "ติดตาม", "บาร์โค้ด", "สถานะ" };
         for (var i = 0; i < head.Length; i++) ws.Cell(1, i + 1).Value = head[i];
         ws.Row(1).Style.Font.Bold = true;
         var r = 2;
         foreach (var x in rows)
         {
-            ws.Cell(r, 1).Value = x.Code; ws.Cell(r, 2).Value = x.Name; ws.Cell(r, 3).Value = x.OwnerCode;
-            ws.Cell(r, 4).Value = x.PackKeyCode; ws.Cell(r, 5).Value = x.BaseUomCode; ws.Cell(r, 6).Value = x.TrackingMethod;
-            ws.Cell(r, 7).Value = x.BarcodeCount; ws.Cell(r, 8).Value = x.Status;
+            ws.Cell(r, 1).Value = x.Code; ws.Cell(r, 2).Value = x.Name; ws.Cell(r, 3).Value = x.NameEn ?? ""; ws.Cell(r, 4).Value = x.OwnerCode;
+            ws.Cell(r, 5).Value = x.PackKeyCode; ws.Cell(r, 6).Value = x.BaseUomCode; ws.Cell(r, 7).Value = x.TrackingMethod;
+            ws.Cell(r, 8).Value = x.BarcodeCount; ws.Cell(r, 9).Value = x.Status;
             r++;
         }
         ws.Columns().AdjustToContents();

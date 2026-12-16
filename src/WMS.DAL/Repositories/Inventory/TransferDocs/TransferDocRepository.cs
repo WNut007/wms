@@ -199,7 +199,7 @@ internal sealed class TransferDocRepository : ITransferDocRepository
               AND (@zone IS NULL OR l.ZoneId = @zone)
               AND (@loc IS NULL OR l.Code LIKE @locLike)
               AND (@lpnOnly = 0 OR s.PalletId IS NOT NULL)
-              AND (@search IS NULL OR s.StockNo = @stockNo OR p.Code LIKE @like OR p.Name LIKE @like
+              AND (@search IS NULL OR s.StockNo = @stockNo OR p.Code LIKE @like OR p.Name LIKE @like OR p.NameEn LIKE @like
                    OR l.Code = @search OR pl.PalletNumber = @search OR lot.LotNumber LIKE @like
                    OR EXISTS (SELECT 1 FROM master.ProductBarcodes b WHERE b.ProductId = p.Id AND b.Barcode = @search))
             ) x

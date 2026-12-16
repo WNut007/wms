@@ -9,6 +9,7 @@ public sealed class SkuListRow
     public Guid Id { get; set; }
     public string Code { get; set; } = "";
     public string Name { get; set; } = "";
+    public string? NameEn { get; set; }
     public Guid OwnerId { get; set; }
     public string OwnerCode { get; set; } = "";
     public Guid PackKeyId { get; set; }
@@ -32,6 +33,7 @@ public sealed class SkuEdit
     public Guid? Id { get; set; }
     public string Code { get; set; } = "";
     public string Name { get; set; } = "";
+    public string? NameEn { get; set; }
     public Guid OwnerId { get; set; }
     public Guid CategoryId { get; set; }
     public string? Brand { get; set; }

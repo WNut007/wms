@@ -140,6 +140,8 @@ public sealed class WaveLineRow
     public Guid ProductId { get; set; }
     public string ProductCode { get; set; } = "";
     public string ProductName { get; set; } = "";
+    public string? ProductNameEn { get; set; }
+    public string DocLanguage { get; set; } = "th";   // Storer setting oms.OwnerSettings.DocLanguage
     public string? UomCode { get; set; }
     public Guid? LotId { get; set; }
     public string? LotNumber { get; set; }
@@ -349,8 +351,8 @@ ORDER BY CASE WHEN t.Tote IS NULL THEN 1 ELSE 0 END, t.Tote, so.SoNumber;", new 
     public async Task<IReadOnlyList<WaveLineRow>> GetLinesAsync(Guid waveId, CancellationToken ct = default) =>
         (await _db.QueryAsync<WaveLineRow>(new CommandDefinition(@"
 SELECT l.Id AS LineId, l.PickTaskId, l.LineNumber, t.SalesOrderId, so.SoNumber, t.Tote, l.LocationId, lc.Code AS LocationCode, lc.PickSequence,
-       lc.Aisle, lc.Bay, lc.Level, z.Code AS ZoneCode, l.ProductId, p.Code AS ProductCode, p.Name AS ProductName, u.Code AS UomCode,
-       l.LotId, lot.LotNumber, CAST(lot.ExpiryDate AS DATETIME2) AS ExpiryDate, l.ExpectedQuantity, l.PickedQuantity, l.LineStatus, l.ShortPickReason
+       lc.Aisle, lc.Bay, lc.Level, z.Code AS ZoneCode, l.ProductId, p.Code AS ProductCode, p.Name AS ProductName, p.NameEn AS ProductNameEn, ISNULL(os.DocLanguage, 'th') AS DocLanguage,
+       u.Code AS UomCode, l.LotId, lot.LotNumber, CAST(lot.ExpiryDate AS DATETIME2) AS ExpiryDate, l.ExpectedQuantity, l.PickedQuantity, l.LineStatus, l.ShortPickReason
 FROM outbound.PickTasks t
 JOIN outbound.SalesOrders so ON so.Id = t.SalesOrderId
 JOIN outbound.PickTaskLines l ON l.PickTaskId = t.Id
@@ -359,6 +361,7 @@ JOIN master.Zones z ON z.Id = lc.ZoneId
 JOIN master.Products p ON p.Id = l.ProductId
 LEFT JOIN master.UnitsOfMeasure u ON u.Id = l.UomId
 LEFT JOIN inventory.Lots lot ON lot.Id = l.LotId
+LEFT JOIN oms.OwnerSettings os ON os.OwnerId = p.OwnerId
 WHERE t.WaveId = @waveId AND t.Status <> 'Cancelled';", new { waveId }, cancellationToken: ct))).AsList();
 
     public async Task<int> AssignAsync(IReadOnlyCollection<Guid> waveIds, Guid warehouseId, Guid? pickerId, CancellationToken ct = default) =>

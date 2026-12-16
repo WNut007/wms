@@ -1,3 +1,4 @@
+using WMS.Web.Services.Wms;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using WMS.BLL.Services.Outbound.Picking;
@@ -144,13 +145,16 @@ public sealed class OutboundPicksController : Controller
     // Printable pick sheet. mode=batch: whole job in location sequence (brk -> a heading per order);
     // mode=order: one page per order, each in location sequence.
     [HttpGet("Print/{id:guid}")]
-    public async Task<IActionResult> Print(Guid id, string? mode, bool? brk, CancellationToken ct)
+    public async Task<IActionResult> Print(Guid id, string? mode, bool? brk, string? lang, CancellationToken ct)
     {
         var repo = _repo.For(TenantId);
         var w = await repo.GetAsync(id, Wh, ct);
         if (w is null) return NotFound();
         var tasks = await repo.GetTasksAsync(id, ct);
-        var merged = Merge(WaveBuilder.Route(await repo.GetLinesAsync(id, ct), w.Route).ToList());
+        var raw = await repo.GetLinesAsync(id, ct);
+        var forced = ProductNames.Pick(lang);
+        foreach (var r in raw) r.ProductName = ProductNames.Doc(r.ProductName, r.ProductNameEn, forced ?? r.DocLanguage);
+        var merged = Merge(WaveBuilder.Route(raw, w.Route).ToList());
         var lines = merged.SelectMany(m => m.Rows.Select(l => new PickSheetLine(m.Seq, m.Loc, m.Zone, m.Code, m.Name, m.Unit, m.Lot, m.Exp,
             l.Tote ?? "", l.SoNumber, l.ExpectedQuantity))).ToList();
         var sheet = new PickSheet(w.WaveNumber, (mode ?? w.PrintMode) == "order" ? "order" : "batch", brk ?? w.BreakByOrder, MethodText(w.Method),
@@ -159,7 +163,7 @@ public sealed class OutboundPicksController : Controller
                 .Select(t => new PickSheetOrder(t.Tote ?? "", t.SoNumber, t.ChannelName ?? "", t.Customer ?? "", t.Carrier ?? "", t.ShipBy)).ToList(),
             merged.Select(m => new PickSheetMerged(m.Seq, m.Loc, m.Zone, m.Code, m.Name, m.Unit, m.Lot, m.Exp, m.Qty,
                 string.Join("  ", m.Rows.Select(r => (string.IsNullOrEmpty(r.Tote) ? "" : r.Tote + " ×") + r.ExpectedQuantity.ToString("0.##"))))).ToList(),
-            lines, User.FindFirst(WmsClaimTypes.WarehouseCode)?.Value);
+            lines, User.FindFirst(WmsClaimTypes.WarehouseCode)?.Value, forced);
         return View("~/Views/Outbound/PickSheet.cshtml", sheet);
     }
 
@@ -256,7 +260,7 @@ public sealed class OutboundPicksController : Controller
 }
 
 public sealed record PickSheet(string No, string Mode, bool Break, string Method, string Strategy, string? Picker, DateTime CreatedAt,
-    List<PickSheetOrder> Orders, List<PickSheetMerged> Merged, List<PickSheetLine> Lines, string? Wh);
+    List<PickSheetOrder> Orders, List<PickSheetMerged> Merged, List<PickSheetLine> Lines, string? Wh, string? Lang = null);
 public sealed record PickSheetOrder(string Tote, string So, string Channel, string Customer, string Carrier, DateTime? ShipBy);
 public sealed record PickSheetMerged(int Seq, string Loc, string Zone, string Code, string Name, string Unit, string? Lot, DateTime? Exp, decimal Qty, string Totes);
 public sealed record PickSheetLine(int Seq, string Loc, string Zone, string Code, string Name, string Unit, string? Lot, DateTime? Exp, string Tote, string So, decimal Qty);
