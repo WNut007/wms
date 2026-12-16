@@ -1,0 +1,190 @@
+@{
+    Layout = "_WmsShellLayout";
+    ViewData["Title"] = "จัดส่ง";
+    ViewData["WmsNav"] = "ship";
+    var cfg = System.Text.Json.JsonSerializer.Serialize(new { wh = (string?)ViewBag.WarehouseCode });
+    var cards = new[]
+    {
+        (Key: "open", Label: "ค้างส่ง", Pill: "ตอนนี้", Tone: "acc", Caption: "แพ็กแล้ว ยังไม่ส่งมอบขนส่ง", Art: "all"),
+        (Key: "label", Label: "รอป้าย / เลขพัสดุ", Pill: "แก้", Tone: "warn", Caption: "ยังไม่ได้เลขพัสดุ หรือยังไม่พิมพ์ป้าย", Art: "chk"),
+        (Key: "ready", Label: "พร้อมโหลด", Pill: "คิว", Tone: "info", Caption: "ติดป้ายแล้ว รอเข้ารอบรถ", Art: "new"),
+        (Key: "truck", Label: "อยู่บนรถ", Pill: "ลานโหลด", Tone: "info", Caption: "กำลังโหลด / ปิดรถรอส่งมอบ", Art: "run"),
+        (Key: "shipped", Label: "ส่งมอบแล้ว", Pill: "ดี", Tone: "ok", Caption: "ขนส่งรับของแล้ว · ติดตามสถานะ", Art: "ship"),
+        (Key: "problem", Label: "มีปัญหา", Pill: "ตรวจ", Tone: "warn", Caption: "ตีกลับ / ส่งไม่สำเร็จ", Art: "chk"),
+    };
+}
+@section Head {
+    <script defer src="~/js/kpi-stacks.js" asp-append-version="true"></script>
+    <script defer src="~/js/ship-badges.js" asp-append-version="true"></script>
+    <script defer src="~/js/wms-master.js" asp-append-version="true"></script>
+    <script defer src="~/js/wms-ship.js" asp-append-version="true"></script>
+}
+<div class="pg" x-data='shipPage(@Html.Raw(cfg))' @@keydown.window="listKey($event)">
+    <div role="tablist" aria-label="สถานะการจัดส่ง" class="kstrip" style="--kn: @cards.Length">
+        @foreach (var c in cards)
+        {
+            <button type="button" role="tab" class="kc @c.Tone" :class="{ on: stage === '@c.Key' }" :aria-selected="stage === '@c.Key'" @@click="setTab('@c.Key')">
+                <span class="kt">@c.Label<span class="pill">@c.Pill</span></span>
+                <b><span x-text="kpi('@c.Key').toLocaleString()">0</span><u>ใบ</u></b>
+                <small>@c.Caption</small>
+                <partial name="_OmsKpiArt" model="c.Art" />
+            </button>
+        }
+    </div>
+
+    <section class="card" aria-label="รายการจัดส่ง" style="flex: 1 1 auto">
+        <div class="flts">
+            <input class="f q" x-ref="q" placeholder="เลขที่ SO / เลขพัสดุ / เลขกล่อง" x-model="q" @@keydown.enter.prevent="search()" aria-label="ค้นหา">
+            <select class="f" x-model="carrier" @@change="search()" aria-label="ขนส่ง"><option value="">ขนส่ง: ทั้งหมด</option><option>Flash Express</option><option>KEX (Kerry)</option><option>J&amp;T Express</option><option>ไปรษณีย์ไทย</option><option>รถบริษัท</option></select>
+            <select class="f" x-model="inLoad" @@change="search()" aria-label="รอบรถ"><option value="">รอบรถ: ทั้งหมด</option><option value="none">ยังไม่เข้ารอบรถ</option><option value="any">อยู่ในรอบรถแล้ว</option></select>
+            <button type="button" class="bt" @@click="search()"><i class="ti ti-search"></i>ค้นหา</button>
+            <span class="sp"></span>
+            <span class="hint" x-text="total.toLocaleString() + ' ใบ'"></span>
+            <a class="bt" href="/Outbound/Loads"><i class="ti ti-truck-loading"></i>รอบรถ / โหลดขึ้นรถ</a>
+        </div>
+        <div role="toolbar" aria-label="คำสั่งกับแถวที่เลือก" class="rbbar" x-show="sel.length" x-cloak>
+            <span class="selc"><b x-text="sel.length"></b> ใบที่เลือก</span>
+            <span class="div" aria-hidden="true"></span>
+            <button type="button" class="rb" @@click="mock('ขอเลขพัสดุจากขนส่ง ' + sel.length + ' ใบ (ตัวอย่าง)')"><i class="ti ti-barcode"></i>ขอเลขพัสดุ</button>
+            <button type="button" class="rb" @@click="mock('ส่งพิมพ์ป้ายจ่าหน้า ' + sel.length + ' ใบ (ตัวอย่าง)')"><i class="ti ti-printer"></i>พิมพ์ป้ายจ่าหน้า</button>
+            <button type="button" class="rb" @@click="mock('เปลี่ยนขนส่ง ' + sel.length + ' ใบ (ตัวอย่าง: จะมีช่องเลือกขนส่ง)')"><i class="ti ti-switch-horizontal"></i>เปลี่ยนขนส่ง</button>
+            <button type="button" class="rb" @@click="mock('เพิ่ม ' + sel.length + ' ใบเข้ารอบรถ (ตัวอย่าง: เลือกรอบรถของขนส่งเดียวกัน)')"><i class="ti ti-truck-loading"></i>เพิ่มเข้ารอบรถ</button>
+            <span class="sp" style="flex:1"></span>
+            <button type="button" class="rb" @@click="clearSel()"><i class="ti ti-x"></i>ล้างที่เลือก</button>
+        </div>
+        <div class="gw gfix gfull">
+            <table class="g">
+                <colgroup><col style="width:40px"><col style="width:140px"><col style="width:112px"><col><col style="width:150px"><col style="width:150px"><col style="width:92px"><col style="width:120px"><col style="width:96px"></colgroup>
+                <thead><tr>
+                    <th class="ck"><input type="checkbox" aria-label="เลือกทั้งหน้า" :checked="pageSel()" :indeterminate.prop="pageSome()" @@change="selectPage($event.target.checked)"></th>
+                    <th><button type="button" class="sh" :class="{ on: sortOn('no') }" @@click="sortBy('no')">เลขที่ SO<i class="ti" :class="sortIco('no')"></i></button></th>
+                    <th>สถานะ</th>
+                    <th>ผู้รับ · จังหวัด</th>
+                    <th>ขนส่ง</th>
+                    <th>เลขพัสดุ</th>
+                    <th class="num">กล่อง · กก.</th>
+                    <th>รอบรถ</th>
+                    <th><button type="button" class="sh" :class="{ on: sortOn('sb') }" @@click="sortBy('sb')">ส่งภายใน<i class="ti" :class="sortIco('sb')"></i></button></th>
+                </tr></thead>
+                <tbody>
+                    <template x-for="i in (slowList ? 8 : 0)" :key="'sk' + i"><tr><td colspan="9"><span class="skel" style="width:70%"></span></td></tr></template>
+                    <template x-for="(r, i) in rows" :key="r.id">
+                        <tr :class="{ sel: i === selIdx, chk: isSel(r.id) }" x-show="!slowList" @@click="openRow(i)">
+                            <td class="ck" @@click.stop><input type="checkbox" :aria-label="'เลือก ' + r.so" :checked="isSel(r.id)" @@change="toggleSel(r.id, $event.target.checked)"></td>
+                            <td class="mono"><b x-text="r.so"></b><div class="p2 mono" x-text="r.no"></div></td>
+                            <td><span class="chip" :class="stChip(r.status)" x-text="stLabel(r.status)"></span></td>
+                            <td style="overflow:hidden"><span class="chb-row"><span x-html="badge(r.channelCode, r.channelName)"></span><span x-text="r.customer"></span></span><div class="p2" x-text="r.province + (r.cod ? ' · COD ' + fmt(r.cod) : '')"></div></td>
+                            <td><span x-html="carrierBadge(r.carrier)"></span></td>
+                            <td class="mono" style="overflow:hidden;text-overflow:ellipsis"><span x-show="r.tracking" x-text="r.tracking"></span><span class="dim" x-show="!r.tracking" x-text="r.carrier === 'รถบริษัท' ? 'ไม่ใช้เลขพัสดุ' : 'ยังไม่มีเลข'"></span>
+                                <div class="p2" :style="!r.label && r.carrier !== 'รถบริษัท' ? 'color:var(--warn)' : ''" x-text="r.label ? 'พิมพ์ป้ายแล้ว' : 'ยังไม่พิมพ์ป้าย'"></div></td>
+                            <td class="num mono"><span x-text="r.cartons"></span> · <b x-text="r.weight.toFixed(1)"></b></td>
+                            <td class="mono"><span x-show="r.loadNo"><a :href="'/Outbound/Loads?id=' + r.loadId" @@click.stop x-text="r.loadNo"></a><div class="p2" x-show="r.status === 'Loading'" x-text="'ขึ้นรถ ' + r.loaded + '/' + r.cartons + ' กล่อง'"></div></span><span class="dim" x-show="!r.loadNo">—</span></td>
+                            <td class="mono" :class="r.status.match(/Shipped|Delivered/) ? '' : dueCls(r.shipBy)" x-text="r.status.match(/Shipped|Delivered/) ? 'ส่ง ' + dd(r.shippedAt) : dueText(r.shipBy)"></td>
+                        </tr>
+                    </template>
+                    <tr class="emp" x-show="!loading && rows.length === 0" x-cloak><td colspan="9"><div class="empty"><i class="ti ti-box-off" aria-hidden="true"></i><h3 x-text="emptyTitle('การจัดส่ง')"></h3><p x-text="filtered() ? 'ลองเปลี่ยนการ์ด ตัวกรอง หรือคำค้นหา' : 'ออเดอร์ที่แพ็กเสร็จจะขึ้นที่นี่อัตโนมัติ'"></p><button type="button" class="bt" x-show="filtered()" @@click="clearFilters()">ล้างตัวกรอง</button></div></td></tr>
+                </tbody>
+                <tfoot x-show="rows.length"><tr>
+                    <td></td><td colspan="5" class="dim" x-text="'รวมหน้านี้ ' + rows.length + ' ใบ' + (sel.length ? ' · เลือกไว้ ' + sel.length : '')"></td>
+                    <td class="num mono" x-text="sum('cartons') + ' · ' + sum('weight').toFixed(1)"></td><td colspan="2"></td>
+                </tr></tfoot>
+            </table>
+        </div>
+        <nav class="pager" aria-label="เปลี่ยนหน้า">
+            <span class="info mono" x-html="rangeHtml()"></span>
+            <span class="pg-b">
+                <label class="mono pg-sz">แถวต่อหน้า <select class="pb" x-model.number="size" @@change="search()"><option value="25">25</option><option value="50">50</option><option value="100">100</option></select></label>
+                <button type="button" class="pb" :disabled="page <= 1" @@click="go(1)">« หน้าแรก</button>
+                <button type="button" class="pb" :disabled="page <= 1" @@click="go(page - 1)">‹ ก่อนหน้า</button>
+                <button type="button" class="pb" :disabled="page >= pages" @@click="go(page + 1)">ถัดไป ›</button>
+            </span>
+        </nav>
+    </section>
+
+    <template x-if="open">
+        <div>
+            <aside class="dr" :class="{ full, loading: recLoading && slowRec && !stale }" role="complementary" aria-labelledby="drT" :aria-busy="recLoading">
+                <div class="dr-head">
+                    <button type="button" class="bt dr-bk" x-show="full" title="กลับไปหน้ารายการ (Alt+←)" @@click="back()"><i class="ti ti-arrow-left"></i>รายการ</button>
+                    <div><h2 id="drT"><span x-text="rec ? rec.head.so : ''"></span>
+                        <template x-if="rec"><span class="chip" style="margin-left:8px;vertical-align:2px" :class="stChip(rec.head.status)" x-text="stLabel(rec.head.status)"></span></template></h2>
+                        <div class="sub" x-text="rec ? rec.head.no + ' · ' + rec.head.carrier + ' · ' + rec.head.cartons + ' กล่อง · คลัง ' + (cfg.wh || '') : ''"></div></div>
+                    <div class="acts">
+                        <span style="display:flex;gap:4px;align-items:center">
+                            <span class="pos mono" x-text="posText()"></span>
+                            <button type="button" class="ib" title="ก่อนหน้า (Alt+↑)" :disabled="!canStep(-1)" @@click="step(-1)"><i class="ti ti-chevron-up"></i></button>
+                            <button type="button" class="ib" title="ถัดไป (Alt+↓)" :disabled="!canStep(1)" @@click="step(1)"><i class="ti ti-chevron-down"></i></button>
+                        </span>
+                        <button type="button" class="ib" :title="full ? 'ย่อเป็นแผงข้าง (F11)' : 'เต็มจอ (F11)'" @@click="toggleFull()"><i class="ti" :class="full ? 'ti-arrows-diagonal-minimize-2' : 'ti-arrows-diagonal'"></i></button>
+                        <button type="button" class="ib" title="ปิด (Esc)" @@click="close()"><i class="ti ti-x"></i></button>
+                    </div>
+                </div>
+                <div class="dr-tabs" role="tablist">
+                    <template x-for="(t, i) in tabs()" :key="t"><a role="tab" :class="{ on: tab === i }" :aria-selected="tab === i" @@click="goTab(i)"><span class="n" x-text="i + 1"></span><span x-text="t"></span></a></template>
+                    <span class="sp"></span>
+                    <button type="button" class="gb" title="คีย์ลัดทั้งหมด  F1" @@click="wmsPage.kbHelp()"><i class="ti ti-keyboard"></i></button>
+                </div>
+                <div class="dr-body" x-ref="body">
+                    <template x-if="stale && slowRec"><div class="dr-sk" aria-busy="true"><span class="skel" style="width:45%"></span><span class="skel" style="width:90%"></span><span class="skel" style="width:75%"></span></div></template>
+                    <template x-if="rec && !stale">
+                        <div style="display:contents">
+                            <div class="sflow">
+                                <template x-for="(s, i) in flow()" :key="i"><div class="sf" :class="s.cls"><i class="ti" :class="s.ico"></i><b x-text="s.label"></b><small x-text="s.sub"></small></div></template>
+                            </div>
+                            <section class="of-sec" data-sec="sh.head" :class="{ on: tab === 0 }">
+                                <h2><span class="n">1</span>การจัดส่ง<small class="sec-sum" x-text="rec.head.carrier + ' · ' + (rec.head.tracking || 'ยังไม่มีเลขพัสดุ')"></small></h2>
+                                <div class="sec-b"><div class="fg">
+                                    <label class="fld"><span>ขนส่ง · บริการ</span><span class="f lnkf" style="display:flex;align-items:center;gap:6px"><span x-html="carrierBadge(rec.head.carrier)"></span><span class="dim" x-text="rec.head.service"></span></span></label>
+                                    <label class="fld"><span>เลขพัสดุ (Tracking)</span><input class="f mono" :disabled="!canEdit()" x-model="rec.head.tracking" :placeholder="rec.head.carrier === 'รถบริษัท' ? 'ไม่ใช้' : 'ขอจากขนส่ง หรือกรอกเอง'"></label>
+                                    <label class="fld"><span>เก็บเงินปลายทาง (COD)</span><input class="f mono" disabled :value="rec.head.cod ? fmt(rec.head.cod) + ' บาท' : 'ไม่มี'"></label>
+                                    <label class="fld"><span>รอบรถ</span><span class="f lnkf"><a class="mono" x-show="rec.head.loadNo" :href="'/Outbound/Loads?id=' + rec.head.loadId" x-text="rec.head.loadNo"></a><span class="dim" x-show="!rec.head.loadNo">ยังไม่เข้ารอบรถ</span></span></label>
+                                    <label class="fld w2"><span>ผู้รับ</span><input class="f" disabled :value="rec.head.customer + ' · ' + rec.phone + ' · ' + rec.address"></label>
+                                    <label class="fld"><span>แพ็กเสร็จ</span><input class="f mono" disabled :value="dd(rec.head.packedAt) + ' ' + hm(rec.head.packedAt)"></label>
+                                    <label class="fld"><span>ส่งภายใน</span><input class="f mono" disabled :value="dd(rec.head.shipBy) + ' ' + hm(rec.head.shipBy)"></label>
+                                    <label class="fld w2" x-show="rec.head.problem"><span>ปัญหา</span><input class="f" style="color:var(--warn)" disabled :value="rec.head.problem"></label>
+                                </div></div>
+                            </section>
+                            <section class="of-sec" data-sec="sh.ctn" :class="{ on: tab === 1 }">
+                                <h2><span class="n">2</span>กล่อง<small class="sec-sum" x-text="rec.cartons.length + ' กล่อง · ' + rec.head.weight.toFixed(2) + ' กก. · ขึ้นรถ ' + rec.head.loaded + '/' + rec.head.cartons"></small></h2>
+                                <div class="sec-b flush">
+                                    <div class="dg"><div class="gs dg-s dgx" style="height:auto;max-height:420px"><table class="g tl-g" :style="'min-width:' + (full ? 900 : 620) + 'px'">
+                                        <colgroup><col style="width:40px"><col style="width:150px"><col><col style="width:90px"><col style="width:170px"></colgroup>
+                                        <thead><tr><th>#</th><th>เลขกล่อง</th><th>ขนาดกล่อง</th><th class="num">กก.</th><th>ขึ้นรถ</th></tr></thead>
+                                        <tbody>
+                                            <template x-for="(c, i) in rec.cartons" :key="c.no">
+                                                <tr><td class="mono dim" x-text="(i + 1) + '/' + rec.cartons.length"></td><td class="mono"><b x-text="c.no"></b></td><td x-text="c.box"></td><td class="num mono" x-text="c.weight.toFixed(2)"></td>
+                                                    <td><span x-show="c.loadedAt" class="chip ok" x-text="'ขึ้นรถ ' + hm(c.loadedAt)"></span><span x-show="c.loadedAt" class="dim" style="margin-left:6px" x-text="c.loadedBy"></span><span x-show="!c.loadedAt" class="dim">ยังไม่ขึ้นรถ</span></td></tr>
+                                            </template>
+                                        </tbody>
+                                    </table></div></div>
+                                </div>
+                            </section>
+                            <section class="of-sec" data-sec="sh.trk" :class="{ on: tab === 2 }">
+                                <h2><span class="n">3</span>ติดตามพัสดุ<small class="sec-sum" x-text="rec.tracking.length ? rec.tracking[rec.tracking.length - 1].text : 'ยังไม่ส่งมอบขนส่ง'"></small></h2>
+                                <div class="sec-b">
+                                    <ul class="pk-ev" x-show="rec.tracking.length"><template x-for="(e, i) in rec.tracking" :key="i"><li><span class="mono dim" x-text="dd(e.at) + ' ' + hm(e.at)"></span><b x-text="rec.head.carrier"></b><span x-text="e.text"></span></li></template></ul>
+                                    <div class="empty" x-show="!rec.tracking.length" style="min-height:140px"><i class="ti ti-box-off" aria-hidden="true"></i><h3>ยังไม่มีสถานะจากขนส่ง</h3><p>สถานะจะขึ้นเองหลังขนส่งรับของ (ดึงจาก API ของขนส่งทุก 30 นาที)</p></div>
+                                </div>
+                            </section>
+                            <section class="of-sec" data-sec="sh.hist" :class="{ on: tab === 3 }">
+                                <h2><span class="n">4</span>ประวัติ<small class="sec-sum" x-text="rec.events.length + ' เหตุการณ์'"></small></h2>
+                                <div class="sec-b"><ul class="pk-ev">
+                                    <template x-for="(e, i) in rec.events" :key="i"><li><span class="mono dim" x-text="dd(e.at) + ' ' + hm(e.at)"></span><b x-text="e.who"></b><span x-text="e.what"></span></li></template>
+                                </ul></div>
+                            </section>
+                        </div>
+                    </template>
+                </div>
+                <div class="sbar">
+                    <template x-if="rec"><small x-text="rec.head.cartons + ' กล่อง · ' + rec.head.weight.toFixed(1) + ' กก.' + (rec.head.cod ? ' · COD ' + fmt(rec.head.cod) : '')"></small></template>
+                    <span class="sp"></span>
+                    <template x-if="rec && rec.head.status === 'Packed' && !rec.head.tracking && rec.head.carrier !== 'รถบริษัท'"><button type="button" class="bt" @@click="mock('ขอเลขพัสดุจาก ' + rec.head.carrier + ' (ตัวอย่าง)')"><i class="ti ti-barcode"></i>ขอเลขพัสดุ</button></template>
+                    <template x-if="rec && /Packed|Ready/.test(rec.head.status)"><button type="button" class="bt" @@click="mock('เปลี่ยนขนส่ง (ตัวอย่าง: ยกเลิกเลขเดิมกับขนส่งแล้วขอใหม่)')"><i class="ti ti-switch-horizontal"></i>เปลี่ยนขนส่ง</button></template>
+                    <template x-if="rec && rec.head.status !== 'Packed' || rec && rec.head.tracking"><button type="button" class="bt" @@click="mock('ส่งพิมพ์ป้ายจ่าหน้า ' + rec.head.cartons + ' ใบ (ตัวอย่าง)')"><i class="ti ti-printer"></i>พิมพ์ป้ายซ้ำ</button></template>
+                    <template x-if="rec && rec.head.status === 'Ready' && !rec.head.loadNo"><button type="button" class="bt pri" @@click="mock('เพิ่มเข้ารอบรถ ' + rec.head.carrier + ' ที่เปิดอยู่ (ตัวอย่าง)')"><i class="ti ti-truck-loading"></i>เพิ่มเข้ารอบรถ</button></template>
+                    <template x-if="rec && rec.head.status === 'Problem'"><button type="button" class="bt pri" @@click="mock('รับพัสดุตีกลับเข้าคลัง (ตัวอย่าง: เปิดหน้ารับคืน)')"><i class="ti ti-arrow-back-up"></i>รับคืนเข้าคลัง</button></template>
+                </div>
+            </aside>
+        </div>
+    </template>
+</div>

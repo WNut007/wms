@@ -1,0 +1,81 @@
+@model WMS.Web.Controllers.LoadManifest
+@{
+    Layout = null;
+    string L(DateTime d) => d.ToLocalTime().ToString("dd/MM/yy HH:mm");
+    var m = Model;
+    var byOrder = m.Lines.GroupBy(l => l.So).ToList();
+}
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8"><title>ใบส่งมอบ @m.No</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@@tabler/icons-webfont@3.19.0/dist/tabler-icons.min.css">
+<style>
+@@page { size: A4; margin: 12mm }
+*{box-sizing:border-box} body{font-family:"IBM Plex Sans Thai","Inter",sans-serif;font-size:12px;color:#111;margin:0;background:#eee}
+.pg{background:#fff;width:210mm;min-height:297mm;margin:12px auto;padding:12mm;box-shadow:0 1px 4px rgba(0,0,0,.15);display:flex;flex-direction:column}
+.mono{font-family:"JetBrains Mono",monospace}
+.hd{display:grid;grid-template-columns:1fr auto;gap:8px;border-bottom:2px solid #111;padding-bottom:8px;margin-bottom:8px}
+.hd h1{font-size:20px;margin:0}.hd .no{font-size:22px;font-weight:700}
+.bc{font-family:"Libre Barcode 39",monospace;font-size:30px;letter-spacing:2px;border:1px solid #111;padding:2px 8px;text-align:center}
+.meta{display:grid;grid-template-columns:repeat(4,1fr);gap:4px 12px;margin-bottom:10px}.meta div small{display:block;color:#666;font-size:10.5px}
+.tot{display:grid;grid-template-columns:repeat(4,1fr);border:1px solid #111;margin-bottom:10px}.tot div{padding:6px 8px;border-right:1px solid #111}.tot div:last-child{border:0}.tot small{display:block;color:#555;font-size:10.5px}.tot b{font-size:18px}
+table.l{width:100%;border-collapse:collapse} .l th{font-size:10.5px;text-align:left;border-bottom:1px solid #111;padding:4px}
+.l td{padding:4px;border-bottom:1px solid #ccc;vertical-align:top} .l td.n{text-align:right} .ck{width:16px;height:16px;border:1.5px solid #111;display:inline-block;vertical-align:middle}
+.miss{color:#b42318;font-weight:600}
+.ft{margin-top:auto;padding-top:18px;display:grid;grid-template-columns:repeat(4,1fr);gap:16px;font-size:11px}.ft div{border-top:1px solid #111;padding-top:4px}
+.note{font-size:10.5px;color:#444;margin-top:8px}
+.pw{border-collapse:collapse;width:auto;margin:0 auto}.pw>tbody>tr>td,.pw>tfoot>tr>td{padding:0;border:0} .pft,.pw>tfoot{display:none}
+.bar{position:sticky;top:0;background:#1f4d2b;color:#fff;padding:8px 16px;display:flex;gap:10px;align-items:center;font-family:sans-serif}
+.bar button{color:#fff;border:1px solid rgba(255,255,255,.5);background:none;padding:5px 10px;font:inherit;cursor:pointer}
+@@media print{body{background:#fff}.pg{box-shadow:none;margin:0;width:auto;min-height:0;padding:0;display:block}.bar{display:none}.pg>.ft{display:none}.pw{width:100%}.pw>tfoot{display:table-footer-group}.pw>tfoot td{height:22mm}.pft{display:grid;position:fixed;left:0;right:0;bottom:0;margin:0}}
+</style>
+</head>
+<body>
+<div class="bar"><b>ใบส่งมอบสินค้า @m.No</b><span style="flex:1"></span><button type="button" onclick="window.print()"><i class="ti ti-printer"></i> พิมพ์</button></div>
+<table class="pw"><tbody><tr><td>
+<div class="pg">
+    <div class="hd"><div><h1>ใบส่งมอบสินค้าให้ขนส่ง (Manifest)</h1><div class="no mono">@m.No</div></div><div class="bc">*@m.No*</div></div>
+    <div class="meta">
+        <div><small>คลัง · ช่องโหลด</small>@m.Wh · @m.Dock</div>
+        <div><small>ขนส่ง</small>@m.Carrier</div>
+        <div><small>ทะเบียนรถ · ซีล</small><span class="mono">@m.Plate · @(m.Seal ?? "—")</span></div>
+        <div><small>คนขับ</small>@m.Driver · <span class="mono">@m.Phone</span></div>
+        <div><small>Cut-off</small><span class="mono">@L(m.CutOff)</span></div>
+        <div><small>ปิดรถ</small><span class="mono">@L(m.ClosedAt)</span></div>
+        <div><small>พิมพ์เมื่อ</small><span class="mono">@L(DateTime.UtcNow)</span></div>
+    </div>
+    <div class="tot">
+        <div><small>ออเดอร์</small><b>@byOrder.Count</b> ใบ</div>
+        <div><small>กล่องขึ้นรถ</small><b>@m.Lines.Count(l => l.Loaded)</b> / @m.Lines.Count</div>
+        <div><small>น้ำหนักรวม</small><b>@m.Lines.Where(l => l.Loaded).Sum(l => l.Weight).ToString("0.0")</b> กก.</div>
+        <div><small>COD รวม</small><b>@byOrder.Sum(g => g.First().Cod).ToString("#,0")</b> บาท</div>
+    </div>
+    <table class="l">
+        <thead><tr><th>#</th><th>เลขพัสดุ</th><th>เลขที่ SO</th><th>ผู้รับ · จังหวัด</th><th>กล่อง</th><th style="text-align:right">กก.</th><th style="text-align:right">COD</th><th></th></tr></thead>
+        <tbody>
+        @{ var n = 0; }
+        @foreach (var g in byOrder)
+        {
+            n++;
+            var f = g.First();
+            <tr>
+                <td>@n</td>
+                <td class="mono">@(f.Tracking == "" ? "—" : f.Tracking)</td>
+                <td class="mono">@g.Key</td>
+                <td>@f.Customer · @f.Province</td>
+                <td class="mono">@foreach (var c in g) { <div class="@(c.Loaded ? "" : "miss")">@c.Carton@(c.Loaded ? "" : " (ไม่ได้ขึ้นรถ)")</div> }</td>
+                <td class="n mono">@g.Sum(c => c.Weight).ToString("0.00")</td>
+                <td class="n mono">@(f.Cod > 0 ? f.Cod.ToString("#,0") : "—")</td>
+                <td><span class="ck"></span></td>
+            </tr>
+        }
+        </tbody>
+    </table>
+    <div class="note">คนขับตรวจนับจำนวนกล่องตามใบนี้ครบถ้วน สภาพกล่องปกติ ก่อนเซ็นรับ · ใบนี้ 2 ชุด: คลังเก็บ 1 คนขับเก็บ 1</div>
+    <div class="ft"><div>ผู้จ่ายของ (คลัง)</div><div>ผู้ตรวจ</div><div>คนขับ / ผู้รับของ</div><div>วันที่ · เวลา</div></div>
+</div>
+</td></tr></tbody><tfoot><tr><td></td></tr></tfoot></table>
+<div class="ft pft"><div>ผู้จ่ายของ (คลัง)</div><div>ผู้ตรวจ</div><div>คนขับ / ผู้รับของ</div><div>วันที่ · เวลา</div></div>
+</body>
+</html>

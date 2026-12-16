@@ -374,3 +374,16 @@ fieldset.bt-crit{border:0;margin:0;padding:0 4px 0 0;min-width:0}fieldset.bt-cri
 .pk-ev li:last-child{border-bottom:0}
 .st-res{display:flex;gap:8px;align-items:baseline;padding:10px 14px;border-top:1px solid var(--border);background:var(--surface-2);font-size:12.5px;color:var(--text-dim)}
 .st-res i{color:var(--accent)} .st-res b{color:var(--text);white-space:nowrap}
+
+/* Shipment step flow (shipments pane) + load scan screen */
+.sflow { display: grid; grid-template-columns: repeat(5, 1fr); gap: 0; margin: 14px 14px 6px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); overflow: hidden; }
+.sflow .sf { position: relative; display: grid; grid-template-columns: 22px 1fr; column-gap: 8px; align-items: center; padding: 10px 12px; color: var(--text-muted); border-right: 1px solid var(--border); min-width: 0; }
+.sflow .sf:last-child { border-right: 0; }
+.sflow .sf i { grid-row: span 2; font-size: 18px; }
+.sflow .sf b { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sflow .sf small { font-size: 11.5px; font-family: var(--mono, monospace); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sflow .sf.done { color: var(--ok); }
+.sflow .sf.done b { color: var(--text); }
+.sflow .sf.now { background: var(--accent-bg); color: var(--accent); }
+.sflow .sf.now b { color: var(--accent); }
+.sflow .sf.bad { color: var(--error); }
