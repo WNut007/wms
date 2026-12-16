@@ -51,7 +51,7 @@
                         </tr>
                     </template>
                     <tr class="emp" x-show="!loading && rows.length === 0" x-cloak><td colspan="9"><div class="empty"><i class="ti ti-box-off" aria-hidden="true"></i><h3 x-text="emptyTitle('สินค้า')"></h3><p>ลองเปลี่ยนการ์ด Storer หรือคำค้นหา</p><button type="button" class="bt" x-show="filtered()" @@click="clearFilters()">ล้างตัวกรอง</button></div></td></tr>
-                </tbody>
+                <tr class="gfill" aria-hidden="true"><td colspan="9"></td></tr></tbody>
                 <tfoot x-show="rows.length"><tr><td class="dim" x-text="'รวมหน้านี้ ' + rows.length + ' SKU'"></td><td></td><td class="num mono" x-text="n(sum('onHand'))"></td><td class="num mono" x-text="n(sum('alloc'))"></td><td class="num mono" x-text="n(sum('avail'))"></td><td class="num mono" x-text="n(sum('hold'))"></td><td colspan="3"></td></tr></tfoot>
             </table>
             </template>
