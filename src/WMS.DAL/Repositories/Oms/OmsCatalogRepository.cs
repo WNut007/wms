@@ -21,7 +21,7 @@ internal sealed class OmsCatalogRepository : IOmsCatalogRepository
         WHERE p.OwnerId = @ownerId AND p.Status = 'Active'";
 
     private const string HitColumns = @"
-        p.Id AS ProductId, p.Code, p.Name, po.OwnerSku, bc.Barcode, p.Brand,
+        p.Id AS ProductId, p.Code, p.Name, p.NameEn, po.OwnerSku, bc.Barcode, p.Brand,
         p.BaseUomId, bu.Code AS BaseUomCode, pr.BasePrice AS DefaultPrice";
 
     private readonly IDbConnection _db;
@@ -122,11 +122,11 @@ internal sealed class OmsCatalogRepository : IOmsCatalogRepository
         maxProducts = Math.Clamp(maxProducts, 1, 20000);
         // One round trip: the products (most ordered first), then their units.
         var sql = $@"
-            SELECT DISTINCT p.Id, p.BaseUomId, p.PackKeyId, p.Code, p.Name, po.OwnerSku, bc.Barcode
+            SELECT DISTINCT p.Id, p.BaseUomId, p.PackKeyId, p.Code, p.Name, p.NameEn, po.OwnerSku, bc.Barcode
             INTO #prod
             {OwnerProducts};
 
-            SELECT TOP (@top) pr.Id AS ProductId, pr.Code, pr.Name, pr.OwnerSku, pr.Barcode, pr.BaseUomId, pr.PackKeyId,
+            SELECT TOP (@top) pr.Id AS ProductId, pr.Code, pr.Name, pr.NameEn, pr.OwnerSku, pr.Barcode, pr.BaseUomId, pr.PackKeyId,
                    ISNULL(f.Cnt, 0) AS RecentOrders
             INTO #pick
             FROM #prod pr

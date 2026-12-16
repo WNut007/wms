@@ -20,7 +20,7 @@ internal sealed class SkuMappingRepository : ISkuMappingRepository
         ci.ExternalItemId, ci.ExternalVariationId, ci.SellerSku, ci.ItemName, ci.VariationName, ci.LivePrice,
         ci.MappingStatus, ci.Version,
         m.Id AS MappingId, m.MappingType, m.MatchMethod, m.EffectiveFrom AS MappedAt,
-        p.Code AS ProductCode, p.Name AS ProductName, u.Code AS UomCode, m.QuantityPerUnit,
+        p.Code AS ProductCode, p.Name AS ProductName, p.NameEn AS ProductNameEn, u.Code AS UomCode, m.QuantityPerUnit,
         (SELECT COUNT(*) FROM oms.SkuMappingComponents k WHERE k.SkuMappingId = m.Id) AS ComponentCount,
         (SELECT COUNT(DISTINCT o.Id)
            FROM oms.ChannelOrderLines l
@@ -47,7 +47,9 @@ internal sealed class SkuMappingRepository : ISkuMappingRepository
                OR ci.SellerSku LIKE @prefix ESCAPE '\'
                OR ci.ExternalItemId LIKE @prefix ESCAPE '\'
                OR ci.ItemName LIKE @contains ESCAPE '\'
-               OR p.Code LIKE @prefix ESCAPE '\')";
+               OR p.Code LIKE @prefix ESCAPE '\'
+               OR p.Name LIKE @contains ESCAPE '\'
+               OR p.NameEn LIKE @contains ESCAPE '\')";
 
     public async Task<SkuItemPage> GetPageAsync(SkuItemQuery q, CancellationToken ct = default)
     {
@@ -108,7 +110,7 @@ internal sealed class SkuMappingRepository : ISkuMappingRepository
 
         var components = item.MappingId is { } bid && item.MappingType == "Bundle"
             ? (await _db.QueryAsync<SkuComponentRow>(new CommandDefinition(
-                @"SELECT k.ProductId, p.Code AS ProductCode, p.Name AS ProductName, k.UomId, u.Code AS UomCode, k.Quantity, k.IsGift
+                @"SELECT k.ProductId, p.Code AS ProductCode, p.Name AS ProductName, p.NameEn AS ProductNameEn, k.UomId, u.Code AS UomCode, k.Quantity, k.IsGift
                   FROM oms.SkuMappingComponents k
                   JOIN master.Products p ON p.Id = k.ProductId
                   JOIN master.UnitsOfMeasure u ON u.Id = k.UomId

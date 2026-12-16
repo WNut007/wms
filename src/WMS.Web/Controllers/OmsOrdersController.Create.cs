@@ -77,11 +77,11 @@ public sealed partial class OmsOrdersController
         var skus = await _repos.SkuMappings(tenantId).SearchSellerSkusAsync(owner.Id, q.Trim(), 10, ct);
         return Json(hits.Select(h => new
         {
-            id = h.ProductId, code = h.Code, name = h.Name, sku = h.OwnerSku, barcode = h.Barcode, brand = h.Brand,
+            id = h.ProductId, code = h.Code, name = h.Name, nameEn = h.NameEn, sku = h.OwnerSku, barcode = h.Barcode, brand = h.Brand,
             uomId = (Guid?)h.BaseUomId, uom = h.BaseUomCode, price = h.DefaultPrice, isSku = false,
         }).Concat(skus.Select(s => new
         {
-            id = s.ItemId, code = s.SellerSku, name = s.ItemName, sku = (string?)null, barcode = (string?)null, brand = (string?)null,
+            id = s.ItemId, code = s.SellerSku, name = s.ItemName, nameEn = (string?)null, sku = (string?)null, barcode = (string?)null, brand = (string?)null,
             uomId = (Guid?)null, uom = s.MappingType == "Bundle" ? "ชุด" : "แพ็ก", price = s.Price, isSku = true,
         })));
     }
@@ -115,7 +115,7 @@ public sealed partial class OmsOrdersController
                 complete = cat.Complete,
                 items = cat.Products.Select(p => new
                 {
-                    id = p.ProductId, c = p.Code, n = p.Name, s = p.OwnerSku, b = p.Barcode, f = p.RecentOrders,
+                    id = p.ProductId, c = p.Code, n = p.Name, e = p.NameEn, s = p.OwnerSku, b = p.Barcode, f = p.RecentOrders,
                     u = uoms[p.ProductId].Select(u => new { id = u.UomId, c = u.Code, x = u.Factor, p = u.Price, kg = u.WeightKg, b = u.IsBase }),
                 }),
             });

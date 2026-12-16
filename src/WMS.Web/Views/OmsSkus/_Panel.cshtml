@@ -9,9 +9,9 @@
         id = r.Id,
         version = r.Version,
         type = r.MappingType ?? "Single",
-        product = Model.ProductId is { } pid ? new { id = pid, code = r.ProductCode, name = r.ProductName, uomId = Model.UomId } : null,
+        product = Model.ProductId is { } pid ? new { id = pid, code = r.ProductCode, name = r.ProductName, nameEn = r.ProductNameEn, uomId = Model.UomId } : null,
         qty = r.QuantityPerUnit ?? 1m,
-        comps = Model.Components.Select(c => new { id = c.ProductId, code = c.ProductCode, name = c.ProductName, uomId = c.UomId, uomCode = c.UomCode, qty = c.Quantity, gift = c.IsGift }),
+        comps = Model.Components.Select(c => new { id = c.ProductId, code = c.ProductCode, name = c.ProductName, nameEn = c.ProductNameEn, uomId = c.UomId, uomCode = c.UomCode, qty = c.Quantity, gift = c.IsGift }),
         urls = new
         {
             products = Url.Action("Products", "OmsOrders"),
@@ -70,7 +70,7 @@
                             <tbody>
                                 <template x-for="(o, i) in hits" :key="o.id">
                                     <tr :aria-selected="i === hi" @@mousedown.prevent="pick(i)" @@mouseenter="hi = i">
-                                        <td class="mono" x-text="o.code"></td><td x-text="o.name" style="white-space: normal"></td><td x-text="o.uom"></td>
+                                        <td class="mono" x-text="o.code"></td><td style="white-space: normal"><span x-text="o.name"></span><div class="dim" style="font-size: 11.5px" x-show="o.nameEn" x-text="o.nameEn"></div></td><td x-text="o.uom"></td>
                                     </tr>
                                 </template>
                             </tbody>
@@ -84,7 +84,7 @@
                     <div style="display: flex; flex-direction: column; gap: 8px">
                         <template x-if="single">
                             <div class="item" style="align-items: center; gap: 8px">
-                                <span style="flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap"><span class="mono" style="color: var(--text-dim)" x-text="single.code"></span> <span x-text="single.name"></span></span>
+                                <span style="flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap"><span class="mono" style="color: var(--text-dim)" x-text="single.code"></span> <span x-text="single.name"></span><span class="dim" x-show="single.nameEn" x-text="' · ' + single.nameEn"></span></span>
                                 <input class="f mono num" type="number" min="0" step="1" style="width: 90px" x-model.number="single.qty" aria-label="จำนวนในคลังต่อ 1 ชิ้นที่ขาย" />
                                 <select class="f" style="width: 110px" x-model="single.uomId" aria-label="หน่วย">
                                     <template x-for="u in single.uoms" :key="u.id"><option :value="u.id" x-text="u.code + (u.factor != 1 ? ' ×' + (+u.factor) : '')" :selected="u.id === single.uomId"></option></template>
@@ -100,7 +100,7 @@
                     <div style="display: flex; flex-direction: column; gap: 6px">
                         <template x-for="(c, i) in comps" :key="c.uid">
                             <div class="item" style="align-items: center; gap: 8px">
-                                <span style="flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap"><span class="mono" style="color: var(--text-dim)" x-text="c.code"></span> <span x-text="c.name"></span></span>
+                                <span style="flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap"><span class="mono" style="color: var(--text-dim)" x-text="c.code"></span> <span x-text="c.name"></span><span class="dim" x-show="c.nameEn" x-text="' · ' + c.nameEn"></span></span>
                                 <input class="f mono num" type="number" min="0" step="1" style="width: 76px" x-model.number="c.qty" :aria-label="'จำนวนของ ' + c.code" />
                                 <select class="f" style="width: 96px" x-model="c.uomId" :aria-label="'หน่วยของ ' + c.code">
                                     <template x-for="u in c.uoms" :key="u.id"><option :value="u.id" x-text="u.code" :selected="u.id === c.uomId"></option></template>
