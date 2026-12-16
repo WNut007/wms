@@ -300,3 +300,7 @@ body.pk-max .pk-who{display:flex}
 /* packing-table isometric illustration (img/iso/packing-station.svg) */
 .pk-sess2 .pk-tbl{width:40px;height:40px;object-fit:contain;flex:none;margin:-4px -2px -4px -4px}
 .pk-wait img{display:block;width:168px;height:auto;margin:0 auto 6px}
+
+/* table number big enough to read from across the floor (Nut007): "3" instead of "PK-03" */
+.pk-sess2 .code.num{min-width:48px;height:44px;margin:-4px 0;padding:0 10px;display:grid;place-items:center;font:700 30px/1 'Roboto Mono',monospace;letter-spacing:-.02em}
+.pk-sess2 .code.num.long{font-size:15px}
