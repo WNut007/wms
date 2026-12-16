@@ -41,25 +41,22 @@ public static class WaveBuilder
         var plans = new List<WavePlan>();
         foreach (var part in list.GroupBy(o => (Carrier: s.ByCarrier ? o.Carrier ?? "" : "", Zone: byZone ? o.Zones ?? "" : "")))
         {
-            var cur = new List<WaveCandidate>();
-            decimal qty = 0; int lines = 0;
-            void Flush()
-            {
-                if (cur.Count == 0) return;
-                plans.Add(new WavePlan(method, st, cur.ToList(), s.ByCarrier ? NullIfEmpty(part.Key.Carrier) : Common(cur.Select(o => o.Carrier)),
-                    byZone ? NullIfEmpty(part.Key.Zone) : Common(cur.Select(o => o.Zones))));
-                cur.Clear(); qty = 0; lines = 0;
-            }
+            // First fit in ship-by order: each order goes into the first job of this carrier / zone set that still
+            // has room (orders, pieces, pick points, ship-by window), else starts a new job. A big order no
+            // longer cuts a run of small ones into many half-empty jobs.
+            var jobs = new List<List<WaveCandidate>>();
             foreach (var o in part)
             {
-                var full = cur.Count >= maxOrders
-                    || (s.MaxQty > 0 && cur.Count > 0 && qty + o.Qty > s.MaxQty)
-                    || (s.MaxLines > 0 && cur.Count > 0 && lines + o.Lines > s.MaxLines)
-                    || (s.Window > 0 && cur.Count > 0 && cur[0].ShipBy is { } f && o.ShipBy is { } b && (b - f).TotalMinutes > s.Window);
-                if (full) Flush();
-                cur.Add(o); qty += o.Qty; lines += o.Lines;
+                var job = jobs.FirstOrDefault(cur => cur.Count < maxOrders
+                    && (s.MaxQty <= 0 || cur.Sum(x => x.Qty) + o.Qty <= s.MaxQty)
+                    && (s.MaxLines <= 0 || cur.Sum(x => x.Lines) + o.Lines <= s.MaxLines)
+                    && !(s.Window > 0 && cur[0].ShipBy is { } f && o.ShipBy is { } b && (b - f).TotalMinutes > s.Window));
+                if (job is null) jobs.Add(job = new List<WaveCandidate>());
+                job.Add(o);
             }
-            Flush();
+            foreach (var cur in jobs)
+                plans.Add(new WavePlan(method, st, cur, s.ByCarrier ? NullIfEmpty(part.Key.Carrier) : Common(cur.Select(o => o.Carrier)),
+                    byZone ? NullIfEmpty(part.Key.Zone) : Common(cur.Select(o => o.Zones))));
         }
         return plans;
     }

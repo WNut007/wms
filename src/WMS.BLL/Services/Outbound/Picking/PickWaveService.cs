@@ -160,8 +160,8 @@ public sealed class PickWaveService : IPickWaveService
         var n = 0;
         foreach (var t in (await repo.GetTasksAsync(waveId, ct)).Where(t => t.Status == "PartiallyPicked" && t.SoStatus == "PartiallyPicked"))
         {
-            var r = await _alloc.AllocateWithStrategyAsync(tenantId, t.SalesOrderId, null, userId, false, ct);
-            if (r.ShortfallByLineId.Count > 0 && !r.SkippedNotFull) n++;
+            await _alloc.AllocateWithStrategyAsync(tenantId, t.SalesOrderId, null, userId, false, ct);
+            n++;
         }
         return n;
     }

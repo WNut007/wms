@@ -146,11 +146,13 @@
             // ---------- batch allocation (server rounds) ----------
             // Every run is a round on the server (AllocationRounds). Up to cfg.live orders the dialog stays
             // open and polls the round; more than that closes the dialog with a link to the Rounds page.
+            strats: null,
             shopsOf: function (ch) { return (this.cfg.shops || []).filter(function (s) { return !ch || s.code === ch; }); },
             openBatch: function () {
                 var self = this;
                 self.stopPoll();
-                self.bt.c = { ownerId: self.owner, channel: self.channel, carrier: self.carrier, shopId: '', province: '', shipByUntil: '', orderType: '', sku: '', minPriority: '', overdueOnly: false, order: 'fifo', fullMode: 'config' };
+                self.bt.c = { ownerId: self.owner, channel: self.channel, carrier: self.carrier, shopId: '', province: '', shipByUntil: '', orderType: '', sku: '', minPriority: '', overdueOnly: false, order: 'fifo', fullMode: 'config', strategy: '' };
+                if (!self.strats) P.getJson('/Outbound/Strategies/Options?kind=alloc').then(function (a) { self.strats = a; }).catch(function () { });
                 self.bt.p = null; self.bt.run = null; self.bt.res = {}; self.bt.open = true; self.preview();
             },
             critBody: function () {
@@ -159,7 +161,8 @@
                 return {
                     ownerId: c.ownerId || null, channel: c.channel || null, carrier: c.carrier || null, shopId: c.shopId || null, province: c.province || null,
                     shipByUntil: c.shipByUntil ? new Date(c.shipByUntil).toISOString() : null, overdueOnly: !!c.overdueOnly,
-                    orderType: c.orderType || null, sku: c.sku || null, minPriority: c.minPriority ? Number(c.minPriority) : null, order: c.order, fullMode: c.fullMode
+                    orderType: c.orderType || null, sku: c.sku || null, minPriority: c.minPriority ? Number(c.minPriority) : null, order: c.order, fullMode: c.fullMode,
+                    strategyId: c.strategy || null
                 };
             },
             preview: function () {

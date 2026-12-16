@@ -5,7 +5,13 @@
     var noun = isAlloc ? "กลยุทธ์จัดสรร" : "กลยุทธ์การหยิบ";
     ViewData["Title"] = noun;
     ViewData["WmsNav"] = isAlloc ? "st-alloc" : "st-pick";
-    var cfg = System.Text.Json.JsonSerializer.Serialize(new { kind, noun, wh = (string?)ViewBag.WarehouseCode });
+    var lk = (WMS.DAL.Repositories.Outbound.Docs.StrategyLookups)ViewBag.Lookups;
+    var cfg = System.Text.Json.JsonSerializer.Serialize(new
+    {
+        kind, noun, wh = (string?)ViewBag.WarehouseCode,
+        owners = lk.Owners.Select(o => new { id = o.Id, code = o.Code, name = o.Name }),
+        channels = lk.Channels.Select(o => new { id = o.Id, code = o.Code, name = o.Name }),
+    });
     var cards = new[]
     {
         (Key: "all", Label: "ทั้งหมด", Pill: "รวม", Tone: "acc", Caption: isAlloc ? "วิธีเลือกสต็อก + ลำดับออเดอร์" : "วิธีรวมงาน + เส้นทาง + หยิบไม่ครบ", Art: "all"),
@@ -130,18 +136,18 @@
                                     <div class="sec-b"><div class="fg">
                                         <label class="fld"><span>ลำดับการตัดสต็อก</span><select class="f" x-model="rec.head.v.rotation"><template x-for="o in opts('rotation')" :key="o[0]"><option :value="o[0]" :selected="o[0] === rec.head.v.rotation" x-text="o[1]"></option></template></select></label>
                                         <label class="fld"><span>อายุคงเหลือขั้นต่ำ (วัน)</span><input class="f mono" type="number" min="0" x-model.number="rec.head.v.shelfDays"></label>
-                                        <label class="fld"><span>เลือกตำแหน่งก่อน</span><select class="f" x-model="rec.head.v.loc"><template x-for="o in opts('loc')" :key="o[0]"><option :value="o[0]" :selected="o[0] === rec.head.v.loc" x-text="o[1]"></option></template></select></label>
-                                        <label class="fld"><span>หน่วยที่ใช้ตัด (Pack Key)</span><select class="f" x-model="rec.head.v.uom"><template x-for="o in opts('uom')" :key="o[0]"><option :value="o[0]" :selected="o[0] === rec.head.v.uom" x-text="o[1]"></option></template></select></label>
-                                        <label class="fld ck"><span>&nbsp;</span><span class="cbx"><input type="checkbox" x-model="rec.head.v.lotMix">1 รายการใช้หลาย Lot ได้</span></label>
-                                        <label class="fld ck"><span>&nbsp;</span><span class="cbx"><input type="checkbox" x-model="rec.head.v.keepPallet">ไม่แตกพาเลทเต็ม ถ้ามีช่องเศษพอ</span></label>
+                                        <label class="fld"><span>เลือกตำแหน่งก่อน<em class="soon" title="บันทึกไว้แล้ว ยังไม่มีผลกับงานในเวอร์ชันนี้">ยังไม่มีผล</em></span><select class="f" x-model="rec.head.v.loc"><template x-for="o in opts('loc')" :key="o[0]"><option :value="o[0]" :selected="o[0] === rec.head.v.loc" x-text="o[1]"></option></template></select></label>
+                                        <label class="fld"><span>หน่วยที่ใช้ตัด (Pack Key)<em class="soon" title="บันทึกไว้แล้ว ยังไม่มีผลกับงานในเวอร์ชันนี้">ยังไม่มีผล</em></span><select class="f" x-model="rec.head.v.uom"><template x-for="o in opts('uom')" :key="o[0]"><option :value="o[0]" :selected="o[0] === rec.head.v.uom" x-text="o[1]"></option></template></select></label>
+                                        <label class="fld ck"><span>&nbsp;</span><span class="cbx"><input type="checkbox" x-model="rec.head.v.lotMix">1 รายการใช้หลาย Lot ได้<em class="soon" title="บันทึกไว้แล้ว ยังไม่มีผลกับงานในเวอร์ชันนี้">ยังไม่มีผล</em></span></label>
+                                        <label class="fld ck"><span>&nbsp;</span><span class="cbx"><input type="checkbox" x-model="rec.head.v.keepPallet">ไม่แตกพาเลทเต็ม ถ้ามีช่องเศษพอ<em class="soon" title="บันทึกไว้แล้ว ยังไม่มีผลกับงานในเวอร์ชันนี้">ยังไม่มีผล</em></span></label>
                                     </div></div>
                                 </section>
                                 <section class="of-sec" data-sec="st.order" :class="{ on: tab === 2 }">
                                     <h2><span class="n">3</span>ลำดับออเดอร์ + ของไม่พอ<small class="sec-sum" x-text="opt('order', rec.head.v.order) + ' · ' + opt('short', rec.head.v.short)"></small></h2>
                                     <div class="sec-b"><div class="fg">
-                                        <label class="fld"><span>ใครได้ก่อนเมื่อของไม่พอ</span><select class="f" x-model="rec.head.v.order"><template x-for="o in opts('order')" :key="o[0]"><option :value="o[0]" :selected="o[0] === rec.head.v.order" x-text="o[1]"></option></template></select></label>
+                                        <label class="fld"><span>ใครได้ก่อนเมื่อของไม่พอ<em class="soon" title="บันทึกไว้แล้ว ยังไม่มีผลกับงานในเวอร์ชันนี้">ยังไม่มีผล</em></span><select class="f" x-model="rec.head.v.order"><template x-for="o in opts('order')" :key="o[0]"><option :value="o[0]" :selected="o[0] === rec.head.v.order" x-text="o[1]"></option></template></select></label>
                                         <label class="fld"><span>ถ้าสต็อกไม่พอ</span><select class="f" x-model="rec.head.v.short"><template x-for="o in opts('short')" :key="o[0]"><option :value="o[0]" :selected="o[0] === rec.head.v.short" x-text="o[1]"></option></template></select></label>
-                                        <label class="fld ck w2"><span>&nbsp;</span><span class="cbx"><input type="checkbox" x-model="rec.head.v.backorder">ส่วนที่ยังไม่ได้ ค้างไว้ให้รอบถัดไปจัดสรรต่อ (ไม่ตัดทิ้ง)</span></label>
+                                        <label class="fld ck w2"><span>&nbsp;</span><span class="cbx"><input type="checkbox" x-model="rec.head.v.backorder">ส่วนที่ยังไม่ได้ ค้างไว้ให้รอบถัดไปจัดสรรต่อ (ไม่ตัดทิ้ง)<em class="soon" title="บันทึกไว้แล้ว ยังไม่มีผลกับงานในเวอร์ชันนี้">ยังไม่มีผล</em></span></label>
                                     </div></div>
                                 </section>
                             }
@@ -165,18 +171,18 @@
                                     <div class="sec-b"><div class="fg">
                                         <label class="fld"><span>ลำดับการเดิน</span><select class="f" x-model="rec.head.v.route"><template x-for="o in opts('route')" :key="o[0]"><option :value="o[0]" :selected="o[0] === rec.head.v.route" x-text="o[1]"></option></template></select></label>
                                         <label class="fld"><span>ตะกร้า</span><select class="f" x-model="rec.head.v.tote"><template x-for="o in opts('tote')" :key="o[0]"><option :value="o[0]" :selected="o[0] === rec.head.v.tote" x-text="o[1]"></option></template></select></label>
-                                        <label class="fld"><span>ยืนยันด้วยการสแกน</span><select class="f" x-model="rec.head.v.scan"><template x-for="o in opts('scan')" :key="o[0]"><option :value="o[0]" :selected="o[0] === rec.head.v.scan" x-text="o[1]"></option></template></select></label>
-                                        <label class="fld"><span>มอบหมายงาน</span><select class="f" x-model="rec.head.v.assign"><template x-for="o in opts('assign')" :key="o[0]"><option :value="o[0]" :selected="o[0] === rec.head.v.assign" x-text="o[1]"></option></template></select></label>
+                                        <label class="fld"><span>ยืนยันด้วยการสแกน<em class="soon" title="บันทึกไว้แล้ว ยังไม่มีผลกับงานในเวอร์ชันนี้">ยังไม่มีผล</em></span><select class="f" x-model="rec.head.v.scan"><template x-for="o in opts('scan')" :key="o[0]"><option :value="o[0]" :selected="o[0] === rec.head.v.scan" x-text="o[1]"></option></template></select></label>
+                                        <label class="fld"><span>มอบหมายงาน<em class="soon" title="บันทึกไว้แล้ว ยังไม่มีผลกับงานในเวอร์ชันนี้">ยังไม่มีผล</em></span><select class="f" x-model="rec.head.v.assign"><template x-for="o in opts('assign')" :key="o[0]"><option :value="o[0]" :selected="o[0] === rec.head.v.assign" x-text="o[1]"></option></template></select></label>
                                         <label class="fld"><span>พิมพ์ใบหยิบเริ่มต้น</span><select class="f" x-model="rec.head.v.print"><template x-for="o in opts('print')" :key="o[0]"><option :value="o[0]" :selected="o[0] === rec.head.v.print" x-text="o[1]"></option></template></select></label>
                                         <label class="fld ck"><span>&nbsp;</span><span class="cbx"><input type="checkbox" x-model="rec.head.v.breakOrder">ใบหยิบแบบรวม: ขึ้นหัวข้อใหม่ทุกออเดอร์ (break by order)</span></label>
-                                        <label class="fld"><span>สร้างงานหยิบเมื่อ</span><select class="f" x-model="rec.head.v.release"><template x-for="o in opts('release')" :key="o[0]"><option :value="o[0]" :selected="o[0] === rec.head.v.release" x-text="o[1]"></option></template></select></label>
+                                        <label class="fld"><span>สร้างงานหยิบเมื่อ<em class="soon" title="บันทึกไว้แล้ว ยังไม่มีผลกับงานในเวอร์ชันนี้">ยังไม่มีผล</em></span><select class="f" x-model="rec.head.v.release"><template x-for="o in opts('release')" :key="o[0]"><option :value="o[0]" :selected="o[0] === rec.head.v.release" x-text="o[1]"></option></template></select></label>
                                     </div></div>
                                 </section>
                                 <section class="of-sec" data-sec="st.short" :class="{ on: tab === 3 }">
                                     <h2><span class="n">4</span>หยิบไม่ครบ<small class="sec-sum" x-text="opt('pshort', rec.head.v.short)"></small></h2>
                                     <div class="sec-b"><div class="fg">
                                         <label class="fld w2"><span>เมื่อของในช่องไม่พอ</span><select class="f" x-model="rec.head.v.short"><template x-for="o in opts('pshort')" :key="o[0]"><option :value="o[0]" :selected="o[0] === rec.head.v.short" x-text="o[1]"></option></template></select></label>
-                                        <label class="fld ck w2"><span>&nbsp;</span><span class="cbx"><input type="checkbox" x-model="rec.head.v.altBin">ให้คนหยิบเลือกช่องอื่นที่มี SKU + Lot เดียวกันได้ทันทีบนมือถือ</span></label>
+                                        <label class="fld ck w2"><span>&nbsp;</span><span class="cbx"><input type="checkbox" x-model="rec.head.v.altBin">ให้คนหยิบเลือกช่องอื่นที่มี SKU + Lot เดียวกันได้ทันทีบนมือถือ<em class="soon" title="บันทึกไว้แล้ว ยังไม่มีผลกับงานในเวอร์ชันนี้">ยังไม่มีผล</em></span></label>
                                     </div></div>
                                 </section>
                             }
@@ -189,11 +195,12 @@
                                         <thead><tr><th>คลัง</th><th>Storer</th><th>ช่องทาง</th><th>สินค้า / หมวด</th><th>ความเฉพาะ</th><th></th></tr></thead>
                                         <tbody>
                                             <template x-for="(u, i) in rec.use" :key="i">
-                                                <tr><td class="mono" x-text="u.wh"></td>
-                                                    <td><input class="f" x-model="u.owner" placeholder="ทุก Storer"></td>
-                                                    <td><input class="f" x-model="u.channel" placeholder="ทุกช่องทาง"></td>
-                                                    <td><input class="f" x-model="u.product" placeholder="ทุกสินค้า"></td>
-                                                    <td><span class="chip" :class="['', 'mute', 'info', 'info', 'ok'][level(u)]" x-text="['', 'ทั้งคลัง', 'ระดับ Storer / ช่องทาง', 'Storer + ช่องทาง', 'ระดับสินค้า'][level(u)]"></span></td>
+                                                <tr><td class="mono" x-text="cfg.wh"></td>
+                                                    <td><select class="f" style="width:100%" x-model="u.ownerId"><option value="">ทุก Storer</option><template x-for="o in cfg.owners" :key="o.id"><option :value="o.id" :selected="o.id === u.ownerId" x-text="o.code + (o.name ? ' · ' + o.name : '')"></option></template></select></td>
+                                                    <td><select class="f" style="width:100%" x-model="u.channelId"><option value="">ทุกช่องทาง</option><template x-for="o in cfg.channels" :key="o.id"><option :value="o.id" :selected="o.id === u.channelId" x-text="o.name || o.code"></option></template></select></td>
+                                                    <td x-show="cfg.kind === 'alloc'"><span style="display:flex;gap:4px"><select class="f" style="flex:0 0 96px" x-model="u.pkind"><option value="">ทุกสินค้า</option><option value="product" :selected="u.pkind === 'product'">สินค้า</option><option value="category" :selected="u.pkind === 'category'">หมวด</option></select><input class="f mono" style="flex:1;min-width:0" x-show="u.pkind" x-model="u.code" :placeholder="u.pkind === 'category' ? 'รหัสหมวด' : 'รหัสสินค้า (SKU)'"></span></td>
+                                                    <td x-show="cfg.kind !== 'alloc'" class="dim">ทั้งออเดอร์</td>
+                                                    <td><span class="chip" :class="['', 'mute', 'info', 'info', 'ok', 'ok'][level(u)]" x-text="['', 'ทั้งคลัง', 'ระดับ Storer / ช่องทาง', 'Storer + ช่องทาง', 'ระดับหมวด', 'ระดับสินค้า'][level(u)]"></span></td>
                                                     <td class="act"><button type="button" class="ib del" title="ลบ" @@click="rec.use.splice(i, 1)"><i class="ti ti-trash"></i></button></td></tr>
                                             </template>
                                             <tr class="emp" x-show="!rec.use.length"><td colspan="6"><div class="empty"><i class="ti ti-box-off" aria-hidden="true"></i><h3>ยังไม่ได้ผูก</h3><p>ใช้ได้เมื่อเลือกกลยุทธ์นี้เองตอนสร้างงาน</p></div></td></tr>
@@ -201,7 +208,7 @@
                                     </table></div></div>
                                     <div class="st-res">
                                         <i class="ti ti-route"></i><b>งานจะใช้กลยุทธ์ไหน:</b>
-                                        <span x-text="'คนที่สร้างงานเลือกเอง → เงื่อนไขที่ตรงที่สุด (สินค้า > Storer + ช่องทาง > Storer หรือ ช่องทาง > ทั้งคลัง) → ค่าเริ่มต้นคลัง' + (cfg.kind === 'alloc' ? ' · FIFO/FEFO ของ Storer เดิมย้ายมาอยู่ที่นี่' : '')"></span>
+                                        <span x-text="'คนที่สร้างงานเลือกเอง → เงื่อนไขที่ตรงที่สุด (สินค้า > หมวด > Storer + ช่องทาง > Storer หรือ ช่องทาง > ทั้งคลัง) → ค่าเริ่มต้นคลัง' + (cfg.kind === 'alloc' ? ' · FIFO/FEFO ของ Storer เดิมย้ายมาอยู่ที่นี่' : '')"></span>
                                     </div>
                                 </div>
                             </section>
@@ -216,6 +223,7 @@
                                                 <tr><td class="mono"><a :href="j.kind === 'pick' ? '/Outbound/Picks' : j.kind === 'rule' ? '/Outbound/Orders/Rules' : '/Outbound/Orders/Rounds'" @@click.stop><b x-text="j.no"></b></a></td>
                                                     <td x-text="j.name"></td><td class="mono dim" x-text="j.at ? ago(j.at) : '—'"></td><td x-text="j.result"></td></tr>
                                             </template>
+                                            <tr class="emp" x-show="!rec.jobs.length"><td colspan="4"><div class="empty"><i class="ti ti-box-off" aria-hidden="true"></i><h3>ยังไม่มีงานที่ใช้</h3><p>งานที่สร้างด้วยกลยุทธ์นี้จะแสดงที่นี่</p></div></td></tr>
                                         </tbody>
                                     </table></div></div>
                                 </div>

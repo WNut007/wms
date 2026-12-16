@@ -2,7 +2,7 @@
     Layout = "_WmsShellLayout";
     ViewData["Title"] = "งานหยิบสินค้า";
     ViewData["WmsNav"] = "pick";
-    var cfg = System.Text.Json.JsonSerializer.Serialize(new { wh = (string?)ViewBag.WarehouseCode, pickers = (string[])ViewBag.Pickers });
+    var cfg = System.Text.Json.JsonSerializer.Serialize(new { wh = (string?)ViewBag.WarehouseCode, pickers = ViewBag.Pickers, zones = ViewBag.Zones });
     var cards = new[]
     {
         (Key: "open", Label: "งานค้างทั้งหมด", Pill: "ตอนนี้", Tone: "acc", Caption: "รอหยิบ + กำลังหยิบ + หยิบไม่ครบ", Art: "all"),
@@ -36,8 +36,8 @@
             <input class="f q" x-ref="q" placeholder="เลขงานหยิบ / เลขที่ SO / SKU" x-model="q" @@keydown.enter.prevent="search()" aria-label="ค้นหา">
             <select class="f" x-model="other" @@change="setTab(other || 'open')" aria-label="สถานะอื่น"><option value="">สถานะอื่น…</option><option value="cancel">ยกเลิก</option></select>
             <select class="f" x-model="type" @@change="search()" aria-label="วิธีหยิบ"><option value="">วิธีหยิบ: ทั้งหมด</option><option value="single">ใบเดียว</option><option value="batch">รวมหลายออเดอร์</option><option value="zone">แยกโซน</option></select>
-            <select class="f" x-model="picker" @@change="search()" aria-label="คนหยิบ"><option value="">คนหยิบ: ทั้งหมด</option><option value="none">ยังไม่มอบหมาย</option><template x-for="p in pickers" :key="p"><option :value="p" x-text="p"></option></template></select>
-            <select class="f" x-model="zone" @@change="search()" aria-label="โซน"><option value="">โซน: ทั้งหมด</option><option value="A">โซน A</option><option value="B">โซน B</option></select>
+            <select class="f" x-model="picker" @@change="search()" aria-label="คนหยิบ"><option value="">คนหยิบ: ทั้งหมด</option><option value="none">ยังไม่มอบหมาย</option><template x-for="p in pickers" :key="p.id"><option :value="p.id" x-text="p.name"></option></template></select>
+            <select class="f" x-model="zone" @@change="search()" aria-label="โซน"><option value="">โซน: ทั้งหมด</option><template x-for="z in cfg.zones" :key="z"><option :value="z" x-text="'โซน ' + z"></option></template></select>
             <button type="button" class="bt" @@click="search()"><i class="ti ti-search"></i>ค้นหา</button>
             <span class="sp"></span>
             <span class="hint" x-text="total.toLocaleString() + ' งาน'"></span>
@@ -47,8 +47,7 @@
             <span class="selc"><b x-text="sel.length"></b> งานที่เลือก</span>
             <span class="div" aria-hidden="true"></span>
             <button type="button" class="rb" @@click="assignAsk()"><i class="ti ti-user-check"></i>มอบหมายคนหยิบ</button>
-            <button type="button" class="rb" @@click="mock('ส่งพิมพ์ใบหยิบ ' + sel.length + ' งาน (ตัวอย่าง)')"><i class="ti ti-printer"></i>พิมพ์ใบหยิบ</button>
-            <button type="button" class="rb" @@click="mock('รวม ' + sel.length + ' งานเป็นงานเดียว (ตัวอย่าง)')"><i class="ti ti-arrows-join"></i>รวมงาน</button>
+            <button type="button" class="rb" @@click="printSel()"><i class="ti ti-printer"></i>พิมพ์ใบหยิบ</button>
             <span class="div" aria-hidden="true"></span>
             <button type="button" class="rb dan" @@click="cancelAsk(sel.length + ' งานที่เลือก')"><i class="ti ti-ban"></i>ยกเลิกงาน</button>
             <span class="sp" style="flex:1"></span>
@@ -150,7 +149,7 @@
                                 <div class="sec-b"><div class="fg">
                                     <label class="fld"><span>กลยุทธ์การหยิบ</span><span class="f lnkf" style="display:flex;align-items:center;gap:6px"><a class="mono" :href="'/Outbound/Strategies/Picking'" x-text="rec.head.strategy"></a><span class="dim" x-text="rec.head.strategyName"></span></span></label>
                                     <label class="fld"><span>วิธีหยิบ</span><input class="f" disabled :value="rec.method"></label>
-                                    <label class="fld"><span>คนหยิบ</span><select class="f" :disabled="!canEdit()" x-model="rec.head.picker"><option value="">ยังไม่มอบหมาย (ใครก็รับงานได้)</option><template x-for="p in pickers" :key="p"><option :value="p" :selected="p === rec.head.picker" x-text="p"></option></template></select></label>
+                                    <label class="fld"><span>คนหยิบ</span><select class="f" :disabled="!canEdit()" x-model="rec.head.pickerId"><option value="">ยังไม่มอบหมาย (ใครก็รับงานได้)</option><template x-for="p in pickers" :key="p.id"><option :value="p.id" :selected="p.id === rec.head.pickerId" x-text="p.name"></option></template></select></label>
                                     <label class="fld"><span>สร้างเมื่อ</span><input class="f mono" disabled :value="dd(rec.head.createdAt) + ' ' + hm(rec.head.createdAt)"></label>
                                     <label class="fld"><span>เริ่ม · จบ</span><input class="f mono" disabled :value="rec.head.startedAt ? hm(rec.head.startedAt) + (rec.head.finishedAt ? ' → ' + hm(rec.head.finishedAt) : ' → กำลังหยิบ') : 'ยังไม่เริ่ม'"></label>
                                     <label class="fld"><span>ส่งภายใน (เร็วสุดในงาน)</span><input class="f mono" disabled :value="dd(rec.head.shipBy) + ' ' + hm(rec.head.shipBy)"></label>
@@ -213,12 +212,12 @@
                     </template>
                 </div>
                 <div class="sbar">
-                    <template x-if="rec"><small x-text="rec.head.lines + ' จุด · ' + fmt(rec.head.picked) + ' / ' + fmt(rec.head.qty) + ' ชิ้น · ' + (rec.head.picker || 'ยังไม่มอบหมาย')"></small></template>
+                    <template x-if="rec"><small x-text="rec.lines.length + ' จุด · ' + fmt(rec.head.picked) + ' / ' + fmt(rec.head.qty) + ' ชิ้น · ' + (rec.head.picker || 'ยังไม่มอบหมาย')"></small></template>
                     <span class="sp"></span>
                     <template x-if="rec && canEdit()"><button type="button" class="bt" @@click="cancelAsk(rec.head.no)">ยกเลิกงาน</button></template>
                     <template x-if="rec"><span class="seg" role="group" aria-label="พิมพ์ใบหยิบ"><button type="button" @@click="printSheet('batch')" title="รวมทั้งงาน เรียงตามลำดับช่อง"><i class="ti ti-printer"></i>พิมพ์รวม (Batch)</button><button type="button" @@click="printSheet('order')" title="แยกใบต่อออเดอร์">แยกต่อออเดอร์</button></span></template>
-                    <template x-if="rec && rec.head.status === 'PartiallyPicked'"><button type="button" class="bt" @@click="mock('ส่งรายการที่ขาดกลับไปจัดสรรใหม่ (ตัวอย่าง)')"><i class="ti ti-refresh"></i>จัดสรรส่วนที่ขาดใหม่</button></template>
-                    <template x-if="rec && canEdit()"><button type="button" class="bt pri" @@click="mock('ยืนยันหยิบจากหน้าจอ (ใช้เมื่อไม่ได้สแกนมือถือ) · ตัวอย่าง')"><i class="ti ti-checks"></i>ยืนยันหยิบ<kbd>Ctrl+Enter</kbd></button></template>
+                    <template x-if="rec && rec.head.status === 'PartiallyPicked'"><button type="button" class="bt" @@click="reallocate()"><i class="ti ti-refresh"></i>จัดสรรส่วนที่ขาดใหม่</button></template>
+                    <template x-if="rec && canEdit()"><button type="button" class="bt pri" @@click="confirmAll()"><i class="ti ti-checks"></i>ยืนยันหยิบ<kbd>Ctrl+Enter</kbd></button></template>
                 </div>
             </aside>
         </div>
@@ -236,16 +235,17 @@
                 <div class="bd bt-two">
                     <fieldset class="bt-crit">
                         <div class="opt"><b>กลยุทธ์การหยิบ</b>
-                            <label class="fld"><span>ใช้กลยุทธ์</span><select class="f" x-model="gen.c.strategy" @@change="applyStrategy()"><option value="">ตามที่ผูกไว้ (Storer / ช่องทาง) · ค่าเริ่มต้น STD-BATCH</option><template x-for="s in strategies" :key="s[0]"><option :value="s[0]" x-text="s[0] + ' · ' + s[1]"></option></template></select></label>
+                            <label class="fld"><span>ใช้กลยุทธ์</span><select class="f" x-model="gen.c.strategy" @@change="applyStrategy()"><option value="">ตามที่ผูกไว้ (Storer / ช่องทาง) · ไม่มีจึงใช้ค่าเริ่มต้นคลัง</option><template x-for="s in strategies" :key="s.id"><option :value="s.id" x-text="s.code + ' · ' + s.name + (s.isDefault ? ' (ค่าเริ่มต้น)' : '')"></option></template></select></label>
                             <span class="rule">ค่าด้านล่างมาจากกลยุทธ์ แก้เฉพาะรอบนี้ได้ · งานที่สร้างจะบันทึกกลยุทธ์ที่ใช้ไว้</span></div>
                         <div class="opt"><b>1 · ออเดอร์ที่จะนำมาหยิบ</b>
                             <div class="fg c2">
-                                <label class="fld"><span>ช่องทางขาย</span><select class="f" x-model="gen.c.channel" @@change="preview()"><option value="">ทั้งหมด</option><option>Shopee</option><option>Lazada</option><option>TikTok Shop</option><option>Webstore</option></select></label>
-                                <label class="fld"><span>ขนส่ง</span><select class="f" x-model="gen.c.carrier" @@change="preview()"><option value="">ทั้งหมด</option><option>Flash Express</option><option>KEX (Kerry)</option><option>J&amp;T Express</option><option>ไปรษณีย์ไทย</option></select></label>
+                                <label class="fld"><span>ช่องทางขาย</span><select class="f" x-model="gen.c.channel" @@change="preview()"><option value="">ทั้งหมด</option><template x-for="c in src.channels" :key="c.code"><option :value="c.code" x-text="c.name + ' (' + c.n + ')'"></option></template></select></label>
+                                <label class="fld"><span>ขนส่ง</span><select class="f" x-model="gen.c.carrier" @@change="preview()"><option value="">ทั้งหมด</option><template x-for="c in src.carriers" :key="c.name"><option :value="c.name" x-text="c.name + ' (' + c.n + ')'"></option></template></select></label>
                                 <label class="fld"><span>ส่งภายใน (Cut-off) ไม่เกิน</span><input class="f mono" type="datetime-local" x-model="gen.c.until" @@change="preview()"></label>
                                 <label class="fld"><span>ประเภทออเดอร์</span><select class="f" x-model="gen.c.kind" @@change="preview()"><option value="">ทั้งหมด</option><option value="single">ชิ้นเดียว (1 SKU 1 ชิ้น)</option><option value="multi">หลายชิ้น / หลาย SKU</option></select></label>
                             </div></div>
                         <div class="opt"><b>2 · วิธีหยิบ</b>
+                            <label class="radio"><input type="radio" value="" x-model="gen.c.method" @@change="preview()">ตามกลยุทธ์ของแต่ละออเดอร์</label>
                             <label class="radio"><input type="radio" value="batch" x-model="gen.c.method" @@change="preview()">รวมหลายออเดอร์ (Batch) · เดินรอบเดียว คัดแยกลงตะกร้าขณะหยิบ · แนะนำ</label>
                             <label class="radio"><input type="radio" value="single" x-model="gen.c.method" @@change="preview()">ใบเดียว · 1 ออเดอร์ = 1 งาน (ออเดอร์ใหญ่ / B2B)</label>
                             <label class="radio"><input type="radio" value="zone" x-model="gen.c.method" @@change="preview()">แยกโซน · แต่ละโซนหยิบพร้อมกัน แล้วรวมที่จุดพักก่อนแพ็ก</label></div>
@@ -257,7 +257,7 @@
                             <label class="cbx" style="display:flex;gap:8px;align-items:center"><input type="checkbox" x-model="gen.c.byCarrier" @@change="preview()">แยกงานตามขนส่ง (หยิบเสร็จส่งเข้ารอบรถคันเดียวกัน)</label>
                             <label class="cbx" style="display:flex;gap:8px;align-items:center" x-show="gen.c.method === 'batch'"><input type="checkbox" x-model="gen.c.byZone" @@change="preview()">ไม่ข้ามโซนในงานเดียว</label></div>
                         <div class="opt"><b>4 · มอบหมาย</b>
-                            <label class="fld"><span>คนหยิบ</span><select class="f" x-model="gen.c.picker"><option value="">ปล่อยเข้าคิว ใครว่างก็รับงานบนมือถือ</option><template x-for="p in pickers" :key="p"><option :value="p" x-text="p"></option></template></select></label>
+                            <label class="fld"><span>คนหยิบ</span><select class="f" x-model="gen.c.picker"><option value="">ปล่อยเข้าคิว ใครว่างก็รับงานบนมือถือ</option><template x-for="p in pickers" :key="p.id"><option :value="p.id" x-text="p.name"></option></template></select></label>
                             <span class="rule">ลำดับการเดิน: เรียงตามช่องเก็บ ทางเดิน → ห้อง → ชั้น (ตั้งลำดับเองได้ที่ตำแหน่งจัดเก็บ)</span></div>
                     </fieldset>
                     <div class="bt-prev">
@@ -274,8 +274,9 @@
                                 <tbody>
                                     <template x-for="i in (gen.slow ? 8 : 0)" :key="'gs' + i"><tr><td colspan="7"><span class="skel" style="width:70%"></span></td></tr></template>
                                     <template x-for="(r, i) in (gen.p ? gen.p.rows : [])" :key="i">
-                                        <tr x-show="!gen.slow"><td class="mono"><b x-text="r.no"></b></td><td><span x-text="typeLabel(r.type)"></span><div class="p2 mono" x-text="r.strategy"></div></td><td class="num mono" x-text="r.orders"></td><td class="num mono" x-text="r.qty"></td><td class="num mono" x-text="r.locs"></td><td class="mono" x-text="r.zones"></td><td x-text="r.carrier"></td></tr>
+                                        <tr x-show="!gen.slow"><td class="mono"><b x-text="r.no"></b></td><td><span x-text="typeLabel(r.type)"></span><div class="p2 mono" x-text="r.strategy"></div></td><td class="num mono" x-text="r.orders"></td><td class="num mono" x-text="r.qty"></td><td class="num mono" x-text="r.locs"></td><td class="mono" x-text="r.zones"></td><td x-html="carrierBadge(r.carrier)"></td></tr>
                                     </template>
+                                    <tr class="emp" x-show="gen.p && !gen.p.orders && !gen.slow"><td colspan="7"><div class="empty"><i class="ti ti-box-off" aria-hidden="true"></i><h3>ไม่มีออเดอร์รอหยิบ</h3><p>ออเดอร์ต้องจัดสรรครบแล้วและยังไม่มีงานหยิบ</p></div></td></tr>
                                     <tr x-show="gen.p && gen.p.jobs > gen.p.rows.length"><td colspan="7" class="dim" x-text="'… และอีก ' + (gen.p ? gen.p.jobs - gen.p.rows.length : 0) + ' งาน'"></td></tr>
                                 </tbody>
                             </table>
@@ -286,8 +287,21 @@
                     <small>สร้างงานแล้ว ออเดอร์จะเปลี่ยนเป็น "กำลังหยิบ" · คนหยิบเห็นงานบนแอปมือถือทันที</small>
                     <span class="sp" style="flex:1"></span>
                     <button type="button" class="bt" @@click="gen.open = false">ยกเลิก<kbd>Esc</kbd></button>
-                    <button type="button" class="bt pri" :disabled="!gen.p" @@click="create()"><i class="ti ti-hand-grab"></i><span x-text="'สร้าง ' + (gen.p ? gen.p.jobs : '') + ' งานหยิบ'"></span></button>
+                    <button type="button" class="bt pri" :disabled="!gen.p || !gen.p.jobs || gen.busy" @@click="create()"><i class="ti ti-hand-grab"></i><span x-text="'สร้าง ' + (gen.p ? gen.p.jobs : '') + ' งานหยิบ'"></span></button>
                 </div>
+            </div>
+        </div>
+    </template>
+    <template x-if="asg.open">
+        <div class="pkm mk-batch" @@keydown.escape.stop="asg.open = false" @@click.self="asg.open = false">
+            <div class="box" role="dialog" aria-modal="true" aria-labelledby="asT" style="width:440px;height:auto">
+                <div class="hd"><i class="ti ti-user-check" style="font-size:20px"></i><h3 id="asT" x-text="'มอบหมาย ' + asg.ids.length + ' งาน'"></h3><span class="sp" style="flex:1"></span>
+                    <button type="button" class="ib" title="ปิด (Esc)" @@click="asg.open = false"><i class="ti ti-x"></i></button></div>
+                <div class="bd" style="padding:16px">
+                    <label class="fld"><span>คนหยิบ</span><select class="f" x-model="asg.picker" x-init="$nextTick(() => $el.focus())"><option value="">ปล่อยเข้าคิว (ไม่ระบุคน)</option><template x-for="p in pickers" :key="p.id"><option :value="p.id" x-text="p.name"></option></template></select></label>
+                </div>
+                <div class="ft"><span class="sp" style="flex:1"></span><button type="button" class="bt" @@click="asg.open = false">ยกเลิก<kbd>Esc</kbd></button>
+                    <button type="button" class="bt pri" @@click="assignRun()"><i class="ti ti-check"></i>มอบหมาย</button></div>
             </div>
         </div>
     </template>

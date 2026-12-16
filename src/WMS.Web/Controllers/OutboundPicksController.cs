@@ -1,254 +1,262 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using WMS.BLL.Services.Outbound.Picking;
+using WMS.BLL.Strategies.Outbound;
 using WMS.Common.Auth;
+using WMS.Common.Multitenancy;
+using WMS.DAL.Repositories.Outbound.Docs;
 using WMS.Web.Filters;
 
 namespace WMS.Web.Controllers;
 
-// MOCKUP 2026-12-16: new Pick page (pick jobs = one order or a batch of orders picked in one walk,
-// lines in route order, sort to totes). Mock data only; nothing is saved. Real build replaces the
-// legacy /PickTasks list + Detail after Nut007 OKs the screens.
+// Pick jobs (Nut007 2026-12-16): one order or many orders picked in one walk, lines in location sequence,
+// sorted to totes. Built from allocated orders with a Picking Strategy; the job records the strategy used.
+//   GET  /Outbound/Picks                 page
+//   GET  Data / Get/{id}                 list + pane
+//   GET  Sources                         channels / carriers of orders waiting for a pick job (dialog filters)
+//   GET  Preview  POST Create            generate dialog
+//   POST Assign / Cancel / Confirm / Reallocate
+//   GET  Print/{id}?mode=batch|order&brk=true   printable pick sheet
 [Authorize]
 [Route("Outbound/Picks")]
 [RequirePermission("OUTBOUND.ORDERS", PermissionAction.View)]
 public sealed class OutboundPicksController : Controller
 {
+    private readonly IPickWaveRepositoryFactory _repo;
+    private readonly IPickWaveService _svc;
+    private readonly ITenantContext _tenant;
     private readonly ICurrentUser _user;
-    public OutboundPicksController(ICurrentUser user) => _user = user;
+
+    public OutboundPicksController(IPickWaveRepositoryFactory repo, IPickWaveService svc, ITenantContext tenant, ICurrentUser user)
+    {
+        _repo = repo; _svc = svc; _tenant = tenant; _user = user;
+    }
+
+    private Guid TenantId => _tenant.CurrentTenantId ?? throw new InvalidOperationException("No tenant");
+    private Guid Wh => _user.WarehouseId ?? Guid.Empty;
+    private Guid UserId => _user.UserId ?? Guid.Empty;
 
     [HttpGet("")]
-    public IActionResult Index()
+    public async Task<IActionResult> Index(CancellationToken ct)
     {
+        var repo = _repo.For(TenantId);
         ViewBag.WarehouseCode = User.FindFirst(WmsClaimTypes.WarehouseCode)?.Value;
-        ViewBag.Pickers = Pickers;
+        ViewBag.Pickers = (await repo.GetPickersAsync(ct)).Select(p => new { id = p.Id, name = p.Name }).ToList();
+        ViewBag.Zones = Wh == Guid.Empty ? new List<string>() : (await repo.GetZonesAsync(Wh, ct)).ToList();
         return View("~/Views/Outbound/Picks.cshtml");
     }
 
-    // ---------- mock data ----------
-    private sealed record Prod(string Code, string Name, string Unit, bool Lot);
-    private static readonly Prod[] Prods =
+    private static string MethodText(string m) => m switch
     {
-        new("SMP-001", "เสื้อยืดคอกลม สีขาว M", "ตัว", false), new("SMP-002", "เสื้อยืดคอกลม สีดำ L", "ตัว", false),
-        new("SMP-003", "กางเกงยีนส์ ขากระบอก 32", "ตัว", false), new("SMP-004", "ครีมกันแดด SPF50 50ml", "หลอด", true),
-        new("SMP-005", "เซรั่มวิตามินซี 30ml", "ขวด", true), new("SMP-006", "แก้วเก็บความเย็น 900ml", "ใบ", false),
-        new("SMP-007", "หูฟังบลูทูธ รุ่น X2", "ชิ้น", false), new("SMP-008", "สายชาร์จ USB-C 1m", "เส้น", false),
-        new("SMP-009", "กาแฟดริป 10 ซอง", "กล่อง", true), new("SMP-010", "ผงซักฟอก 900g", "ถุง", true),
-        new("SMP-011", "กระเป๋าผ้าแคนวาส", "ใบ", false), new("SMP-012", "ถุงเท้าข้อสั้น แพ็ก 3", "แพ็ก", false),
+        "single" => "ใบเดียว · หยิบแล้วแพ็กต่อเลย",
+        "zone" => "แยกโซน · รวมที่จุดพักก่อนแพ็ก",
+        _ => "รวมหลายออเดอร์ · คัดแยกลงตะกร้าขณะหยิบ",
     };
-    private static readonly (string Code, string Name)[] Channels = { ("SHOPEE", "Shopee"), ("LAZADA", "Lazada"), ("TIKTOK", "TikTok Shop"), ("WEBSTORE", "Webstore"), ("MANUAL", "") };
-    private static readonly string[] Carriers = { "Flash Express", "KEX (Kerry)", "J&T Express", "ไปรษณีย์ไทย" };
-    private static readonly string[] Pickers = { "สมชาย ใจดี", "วิภา ศรีสุข", "อนันต์ แก้วมณี", "มาลี ทองดี" };
-    private static readonly string[] Names = { "Ananya Srisuk", "ณัฐพล วงศ์ใหญ่", "Kanokwan P.", "บริษัท สยามเทรด จำกัด", "ปิยะดา มีสุข", "Tanawat R.", "ศิริพร คงดี", "Chalida K." };
 
-    private sealed class Split { public string Tote = ""; public string So = ""; public decimal Qty; public decimal Picked; }
-    private sealed class Line
+    private static object Row(WaveRow w) => new
     {
-        public int Seq; public string Loc = ""; public string Zone = ""; public Prod P = Prods[0]; public string? Lot; public DateTime? Exp;
-        public decimal Qty; public decimal Picked; public string Status = "Pending"; public string? Reason; public List<Split> Splits = new();
-    }
-    private sealed class Ord
-    {
-        public string Tote = ""; public string So = ""; public Guid Id; public (string Code, string Name) Ch; public string Customer = ""; public string Carrier = "";
-        public DateTime ShipBy; public int Lines; public decimal Qty; public decimal Picked;
-    }
-    private sealed class Job
-    {
-        public Guid Id; public string No = ""; public string Type = "single"; public string Status = "Pending"; public string? Picker; public string Method = "";
-        public DateTime CreatedAt; public DateTime? StartedAt; public DateTime? FinishedAt; public List<Line> Lines = new(); public List<Ord> Orders = new();
-        public string? Note; public string Strategy = "STD-BATCH";
-    }
+        id = w.Id, no = w.WaveNumber, type = w.Method, status = w.State, pickerId = w.AssignedTo, picker = w.AssignedName,
+        orders = w.Orders, lines = w.Lines, qty = w.Qty, picked = w.Picked, locs = w.Locs, zones = w.Zones ?? "",
+        channels = (w.Channels ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries).Select(x => x.Split('|'))
+            .Select(x => new { code = x[0], name = x.Length > 1 ? x[1] : x[0] }),
+        carriers = (w.Carriers ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries),
+        shipBy = w.ShipBy, firstSo = w.FirstSo, customer = w.Customer,
+        createdAt = w.CreatedAt, startedAt = w.StartedAt, finishedAt = w.FinishedAt,
+        short_ = w.ShortLines, strategy = w.StrategyCode ?? "STD", strategyName = w.StrategyName ?? "ค่าเริ่มต้นระบบ",
+        shortMode = w.ShortMode, printMode = w.PrintMode, breakByOrder = w.BreakByOrder, route = w.Route, source = w.Source,
+    };
 
-    private static List<Job>? _jobs;
-    private static readonly object Gate = new();
-
-    private static List<Job> Jobs()
+    [HttpGet("Data")]
+    public async Task<IActionResult> Data(string? tab, string? q, string? type, string? picker, string? zone, string? sort, int page = 1, int size = 50, CancellationToken ct = default)
     {
-        lock (Gate)
+        if (Wh == Guid.Empty) return BadRequest(new { error = "เลือกคลังก่อน" });
+        var repo = _repo.For(TenantId);
+        var r = await repo.ListAsync(new WaveListFilter(Wh, tab, q, type, picker, zone, sort, page, size), ct);
+        var counts = await repo.CountAsync(Wh, ct);
+        return Json(new
         {
-            if (_jobs is not null) return _jobs;
-            var rnd = new Random(41);
-            var now = DateTime.UtcNow;
-            var list = new List<Job>();
-            var statuses = new[] { "Pending", "Pending", "Pending", "Pending", "Pending", "InProgress", "InProgress", "InProgress", "PartiallyPicked", "Picked", "Picked", "Picked", "Picked", "Picked", "Cancelled" };
-            int soNo = 301;
-            for (int i = 0; i < 26; i++)
-            {
-                var type = i % 4 == 0 ? "single" : i % 4 == 3 ? "zone" : "batch";
-                var st = statuses[i % statuses.Length];
-                var j = new Job
-                {
-                    Id = new Guid($"7a000000-0000-4000-8000-{i + 1:000000000000}"), No = $"PK-2612-{(120 - i):0000}", Type = type, Status = st,
-                    CreatedAt = now.AddMinutes(-(12 + i * 23)),
-                    Method = type == "single" ? "ใบเดียว · หยิบแล้วแพ็กต่อเลย" : type == "batch" ? "รวมหลายออเดอร์ · คัดแยกลงตะกร้าขณะหยิบ" : "แยกโซน · รวมที่จุดพักก่อนแพ็ก",
-                };
-                if (st != "Pending" || i % 3 == 1) j.Picker = Pickers[i % Pickers.Length];
-                if (st is "InProgress" or "PartiallyPicked" or "Picked") j.StartedAt = j.CreatedAt.AddMinutes(4 + i % 5);
-                if (st is "PartiallyPicked" or "Picked") j.FinishedAt = j.StartedAt!.Value.AddMinutes(9 + i % 13);
-                j.Strategy = type == "single" ? "B2B-SINGLE" : type == "zone" ? "ZONE-COLD" : i % 5 == 2 ? "FLASH-SALE" : "STD-BATCH";
-                if (st == "Cancelled") j.Note = "ยกเลิก: ลูกค้ายกเลิกออเดอร์ 1 ใบ สร้างงานใหม่แทน";
-                var nOrd = type == "single" ? 1 : type == "batch" ? 4 + i % 9 : 6 + i % 7;
-                for (int k = 0; k < nOrd; k++)
-                {
-                    var ch = Channels[(i + k) % Channels.Length];
-                    j.Orders.Add(new Ord
-                    {
-                        Tote = type == "single" ? "" : $"T{k + 1:00}", So = $"SO-2612-{soNo++:0000}", Id = Guid.NewGuid(), Ch = ch, Customer = Names[(i * 3 + k) % Names.Length],
-                        Carrier = Carriers[(i + k * 2) % Carriers.Length], ShipBy = now.AddHours(-3 + (i % 6) * 2 + k % 3),
-                    });
-                }
-                // lines: each order 1-3 products at fixed bins; merge same bin+sku across orders (batch)
-                var byKey = new Dictionary<string, Line>();
-                foreach (var o in j.Orders)
-                {
-                    var nl = 1 + rnd.Next(3);
-                    for (int x = 0; x < nl; x++)
-                    {
-                        var pi = rnd.Next(Prods.Length);
-                        var p = Prods[pi];
-                        var zone = type == "zone" ? (i % 2 == 0 ? "A" : "B") : (pi < 6 ? "A" : "B");
-                        var aisle = pi < 6 ? 1 : 2;
-                        var loc = $"0{aisle}-0{1 + pi % 4}-0{1 + pi % 3}-01";
-                        if (type == "zone") loc = $"0{(zone == "A" ? 1 : 2)}-0{1 + pi % 4}-0{1 + pi % 3}-01";
-                        var q = 1 + rnd.Next(p.Unit == "ตัว" ? 3 : 2);
-                        var key = loc + p.Code;
-                        if (!byKey.TryGetValue(key, out var ln))
-                        {
-                            ln = new Line { Loc = loc, Zone = zone, P = p, Lot = p.Lot ? $"L{2611 + pi % 3}-{10 + pi:00}" : null, Exp = p.Lot ? now.Date.AddDays(120 + pi * 17) : null };
-                            byKey[key] = ln;
-                        }
-                        var sp = ln.Splits.FirstOrDefault(s => s.So == o.So);
-                        if (sp is null) ln.Splits.Add(sp = new Split { Tote = o.Tote, So = o.So });
-                        sp.Qty += q; ln.Qty += q; o.Qty += q; o.Lines++;
-                    }
-                }
-                j.Lines = byKey.Values.OrderBy(l => l.Loc).ThenBy(l => l.P.Code).ToList();
-                for (int s = 0; s < j.Lines.Count; s++)
-                {
-                    var l = j.Lines[s]; l.Seq = s + 1;
-                    var done = st switch { "Picked" => 1, "PartiallyPicked" => s == 1 ? -1 : 1, "InProgress" => s < j.Lines.Count / 2 ? 1 : 0, _ => 0 };
-                    if (done == -1) { l.Picked = Math.Max(0, l.Qty - 2); l.Status = l.Picked == 0 ? "Skipped" : "Short"; l.Reason = "ช่องว่าง / ของไม่พอตามระบบ"; }
-                    else if (done > 0) { l.Picked = l.Qty; l.Status = "Picked"; }
-                    foreach (var sp in l.Splits) sp.Picked = l.Status == "Picked" ? sp.Qty : 0;
-                    if (l.Status is "Short" or "Skipped") { var left = l.Picked; foreach (var sp in l.Splits) { sp.Picked = Math.Min(sp.Qty, left); left -= sp.Picked; } }
-                }
-                foreach (var o in j.Orders) o.Picked = j.Lines.SelectMany(l => l.Splits).Where(sp => sp.So == o.So).Sum(sp => sp.Picked);
-                list.Add(j);
-            }
-            return _jobs = list;
-        }
+            items = r.Items.Select(Row), total = r.Total, page = r.Page, pageSize = r.PageSize, totalPages = r.TotalPages,
+            counts = counts.Select(c => new { status = c.Status, count = c.Count }),
+        });
     }
 
-    private static object Row(Job j) => new
+    [HttpGet("Get/{id:guid}")]
+    public async Task<IActionResult> Get(Guid id, CancellationToken ct)
     {
-        id = j.Id, no = j.No, type = j.Type, status = j.Status, picker = j.Picker, orders = j.Orders.Count, lines = j.Lines.Count,
-        qty = j.Lines.Sum(l => l.Qty), picked = j.Lines.Sum(l => l.Picked), locs = j.Lines.Select(l => l.Loc).Distinct().Count(),
-        zones = string.Join(",", j.Lines.Select(l => l.Zone).Distinct().OrderBy(z => z)),
-        channels = j.Orders.Where(o => o.Ch.Name != "").Select(o => o.Ch.Code).Distinct().Select(c => new { code = c, name = Channels.First(x => x.Code == c).Name }),
-        carriers = j.Orders.Select(o => o.Carrier).Distinct().ToList(), shipBy = j.Orders.Min(o => o.ShipBy),
-        firstSo = j.Orders[0].So, customer = j.Orders[0].Customer,
-        createdAt = j.CreatedAt, startedAt = j.StartedAt, finishedAt = j.FinishedAt,
-        short_ = j.Lines.Count(l => l.Status is "Short" or "Skipped"), strategy = j.Strategy, strategyName = StratNames.GetValueOrDefault(j.Strategy),
-    };
+        var repo = _repo.For(TenantId);
+        var w = await repo.GetAsync(id, Wh, ct);
+        if (w is null) return NotFound(new { error = "ไม่พบงานหยิบ" });
+        var tasks = await repo.GetTasksAsync(id, ct);
+        var lines = WaveBuilder.Route(await repo.GetLinesAsync(id, ct), w.Route).ToList();
+        var merged = Merge(lines);
 
-    private static readonly Dictionary<string, string> StratNames = new() { ["STD-BATCH"] = "มาตรฐาน รวมออเดอร์", ["FLASH-SALE"] = "แฟลชเซล Shopee", ["B2B-SINGLE"] = "B2B ใบเดียว", ["ZONE-COLD"] = "แยกโซนห้องเย็น" };
+        var ev = new List<(DateTime At, string? Who, string What)>
+        {
+            (w.CreatedAt, w.Source == "round" ? "ระบบ (หลังรอบจัดสรร)" : w.CreatedByName, "สร้างงานหยิบ · " + MethodText(w.Method) + " · กลยุทธ์ " + (w.StrategyCode ?? "ค่าเริ่มต้นระบบ")),
+        };
+        if (w.AssignedAt is { } aa && w.AssignedName is not null) ev.Add((aa, null, "มอบหมายให้ " + w.AssignedName));
+        if (w.StartedAt is { } s) ev.Add((s, w.AssignedName, "เริ่มหยิบ"));
+        foreach (var t in tasks.Where(t => t.CompletedAt is not null))
+            ev.Add((t.CompletedAt!.Value, t.CompletedByName, t.SoNumber + (t.Status == "Picked" ? " หยิบครบ" : " หยิบไม่ครบ")));
+        if (w.CancelledAt is { } ca) ev.Add((ca, null, "ยกเลิก: " + w.CancelReason));
 
-    // Printable pick sheet. mode=batch: whole job in location sequence (break=1 -> a heading per order);
+        return Json(new
+        {
+            id = w.Id, head = Row(w), method = MethodText(w.Method), note = w.CancelReason is null ? null : "ยกเลิก: " + w.CancelReason,
+            lines = merged.Select(m => new
+            {
+                seq = m.Seq, loc = m.Loc, zone = m.Zone, code = m.Code, name = m.Name, unit = m.Unit, lot = m.Lot, exp = m.Exp,
+                qty = m.Qty, picked = m.Picked, status = m.Status, reason = m.Reason,
+                splits = m.Rows.Select(l => new { tote = l.Tote ?? "", so = l.SoNumber, qty = l.ExpectedQuantity, picked = l.PickedQuantity ?? 0 }),
+            }),
+            orders = tasks.Select(t => new
+            {
+                tote = t.Tote ?? "", so = t.SoNumber, soId = t.SalesOrderId, status = t.Status, channelCode = t.ChannelCode ?? "", channelName = t.ChannelName ?? "",
+                customer = t.Customer ?? "", carrier = t.Carrier ?? "", shipBy = t.ShipBy, lines = t.Lines, qty = t.Qty, picked = t.Picked,
+            }),
+            events = ev.OrderByDescending(e => e.At).Select(e => new { at = e.At, who = e.Who ?? "", what = e.What }),
+        });
+    }
+
+    // One pick point = one location + product + lot in route order; orders (totes) split under it.
+    private sealed record Merged(int Seq, string Loc, string Zone, string Code, string Name, string Unit, string? Lot, DateTime? Exp,
+        decimal Qty, decimal Picked, string Status, string? Reason, List<WaveLineRow> Rows);
+
+    private static List<Merged> Merge(List<WaveLineRow> routed)
+    {
+        var res = new List<Merged>();
+        foreach (var g in routed.GroupBy(l => (l.LocationId, l.ProductId, l.LotId)))
+        {
+            var rows = g.ToList();
+            var f = rows[0];
+            var qty = rows.Sum(r => r.ExpectedQuantity);
+            var picked = rows.Sum(r => r.PickedQuantity ?? 0);
+            var status = rows.All(r => r.LineStatus == "Pending") ? "Pending"
+                : rows.All(r => r.LineStatus == "Skipped") ? "Skipped"
+                : rows.Any(r => r.LineStatus == "Pending") ? "Pending"
+                : picked < qty ? "Short" : "Picked";
+            res.Add(new Merged(res.Count + 1, f.LocationCode, f.ZoneCode ?? "", f.ProductCode, f.ProductName, f.UomCode ?? "", f.LotNumber, f.ExpiryDate,
+                qty, picked, status, rows.Select(r => r.ShortPickReason).FirstOrDefault(x => x is not null), rows));
+        }
+        return res;
+    }
+
+    // Printable pick sheet. mode=batch: whole job in location sequence (brk -> a heading per order);
     // mode=order: one page per order, each in location sequence.
     [HttpGet("Print/{id:guid}")]
-    public IActionResult Print(Guid id, string? mode, bool brk = false)
+    public async Task<IActionResult> Print(Guid id, string? mode, bool? brk, CancellationToken ct)
     {
-        var j = Jobs().FirstOrDefault(x => x.Id == id);
-        if (j is null) return NotFound();
-        var lines = j.Lines.SelectMany(l => l.Splits.Select(sp => new PickSheetLine(l.Seq, l.Loc, l.Zone, l.P.Code, l.P.Name, l.P.Unit, l.Lot, l.Exp, sp.Tote, sp.So, sp.Qty))).ToList();
-        var sheet = new PickSheet(j.No, mode == "order" ? "order" : "batch", brk, j.Method, j.Strategy + " · " + StratNames.GetValueOrDefault(j.Strategy), j.Picker, j.CreatedAt,
-            j.Orders.Select(o => new PickSheetOrder(o.Tote, o.So, o.Ch.Name, o.Customer, o.Carrier, o.ShipBy)).ToList(),
-            j.Lines.Select(l => new PickSheetMerged(l.Seq, l.Loc, l.Zone, l.P.Code, l.P.Name, l.P.Unit, l.Lot, l.Exp, l.Qty, string.Join("  ", l.Splits.Select(sp => (sp.Tote == "" ? "" : sp.Tote + " ×") + sp.Qty.ToString("0.##"))))).ToList(),
+        var repo = _repo.For(TenantId);
+        var w = await repo.GetAsync(id, Wh, ct);
+        if (w is null) return NotFound();
+        var tasks = await repo.GetTasksAsync(id, ct);
+        var merged = Merge(WaveBuilder.Route(await repo.GetLinesAsync(id, ct), w.Route).ToList());
+        var lines = merged.SelectMany(m => m.Rows.Select(l => new PickSheetLine(m.Seq, m.Loc, m.Zone, m.Code, m.Name, m.Unit, m.Lot, m.Exp,
+            l.Tote ?? "", l.SoNumber, l.ExpectedQuantity))).ToList();
+        var sheet = new PickSheet(w.WaveNumber, (mode ?? w.PrintMode) == "order" ? "order" : "batch", brk ?? w.BreakByOrder, MethodText(w.Method),
+            (w.StrategyCode ?? "STD") + " · " + (w.StrategyName ?? "ค่าเริ่มต้นระบบ"), w.AssignedName, w.CreatedAt,
+            tasks.Where(t => t.Status != "Cancelled" || w.Status == "Cancelled")
+                .Select(t => new PickSheetOrder(t.Tote ?? "", t.SoNumber, t.ChannelName ?? "", t.Customer ?? "", t.Carrier ?? "", t.ShipBy)).ToList(),
+            merged.Select(m => new PickSheetMerged(m.Seq, m.Loc, m.Zone, m.Code, m.Name, m.Unit, m.Lot, m.Exp, m.Qty,
+                string.Join("  ", m.Rows.Select(r => (string.IsNullOrEmpty(r.Tote) ? "" : r.Tote + " ×") + r.ExpectedQuantity.ToString("0.##"))))).ToList(),
             lines, User.FindFirst(WmsClaimTypes.WarehouseCode)?.Value);
         return View("~/Views/Outbound/PickSheet.cshtml", sheet);
     }
 
-    private static readonly Dictionary<string, string[]> Tabs = new()
+    [HttpGet("Sources")]
+    public async Task<IActionResult> Sources(CancellationToken ct)
     {
-        ["open"] = new[] { "Pending", "InProgress", "PartiallyPicked" }, ["wait"] = new[] { "Pending" }, ["run"] = new[] { "InProgress" },
-        ["short"] = new[] { "PartiallyPicked" }, ["done"] = new[] { "Picked" }, ["cancel"] = new[] { "Cancelled" },
-    };
-
-    [HttpGet("Data")]
-    public IActionResult Data(string? tab, string? q, string? type, string? picker, string? zone, string? sort, int page = 1, int size = 50)
-    {
-        var all = Jobs();
-        IEnumerable<Job> x = all;
-        if (tab is not null && Tabs.TryGetValue(tab, out var sts)) x = x.Where(j => sts.Contains(j.Status));
-        if (!string.IsNullOrWhiteSpace(q)) x = x.Where(j => j.No.Contains(q, StringComparison.OrdinalIgnoreCase) || j.Orders.Any(o => o.So.Contains(q, StringComparison.OrdinalIgnoreCase)) || j.Lines.Any(l => l.P.Code.Contains(q, StringComparison.OrdinalIgnoreCase)));
-        if (!string.IsNullOrEmpty(type)) x = x.Where(j => j.Type == type);
-        if (picker == "none") x = x.Where(j => j.Picker is null); else if (!string.IsNullOrEmpty(picker)) x = x.Where(j => j.Picker == picker);
-        if (!string.IsNullOrEmpty(zone)) x = x.Where(j => j.Lines.Any(l => l.Zone == zone));
-        x = (sort ?? "") switch
-        {
-            "sb" => x.OrderBy(j => j.Orders.Min(o => o.ShipBy)), "-sb" => x.OrderByDescending(j => j.Orders.Min(o => o.ShipBy)),
-            "no" => x.OrderBy(j => j.No), "-no" => x.OrderByDescending(j => j.No), "qty" => x.OrderBy(j => j.Lines.Sum(l => l.Qty)), "-qty" => x.OrderByDescending(j => j.Lines.Sum(l => l.Qty)),
-            _ => x.OrderBy(j => j.Status switch { "InProgress" => 0, "Pending" => 1, "PartiallyPicked" => 2, _ => 3 }).ThenBy(j => j.Orders.Min(o => o.ShipBy)),
-        };
-        var items = x.ToList();
-        size = Math.Clamp(size, 10, 200);
-        var counts = all.GroupBy(j => j.Status).Select(g => new { status = g.Key, count = g.Count() });
-        return Json(new { items = items.Skip((page - 1) * size).Take(size).Select(Row), total = items.Count, page, pageSize = size, totalPages = Math.Max(1, (items.Count + size - 1) / size), counts, pickers = Pickers });
-    }
-
-    [HttpGet("Get/{id:guid}")]
-    public IActionResult Get(Guid id)
-    {
-        var j = Jobs().FirstOrDefault(x => x.Id == id);
-        if (j is null) return NotFound(new { error = "ไม่พบงานหยิบ" });
-        var ev = new List<object> { new { at = j.CreatedAt, who = "ระบบ (รอบจัดสรร ALB-2612-0007)", what = "สร้างงานหยิบ · " + j.Method } };
-        if (j.Picker is not null) ev.Add(new { at = j.CreatedAt.AddMinutes(2), who = "หัวหน้ากะ", what = "มอบหมายให้ " + j.Picker });
-        if (j.StartedAt is { } s) ev.Add(new { at = s, who = j.Picker, what = "เริ่มหยิบ (สแกนงานบนมือถือ)" });
-        if (j.FinishedAt is { } f) ev.Add(new { at = f, who = j.Picker, what = j.Status == "Picked" ? "หยิบครบ ส่งเข้าสถานีแพ็ก" : "จบงานแบบหยิบไม่ครบ" });
-        if (j.Status == "Cancelled") ev.Add(new { at = j.CreatedAt.AddMinutes(30), who = "หัวหน้ากะ", what = j.Note });
+        var c = await _repo.For(TenantId).GetCandidatesAsync(new WaveCandidateFilter(Wh, null, null, null, null, null, 5000), ct);
         return Json(new
         {
-            id = j.Id,
-            head = Row(j),
-            method = j.Method, note = j.Note,
-            lines = j.Lines.Select(l => new
-            {
-                seq = l.Seq, loc = l.Loc, zone = l.Zone, code = l.P.Code, name = l.P.Name, unit = l.P.Unit, lot = l.Lot, exp = l.Exp,
-                qty = l.Qty, picked = l.Picked, status = l.Status, reason = l.Reason,
-                splits = l.Splits.Select(sp => new { tote = sp.Tote, so = sp.So, qty = sp.Qty, picked = sp.Picked }),
-            }),
-            orders = j.Orders.Select(o => new
-            {
-                tote = o.Tote, so = o.So, channelCode = o.Ch.Code, channelName = o.Ch.Name, customer = o.Customer, carrier = o.Carrier, shipBy = o.ShipBy,
-                lines = o.Lines, qty = o.Qty, picked = o.Picked,
-            }),
-            events = ev.AsEnumerable().Reverse(),
+            orders = c.Count,
+            channels = c.Where(x => x.ChannelCode is not null).GroupBy(x => x.ChannelCode!).Select(g => new { code = g.Key, name = g.First().ChannelName ?? g.Key, n = g.Count() }).OrderBy(x => x.name),
+            carriers = c.Where(x => !string.IsNullOrEmpty(x.Carrier)).GroupBy(x => x.Carrier!).Select(g => new { name = g.Key, n = g.Count() }).OrderBy(x => x.name),
         });
     }
 
-    // Generate dialog preview: how the selected allocated orders would be grouped.
-    [HttpGet("Preview")]
-    public IActionResult Preview(string? method, int maxOrders = 12, int maxQty = 60, bool byCarrier = false, bool byZone = false)
+    public sealed record GenBody(Guid? StrategyId, string? Method, int? MaxOrders, int? MaxQty, bool? ByCarrier, bool? NoCross,
+        string? Channel, string? Carrier, DateTime? Until, string? Kind, List<Guid>? Ids, Guid? PickerId);
+
+    private WaveRequest Req(GenBody b) => new(Wh, b.StrategyId, string.IsNullOrEmpty(b.Method) ? null : b.Method, b.MaxOrders, b.MaxQty, b.ByCarrier, b.NoCross,
+        b.Channel, b.Carrier, b.Until?.ToUniversalTime(), b.Kind, b.Ids, b.PickerId);
+
+    [HttpPost("Preview")]
+    public async Task<IActionResult> Preview([FromBody] GenBody b, CancellationToken ct)
     {
-        const int orders = 46, lines = 83; const decimal qty = 152;
-        int jobs = method == "single" ? orders : method == "zone" ? 2 * (int)Math.Ceiling(orders / (double)Math.Max(1, maxOrders)) : (int)Math.Max(Math.Ceiling(orders / (double)Math.Max(1, maxOrders)), Math.Ceiling((double)qty / Math.Max(1, maxQty)));
-        if (byCarrier && method != "single") jobs += 3;
-        var per = method == "single" ? 1 : (int)Math.Ceiling(orders / (double)jobs);
-        var rows = Enumerable.Range(0, Math.Min(jobs, 12)).Select(i =>
+        if (Wh == Guid.Empty) return BadRequest(new { error = "เลือกคลังก่อน" });
+        try
         {
-            var o = method == "single" ? 1 : Math.Max(1, Math.Min(per, orders - i * per));
-            return new
+            var p = await _svc.PreviewAsync(TenantId, Req(b), ct);
+            var rows = p.Plans.Take(30).Select((x, i) => new
             {
-                no = $"(ใหม่) {i + 1}", type = method ?? "batch", orders = o,
-                qty = method == "single" ? 2 + i % 4 : (int)Math.Round(o * 3.3m) + i % 3, locs = method == "single" ? 1 + i % 3 : Math.Min(14, 4 + o / 2 + i % 3),
-                zones = method == "zone" ? (i % 2 == 0 ? "A" : "B") : byZone ? (i % 2 == 0 ? "A" : "B") : "A,B", carrier = byCarrier ? Carriers[i % Carriers.Length] : "หลายขนส่ง",
-            };
-        });
-        return Json(new { orders, lines, qty, jobs, rows });
+                no = $"(ใหม่) {i + 1}", type = x.Method, orders = x.Orders.Count, qty = x.Qty, locs = x.Lines,
+                zones = x.Zone ?? string.Join(",", x.Orders.SelectMany(o => (o.Zones ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries)).Distinct().OrderBy(z => z)),
+                carrier = x.Carrier ?? (x.Orders.Select(o => o.Carrier).Distinct().Count() == 1 ? x.Orders[0].Carrier ?? "—" : "หลายขนส่ง"),
+                strategy = x.Strategy.Code,
+            });
+            return Json(new { orders = p.Orders, lines = p.Lines, qty = p.Qty, jobs = p.Plans.Count, rows });
+        }
+        catch (InvalidOperationException e) { return BadRequest(new { error = e.Message }); }
+    }
+
+    [HttpPost("Create")]
+    [RequirePermission("OUTBOUND.ORDERS", PermissionAction.Edit)]
+    public async Task<IActionResult> Create([FromBody] GenBody b, CancellationToken ct)
+    {
+        if (Wh == Guid.Empty) return BadRequest(new { error = "เลือกคลังก่อน" });
+        try
+        {
+            var made = await _svc.CreateAsync(TenantId, Req(b), UserId, ct);
+            return Json(new { jobs = made.Count, orders = made.Sum(m => m.Orders), first = made.FirstOrDefault()?.Id, numbers = made.Select(m => m.WaveNumber) });
+        }
+        catch (InvalidOperationException e) { return BadRequest(new { error = e.Message }); }
+    }
+
+    public sealed record AssignBody(List<Guid> Ids, Guid? PickerId);
+
+    [HttpPost("Assign")]
+    [RequirePermission("OUTBOUND.ORDERS", PermissionAction.Edit)]
+    public async Task<IActionResult> Assign([FromBody] AssignBody b, CancellationToken ct) =>
+        Json(new { n = await _repo.For(TenantId).AssignAsync(b.Ids ?? new(), Wh, b.PickerId, ct) });
+
+    public sealed record CancelBody(List<Guid> Ids, string? Reason);
+
+    [HttpPost("Cancel")]
+    [RequirePermission("OUTBOUND.ORDERS", PermissionAction.Edit)]
+    public async Task<IActionResult> Cancel([FromBody] CancelBody b, CancellationToken ct)
+    {
+        int ok = 0; var errors = new List<string>();
+        foreach (var id in b.Ids ?? new())
+        {
+            try { await _svc.CancelAsync(TenantId, Wh, id, string.IsNullOrWhiteSpace(b.Reason) ? "ยกเลิกจากหน้าหยิบสินค้า" : b.Reason, UserId, ct); ok++; }
+            catch (Exception e) when (e is InvalidOperationException or ArgumentException) { errors.Add(e.Message); }
+        }
+        if (ok == 0 && errors.Count > 0) return BadRequest(new { error = errors[0] });
+        return Json(new { n = ok, errors });
+    }
+
+    public sealed record IdBody(Guid Id);
+
+    [HttpPost("Confirm")]
+    [RequirePermission("OUTBOUND.ORDERS", PermissionAction.Edit)]
+    public async Task<IActionResult> Confirm([FromBody] IdBody b, CancellationToken ct)
+    {
+        try { return Json(new { n = await _svc.ConfirmAllAsync(TenantId, Wh, b.Id, UserId, ct) }); }
+        catch (InvalidOperationException e) { return BadRequest(new { error = e.Message }); }
+    }
+
+    [HttpPost("Reallocate")]
+    [RequirePermission("OUTBOUND.ORDERS", PermissionAction.Edit)]
+    public async Task<IActionResult> Reallocate([FromBody] IdBody b, CancellationToken ct)
+    {
+        try { return Json(new { n = await _svc.ReallocateShortAsync(TenantId, Wh, b.Id, UserId, ct) }); }
+        catch (InvalidOperationException e) { return BadRequest(new { error = e.Message }); }
     }
 }
 
 public sealed record PickSheet(string No, string Mode, bool Break, string Method, string Strategy, string? Picker, DateTime CreatedAt,
     List<PickSheetOrder> Orders, List<PickSheetMerged> Merged, List<PickSheetLine> Lines, string? Wh);
-public sealed record PickSheetOrder(string Tote, string So, string Channel, string Customer, string Carrier, DateTime ShipBy);
+public sealed record PickSheetOrder(string Tote, string So, string Channel, string Customer, string Carrier, DateTime? ShipBy);
 public sealed record PickSheetMerged(int Seq, string Loc, string Zone, string Code, string Name, string Unit, string? Lot, DateTime? Exp, decimal Qty, string Totes);
 public sealed record PickSheetLine(int Seq, string Loc, string Zone, string Code, string Name, string Unit, string? Lot, DateTime? Exp, string Tote, string So, decimal Qty);

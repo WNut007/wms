@@ -41,11 +41,12 @@ internal sealed class PickTaskRepository : IPickTaskRepository
         Guid? userId,
         CancellationToken ct = default)
     {
-        if (_connection.State != ConnectionState.Open)
-            (_connection as SqlConnection)?.Open();
-
-        // TD-022 ambient-detection pattern (Phase 10B/13/14A precedent).
+        // TD-022 ambient-detection pattern (Phase 10B/13/14A precedent). Inside an ambient TX leave the
+        // connection closed: Dapper opens/closes per command so the pooled connection is reused and the
+        // TX is not promoted to MSDTC (not available on Linux / .NET 8 without ImplicitDistributedTransactions).
         var hasAmbient = Transaction.Current is not null;
+        if (!hasAmbient && _connection.State != ConnectionState.Open)
+            (_connection as SqlConnection)?.Open();
         using IDbTransaction? tx = hasAmbient ? null : _connection.BeginTransaction();
         try
         {

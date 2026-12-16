@@ -1,5 +1,4 @@
-// Pick jobs page (MOCKUP 2026-12-16): list -> pane like every WMS list page.
-// Data: OutboundPicksController (mock). Nothing is saved yet.
+// Pick jobs page: list -> pane like every WMS list page. Data + actions: OutboundPicksController.
 (function () {
     var P = window.wmsPage = window.wmsPage || {};
     var fmt = function (n) { return n == null || n === '' ? '' : Number(n).toLocaleString('en-US', { maximumFractionDigits: 4 }); };
@@ -15,10 +14,17 @@
         return Object.assign(base, {
             cfg: cfg, stage: 'open', other: '', type: '', picker: '', zone: '', counts: {}, pickers: cfg.pickers || [], lf: 'all', lineIdx: -1,
             FILTERS: ['q', 'type', 'picker', 'zone'],
-            gen: { open: false, c: {}, p: null, slow: false },
-            strategies: [['STD-BATCH', 'มาตรฐาน รวมออเดอร์', 'batch', 12, 60, true], ['FLASH-SALE', 'แฟลชเซล Shopee', 'batch', 20, 80, true], ['B2B-SINGLE', 'B2B ใบเดียว', 'single', 1, 0, false]],
-            applyStrategy: function () { var c = this.gen.c, s = this.strategies.filter(function (x) { return x[0] === c.strategy; })[0] || this.strategies[0]; c.method = s[2]; c.maxOrders = s[3]; c.maxQty = s[4]; c.byCarrier = s[5]; this.preview(); },
+            gen: { open: false, c: {}, p: null, slow: false, busy: false }, src: { channels: [], carriers: [] }, asg: { open: false, ids: [], picker: '' },
+            strategies: [],
+            applyStrategy: function () {
+                var c = this.gen.c, s = this.strategies.filter(function (x) { return x.id === c.strategy; })[0];
+                if (!s) { s = this.strategies.filter(function (x) { return x.isDefault; })[0]; c.method = ''; }
+                else c.method = s.v.method === 'auto' ? '' : s.v.method;
+                if (s) { c.maxOrders = s.v.maxOrders; c.maxQty = s.v.maxQty; c.byCarrier = s.v.byCarrier; c.byZone = s.v.noCross; }
+                c.touched = false; this.preview();
+            },
             printSheet: function (mode) { window.open('/Outbound/Picks/Print/' + this.rec.head.id + '?mode=' + mode, '_blank'); },
+            printSel: function () { this.sel.slice(0, 10).forEach(function (id) { window.open('/Outbound/Picks/Print/' + id, '_blank'); }); },
             init: function () {
                 var self = this;
                 P.keys = [['รายการ', [['/', 'ไปช่องค้นหา'], ['↑ / ↓', 'เลื่อนแถว'], ['Enter', 'เปิดงาน'], ['N', 'สร้างงานหยิบ']]], ['แผง', [['F11', 'เต็มจอ ↔ แผงข้าง'], ['Alt+↑ / Alt+↓', 'งานก่อนหน้า / ถัดไป'], ['Ctrl+1..4', 'ไปส่วนที่ 1..4'], ['Esc', 'ปิด']]]];
@@ -46,34 +52,85 @@
             typeLabel: function (t) { return (TY[t] || [t])[0]; }, typeIco: function (t) { return (TY[t] || ['', 'ti-file'])[1]; },
             badge: function (code, name) { return window.shipBadge ? shipBadge.channel(code, name, 'icon') : ''; },
             carrierBadge: function (c) { return !c ? '—' : window.shipBadge ? shipBadge.carrier(c) : c; },
-            fromServer: function (j) { j.id = j.id || j.head.id; j.head.picker = j.head.picker || ''; return j; },
-            payload: function () { return this.rec ? { picker: this.rec.head.picker } : {}; },
+            fromServer: function (j) { j.id = j.id || j.head.id; j.head.picker = j.head.picker || ''; j.head.pickerId = j.head.pickerId || ''; return j; },
+            payload: function () { return this.rec ? { pickerId: this.rec.head.pickerId } : {}; },
             loadHistory: function () { }, afterOpen: function () { this.lineIdx = -1; this.lf = 'all'; }, validate: function () { return true; },
-            save: function () { if (this.dirty()) { oms.toast('มอบหมาย ' + this.rec.head.no + ' ให้ ' + (this.rec.head.picker || 'คิวกลาง') + ' (ตัวอย่าง ไม่บันทึกจริง)'); this.orig = JSON.stringify(this.payload()); } },
+            save: function () {
+                var self = this; if (!this.dirty()) return;
+                var id = this.rec.head.id, pid = this.rec.head.pickerId || null;
+                P.postJson('/Outbound/Picks/Assign', { ids: [id], pickerId: pid }).then(function () {
+                    oms.toast('มอบหมาย ' + self.rec.head.no + ' ให้ ' + (self.pickerName(pid) || 'คิวกลาง') + ' แล้ว');
+                    self.orig = JSON.stringify(self.payload()); self.load(id); self.fetchRec(id);
+                }).catch(function (e) { oms.toast(e.message); });
+            },
+            pickerName: function (id) { var p = this.pickers.filter(function (x) { return x.id === id; })[0]; return p ? p.name : ''; },
             add: function () { this.openGen(); },
             tabs: function () { return ['งานหยิบ', 'รายการหยิบ', 'ออเดอร์ในงาน', 'ประวัติ']; },
             canEdit: function () { return this.rec && /Pending|InProgress/.test(this.rec.head.status); },
             subText: function () { var h = this.rec && this.rec.head; return h ? this.typeLabel(h.type) + ' · ' + h.orders + ' ออเดอร์ · ' + h.locs + ' ตำแหน่ง · คลัง ' + (cfg.wh || '') : ''; },
             viewLines: function () { var f = this.lf; return this.rec ? this.rec.lines.filter(function (l) { return f === 'all' || (f === 'todo' && l.status === 'Pending') || (f === 'short' && /Short|Skipped/.test(l.status)); }) : []; },
             lineCnt: function (s) { return this.rec ? this.rec.lines.filter(function (l) { return l.status === s; }).length : 0; },
-            mock: function (m) { oms.toast(m); },
-            assignAsk: function () { var n = this.sel.length; oms.toast('มอบหมาย ' + n + ' งานให้คนหยิบ (ตัวอย่าง: จะมีช่องเลือกชื่อ)'); },
+            reload: function () { var self = this, id = self.rec && self.rec.head.id; self.load(id); if (id && self.open) self.fetchRec(id); },
+            assignAsk: function () { this.asg = { open: true, ids: this.sel.slice(), picker: '' }; },
+            assignRun: function () {
+                var self = this, a = self.asg;
+                P.postJson('/Outbound/Picks/Assign', { ids: a.ids, pickerId: a.picker || null }).then(function (r) {
+                    self.asg.open = false; oms.toast('มอบหมาย ' + r.n + ' งานให้ ' + (self.pickerName(a.picker) || 'คิวกลาง') + ' แล้ว'); self.clearSel(); self.reload();
+                }).catch(function (e) { oms.toast(e.message); });
+            },
             cancelAsk: function (what) {
-                oms.ask({ title: 'ยกเลิก ' + what + '?', message: 'ออเดอร์ในงานจะกลับเป็น "จัดสรรแล้ว" พร้อมสร้างงานหยิบใหม่ ของที่หยิบไปแล้วต้องเก็บคืนช่อง', ok: 'ยกเลิกงาน', cancel: 'ไม่ใช่ตอนนี้', danger: true })
-                    .then(function (y) { if (y) oms.toast('ยกเลิก ' + what + ' (ตัวอย่าง ไม่บันทึกจริง)'); });
+                var self = this, ids = self.open && self.rec && what === self.rec.head.no ? [self.rec.head.id] : self.sel.slice();
+                oms.ask({ title: 'ยกเลิก ' + what + '?', message: 'ออเดอร์ในงานจะกลับเป็น "จัดสรรแล้ว" เพื่อสร้างงานหยิบใหม่ได้ ของที่หยิบไปแล้วต้องเก็บคืนช่อง', ok: 'ยกเลิกงาน', cancel: 'ไม่ใช่ตอนนี้', danger: true })
+                    .then(function (y) {
+                        if (!y) return;
+                        P.postJson('/Outbound/Picks/Cancel', { ids: ids, reason: 'ยกเลิกจากหน้าหยิบสินค้า' }).then(function (r) {
+                            oms.toast('ยกเลิก ' + r.n + ' งานแล้ว' + (r.errors && r.errors.length ? ' · ' + r.errors.length + ' งานยกเลิกไม่ได้: ' + r.errors[0] : ''));
+                            self.clearSel(); self.reload();
+                        }).catch(function (e) { oms.toast(e.message); });
+                    });
+            },
+            confirmAll: function () {
+                var self = this, h = self.rec.head;
+                oms.ask({ title: 'ยืนยันหยิบครบทั้งงาน ' + h.no + '?', message: 'ใช้เมื่อหยิบด้วยใบหยิบกระดาษ (ไม่ได้สแกนมือถือ) ทุกรายการจะถูกบันทึกว่าหยิบครบตามจำนวน สต็อกจะถูกตัดทันที', ok: 'ยืนยันหยิบครบ', cancel: 'ยังก่อน' })
+                    .then(function (y) {
+                        if (!y) return;
+                        P.postJson('/Outbound/Picks/Confirm', { id: h.id }).then(function (r) { oms.toast('บันทึกหยิบครบ ' + r.n + ' ออเดอร์แล้ว'); self.reload(); })
+                            .catch(function (e) { oms.toast(e.message); });
+                    });
+            },
+            reallocate: function () {
+                var self = this, h = self.rec.head;
+                P.postJson('/Outbound/Picks/Reallocate', { id: h.id }).then(function (r) { oms.toast('ส่งส่วนที่ขาดกลับไปจัดสรรใหม่ ' + r.n + ' ออเดอร์'); self.reload(); })
+                    .catch(function (e) { oms.toast(e.message); });
             },
             openGen: function () {
-                this.gen.open = true;
-                this.gen.c = { strategy: '', channel: '', carrier: '', until: '', kind: '', method: 'batch', maxOrders: 12, maxQty: 60, byCarrier: true, byZone: false, picker: '' };
-                this.preview();
+                var self = this;
+                self.gen.open = true; self.gen.p = null;
+                self.gen.c = { strategy: '', channel: '', carrier: '', until: '', kind: '', method: '', maxOrders: 12, maxQty: 60, byCarrier: true, byZone: false, picker: '' };
+                Promise.all([P.getJson('/Outbound/Strategies/Options?kind=pick'), P.getJson('/Outbound/Picks/Sources')]).then(function (a) {
+                    self.strategies = a[0]; self.src = a[1]; self.applyStrategy();
+                }).catch(function (e) { oms.toast(e.message); });
+            },
+            genBody: function () {
+                var c = this.gen.c;
+                return { strategyId: c.strategy || null, method: c.method || null, maxOrders: c.maxOrders || null, maxQty: c.maxQty || null, byCarrier: !!c.byCarrier, noCross: !!c.byZone,
+                    channel: c.channel || null, carrier: c.carrier || null, until: c.until ? new Date(c.until).toISOString() : null, kind: c.kind || null, pickerId: c.picker || null };
             },
             preview: function () {
-                var self = this, c = self.gen.c;
-                var p = P.getJson('/Outbound/Picks/Preview?' + new URLSearchParams({ method: c.method, maxOrders: c.maxOrders || 1, maxQty: c.maxQty || 1, byCarrier: !!c.byCarrier, byZone: !!c.byZone }).toString());
+                var self = this;
+                var p = P.postJson('/Outbound/Picks/Preview', self.genBody());
                 P.slow(p, function (v) { self.gen.slow = v; });
-                p.then(function (j) { var st = c.strategy || (c.method === 'single' ? 'B2B-SINGLE' : 'STD-BATCH'); j.rows.forEach(function (r) { r.strategy = st; }); self.gen.p = j; }).catch(function (e) { oms.toast(e.message); });
+                p.then(function (j) { self.gen.p = j; }).catch(function (e) { oms.toast(e.message); });
             },
-            create: function () { var n = this.gen.p.jobs; this.gen.open = false; oms.toast('สร้าง ' + n + ' งานหยิบแล้ว (ตัวอย่าง ไม่บันทึกจริง)'); }
+            create: function () {
+                var self = this; if (self.gen.busy) return;
+                self.gen.busy = true;
+                P.postJson('/Outbound/Picks/Create', self.genBody()).then(function (r) {
+                    self.gen.open = false; self.stage = 'open';
+                    oms.toast('สร้าง ' + r.jobs + ' งานหยิบ (' + r.orders + ' ออเดอร์) แล้ว');
+                    self.search(); if (r.jobs === 1 && r.first) self.fetchRec(r.first);
+                }).catch(function (e) { oms.toast(e.message); }).finally(function () { self.gen.busy = false; });
+            }
         });
     };
 })();

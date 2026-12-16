@@ -108,14 +108,17 @@
                 if (r.scheduleType === 'cutoff') return 'ทุก 10 นาที · ออเดอร์ที่ต้องส่งภายใน ' + r.beforeMin + ' นาที';
                 return '';
             },
-            fromServer: function (j) { j.id = j.head.id; j.head.crit = Object.assign(blankCrit(), j.head.crit || {}); j.head.times = j.head.times || []; j.head.ownerId = j.head.ownerId || ''; return j; },
+            fromServer: function (j) { j.id = j.head.id; j.head.crit = Object.assign(blankCrit(), j.head.crit || {}); j.head.times = j.head.times || []; j.head.ownerId = j.head.ownerId || ''; j.head.strategyId = j.head.strategyId || ''; this.loadStrats(); return j; },
+            strats: null,
+            loadStrats: function () { var self = this; if (!self.strats) P.getJson('/Outbound/Strategies/Options?kind=alloc').then(function (a) { self.strats = a; }).catch(function () { }); },
             add: function (draft) {
                 var self = this, d = null;
                 if (!draft) { try { d = JSON.parse(sessionStorage.getItem('wms.alloc.rule.draft') || 'null'); sessionStorage.removeItem('wms.alloc.rule.draft'); } catch (e) { d = null; } }
                 var h = {
                     id: null, version: 0, name: '', ownerId: '', ownerCode: '', ownerName: '', mode: 'schedule', scheduleType: 'every', every: 30, from: '08:00', to: '20:00',
-                    times: [], beforeMin: 60, order: 'fifo', fullMode: 'config', enabled: true, nextRun: null, criteria: '', crit: blankCrit()
+                    times: [], beforeMin: 60, order: 'fifo', fullMode: 'config', enabled: true, nextRun: null, criteria: '', crit: blankCrit(), strategyId: ''
                 };
+                self.loadStrats();
                 if (d) {
                     h.ownerId = d.ownerId || ''; h.order = d.order || 'fifo'; h.fullMode = d.fullMode || 'config';
                     ['channel', 'carrier', 'shopId', 'province', 'orderType', 'sku'].forEach(function (k) { h.crit[k] = d[k] || ''; });
@@ -130,7 +133,7 @@
                 return {
                     id: h.id || null, version: h.version || 0, name: h.name, ownerId: h.ownerId || null, mode: h.mode,
                     scheduleType: h.mode === 'schedule' ? h.scheduleType : null, every: Number(h.every) || null, from: h.from || null, to: h.to || null,
-                    times: h.times, beforeMin: Number(h.beforeMin) || null, order: h.order, fullMode: h.fullMode, enabled: !!h.enabled,
+                    times: h.times, beforeMin: Number(h.beforeMin) || null, order: h.order, fullMode: h.fullMode, enabled: !!h.enabled, strategyId: h.strategyId || null,
                     crit: {
                         channel: c.channel || null, carrier: c.carrier || null, shopId: c.shopId || null, province: c.province || null,
                         shipWithin: c.shipWithin ? Number(c.shipWithin) : null, overdueOnly: !!c.overdueOnly, orderType: c.orderType || null,

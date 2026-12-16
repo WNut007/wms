@@ -145,6 +145,7 @@
                             <section class="of-sec" data-sec="rule.ord" :class="{ on: tab === 3 }" x-show="rec.head.mode === 'schedule'">
                                 <h2><span class="n">4</span>ลำดับ + สต็อกไม่พอ<small class="sec-sum" x-text="orderText(rec.head.order) + ' · ' + fullText(rec.head.fullMode)"></small></h2>
                                 <div class="sec-b"><div class="fg">
+                                    <label class="fld w2"><span>กลยุทธ์จัดสรร (เลือกสต็อกตัวไหน)</span><select class="f" x-model="rec.head.strategyId"><option value="">ตามที่ผูกไว้ (Storer / ช่องทาง / สินค้า) · ไม่มีจึงใช้ค่าเริ่มต้นคลัง</option><template x-for="s in (strats || [])" :key="s.id"><option :value="s.id" :selected="s.id === rec.head.strategyId" x-text="s.code + ' · ' + s.name"></option></template></select></label>
                                     <div class="fld w2"><span>ลำดับการจัดสรร (ใครได้ก่อนเมื่อสต็อกไม่พอ)</span>
                                         <label class="radio"><input type="radio" value="fifo" x-model="rec.head.order">สั่งก่อนได้ก่อน (FIFO ตามวันที่สั่ง) · ค่าเริ่มต้น</label>
                                         <label class="radio"><input type="radio" value="shipby" x-model="rec.head.order">ส่งก่อนได้ก่อน (ใกล้ cut-off ก่อน)</label>

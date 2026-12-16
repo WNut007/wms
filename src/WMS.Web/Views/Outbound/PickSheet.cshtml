@@ -2,7 +2,7 @@
 @{
     Layout = null;
     var th = System.Globalization.CultureInfo.GetCultureInfo("th-TH");
-    string L(DateTime d) => d.ToLocalTime().ToString("dd/MM/yy HH:mm");
+    string L(DateTime? d) => d is null ? "—" : d.Value.AddHours(7).ToString("dd/MM/yy HH:mm"); // stored UTC, shown Thai time
     string Exp(DateTime? d) => d is null ? "" : "หมด " + d.Value.ToString("dd/MM/yy");
     var m = Model;
 }
@@ -132,5 +132,5 @@ else
 </body>
 </html>
 @functions {
-    public sealed record PickSheetOrderView(string Tote, string So, string Channel, string Customer, string Carrier, DateTime ShipBy);
+    public sealed record PickSheetOrderView(string Tote, string So, string Channel, string Customer, string Carrier, DateTime? ShipBy);
 }

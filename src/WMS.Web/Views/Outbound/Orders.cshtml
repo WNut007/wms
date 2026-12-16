@@ -305,7 +305,7 @@
                                 <label class="fld ck"><span>&nbsp;</span><span class="cbx"><input type="checkbox" x-model="bt.c.overdueOnly" @@change="preview()">เฉพาะที่เลยกำหนดส่งแล้ว</span></label>
                             </div></div>
                         <div class="opt"><b>กลยุทธ์จัดสรร</b>
-                            <label class="fld"><span>ใช้กลยุทธ์</span><select class="f" x-model="bt.c.strategy"><option value="">ตามที่ผูกไว้ (Storer / สินค้า) · ค่าเริ่มต้น STD-FIFO</option><option value="STD-FIFO">STD-FIFO · มาตรฐาน FIFO</option><option value="FOOD-FEFO">FOOD-FEFO · อาหาร / เครื่องสำอาง FEFO</option><option value="B2B-FULL">B2B-FULL · B2B ส่งครบทั้งใบ</option><option value="CLEAR-BIN">CLEAR-BIN · เคลียร์ช่องเศษก่อน</option></select></label>
+                            <label class="fld"><span>ใช้กลยุทธ์</span><select class="f" x-model="bt.c.strategy"><option value="">ตามที่ผูกไว้ (Storer / ช่องทาง / สินค้า) · ไม่มีจึงใช้ค่าเริ่มต้นคลัง</option><template x-for="s in (strats || [])" :key="s.id"><option :value="s.id" x-text="s.code + ' · ' + s.name + (s.isDefault ? ' (ค่าเริ่มต้น)' : '')"></option></template></select></label>
                             <span class="rule">ลำดับสต็อก (FIFO/FEFO) และการเลือกตำแหน่งมาจากกลยุทธ์ · ข้อ 2–3 แก้เฉพาะรอบนี้ได้ · รอบจะบันทึกกลยุทธ์ที่ใช้</span></div>
                         <div class="opt"><b>2 · ลำดับการจัดสรร (ใครได้ก่อนเมื่อสต็อกไม่พอ)</b>
                             <label class="radio"><input type="radio" value="fifo" x-model="bt.c.order" @@change="preview()">สั่งก่อนได้ก่อน (FIFO ตามวันที่สั่ง) · ค่าเริ่มต้น</label>

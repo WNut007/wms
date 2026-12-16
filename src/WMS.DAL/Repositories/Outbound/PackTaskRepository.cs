@@ -46,10 +46,10 @@ internal sealed class PackTaskRepository : IPackTaskRepository
         Guid? userId,
         CancellationToken ct = default)
     {
-        if (_connection.State != ConnectionState.Open)
-            (_connection as SqlConnection)?.Open();
-
+        // Inside an ambient TX leave the connection closed (Dapper opens per command) so it is not promoted to MSDTC.
         var hasAmbient = Transaction.Current is not null;
+        if (!hasAmbient && _connection.State != ConnectionState.Open)
+            (_connection as SqlConnection)?.Open();
         using IDbTransaction? tx = hasAmbient ? null : _connection.BeginTransaction();
         try
         {

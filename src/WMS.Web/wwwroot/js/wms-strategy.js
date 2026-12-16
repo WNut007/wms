@@ -1,9 +1,9 @@
-// Allocation / Picking strategy setup (MOCKUP 2026-12-16). Data: OutboundStrategiesController (mock, nothing saved).
+// Allocation / Picking strategy setup. Data + save: OutboundStrategiesController.
 (function () {
     var P = window.wmsPage = window.wmsPage || {};
     var utc = function (d) { return new Date(/Z$|[+-]\d\d:\d\d$/.test(d) ? d : d + 'Z'); };
     var O = {
-        rotation: [['fifo', 'FIFO · รับเข้าก่อนออกก่อน'], ['fefo', 'FEFO · หมดอายุก่อนออกก่อน'], ['lifo', 'LIFO · รับเข้าล่าสุดออกก่อน']],
+        rotation: [['fifo', 'FIFO · รับเข้าก่อนออกก่อน'], ['fefo', 'FEFO · หมดอายุก่อนออกก่อน']],
         loc: [['pickface', 'ช่องหยิบ (Pick face) ก่อน'], ['reserve', 'ช่องสำรอง / พาเลทเต็มก่อน'], ['smallest', 'ช่องที่เหลือน้อยสุดก่อน (เคลียร์ช่อง)'], ['nearest', 'ใกล้จุดแพ็กที่สุด (ลำดับเดิน)']],
         uom: [['match', 'ใช้หน่วยใหญ่เมื่อจำนวนลงตัว (ลัง/แพ็ก)'], ['largest', 'หน่วยใหญ่สุดก่อนเสมอ'], ['base', 'หน่วยย่อย (ชิ้น) เสมอ']],
         order: [['fifo', 'สั่งก่อนได้ก่อน (FIFO วันที่สั่ง)'], ['shipby', 'ส่งก่อนได้ก่อน (ใกล้ cut-off)'], ['priority', 'ลูกค้าสำคัญก่อน'], ['small', 'ออเดอร์เล็กก่อน']],
@@ -19,7 +19,7 @@
         print: [['batch', 'รวมทั้งงาน เรียงตามลำดับช่อง'], ['order', 'แยกใบต่อออเดอร์']]
     };
     window.stratPage = function (cfg) {
-        var base = P.listPane({ fullKey: 'wms.strat.full', dataUrl: '/Outbound/Strategies/Data', getUrl: '/Outbound/Strategies/Get/', histUrl: '', saveUrl: '', histTab: -1 });
+        var base = P.listPane({ fullKey: 'wms.strat.full', dataUrl: '/Outbound/Strategies/Data', getUrl: '/Outbound/Strategies/Get/', histUrl: '', saveUrl: '/Outbound/Strategies/Save', histTab: -1 });
         return Object.assign(base, {
             cfg: cfg, stage: 'all', counts: {}, FILTERS: ['q'],
             init: function () {
@@ -33,16 +33,26 @@
             opts: function (k) { return O[k] || []; },
             opt: function (k, v) { var x = (O[k] || []).filter(function (o) { return o[0] === v; })[0]; return x ? x[1] : v; },
             ago: function (d) { var m = Math.round((new Date() - utc(d)) / 60000); return m < 60 ? m + ' นาทีก่อน' : m < 1440 ? Math.floor(m / 60) + ' ชม. ก่อน' : Math.floor(m / 1440) + ' วันก่อน'; },
-            level: function (u) { return u.product ? 4 : u.owner && u.channel ? 3 : u.owner || u.channel ? 2 : 1; },
-            fromServer: function (j) { return j; },
+            level: function (u) { return u.pkind && (u.code || '').trim() ? (u.pkind === 'product' ? 5 : 4) : u.ownerId && u.channelId ? 3 : u.ownerId || u.channelId ? 2 : 1; },
+            fromServer: function (j) { (j.use || []).forEach(function (u) { u.ownerId = u.ownerId || ''; u.channelId = u.channelId || ''; }); return j; },
             payload: function () { return this.rec ? { head: this.rec.head, use: this.rec.use } : {}; },
             loadHistory: function () { }, afterOpen: function () { },
             tabs: function () { return cfg.kind === 'alloc' ? ['ทั่วไป', 'เลือกสต็อก', 'ลำดับ + ของไม่พอ', 'ผูกกับงาน', 'รอบที่ใช้'] : ['ทั่วไป', 'รวมงาน', 'เส้นทาง + ใบหยิบ', 'หยิบไม่ครบ', 'ผูกกับงาน', 'งานที่ใช้']; },
             validate: function () { var h = this.rec.head, e = {}; if (!(h.code || '').trim()) e.code = 1; if (!(h.name || '').trim()) e.name = 1; this.errs = e; return !Object.keys(e).length; },
             firstBadTab: function () { return 0; },
             save: function () {
+                var self = this;
                 if (!this.validate()) { this.err = 'กรอกรหัสและชื่อกลยุทธ์'; this.goTab(0); return; }
-                this.err = ''; oms.toast('บันทึก ' + this.rec.head.code + ' แล้ว (ตัวอย่าง ไม่บันทึกจริง)'); this.orig = JSON.stringify(this.payload()); this.isNew = false;
+                if (this.saving) return;
+                var body = { id: this.rec.id, kind: cfg.kind, head: this.rec.head,
+                    use: this.rec.use.map(function (u) { return { ownerId: u.ownerId || null, channelId: u.channelId || null, pkind: u.pkind || null, code: (u.code || '').trim() || null }; }) };
+                this.err = ''; this.saving = true;
+                P.postJson('/Outbound/Strategies/Save', body).then(function (r) {
+                    self.saving = false;
+                    oms.toast('บันทึก ' + self.rec.head.code + ' แล้ว');
+                    self.isNew = false; self.orig = JSON.stringify(self.payload());
+                    self.load(r.id); self.fetchRec(r.id);
+                }).catch(function (e) { self.saving = false; self.err = e.message; });
             },
             add: function () {
                 var src = this.rows.filter(function (r) { return r.isDefault; })[0];
@@ -53,7 +63,7 @@
                 h.code = h.code + '-2'; h.name = h.name + ' (สำเนา)'; h.isDefault = false;
                 this.startNew({ id: null, head: h, use: [], jobs: [] });
             },
-            addUse: function () { this.rec.use.push({ wh: cfg.wh || '', owner: '', channel: '', product: '' }); }
+            addUse: function () { this.rec.use.push({ ownerId: '', channelId: '', pkind: '', code: '' }); this.goTab(this.tabs().length - 2); }
         });
     };
 })();
