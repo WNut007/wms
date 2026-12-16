@@ -7,6 +7,7 @@
 @section Head {
     <link rel="stylesheet" href="~/css/wms-3d.css" asp-append-version="true">
     <link rel="stylesheet" href="~/css/wms-cr.css" asp-append-version="true">
+    <script defer src="~/js/wms-floor-import.js" asp-append-version="true"></script>
     <script defer src="~/js/wms-floor.js" asp-append-version="true"></script>
 }
 <div class="pg" style="height: calc(100vh - 92px)" x-data='floorPage(@Html.Raw(cfg))' @@keydown.window="keys($event)" @@pointermove.window="moveDrag($event)" @@pointerup.window="up()">
@@ -17,6 +18,15 @@
             <input class="inp" type="number" min="5" step="0.5" style="width:84px;height:32px" x-model.number="l"> ม.</label>
         <span style="font-size:12px;color:var(--text-dim)">จุด (0,0) = มุมซ้ายหน้า ฝั่ง Dock · แกน X ขวา · Y เข้าอาคาร</span>
         <span style="flex:1"></span>
+        <template x-if="bg">
+            <div style="display:flex;gap:6px;align-items:center;font-size:12px;border:1px solid var(--border,#d3dae5);border-radius:6px;padding:0 8px;height:32px">
+                <i class="ti ti-photo-scan"></i><span style="max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" x-text="bg.name"></span>
+                <label style="display:flex;gap:4px;align-items:center"><input type="checkbox" x-model="bgOn">แสดง</label>
+                <input type="range" min="0.1" max="1" step="0.05" x-model.number="bgOp" style="width:80px" title="ความเข้มของแบบ">
+                <button type="button" class="bt" style="height:24px;padding:0 6px;border:0" title="เอาแบบออก" @@click="clearBg()"><i class="ti ti-x"></i></button>
+            </div>
+        </template>
+        <button type="button" class="bt" @@click="openImport()"><i class="ti ti-file-import"></i>นำเข้าแบบ (DXF / รูป)</button>
         <a class="bt" href="/Site/Layout"><i class="ti ti-stack-2"></i>แถวชั้นวาง → โลเคชัน</a>
         <a class="bt" href="/Master/Equipment"><i class="ti ti-forklift"></i>อุปกรณ์</a>
         <a class="bt" href="/ControlRoom"><i class="ti ti-view-360"></i>Control Room</a>
@@ -35,6 +45,7 @@
                 <rect x="0" :y="0" :width="w" :height="l" fill="#fff"/>
                 <rect x="0" :y="0" :width="w" :height="l" fill="url(#fpg)"/>
                 <rect x="0" :y="0" :width="w" :height="l" fill="url(#fpg5)"/>
+                <g x-html="bgSvg()" pointer-events="none"></g>
                 <rect x="0" :y="0" :width="w" :height="l" fill="none" stroke="#2b3345" stroke-width=".35"/>
                 <!-- yard below the dock wall -->
                 <rect x="0" :y="l + .6" :width="w" height="4" fill="#e9ecf2" rx=".3"/>
@@ -108,5 +119,79 @@
         <span class="sp"></span>
         <small x-show="dirty()" style="color:#c77700">มีการแก้ไขที่ยังไม่บันทึก</small>
         <button type="button" class="bt pri" :disabled="!dirty() || saving" @@click="save()"><i class="ti ti-device-floppy"></i>บันทึก<kbd>Ctrl+S</kbd></button>
+    </div>
+    <div class="mdl" x-show="imp.open" x-cloak @@keydown.escape.window="imp.open = false">
+        <div class="mdl-box" style="width:min(980px,100%)" role="dialog" aria-modal="true" aria-label="นำเข้าแบบผังคลัง">
+            <div class="mdl-h"><i class="ti ti-file-import"></i><b>นำเข้าแบบผังคลังที่วาดจากโปรแกรมอื่น</b><span style="flex:1"></span><small class="dim" x-text="imp.name"></small></div>
+            <div style="padding:4px 20px 16px">
+                <template x-if="imp.step === 1">
+                    <div>
+                        <label class="fp-drop">
+                            <input type="file" accept=".dxf,.dwg,.svg,.png,.jpg,.jpeg,.webp,.pdf" @@change="pickFile($event)" hidden>
+                            <i class="ti ti-cloud-upload"></i><b>เลือกไฟล์แบบ หรือลากมาวาง</b>
+                            <small>DXF (AutoCAD / CAD อื่นๆ) · SVG · PNG · JPG · สูงสุด 25 MB</small>
+                        </label>
+                        <div class="fp-opts">
+                            <div><b><i class="ti ti-vector-bezier-2"></i> DXF — แนะนำ</b><p>ได้ขนาดจริงทันที อ่านเลเยอร์ในแบบ แล้วเลือกว่าเลเยอร์ไหนคือ ผนัง เสา ประตู Dock ห้อง ชั้นวาง ระบบสร้างของบนผังให้ แก้ต่อได้</p><small>DWG: Save as DXF ก่อน</small></div>
+                            <div><b><i class="ti ti-photo"></i> รูป / สแกน / SVG</b><p>วางเป็นพื้นหลัง กำหนดสเกลโดยคลิก 2 จุดที่รู้ระยะ แล้วคลิกมุมอาคารฝั่ง Dock จากนั้นลากวางของทับตามแบบ</p><small>PDF: export หน้าแบบเป็น PNG ก่อน</small></div>
+                        </div>
+                        <p class="mdl-err" x-show="imp.err" x-text="imp.err" style="margin:10px 0 0"></p>
+                    </div>
+                </template>
+                <template x-if="imp.step === 2 && imp.kind === 'dxf'">
+                    <div style="display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:14px">
+                        <div class="fp-prev"><svg :view-box.camel="dxfViewBox()" preserveAspectRatio="xMidYMid meet" x-html="dxfPreviewSvg()"></svg></div>
+                        <div style="display:flex;flex-direction:column;gap:10px;min-width:0">
+                            <div style="display:flex;gap:8px;align-items:end">
+                                <div class="fld" style="flex:1"><label style="font-size:12px;color:var(--text-dim)">หน่วยในแบบ</label>
+                                    <select class="inp fpi" x-model.number="imp.unit"><option value="4">มม.</option><option value="5">ซม.</option><option value="6">ม.</option><option value="1">นิ้ว</option><option value="2">ฟุต</option></select></div>
+                                <button type="button" class="bt" title="หมุน 90° (ให้ฝั่ง Dock อยู่ล่าง)" @@click="imp.rot = (imp.rot + 90) % 360"><i class="ti ti-rotate-clockwise"></i>หมุน</button>
+                            </div>
+                            <div style="font-size:12px;color:var(--text-dim)" x-text="dxfPlan() ? 'ขนาดอาคารจากแบบ ' + dxfPlan().geo.w + ' × ' + dxfPlan().geo.l + ' ม.' : ''"></div>
+                            <div class="fp-lay">
+                                <div class="hd"><span>เลเยอร์ในแบบ</span><span>ใช้เป็น</span></div>
+                                <template x-for="L in imp.layers" :key="L.name">
+                                    <div class="r"><i :style="'background:' + MAPCOL[L.map]"></i><span class="mono" x-text="L.name"></span><small x-text="L.count"></small>
+                                        <select class="inp fpi" x-model="L.map"><template x-for="m in MAPS" :key="m[0]"><option :value="m[0]" :selected="m[0] === L.map" x-text="m[1]"></option></template></select></div>
+                                </template>
+                            </div>
+                            <template x-if="dxfPlan()">
+                                <div class="fp-sum">
+                                    <b>จะสร้างบนผัง</b>
+                                    <span>ผนัง <b x-text="dxfPlan().n.Wall"></b></span><span>เสา <b x-text="dxfPlan().n.Column"></b></span><span>ประตู Dock <b x-text="dxfPlan().n.Dock"></b></span>
+                                    <span>ออฟฟิศ <b x-text="dxfPlan().n.Office"></b></span><span>Staging <b x-text="dxfPlan().n.Staging"></b></span><span>ร่างชั้นวาง <b x-text="dxfPlan().racks"></b></span>
+                                    <small>Dock ผูกกับช่องโหลดตามลำดับจากซ้ายไปขวา · ชั้นวางเป็นเส้นอ้างอิงให้สร้างแถวชั้นวางทับ · เส้นทั้งหมดยังเป็นพื้นหลังให้ลากตาม</small>
+                                </div>
+                            </template>
+                            <label style="font-size:12px;display:flex;gap:6px;align-items:center"><input type="checkbox" x-model="imp.keepOld">เก็บของเดิมบนผังไว้ด้วย (ปกติแทนที่ผนัง เสา Dock ห้อง เดิม)</label>
+                        </div>
+                    </div>
+                </template>
+                <template x-if="imp.step === 2 && imp.kind === 'img'">
+                    <div style="display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:14px">
+                        <div class="fp-img" @@click="imgClick($event)">
+                            <img :src="imp.img.src" alt="แบบผังคลัง">
+                            <template x-for="(p, i) in imp.pts" :key="'p' + i"><span class="mk" :style="mark(p)" x-text="i + 1"></span></template>
+                            <template x-if="imp.pts.length === 2"><svg class="ln" :view-box.camel="'0 0 ' + imp.img.w + ' ' + imp.img.h" preserveAspectRatio="none" x-html="'<line x1=&quot;' + imp.pts[0][0] + '&quot; y1=&quot;' + imp.pts[0][1] + '&quot; x2=&quot;' + imp.pts[1][0] + '&quot; y2=&quot;' + imp.pts[1][1] + '&quot; stroke=&quot;#0a7cc4&quot; stroke-width=&quot;3&quot; stroke-dasharray=&quot;10 6&quot;/>'"></svg></template>
+                            <template x-if="imp.origin"><span class="mk o" :style="mark(imp.origin)">0</span></template>
+                        </div>
+                        <div style="display:flex;flex-direction:column;gap:10px;font-size:13px">
+                            <div class="fp-step" :class="{ on: imp.mode === 'scale' }" @@click="imp.mode = 'scale'"><b>1 · กำหนดสเกล</b><span>คลิก 2 จุดบนแบบที่รู้ระยะจริง เช่น ความกว้างอาคาร</span>
+                                <div style="display:flex;gap:6px;align-items:center;margin-top:6px"><span>ระยะจริง</span><input class="inp fpi" type="number" step="0.1" min="0.1" style="width:90px" x-model.number="imp.dist" @@click.stop><span>ม.</span></div>
+                                <small x-text="imgScale() ? '1 พิกเซล = ' + (imgScale() * 100).toFixed(2) + ' ซม.' : 'จุดที่ ' + (imp.pts.length + 1) + ' จาก 2'"></small></div>
+                            <div class="fp-step" :class="{ on: imp.mode === 'origin' }" @@click="imp.mode = 'origin'"><b>2 · จุดเริ่ม (0,0)</b><span>คลิกมุมซ้ายล่างของอาคาร ฝั่ง Dock</span>
+                                <small x-text="imp.origin ? 'วางแล้ว' : 'ยังไม่วาง'"></small></div>
+                            <div class="fp-sum" x-show="imgSize()"><b>ขนาดอาคารจากแบบ</b><span x-text="imgSize() ? imgSize().w + ' × ' + imgSize().l + ' ม.' : ''"></span><small>แบบจะเป็นพื้นหลังให้ลากวางผนัง Dock เสา ห้อง ทับตามแบบ</small></div>
+                        </div>
+                    </div>
+                </template>
+            </div>
+            <div class="mdl-f">
+                <button type="button" class="bt" x-show="imp.step === 2" @@click="imp.step = 1"><i class="ti ti-arrow-left"></i>เลือกไฟล์อื่น</button>
+                <span style="flex:1"></span>
+                <button type="button" class="bt" @@click="imp.open = false">ยกเลิก<kbd>Esc</kbd></button>
+                <button type="button" class="bt pri" x-show="imp.step === 2" :disabled="!canImport()" @@click="doImport()"><i class="ti ti-check"></i>นำเข้าผัง</button>
+            </div>
+        </div>
     </div>
 </div>

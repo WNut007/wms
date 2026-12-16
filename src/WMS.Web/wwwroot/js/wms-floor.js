@@ -8,7 +8,7 @@
     var COLORS = { Dock: '#35d07f', Staging: '#2bb3c0', Office: '#9fc4e8', Wall: '#6b7385', Column: '#55627c', Charger: '#f2c230', Walkway: '#35d07f', Label: '#ffffff' };
     var r1 = function (v) { return Math.round(v * 10) / 10; };
     window.floorPage = function (cfg) {
-        return {
+        var page = {
             cfg: cfg, KINDS: KINDS, w: 60, l: 40, zones: [], els: [], runs: [], docks: [], equip: [], sel: null, orig: '', loading: true, saving: false, err: '',
             zoom: 1, panX: 0, panY: 0, drag: null, snap: 0.1,
             init: function () {
@@ -19,7 +19,7 @@
                     self.zones = (d.zones || []).map(function (z) { return { id: z.id, code: z.code, name: z.name, x: z.x, y: z.y, w: z.w, l: z.l, color: z.color || '#8f88d6' }; });
                     self.els = (d.elements || []).map(function (e) { return { id: e.id, kind: e.kind, label: e.label || '', x: +e.x, y: +e.y, w: +e.w, l: +e.l, rotation: e.rotation || 0, dockId: e.dockId || '', color: e.color || '' }; });
                     self.runs = d.runs || []; self.docks = d.docks || [];
-                    self.orig = self.snapshot(); self.loading = false;
+                    self.orig = self.snapshot(); self.loading = false; if (self.bgInit) self.bgInit();
                     return P.getJson('/Master/Equipment/Data');
                 }).then(function (r) { self.equip = (r.items || []).filter(function (e) { return e.x != null || e.lastX != null; }); })
                   .catch(function (e) { self.err = e.message; self.loading = false; }), function () { });
@@ -136,5 +136,6 @@
             },
             placeZone: function (z) { if (z.w == null) { z.x = 1; z.y = 1; z.w = 8; z.l = 6; } this.sel = z; },
         };
+        return P.floorImport ? Object.assign(page, P.floorImport(page)) : page;
     };
 })();
