@@ -24,6 +24,8 @@
     <ProjectReference Include="..\..\src\WMS.BLL\WMS.BLL.csproj" />
     <ProjectReference Include="..\..\src\WMS.Domain\WMS.Domain.csproj" />
     <ProjectReference Include="..\..\src\WMS.Common\WMS.Common.csproj" />
+    <ProjectReference Include="..\..\src\WMS.Integration\WMS.Integration.csproj" />
+    <ProjectReference Include="..\..\src\WMS.Api\WMS.Api.csproj" />
   </ItemGroup>
 
 </Project>

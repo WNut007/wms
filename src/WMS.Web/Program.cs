@@ -161,6 +161,12 @@ builder.Services.AddScoped<IPalletRepositoryFactory, PalletRepositoryFactory>();
 builder.Services.AddScoped<IProductRepositoryFactory, ProductRepositoryFactory>();
 builder.Services.AddScoped<WMS.DAL.Repositories.Master.PackKeys.IPackKeyRepositoryFactory, WMS.DAL.Repositories.Master.PackKeys.PackKeyRepositoryFactory>();
 builder.Services.AddScoped<WMS.DAL.Repositories.Master.Skus.ISkuRepositoryFactory, WMS.DAL.Repositories.Master.Skus.SkuRepositoryFactory>();
+// ADR-022 public API: clients & keys screen (the API itself runs in WMS.Api).
+builder.Services.AddSingleton<WMS.Integration.Data.IApiClientRepositoryFactory, WMS.Integration.Data.ApiClientRepositoryFactory>();
+builder.Services.AddSingleton<WMS.Integration.Data.IApiKeyStore, WMS.Integration.Data.ApiKeyStore>();
+builder.Services.AddSingleton<WMS.Integration.Auth.ApiKeyResolver>();
+builder.Services.AddSingleton<WMS.Integration.Auth.IApiKeyCache>(sp => sp.GetRequiredService<WMS.Integration.Auth.ApiKeyResolver>());
+builder.Services.AddSingleton<WMS.Integration.Keys.IApiKeyService, WMS.Integration.Keys.ApiKeyService>();
 builder.Services.AddScoped<WMS.DAL.Repositories.Inventory.TransferDocs.ITransferDocRepositoryFactory, WMS.DAL.Repositories.Inventory.TransferDocs.TransferDocRepositoryFactory>();
 builder.Services.AddScoped<WMS.DAL.Repositories.Inbound.Docs.IPoDocRepositoryFactory, WMS.DAL.Repositories.Inbound.Docs.PoDocRepositoryFactory>();
 builder.Services.AddScoped<WMS.DAL.Repositories.Outbound.Docs.ISoDocRepositoryFactory, WMS.DAL.Repositories.Outbound.Docs.SoDocRepositoryFactory>();

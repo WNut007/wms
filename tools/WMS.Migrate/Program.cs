@@ -20,6 +20,12 @@ if (WMS.Migrate.AdminTools.Handles(command))
     return await WMS.Migrate.AdminTools.RunAsync(args);
 }
 
+// ADR-022: create / refresh a tenant's sandbox DB for sandbox-api.shipcodehub.com.
+if (command == "create-sandbox")
+{
+    return await WMS.Migrate.SandboxTools.RunAsync(args, (conn) => RunSingle(conn, "Tenant", "up"), BuildTenantConnection);
+}
+
 var db = args.Length >= 2 ? args[1].ToLowerInvariant() : "master";
 
 if (command is not ("up" or "down" or "list" or "version"))
@@ -155,6 +161,13 @@ static async Task<int> RunForAllTenantsAsync(IConfiguration config, string comma
         Console.WriteLine($"--- Tenant: {t.Code} ({t.DatabaseName}) ---");
         var tenantConn = BuildTenantConnection(template, t.DatabaseName);
         var exit = RunSingle(tenantConn, "Tenant", command);
+        // ADR-022 sandbox copy ({db}_Sandbox, made by `create-sandbox`) follows the same schema.
+        var sandboxDb = t.DatabaseName + WMS.Migrate.SandboxTools.Suffix;
+        if (exit == 0 && command == "up" && await WMS.Migrate.SandboxTools.DatabaseExistsAsync(masterConn, sandboxDb))
+        {
+            Console.WriteLine($"--- Sandbox: {t.Code} ({sandboxDb}) ---");
+            exit = RunSingle(BuildTenantConnection(template, sandboxDb), "Tenant", command);
+        }
         if (exit == 0) ok++; else failed++;
         if (exit != 0)
         {
@@ -226,6 +239,7 @@ static void PrintUsage()
         Sample data for trying OMS (owner SAMPLE, SKUs SMP-001..012, stock, a shop):
           dotnet run -- seed-oms-sample [--tenant=DEMO] [--warehouse=WH-DM01]
           dotnet run -- seed-oms-sample --bulk                      # + ~50 rows per OMS screen
+          dotnet run -- create-sandbox --tenant=DEMO [--reset]      # {db}_Sandbox for sandbox-api (master data copied)
           dotnet run -- seed-pack-sample [--tenant=DEMO] [--warehouse=WH-DM01]   # picked SOs + pack stations + boxes
 
         Phase 26 deployment-aware:

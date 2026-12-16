@@ -19,7 +19,7 @@
         ["home"] = (null, "แดชบอร์ด"), ["pack"] = ("งานขาออก", "สถานีแพ็ก"), ["pack-settings"] = ("ตั้งค่าคลัง", "ตั้งค่าสถานีแพ็ก"),
         ["transfer"] = ("สต็อก", "โอนข้ามคลัง"), ["sku"] = ("ข้อมูลหลัก", "สินค้า (SKU)"), ["packkey"] = ("ข้อมูลหลัก", "Pack Key"),
         ["boxes"] = ("ตั้งค่าคลัง", "กล่องบรรจุ"), ["stations"] = ("ตั้งค่าคลัง", "โต๊ะแพ็ก"), ["serial"] = ("สต็อก", "ประวัติ Serial"),
-        ["po"] = ("งานขาเข้า", "ใบสั่งซื้อ (PO)"), ["gr"] = ("งานขาเข้า", "รับสินค้า"), ["asn"] = ("งานขาเข้า", "แจ้งส่งของ (ASN)"), ["so"] = ("งานขาออก", "ออเดอร์ขาออก"), ["alr"] = ("งานขาออก", "รอบจัดสรร"), ["pick"] = ("งานขาออก", "หยิบสินค้า"), ["load"] = ("งานขาออก", "โหลดขึ้นรถ"), ["ship"] = ("งานขาออก", "จัดส่ง"), ["st-alloc"] = ("ตั้งค่าคลัง", "กลยุทธ์จัดสรร"), ["st-pick"] = ("ตั้งค่าคลัง", "กลยุทธ์การหยิบ"), ["alrule"] = ("ตั้งค่าคลัง", "รอบจัดสรรอัตโนมัติ"), ["docks"] = ("คลังและตำแหน่ง", "ช่องโหลด"),
+        ["po"] = ("งานขาเข้า", "ใบสั่งซื้อ (PO)"), ["gr"] = ("งานขาเข้า", "รับสินค้า"), ["asn"] = ("งานขาเข้า", "แจ้งส่งของ (ASN)"), ["so"] = ("งานขาออก", "ออเดอร์ขาออก"), ["alr"] = ("งานขาออก", "รอบจัดสรร"), ["pick"] = ("งานขาออก", "หยิบสินค้า"), ["load"] = ("งานขาออก", "โหลดขึ้นรถ"), ["ship"] = ("งานขาออก", "จัดส่ง"), ["st-alloc"] = ("ตั้งค่าคลัง", "กลยุทธ์จัดสรร"), ["st-pick"] = ("ตั้งค่าคลัง", "กลยุทธ์การหยิบ"), ["alrule"] = ("ตั้งค่าคลัง", "รอบจัดสรรอัตโนมัติ"), ["docks"] = ("คลังและตำแหน่ง", "ช่องโหลด"), ["api-clients"] = ("การเชื่อมต่อ API", "ผู้เชื่อมต่อ & API key"),
     };
     var navK = await NavCounts.GetAsync(Context.RequestAborted);
     var (groupLabel, activeLabel) = navMap.TryGetValue(active, out var nm) ? nm : ((string?)null, (string?)null);
@@ -123,6 +123,11 @@
                 @Nav.Item(active, "pack-settings", Url.Action("Settings", "PackStation"), "ti-video", "ตั้งค่าสถานีแพ็ก", "หลักฐานการแพ็ก (รูป / วิดีโอ)", 0, "")
                 @Nav.Item(active, "stations", Url.Action("Stations", "PackStation"), "ti-device-desktop", "โต๊ะแพ็ก", "โต๊ะ + เครื่องพิมพ์ ตาชั่ง กล้อง", 0, "")
                 @Nav.Item(active, "boxes", Url.Action("Boxes", "PackStation"), "ti-box", "กล่องบรรจุ", "กล่องกลาง + กล่องของเจ้าของสินค้า", 0, "")
+            @Nav.GroupClose()
+            @Nav.GroupOpen(active, "api", "ti-plug-connected", "การเชื่อมต่อ API", new[] { "api-clients", "api-hooks", "api-log", "api-docs" })
+                @Nav.Item(active, "api-clients", Url.Action("Index", "IntegrationApiClients"), "ti-key", "ผู้เชื่อมต่อ & API key", "ERP / OMS ภายนอก · สิทธิ์ · key live / test", 0, "")
+                @Nav.ItemTag(active, "api-hooks", null, "ti-webhook", "Webhook", "แจ้งกลับเมื่อรับของ / ส่งของ / สต็อกเปลี่ยน", 0, "", "รอทำ", "plan")
+                @Nav.ItemTag(active, "api-log", null, "ti-history", "ประวัติการส่ง", "webhook ที่ส่งแล้ว · ส่งซ้ำ", 0, "", "รอทำ", "plan")
             @Nav.GroupClose()
             @Nav.GroupOpen(active, "security", "ti-shield-lock", "ผู้ใช้และสิทธิ์", new[] { "users", "roles", "audit" })
                 @Nav.ItemTag(active, "users", Url.Action("Index", "Users"), "ti-user", "ผู้ใช้", null, 0, "", "เดิม", "old")

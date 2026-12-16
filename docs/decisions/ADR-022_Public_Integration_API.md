@@ -120,7 +120,7 @@ Until then WMS.Api serves `/wms/v1` only.
 
 ### 6. Logs and retention
 
-- `integration.ApiCallLog` and request/response payloads: 30 days in the tenant DB
+- `integration.PublicApiCallLog` and request/response payloads: 30 days in the tenant DB
   (compressed), then archived to file storage (see file-storage design); retention
   can be set per Storer. PII fields masked in the UI unless the user holds
   `INTEGRATION.PAYLOAD_VIEW`.
@@ -131,6 +131,18 @@ Until then WMS.Api serves `/wms/v1` only.
 (`WMS_Tenant_<code>_Sandbox`), served at `sandbox-api.shipcodehub.com`. Same code,
 same migrations; webhooks fire to the client's test URLs. Sandbox data can be reset
 from the UI.
+
+Phase 1 as built: the sandbox DB is `<tenant DB>_Sandbox`, created by
+`WMS.Migrate create-sandbox --tenant=CODE [--reset]` (runs the tenant migrations, then on a new DB
+copies the master + security schemas with the same Ids); `up tenants` also migrates any existing
+sandbox DB. The control plane (API clients, Storer grants, call log) always lives in the live tenant
+DB, so one clients screen covers both environments. API writes in either DB are audited with source
+`Api`, user name `API:<client code>`, CreatedBy NULL.
+
+Table names: the `integration` schema already held the OMS-side `ApiClients` / `ApiCallLog`
+(external WMS direction), so the public API uses `integration.PublicApiClients`,
+`integration.PublicApiClientOwners` and `integration.PublicApiCallLog`; keys are in
+`master.ApiKeys` (one lookup by KeyId resolves the tenant).
 
 ### 8. Custom fields and mapping (phase 4)
 
@@ -183,4 +195,4 @@ list screens).
 - Sandbox doubles tenant DB count; provisioning and the migration fan-out must
   include sandbox DBs.
 - CLAUDE.md "public-API writes pass CreatedBy = NULL" rule applies: API actions are
-  audited by ApiClientId in `integration.ApiRequests`, not a fabricated user Guid.
+  audited as `API:<client code>` with the call in `integration.PublicApiCallLog`, not a fabricated user Guid.
