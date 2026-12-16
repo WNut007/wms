@@ -156,13 +156,13 @@
                                     <template x-if="isNew"><p class="hint" style="margin:0">บันทึกผู้เชื่อมต่อก่อน แล้วออก key ได้ที่นี่</p></template>
                                     <template x-if="!isNew">
                                         <div>
-                                            <div class="gw" style="border:1px solid var(--border)"><table class="g ac-ks"><colgroup><col><col style="width:70px"><col style="width:120px"><col style="width:120px"><col style="width:120px"><col style="width:110px"></colgroup>
+                                            <div class="gw" style="border:1px solid var(--border)"><table class="g ac-ks"><colgroup><col><col style="width:70px"><col style="width:104px"><col style="width:104px"><col style="width:104px"><col style="width:110px"></colgroup>
                                                 <thead><tr><th>Key</th><th>ระบบ</th><th>ออกเมื่อ</th><th>ใช้ล่าสุด</th><th>หมดอายุ</th><th></th></tr></thead>
                                                 <tbody>
                                                     <template x-for="i in (keysLoading ? 2 : 0)" :key="'k' + i"><tr><td colspan="6"><span class="skel" style="width:60%"></span></td></tr></template>
                                                     <template x-for="k in keys" :key="k.id">
                                                         <tr :style="k.status !== 'Active' ? 'opacity:.55' : ''">
-                                                            <td class="mono"><span x-text="k.masked"></span><div class="hint" style="font-size:11.5px" x-text="k.name + (k.createdByName ? ' · ' + k.createdByName : '')"></div></td>
+                                                            <td class="mono" style="white-space:normal;word-break:break-all;line-height:1.35"><span x-text="k.masked"></span><div class="hint" style="font-size:11.5px;word-break:normal;font-family:inherit" x-text="k.name + (k.createdByName ? ' · ' + k.createdByName : '')"></div></td>
                                                             <td><span class="chip" :class="k.environment === 'live' ? 'ok' : 'info'" x-text="k.environment === 'live' ? 'live' : 'test'"></span></td>
                                                             <td class="mono" x-text="when(k.createdAt)"></td>
                                                             <td class="mono" x-text="k.lastUsedAt ? when(k.lastUsedAt) : 'ยังไม่ใช้'"></td>
