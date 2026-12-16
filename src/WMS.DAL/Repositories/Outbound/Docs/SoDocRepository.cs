@@ -1,0 +1,432 @@
+using System.Data;
+using Dapper;
+using WMS.Common.Multitenancy;
+using WMS.DAL.Common;
+
+namespace WMS.DAL.Repositories.Outbound.Docs;
+
+// Outbound order screen (/Outbound/Orders, new WMS shell): list -> pane, KPI strip by work
+// stage, batch allocation by criteria. Quantities are BASE units (stock is kept in base).
+//
+// Stages (tabs): alloc = Open + Allocating, ready = Allocated, pick = Picking,
+// pack = Picked + PartiallyPicked, ship = Packed. Other statuses (Draft / Shipped / Cancelled)
+// are reached through the "other status" filter, like the OMS order list.
+//
+// Index use: warehouse + status -> IX_SalesOrders_Warehouse / IX_SalesOrders_Status;
+// ship-by window -> IX_SalesOrders_ShipByDeadline; SO no search -> IX_SalesOrders_SoNumber;
+// OMS link -> IX_FulfillmentOrders_SalesOrder; lines per SO -> UQ (SalesOrderId, LineNumber).
+public interface ISoDocRepository
+{
+    Task<PagedResult<SoListRow>> GetPagedAsync(SoFilter filter, CancellationToken ct = default);
+    Task<IReadOnlyList<SoStatusCount>> GetStatusCountsAsync(SoFilter filter, CancellationToken ct = default);
+    Task<SoDetail?> GetAsync(Guid id, CancellationToken ct = default);
+    Task<SoLookups> GetLookupsAsync(CancellationToken ct = default);
+    Task<SoBatchPreview> PreviewBatchAsync(SoBatchCriteria c, CancellationToken ct = default);
+}
+
+public interface ISoDocRepositoryFactory
+{
+    ISoDocRepository For(Guid tenantId);
+}
+
+public sealed class SoDocRepositoryFactory : ISoDocRepositoryFactory
+{
+    private readonly ITenantConnectionFactory _cf;
+    public SoDocRepositoryFactory(ITenantConnectionFactory cf) => _cf = cf;
+    public ISoDocRepository For(Guid tenantId) => new SoDocRepository(_cf.CreateConnection(tenantId));
+}
+
+public sealed record SoFilter(
+    string? Search, string? Tab, Guid? OwnerId, string? Channel, string? Carrier, string? Due, Guid? WarehouseId,
+    int Page = 1, int PageSize = 50, string? Sort = null);
+
+public sealed record SoStatusCount(string Status, int Count);
+
+public class SoListRow
+{
+    public Guid Id { get; set; }
+    public string SoNumber { get; set; } = "";
+    public string Status { get; set; } = "";
+    public DateTime OrderDate { get; set; }
+    public DateTime? ShipByDeadline { get; set; }
+    public DateTime CreatedAt { get; set; }
+    public string? CustomerCode { get; set; }
+    public string? CustomerName { get; set; }
+    public int CustomerPriority { get; set; }
+    public string WarehouseCode { get; set; } = "";
+    public string? OwnerCode { get; set; }
+    public int OwnerCount { get; set; }
+    public int LineCount { get; set; }
+    public decimal Ordered { get; set; }
+    public decimal Allocated { get; set; }
+    public decimal Picked { get; set; }
+    public string? ChannelCode { get; set; }
+    public string? ChannelName { get; set; }
+    public string? ShopName { get; set; }
+    public string? ChannelOrderNo { get; set; }
+    public string? Carrier { get; set; }
+}
+
+public sealed class SoHeadRow : SoListRow
+{
+    public string? Notes { get; set; }
+    public DateTime? RequestedShipDate { get; set; }
+    public string? FulfillmentNumber { get; set; }
+    public string? RecipientName { get; set; }
+    public string? RecipientPhone { get; set; }
+    public string? Address { get; set; }
+    public string? PaymentMethod { get; set; }
+    public decimal? CodAmount { get; set; }
+}
+
+public sealed class SoDetail
+{
+    public SoListRow Head { get; set; } = new();
+    public string? Notes { get; set; }
+    public DateTime? RequestedShipDate { get; set; }
+    public string? FulfillmentNumber { get; set; }
+    public string? RecipientName { get; set; }
+    public string? RecipientPhone { get; set; }
+    public string? Address { get; set; }
+    public string? PaymentMethod { get; set; }
+    public decimal? CodAmount { get; set; }
+    public List<SoLineRow> Lines { get; set; } = new();
+    public List<SoAllocRow> Allocations { get; set; } = new();
+    public List<SoDocRef> Docs { get; set; } = new();
+}
+
+public sealed class SoLineRow
+{
+    public Guid Id { get; set; }
+    public int LineNumber { get; set; }
+    public string ProductCode { get; set; } = "";
+    public string ProductName { get; set; } = "";
+    public string? OwnerCode { get; set; }
+    public decimal? OrderQuantity { get; set; }
+    public string? OrderUomCode { get; set; }
+    public decimal Ordered { get; set; }
+    public string BaseUomCode { get; set; } = "";
+    public decimal Allocated { get; set; }
+    public decimal Picked { get; set; }
+    public decimal Free { get; set; }
+}
+
+public sealed class SoAllocRow
+{
+    public Guid Id { get; set; }
+    public int LineNumber { get; set; }
+    public string ProductCode { get; set; } = "";
+    public string LocationCode { get; set; } = "";
+    public string? ZoneCode { get; set; }
+    public string? LotNumber { get; set; }
+    public DateTime? ExpiryDate { get; set; }
+    public string? PalletNumber { get; set; }
+    public decimal Quantity { get; set; }
+    public string Status { get; set; } = "";
+    public DateTime AllocatedAt { get; set; }
+}
+
+public sealed record SoDocRef(string Kind, Guid Id, string Number, string Status, DateTime At, string? Extra);
+
+public sealed record SoLookupItem(string Id, string Code, string Name);
+
+public sealed class SoLookups
+{
+    public List<SoLookupItem> Owners { get; set; } = new();
+    public List<SoLookupItem> Channels { get; set; } = new();
+    public List<string> Carriers { get; set; } = new();
+}
+
+// Batch allocation criteria. Scope is always Open + Allocating orders of one warehouse.
+public sealed record SoBatchCriteria(
+    Guid WarehouseId, Guid? OwnerId, string? Channel, string? Carrier, DateTime? ShipByUntil, bool OverdueOnly,
+    string? OrderType, string? Sku, int? MinPriority, string? Order, bool FullOnly, int Limit = 500);
+
+public sealed class SoBatchPreview
+{
+    public int Orders { get; set; }
+    public int Lines { get; set; }
+    public decimal Qty { get; set; }
+    public int Full { get; set; }
+    public int Partial { get; set; }
+    public int None { get; set; }
+    public List<SoBatchRow> Rows { get; set; } = new();
+}
+
+public sealed class SoBatchRow
+{
+    public Guid Id { get; set; }
+    public string SoNumber { get; set; } = "";
+    public string? CustomerName { get; set; }
+    public string? ChannelName { get; set; }
+    public DateTime? ShipByDeadline { get; set; }
+    public int LineCount { get; set; }
+    public decimal Need { get; set; }
+    public decimal CanAllocate { get; set; }
+    public string Outcome { get; set; } = "";   // full | partial | none
+}
+
+internal sealed class SoDocRepository : ISoDocRepository
+{
+    private readonly IDbConnection _db;
+    public SoDocRepository(IDbConnection db) => _db = db;
+
+    public static readonly Dictionary<string, string[]> Tabs = new()
+    {
+        ["active"] = new[] { "Open", "Allocating", "Allocated", "Picking", "Picked", "PartiallyPicked", "Packed" },
+        ["alloc"] = new[] { "Open", "Allocating" },
+        ["ready"] = new[] { "Allocated" },
+        ["pick"] = new[] { "Picking" },
+        ["pack"] = new[] { "Picked", "PartiallyPicked" },
+        ["ship"] = new[] { "Packed" },
+        ["draft"] = new[] { "Draft" },
+        ["shipped"] = new[] { "Shipped" },
+        ["cancel"] = new[] { "Cancelled" },
+    };
+
+    private static readonly Dictionary<string, string> SortCols = new()
+    {
+        ["so"] = "so.SoNumber",
+        ["od"] = "so.OrderDate",
+        ["sb"] = "so.ShipByDeadline",
+        ["cust"] = "c.Name",
+        ["lines"] = "a.LineCount",
+        ["qty"] = "a.Ordered",
+        ["alloc"] = "CASE WHEN a.Ordered > 0 THEN a.Allocated / a.Ordered ELSE 0 END",
+        ["st"] = "so.Status",
+    };
+
+    private const string From = @"
+        FROM outbound.SalesOrders so
+        JOIN master.Warehouses w ON w.Id = so.WarehouseId
+        LEFT JOIN master.Customers c ON c.Id = so.CustomerId
+        OUTER APPLY (SELECT COUNT(*) AS LineCount, SUM(l.OrderedQuantity) AS Ordered, SUM(l.AllocatedQuantity) AS Allocated,
+                            SUM(l.PickedQuantity) AS Picked
+                     FROM outbound.SalesOrderLines l WHERE l.SalesOrderId = so.Id) a
+        OUTER APPLY (SELECT MIN(o.Code) AS OwnerCode, COUNT(DISTINCT l.OwnerId) AS OwnerCount
+                     FROM outbound.SalesOrderLines l JOIN master.Owners o ON o.Id = l.OwnerId WHERE l.SalesOrderId = so.Id) ow
+        OUTER APPLY (SELECT TOP 1 fo.FulfillmentNumber, fo.CarrierName, co.PlatformCarrierName, co.ExternalOrderNumber, co.ExternalOrderId,
+                            co.RecipientName, co.RecipientPhone, co.PaymentMethod, fo.CodAmount,
+                            CONCAT_WS(' ', co.AddressLine, co.SubDistrict, co.District, co.Province, co.PostalCode) AS Address,
+                            ch.Code AS ChannelCode, ch.Name AS ChannelName, sh.ShopName
+                     FROM oms.FulfillmentOrders fo
+                     JOIN oms.ChannelOrders co ON co.Id = fo.ChannelOrderId
+                     LEFT JOIN master.Channels ch ON ch.Id = co.ChannelId
+                     LEFT JOIN oms.Shops sh ON sh.Id = co.ShopId
+                     WHERE fo.SalesOrderId = so.Id) x";
+
+    private const string Where = @"
+        WHERE (@wh IS NULL OR so.WarehouseId = @wh)
+          AND (@ownerId IS NULL OR EXISTS (SELECT 1 FROM outbound.SalesOrderLines l WHERE l.SalesOrderId = so.Id AND l.OwnerId = @ownerId))
+          AND (@channel IS NULL OR x.ChannelCode = @channel)
+          AND (@carrier IS NULL OR COALESCE(x.CarrierName, x.PlatformCarrierName) = @carrier)
+          AND (@due IS NULL
+               OR (@due = 'late' AND so.ShipByDeadline < SYSUTCDATETIME())
+               OR (@due = 'today' AND so.ShipByDeadline >= SYSUTCDATETIME() AND so.ShipByDeadline < DATEADD(HOUR, -7, DATEADD(DAY, 1, CAST(CAST(DATEADD(HOUR, 7, SYSUTCDATETIME()) AS DATE) AS DATETIME2))))
+               OR (@due = 'tomorrow' AND so.ShipByDeadline >= DATEADD(HOUR, -7, DATEADD(DAY, 1, CAST(CAST(DATEADD(HOUR, 7, SYSUTCDATETIME()) AS DATE) AS DATETIME2)))
+                                     AND so.ShipByDeadline < DATEADD(HOUR, -7, DATEADD(DAY, 2, CAST(CAST(DATEADD(HOUR, 7, SYSUTCDATETIME()) AS DATE) AS DATETIME2)))))
+          AND (@search IS NULL OR so.SoNumber LIKE @like OR c.Name LIKE @like OR c.Code LIKE @like
+               OR x.ExternalOrderNumber LIKE @like OR x.ExternalOrderId LIKE @like OR x.FulfillmentNumber LIKE @like
+               OR EXISTS (SELECT 1 FROM outbound.SalesOrderLines l JOIN master.Products p ON p.Id = l.ProductId
+                          WHERE l.SalesOrderId = so.Id AND p.Code LIKE @like))";
+
+    private const string Cols = @"
+        so.Id, so.SoNumber, so.Status, so.OrderDate, so.ShipByDeadline, so.CreatedAt,
+        c.Code AS CustomerCode, c.Name AS CustomerName, ISNULL(c.AllocationPriority, 0) AS CustomerPriority, w.Code AS WarehouseCode,
+        ow.OwnerCode, ISNULL(ow.OwnerCount, 0) AS OwnerCount,
+        ISNULL(a.LineCount, 0) AS LineCount, ISNULL(a.Ordered, 0) AS Ordered, ISNULL(a.Allocated, 0) AS Allocated, ISNULL(a.Picked, 0) AS Picked,
+        x.ChannelCode, x.ChannelName, x.ShopName, COALESCE(x.ExternalOrderNumber, x.ExternalOrderId) AS ChannelOrderNo,
+        COALESCE(x.CarrierName, x.PlatformCarrierName) AS Carrier";
+
+    private static DynamicParameters Args(SoFilter f, bool withTab)
+    {
+        var search = string.IsNullOrWhiteSpace(f.Search) ? null : f.Search.Trim();
+        var p = new DynamicParameters(new
+        {
+            wh = f.WarehouseId, ownerId = f.OwnerId,
+            channel = string.IsNullOrWhiteSpace(f.Channel) ? null : f.Channel,
+            carrier = string.IsNullOrWhiteSpace(f.Carrier) ? null : f.Carrier,
+            due = f.Due is "late" or "today" or "tomorrow" ? f.Due : null,
+            search, like = $"%{search}%",
+        });
+        p.Add("statuses", withTab && f.Tab is not null && Tabs.TryGetValue(f.Tab, out var st) ? st : Array.Empty<string>());
+        return p;
+    }
+
+    private static string TabSql(SoFilter f) =>
+        f.Tab is not null && Tabs.ContainsKey(f.Tab) ? " AND so.Status IN @statuses" : "";
+
+    public async Task<PagedResult<SoListRow>> GetPagedAsync(SoFilter f, CancellationToken ct = default)
+    {
+        var page = Math.Max(1, f.Page);
+        var size = Math.Clamp(f.PageSize, 1, 500);
+        var args = Args(f, true);
+        args.Add("skip", (page - 1) * size);
+        args.Add("take", size);
+        var order = ListSort.OrderBy(f.Sort, SortCols, "so.ShipByDeadline ASC, so.OrderDate DESC, so.SoNumber DESC");
+        using var multi = await _db.QueryMultipleAsync(new CommandDefinition($@"
+            SELECT COUNT(*) {From} {Where} {TabSql(f)};
+            SELECT {Cols} {From} {Where} {TabSql(f)}
+            ORDER BY {order}
+            OFFSET @skip ROWS FETCH NEXT @take ROWS ONLY;", args, cancellationToken: ct));
+        var total = await multi.ReadSingleAsync<int>();
+        var items = (await multi.ReadAsync<SoListRow>()).AsList();
+        return new PagedResult<SoListRow> { Items = items, Total = total, Page = page, PageSize = size, TotalPages = Math.Max(1, (int)Math.Ceiling(total / (double)size)) };
+    }
+
+    public async Task<IReadOnlyList<SoStatusCount>> GetStatusCountsAsync(SoFilter f, CancellationToken ct = default)
+    {
+        var rows = await _db.QueryAsync<SoStatusCount>(new CommandDefinition(
+            $"SELECT so.Status, COUNT(*) AS Count {From} {Where} GROUP BY so.Status", Args(f, false), cancellationToken: ct));
+        return rows.AsList();
+    }
+
+    public async Task<SoDetail?> GetAsync(Guid id, CancellationToken ct = default)
+    {
+        using var multi = await _db.QueryMultipleAsync(new CommandDefinition($@"
+            SELECT {Cols}, so.Notes, so.RequestedShipDate, x.FulfillmentNumber, x.RecipientName, x.RecipientPhone, x.Address,
+                   x.PaymentMethod, x.CodAmount
+            {From} WHERE so.Id = @id;
+            SELECT l.Id, l.LineNumber, p.Code AS ProductCode, p.Name AS ProductName, o.Code AS OwnerCode,
+                   l.OrderQuantity, ou.Code AS OrderUomCode, l.OrderedQuantity AS Ordered, bu.Code AS BaseUomCode,
+                   l.AllocatedQuantity AS Allocated, l.PickedQuantity AS Picked,
+                   ISNULL((SELECT SUM(s.QuantityOnHand - s.QuantityAllocated) FROM inventory.Stock s
+                           JOIN master.Locations loc ON loc.Id = s.LocationId
+                           WHERE s.ProductId = l.ProductId AND s.OwnerId = l.OwnerId AND loc.WarehouseId = so.WarehouseId), 0) AS Free
+            FROM outbound.SalesOrderLines l
+            JOIN outbound.SalesOrders so ON so.Id = l.SalesOrderId
+            JOIN master.Products p ON p.Id = l.ProductId
+            LEFT JOIN master.Owners o ON o.Id = l.OwnerId
+            LEFT JOIN master.UnitsOfMeasure ou ON ou.Id = l.OrderUomId
+            JOIN master.UnitsOfMeasure bu ON bu.Id = l.UomId
+            WHERE l.SalesOrderId = @id ORDER BY l.LineNumber;
+            SELECT oa.Id, l.LineNumber, p.Code AS ProductCode, loc.Code AS LocationCode, z.Code AS ZoneCode,
+                   lot.LotNumber, lot.ExpiryDate, pl.PalletNumber, oa.AllocatedQuantity AS Quantity, oa.Status, oa.AllocatedAt
+            FROM outbound.OrderAllocations oa
+            JOIN outbound.SalesOrderLines l ON l.Id = oa.SalesOrderLineId
+            JOIN master.Products p ON p.Id = l.ProductId
+            JOIN inventory.Stock s ON s.Id = oa.StockId
+            JOIN master.Locations loc ON loc.Id = s.LocationId
+            LEFT JOIN master.Zones z ON z.Id = loc.ZoneId
+            LEFT JOIN inventory.Lots lot ON lot.Id = s.LotId
+            LEFT JOIN inventory.Pallets pl ON pl.Id = s.PalletId
+            WHERE l.SalesOrderId = @id AND oa.Status <> 'Released'
+            ORDER BY l.LineNumber, loc.Code;
+            SELECT 'pick' AS Kind, t.Id, t.PickNumber AS Number, t.Status, t.GeneratedAt AS At, CAST(NULL AS NVARCHAR(200)) AS Extra
+              FROM outbound.PickTasks t WHERE t.SalesOrderId = @id
+            UNION ALL
+            SELECT 'pack', t.Id, t.PackNumber, t.Status, t.GeneratedAt, NULL FROM outbound.PackTasks t WHERE t.SalesOrderId = @id
+            UNION ALL
+            SELECT 'ship', s.Id, s.ShipmentNumber, s.Status, s.GeneratedAt, CONCAT_WS(' · ', s.CarrierName, s.TrackingNumber)
+              FROM outbound.Shipments s WHERE s.SalesOrderId = @id
+            ORDER BY At;", new { id }, cancellationToken: ct));
+        var head = await multi.ReadSingleOrDefaultAsync<SoHeadRow>();
+        if (head is null) return null;
+        var d = new SoDetail
+        {
+            Head = head, Notes = head.Notes, RequestedShipDate = head.RequestedShipDate, FulfillmentNumber = head.FulfillmentNumber,
+            RecipientName = head.RecipientName, RecipientPhone = head.RecipientPhone, Address = head.Address,
+            PaymentMethod = head.PaymentMethod, CodAmount = head.CodAmount,
+        };
+        d.Lines = (await multi.ReadAsync<SoLineRow>()).AsList();
+        d.Allocations = (await multi.ReadAsync<SoAllocRow>()).AsList();
+        d.Docs = (await multi.ReadAsync<SoDocRef>()).AsList();
+        return d;
+    }
+
+    public async Task<SoLookups> GetLookupsAsync(CancellationToken ct = default)
+    {
+        using var multi = await _db.QueryMultipleAsync(new CommandDefinition(@"
+            SELECT CAST(Id AS NVARCHAR(36)) AS Id, Code, Name FROM master.Owners
+             WHERE IsActive = 1 AND OwnerType IN ('Customer3PL','Self','VMI') ORDER BY Code;
+            SELECT Code AS Id, Code, Name FROM master.Channels WHERE IsActive = 1 ORDER BY DisplayOrder, Name;
+            SELECT DISTINCT TOP 30 v.Carrier FROM (
+                SELECT fo.CarrierName AS Carrier FROM oms.FulfillmentOrders fo WHERE fo.SalesOrderId IS NOT NULL AND fo.CarrierName IS NOT NULL
+                UNION SELECT co.PlatformCarrierName FROM oms.FulfillmentOrders fo JOIN oms.ChannelOrders co ON co.Id = fo.ChannelOrderId
+                      WHERE fo.SalesOrderId IS NOT NULL AND co.PlatformCarrierName IS NOT NULL) v ORDER BY v.Carrier;",
+            cancellationToken: ct));
+        return new SoLookups
+        {
+            Owners = (await multi.ReadAsync<SoLookupItem>()).AsList(),
+            Channels = (await multi.ReadAsync<SoLookupItem>()).AsList(),
+            Carriers = (await multi.ReadAsync<string>()).AsList(),
+        };
+    }
+
+    private static readonly Dictionary<string, string> BatchOrders = new()
+    {
+        ["shipby"] = "so.ShipByDeadline ASC, so.OrderDate ASC",
+        ["priority"] = "ISNULL(c.AllocationPriority, 0) DESC, so.ShipByDeadline ASC, so.OrderDate ASC",
+        ["fifo"] = "so.OrderDate ASC, so.SoNumber ASC",
+        ["small"] = "a.LineCount ASC, a.Ordered ASC, so.ShipByDeadline ASC",
+    };
+
+    // Preview = the matching orders in allocation order + a stock simulation: each order takes
+    // free stock (OnHand - Allocated, per product + owner in the warehouse) in turn, so the
+    // preview shows which orders would allocate in full, partly, or not at all.
+    public async Task<SoBatchPreview> PreviewBatchAsync(SoBatchCriteria c, CancellationToken ct = default)
+    {
+        var order = BatchOrders.TryGetValue(c.Order ?? "", out var o) ? o : BatchOrders["shipby"];
+        var sku = string.IsNullOrWhiteSpace(c.Sku) ? null : c.Sku.Trim();
+        var args = new
+        {
+            wh = c.WarehouseId, ownerId = c.OwnerId,
+            channel = string.IsNullOrWhiteSpace(c.Channel) ? null : c.Channel,
+            carrier = string.IsNullOrWhiteSpace(c.Carrier) ? null : c.Carrier,
+            until = c.ShipByUntil, overdue = c.OverdueOnly ? 1 : 0,
+            type = c.OrderType is "single" or "multi" ? c.OrderType : null,
+            sku, minPriority = c.MinPriority, take = Math.Clamp(c.Limit, 1, 2000),
+        };
+        using var multi = await _db.QueryMultipleAsync(new CommandDefinition($@"
+            SELECT TOP (@take) so.Id, so.SoNumber, c.Name AS CustomerName, x.ChannelName, so.ShipByDeadline, ISNULL(a.LineCount, 0) AS LineCount,
+                   ISNULL(a.Ordered, 0) - ISNULL(a.Allocated, 0) AS Need
+            {From}
+            WHERE so.WarehouseId = @wh AND so.Status IN ('Open','Allocating')
+              AND (@ownerId IS NULL OR EXISTS (SELECT 1 FROM outbound.SalesOrderLines l WHERE l.SalesOrderId = so.Id AND l.OwnerId = @ownerId))
+              AND (@channel IS NULL OR x.ChannelCode = @channel)
+              AND (@carrier IS NULL OR COALESCE(x.CarrierName, x.PlatformCarrierName) = @carrier)
+              AND (@until IS NULL OR so.ShipByDeadline <= @until)
+              AND (@overdue = 0 OR so.ShipByDeadline < SYSUTCDATETIME())
+              AND (@type IS NULL OR (@type = 'single' AND a.LineCount = 1 AND a.Ordered = 1) OR (@type = 'multi' AND NOT (a.LineCount = 1 AND a.Ordered = 1)))
+              AND (@sku IS NULL OR EXISTS (SELECT 1 FROM outbound.SalesOrderLines l JOIN master.Products p ON p.Id = l.ProductId
+                                           WHERE l.SalesOrderId = so.Id AND p.Code = @sku))
+              AND (@minPriority IS NULL OR ISNULL(c.AllocationPriority, 0) >= @minPriority)
+            ORDER BY {order};
+            SELECT l.SalesOrderId, l.ProductId, l.OwnerId, l.OrderedQuantity - l.AllocatedQuantity AS Need
+            FROM outbound.SalesOrderLines l JOIN outbound.SalesOrders so ON so.Id = l.SalesOrderId
+            WHERE so.WarehouseId = @wh AND so.Status IN ('Open','Allocating') AND l.OrderedQuantity > l.AllocatedQuantity;
+            SELECT s.ProductId, s.OwnerId, SUM(s.QuantityOnHand - s.QuantityAllocated) AS Free
+            FROM inventory.Stock s JOIN master.Locations loc ON loc.Id = s.LocationId
+            WHERE loc.WarehouseId = @wh AND loc.IsActive = 1 AND s.QuantityOnHand > s.QuantityAllocated
+            GROUP BY s.ProductId, s.OwnerId;", args, cancellationToken: ct));
+        var rows = (await multi.ReadAsync<SoBatchRow>()).AsList();
+        var lines = (await multi.ReadAsync<(Guid SoId, Guid ProductId, Guid OwnerId, decimal Need)>()).ToLookup(l => l.SoId);
+        var free = (await multi.ReadAsync<(Guid ProductId, Guid OwnerId, decimal Free)>()).ToDictionary(f => (f.ProductId, f.OwnerId), f => f.Free);
+
+        var res = new SoBatchPreview();
+        foreach (var r in rows)
+        {
+            decimal can = 0;
+            var ls = lines[r.Id].ToList();
+            var full = ls.All(l => free.GetValueOrDefault((l.ProductId, l.OwnerId)) >= l.Need);
+            if (!c.FullOnly || full)
+            {
+                foreach (var l in ls)
+                {
+                    var k = (l.ProductId, l.OwnerId);
+                    var take = Math.Min(l.Need, Math.Max(0, free.GetValueOrDefault(k)));
+                    free[k] = free.GetValueOrDefault(k) - take;
+                    can += take;
+                }
+            }
+            r.CanAllocate = can;
+            r.Outcome = r.Need > 0 && can >= r.Need ? "full" : can > 0 ? "partial" : "none";
+            res.Orders++;
+            res.Lines += r.LineCount;
+            res.Qty += r.Need;
+            if (r.Outcome == "full") res.Full++; else if (r.Outcome == "partial") res.Partial++; else res.None++;
+        }
+        res.Rows = rows;
+        return res;
+    }
+}

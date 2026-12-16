@@ -163,6 +163,7 @@ builder.Services.AddScoped<WMS.DAL.Repositories.Master.PackKeys.IPackKeyReposito
 builder.Services.AddScoped<WMS.DAL.Repositories.Master.Skus.ISkuRepositoryFactory, WMS.DAL.Repositories.Master.Skus.SkuRepositoryFactory>();
 builder.Services.AddScoped<WMS.DAL.Repositories.Inventory.TransferDocs.ITransferDocRepositoryFactory, WMS.DAL.Repositories.Inventory.TransferDocs.TransferDocRepositoryFactory>();
 builder.Services.AddScoped<WMS.DAL.Repositories.Inbound.Docs.IPoDocRepositoryFactory, WMS.DAL.Repositories.Inbound.Docs.PoDocRepositoryFactory>();
+builder.Services.AddScoped<WMS.DAL.Repositories.Outbound.Docs.ISoDocRepositoryFactory, WMS.DAL.Repositories.Outbound.Docs.SoDocRepositoryFactory>();
 builder.Services.AddScoped<WMS.DAL.Repositories.Dashboard.IWmsDashboardRepositoryFactory, WMS.DAL.Repositories.Dashboard.WmsDashboardRepositoryFactory>();
 builder.Services.AddScoped<WMS.Web.Services.Wms.WmsNavCounts>();
 builder.Services.AddScoped<WMS.DAL.Repositories.Inbound.Docs.IReceiptDocRepositoryFactory, WMS.DAL.Repositories.Inbound.Docs.ReceiptDocRepositoryFactory>();

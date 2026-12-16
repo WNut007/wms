@@ -1,0 +1,144 @@
+using ClosedXML.Excel;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using WMS.BLL.Services.Outbound;
+using WMS.Common.Auth;
+using WMS.Common.Multitenancy;
+using WMS.DAL.Repositories.Outbound.Docs;
+using WMS.Web.Filters;
+
+namespace WMS.Web.Controllers;
+
+// Outbound orders on the new WMS shell (replaces the legacy /SalesOrders pages): list by work
+// stage (KPI strip), right pane / full form, multi-select actions and batch allocation by
+// criteria. Allocation / pick generation / cancel reuse the existing BLL services per order.
+[Authorize]
+[Route("Outbound/Orders")]
+[RequirePermission("OUTBOUND.ORDERS", PermissionAction.View)]
+[AutoValidateAntiforgeryToken]
+public sealed class OutboundOrdersController : Controller
+{
+    private readonly ISoDocRepositoryFactory _docs;
+    private readonly IAllocationService _alloc;
+    private readonly IPickTaskService _pick;
+    private readonly ISalesOrderService _so;
+    private readonly ITenantContext _tenant;
+    private readonly ICurrentUser _user;
+
+    public OutboundOrdersController(ISoDocRepositoryFactory docs, IAllocationService alloc, IPickTaskService pick, ISalesOrderService so,
+        ITenantContext tenant, ICurrentUser user)
+    {
+        _docs = docs; _alloc = alloc; _pick = pick; _so = so; _tenant = tenant; _user = user;
+    }
+
+    private Guid TenantId => _tenant.CurrentTenantId ?? throw new InvalidOperationException("No tenant");
+    private Guid UserId => _user.UserId ?? throw new InvalidOperationException("No user");
+
+    [HttpGet("")]
+    public async Task<IActionResult> Index(CancellationToken ct)
+    {
+        ViewBag.Lookups = await _docs.For(TenantId).GetLookupsAsync(ct);
+        ViewBag.WarehouseCode = User.FindFirst(WmsClaimTypes.WarehouseCode)?.Value;
+        return View("~/Views/Outbound/Orders.cshtml");
+    }
+
+    private SoFilter Filter(string? q, string? tab, Guid? owner, string? channel, string? carrier, string? due, int page, int size, string? sort) =>
+        new(q, string.IsNullOrEmpty(tab) || tab == "all" ? "active" : tab, owner, channel, carrier, due, _user.WarehouseId, page, size, sort);
+
+    [HttpGet("Data")]
+    public async Task<IActionResult> Data(string? q, string? tab, Guid? owner, string? channel, string? carrier, string? due,
+        int page = 1, int size = 50, string? sort = null, CancellationToken ct = default)
+    {
+        var f = Filter(q, tab, owner, channel, carrier, due, page, size, sort);
+        var repo = _docs.For(TenantId);
+        var paged = await repo.GetPagedAsync(f, ct);
+        var counts = await repo.GetStatusCountsAsync(f, ct);
+        return Json(new { paged.Items, paged.Total, paged.Page, paged.PageSize, paged.TotalPages, counts });
+    }
+
+    [HttpGet("Get/{id:guid}")]
+    public async Task<IActionResult> Get(Guid id, CancellationToken ct)
+    {
+        var d = await _docs.For(TenantId).GetAsync(id, ct);
+        return d is null ? NotFound(new { error = "ไม่พบออเดอร์นี้" }) : Json(d);
+    }
+
+    public sealed record BatchBody(Guid? OwnerId, string? Channel, string? Carrier, DateTime? ShipByUntil, bool OverdueOnly,
+        string? OrderType, string? Sku, int? MinPriority, string? Order, bool FullOnly);
+
+    [HttpPost("BatchPreview")]
+    public async Task<IActionResult> BatchPreview([FromBody] BatchBody b, CancellationToken ct)
+    {
+        if (_user.WarehouseId is not { } wh) return BadRequest(new { error = "เลือกคลังก่อน" });
+        var res = await _docs.For(TenantId).PreviewBatchAsync(new SoBatchCriteria(wh, b.OwnerId, b.Channel, b.Carrier,
+            b.ShipByUntil?.ToUniversalTime(), b.OverdueOnly, b.OrderType, b.Sku, b.MinPriority, b.Order, b.FullOnly), ct);
+        return Json(res);
+    }
+
+    public sealed record IdsBody(List<Guid> Ids, bool FullOnly = false, string? Reason = null);
+    public sealed record ActResult(Guid Id, bool Ok, string Message);
+
+    // One order at a time, each in its own transaction (the services own their scopes), so one
+    // failure never rolls back the others. The client shows the per-order results.
+    private async Task<IActionResult> Each(List<Guid> ids, Func<Guid, Task<string>> run)
+    {
+        var res = new List<ActResult>();
+        foreach (var id in ids.Distinct().Take(500))
+        {
+            try { res.Add(new ActResult(id, true, await run(id))); }
+            catch (Exception e) when (e is InvalidOperationException or ArgumentException) { res.Add(new ActResult(id, false, e.Message)); }
+        }
+        return Json(new { ok = res.Count(r => r.Ok), failed = res.Count(r => !r.Ok), results = res });
+    }
+
+    [HttpPost("Allocate")]
+    [RequirePermission("OUTBOUND.ORDERS", PermissionAction.Edit)]
+    public Task<IActionResult> Allocate([FromBody] IdsBody b, CancellationToken ct) => Each(b.Ids, async id =>
+    {
+        var r = await _alloc.AllocateAsync(TenantId, id, null, UserId, ct);
+        return r.IsFullyAllocated ? "จัดสรรครบ" : $"จัดสรรได้ {r.FullyAllocatedLineCount}/{r.LineCount} รายการ";
+    });
+
+    [HttpPost("GeneratePick")]
+    [RequirePermission("OUTBOUND.ORDERS", PermissionAction.Edit)]
+    public Task<IActionResult> GeneratePick([FromBody] IdsBody b, CancellationToken ct) => Each(b.Ids, async id =>
+    {
+        var r = await _pick.GenerateAsync(TenantId, id, UserId, ct);
+        return "สร้างใบหยิบ " + r.PickNumber;
+    });
+
+    [HttpPost("Cancel")]
+    [RequirePermission("OUTBOUND.ORDERS", PermissionAction.Edit)]
+    public Task<IActionResult> Cancel([FromBody] IdsBody b, CancellationToken ct) => Each(b.Ids, async id =>
+        await _so.CancelAsync(TenantId, id, UserId, ct) ? "ยกเลิกแล้ว" : "ยกเลิกไปแล้วก่อนหน้า");
+
+    [HttpGet("Export")]
+    public async Task<IActionResult> Export(string? q, string? tab, Guid? owner, string? channel, string? carrier, string? due,
+        string? sort, string? ids, CancellationToken ct)
+    {
+        var rows = (await _docs.For(TenantId).GetPagedAsync(Filter(q, tab, owner, channel, carrier, due, 1, 500, sort), ct)).Items;
+        if (!string.IsNullOrWhiteSpace(ids))
+        {
+            var set = ids.Split(',').Select(s => Guid.TryParse(s, out var g) ? g : Guid.Empty).ToHashSet();
+            rows = rows.Where(r => set.Contains(r.Id)).ToList();
+        }
+        using var wb = new XLWorkbook();
+        var ws = wb.Worksheets.Add("Orders");
+        string[] head = { "เลขที่ SO", "สถานะ", "ช่องทาง", "ร้าน", "เลขออเดอร์ช่องทาง", "Storer", "ผู้รับ", "สั่งเมื่อ", "ส่งภายใน", "รายการ", "ชิ้น (ฐาน)", "จัดสรร (ฐาน)", "หยิบแล้ว (ฐาน)", "ขนส่ง" };
+        for (var i = 0; i < head.Length; i++) ws.Cell(1, i + 1).Value = head[i];
+        ws.Row(1).Style.Font.Bold = true;
+        var n = 2;
+        foreach (var x in rows)
+        {
+            ws.Cell(n, 1).Value = x.SoNumber; ws.Cell(n, 2).Value = x.Status; ws.Cell(n, 3).Value = x.ChannelName; ws.Cell(n, 4).Value = x.ShopName;
+            ws.Cell(n, 5).Value = x.ChannelOrderNo; ws.Cell(n, 6).Value = x.OwnerCode; ws.Cell(n, 7).Value = x.CustomerName;
+            ws.Cell(n, 8).Value = x.OrderDate; ws.Cell(n, 9).Value = x.ShipByDeadline?.AddHours(7); ws.Cell(n, 10).Value = x.LineCount;
+            ws.Cell(n, 11).Value = x.Ordered; ws.Cell(n, 12).Value = x.Allocated; ws.Cell(n, 13).Value = x.Picked; ws.Cell(n, 14).Value = x.Carrier;
+            n++;
+        }
+        ws.Columns().AdjustToContents();
+        using var ms = new MemoryStream();
+        wb.SaveAs(ms);
+        return File(ms.ToArray(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"outbound-orders-{DateTime.UtcNow.AddHours(7):yyyyMMdd-HHmm}.xlsx");
+    }
+}

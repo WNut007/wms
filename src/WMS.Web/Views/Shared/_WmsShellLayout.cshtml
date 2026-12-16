@@ -19,7 +19,7 @@
         ["home"] = (null, "แดชบอร์ด"), ["pack"] = ("งานขาออก", "สถานีแพ็ก"), ["pack-settings"] = ("ตั้งค่าคลัง", "ตั้งค่าสถานีแพ็ก"),
         ["transfer"] = ("สต็อก", "โอนข้ามคลัง"), ["sku"] = ("ข้อมูลหลัก", "สินค้า (SKU)"), ["packkey"] = ("ข้อมูลหลัก", "Pack Key"),
         ["boxes"] = ("ตั้งค่าคลัง", "กล่องบรรจุ"), ["stations"] = ("ตั้งค่าคลัง", "โต๊ะแพ็ก"), ["serial"] = ("สต็อก", "ประวัติ Serial"),
-        ["po"] = ("งานขาเข้า", "ใบสั่งซื้อ (PO)"), ["gr"] = ("งานขาเข้า", "รับสินค้า"), ["asn"] = ("งานขาเข้า", "แจ้งส่งของ (ASN)"),
+        ["po"] = ("งานขาเข้า", "ใบสั่งซื้อ (PO)"), ["gr"] = ("งานขาเข้า", "รับสินค้า"), ["asn"] = ("งานขาเข้า", "แจ้งส่งของ (ASN)"), ["so"] = ("งานขาออก", "ออเดอร์ขาออก"),
     };
     var navK = await NavCounts.GetAsync(Context.RequestAborted);
     var (groupLabel, activeLabel) = navMap.TryGetValue(active, out var nm) ? nm : ((string?)null, (string?)null);
@@ -78,7 +78,7 @@
                 @Nav.ItemTag(active, "putaway", Url.Action("Index", "Putaway"), "ti-arrow-bar-to-down", "จัดเก็บ", "ของที่พักอยู่โซนรับเข้า รอเก็บเข้าช่อง", navK?.PutawayRows ?? 0, "warn", "เดิม", "old")
             @Nav.GroupClose()
             @Nav.GroupOpen(active, "outbound", "ti-package-export", "งานขาออก", new[] { "so", "pick", "pack", "ship" })
-                @Nav.ItemTag(active, "so", Url.Action("Index", "SalesOrders"), "ti-file-text", "ออเดอร์ขาออก", "ออเดอร์ + จัดสรรสต็อก", 0, "", "เดิม", "old")
+                @Nav.Item(active, "so", Url.Action("Index", "OutboundOrders"), "ti-file-text", "ออเดอร์ขาออก", "ออเดอร์ + จัดสรรสต็อก", 0, "")
                 @Nav.ItemTag(active, "pick", Url.Action("Index", "PickTasks"), "ti-hand-grab", "หยิบสินค้า", "งานหยิบ", navK?.ToPick ?? 0, "", "เดิม", "old")
                 @Nav.Item(active, "pack", Url.Action("Index", "PackStation"), "ti-package", "สถานีแพ็ก", "สแกนแพ็กลงกล่อง", navK?.ToPack ?? 0, "")
                 @Nav.ItemTag(active, "ship", Url.Action("Index", "Shipments"), "ti-truck", "จัดส่ง", "ส่งมอบขนส่ง + เลขพัสดุ", 0, "", "เดิม", "old")

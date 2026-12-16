@@ -56,7 +56,7 @@
     // Base for both pages: list paging + pane open / close / dirty guard / keyboard.
     function listPane(o) {
         return {
-            q: '', status: '', page: 1, size: 50, rows: [], total: 0, pages: 1, loading: false, slowList: false, selIdx: -1,
+            q: '', status: '', sort: '', sel: [], page: 1, size: 50, rows: [], total: 0, pages: 1, loading: false, slowList: false, selIdx: -1,
             open: false, full: localStorage.getItem(o.fullKey) === '1', tab: 0, rec: null, orig: '', isNew: false,
             recLoading: false, slowRec: false, stale: true, saving: false, err: '', errs: {}, history: [], histLoading: false,
             rangeText: function () {
@@ -70,20 +70,58 @@
                 var a = this.total ? (this.page - 1) * this.size + 1 : 0, b = Math.min(this.total, this.page * this.size);
                 return 'แสดง <b>' + n(a) + '–' + n(b) + '</b> จาก <b>' + n(this.total) + '</b> รายการ · โหลดทีละหน้าจากเซิร์ฟเวอร์';
             },
-            search: function () { this.page = 1; this.load(); },
+            search: function () { this.page = 1; this.selIdx = -1; this.load(); },
             go: function (p) { this.page = Math.max(1, Math.min(this.pages, p)); this.load(); },
             load: function (keepId) {
                 var self = this;
                 self.loading = true;
-                var p = P.getJson(o.dataUrl + '?' + new URLSearchParams(self.params()).toString());
+                var prm = self.params(); if (self.sort) prm.sort = self.sort;
+                var p = P.getJson(o.dataUrl + '?' + new URLSearchParams(prm).toString());
                 P.slow(p, function (v) { self.slowList = v; });
                 return p.then(function (j) {
                     self.rows = j.items || []; self.total = j.total || 0; self.pages = Math.max(1, j.totalPages || 1);
+                    if (j.counts) { var c = {}; j.counts.forEach(function (x) { c[x.status] = x.count; }); self.counts = c; }
                     var id = keepId || (self.rec && self.rec.id);
                     var i = id ? self.rows.findIndex(function (r) { return r.id === id; }) : -1;
                     self.selIdx = i >= 0 ? i : (self.selIdx >= self.rows.length ? self.rows.length - 1 : self.selIdx);
                 }).catch(function (e) { oms.toast(e.message); }).finally(function () { self.loading = false; });
             },
+            // OMS parity: sortable headers. Click = ascending, again = descending, third = page default.
+            sortBy: function (k) { this.sort = this.sort === k ? '-' + k : this.sort === '-' + k ? '' : k; this.search(); },
+            sortIco: function (k) { return this.sort === k ? 'ti-arrow-narrow-up' : this.sort === '-' + k ? 'ti-arrow-narrow-down' : ''; },
+            sortOn: function (k) { return this.sort === k || this.sort === '-' + k; },
+            // OMS parity: row checkboxes (kept across list pages) + bulk bar
+            isSel: function (id) { return this.sel.indexOf(id) >= 0; },
+            toggleSel: function (id, on) { var i = this.sel.indexOf(id); if (on && i < 0) this.sel.push(id); else if (!on && i >= 0) this.sel.splice(i, 1); },
+            pageSel: function () { var self = this; return self.rows.length > 0 && self.rows.every(function (r) { return self.isSel(r.id); }); },
+            pageSome: function () { var self = this; return !self.pageSel() && self.rows.some(function (r) { return self.isSel(r.id); }); },
+            selectPage: function (on) { var self = this; self.rows.forEach(function (r) { self.toggleSel(r.id, on); }); },
+            clearSel: function () { this.sel = []; },
+            selRows: function () { var self = this; return self.rows.filter(function (r) { return self.isSel(r.id); }); },
+            exportHref: function (base, selectedOnly) {
+                var p = this.params(); delete p.page; delete p.size;
+                if (this.sort) p.sort = this.sort;
+                if (selectedOnly && this.sel.length) p.ids = this.sel.join(',');
+                return base + '?' + new URLSearchParams(p).toString();
+            },
+            // Runs one server action over the selected rows (the server goes order by order and
+            // reports each result), then reloads. opts: { url, title, message, ok, danger, done }
+            bulkRun: function (opts) {
+                var self = this, ids = self.sel.slice();
+                if (!ids.length || self.bulkBusy) return Promise.resolve();
+                return oms.ask({ title: opts.title, message: opts.message, ok: opts.ok, cancel: 'ยกเลิก', danger: !!opts.danger }).then(function (y) {
+                    if (!y) return;
+                    self.bulkBusy = true;
+                    return P.postJson(opts.url, Object.assign({ ids: ids }, opts.body || {})).then(function (j) {
+                        var bad = (j.results || []).filter(function (r) { return !r.ok; });
+                        oms.toast((opts.done || 'เสร็จแล้ว') + ' ' + j.ok + ' รายการ' + (bad.length ? ' · ไม่สำเร็จ ' + bad.length : ''));
+                        self.bulkFail = bad.map(function (r) { var x = self.rows.find(function (w) { return w.id === r.id; }); return { no: x ? (x.code || x.soNumber || x.poNumber || '') : '', msg: r.message }; });
+                        self.sel = bad.map(function (r) { return r.id; });
+                        return self.load();
+                    }).catch(function (e) { oms.toast(e.message); }).finally(function () { self.bulkBusy = false; });
+                });
+            },
+            bulkBusy: false, bulkFail: [],
             dirty: function () { return !!this.rec && JSON.stringify(this.payload()) !== this.orig; },
             bad: function (f) { return !!this.errs[f]; },
             guard: function () {

@@ -12,7 +12,7 @@
 .flts .f,.flts .bt,.flts .seg button,.flts .chip{height:32px;min-height:32px;font-size:13px}
 .flts .sp{flex:1}
 .flts .q{flex:1 1 220px;min-width:160px;max-width:340px}
-.flts select.f{flex:0 1 170px;min-width:110px}
+.flts select.f{flex:0 1 170px;min-width:122px}
 .flts .hint{white-space:nowrap}
 .flts .bt{white-space:nowrap}
 .leg{display:flex;gap:14px;align-items:center;font-size:12px;color:var(--text-muted);padding:8px 14px;border-top:1px solid var(--border)}
@@ -276,3 +276,43 @@ tr.diff td { background: var(--warn-bg); }
 .pager .pg-b { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .pager .pg-sz { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-dim); }
 .sec-b .dg[style*="margin:0"] tr.emp td .empty { min-height: 160px; padding: 20px 16px; }
+
+/* ---- OMS parity: list selection, sort, footer (2026-12-16) ---- */
+.g th.ck,.g td.ck{width:40px;padding:0;text-align:center}
+.g th.ck input,.g td.ck input{width:15px;height:15px;accent-color:var(--accent);cursor:pointer;vertical-align:middle}
+.sh i{font-size:13px;color:var(--text-muted)}.sh.on{color:var(--text)}.sh.on i{color:var(--accent)}
+.g tbody tr.chk td{background:var(--accent-bg)}
+.rbbar .selc{font-size:13px;color:var(--text-dim);padding:0 10px 0 4px}.rbbar .selc b{color:var(--accent);font-weight:700}
+.g td.late{color:var(--error);font-weight:600}.g td.soon{color:var(--warn);font-weight:600}
+.prg.warn i{background:var(--warn)}
+.g tfoot td{height:36px;background:var(--surface-2);border-top:1px solid var(--border-bright);font-size:12.5px;color:var(--text-dim)}
+.g tfoot td b{color:var(--text)}
+.chb-row>span:first-child:empty{display:none}
+/* order flow */
+ol.so-flow{display:grid;grid-template-columns:repeat(5,1fr);gap:0;margin:0;padding:0;list-style:none;counter-reset:f}
+ol.so-flow li{position:relative;display:flex;flex-direction:column;align-items:center;gap:3px;padding:6px 4px;text-align:center;color:var(--text-muted)}
+ol.so-flow li::before{content:"";position:absolute;top:22px;left:-50%;width:100%;height:2px;background:var(--border-bright);z-index:0}
+ol.so-flow li:first-child::before{display:none}
+ol.so-flow li i{position:relative;z-index:1;width:32px;height:32px;display:grid;place-items:center;border-radius:50%;background:var(--surface);border:1px solid var(--border-bright);font-size:16px}
+ol.so-flow li b{font-size:12.5px;font-weight:600}ol.so-flow li small{font-size:11.5px}
+ol.so-flow li.done{color:var(--text-dim)}ol.so-flow li.done i{background:var(--ok);border-color:var(--ok);color:#fff}ol.so-flow li.done::before{background:var(--ok)}
+ol.so-flow li.now{color:var(--text)}ol.so-flow li.now i{background:var(--accent-bg);border-color:var(--accent);color:var(--accent)}ol.so-flow li.now::before{background:var(--ok)}
+/* batch allocation modal */
+.mk-batch .box{width:min(1180px,96vw);height:min(820px,92vh);display:flex;flex-direction:column}
+.mk-batch .bd{flex:1;min-height:0;overflow:hidden}
+.bt-two{display:grid;grid-template-columns:420px 1fr;gap:16px;padding:14px 16px}
+.bt-crit{overflow:auto;display:flex;flex-direction:column;gap:12px;padding-right:4px}
+.bt-crit .opt{display:flex;flex-direction:column;gap:6px;padding:10px 12px;border:1px solid var(--border);background:var(--surface)}
+.bt-crit .opt>b{font-size:12.5px;font-weight:600;color:var(--text-dim);margin-bottom:2px}
+.bt-crit .opt .rule{font-size:12px;color:var(--text-muted);margin-top:4px}
+.bt-crit .radio{display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer}
+.bt-crit .radio input{accent-color:var(--accent)}
+.fg.c2{display:grid;grid-template-columns:1fr 1fr;gap:10px 12px}
+.fld.ck .cbx{display:flex;align-items:center;gap:8px;height:36px;font-size:13px;cursor:pointer}.fld.ck .cbx input{accent-color:var(--accent);width:15px;height:15px}
+.bt-prev{display:flex;flex-direction:column;gap:10px;min-height:0}
+.bt-sum{display:grid;grid-template-columns:1.6fr 1fr 1fr 1fr;gap:8px}
+.bt-sum>div{display:flex;flex-direction:column;gap:2px;padding:8px 12px;border:1px solid var(--border);border-left:3px solid var(--accent);background:var(--surface)}
+.bt-sum>div.ok{border-left-color:var(--ok)}.bt-sum>div.warn{border-left-color:var(--warn)}.bt-sum>div.err{border-left-color:var(--error)}
+.bt-sum small{font-size:12px;color:var(--text-dim)}.bt-sum b{font-size:22px;font-weight:700;line-height:1.15}.bt-sum span{font-size:12px;color:var(--text-muted)}
+.bt-g{flex:1;min-height:0;overflow:auto}
+.mk-batch .box:focus,.mk-batch .box:focus-visible{outline:none}
