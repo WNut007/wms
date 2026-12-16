@@ -18,6 +18,20 @@ public static class OmsNavHtml
             $"<i class=\"ti {icon}\" aria-hidden=\"true\"></i><span class=\"lbl\">{WebUtility.HtmlEncode(label)}</span>{cnt}</a>");
     }
 
+    /// <summary>
+    /// Menu link with a small status tag (WMS rebuild): "เดิม" = still the old screen, "รอทำ" = planned, not built
+    /// (href null renders a disabled item). Tags go away as screens are rebuilt.
+    /// </summary>
+    public static IHtmlContent ItemTag(string active, string key, string? href, string icon, string label, string? tip, int count, string countCls, string tag, string tagCls)
+    {
+        if (href is null)
+            return new HtmlString(
+                $"<a class=\"sx-item sx-off\" aria-disabled=\"true\" title=\"{WebUtility.HtmlEncode(tip ?? label)}\">" +
+                $"<i class=\"ti {icon}\" aria-hidden=\"true\"></i><span class=\"lbl\">{WebUtility.HtmlEncode(label)}</span><span class=\"sx-tag {tagCls}\">{WebUtility.HtmlEncode(tag)}</span></a>");
+        var html = Item(active, key, href, icon, label, tip, count, countCls).ToString()!;
+        return new HtmlString(html.Replace("</a>", $"<span class=\"sx-tag {tagCls}\">{WebUtility.HtmlEncode(tag)}</span></a>"));
+    }
+
     /// <summary>Opens a collapsible group; close it with <see cref="GroupClose"/>.</summary>
     public static IHtmlContent GroupOpen(string active, string key, string icon, string label, string[] keys)
     {

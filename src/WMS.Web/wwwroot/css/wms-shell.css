@@ -6,3 +6,11 @@
 .wx-word b { color: var(--sx-hi); font-weight: 700; }
 .oms.nav-collapsed .wx-brand { justify-content: center; }
 .oms.nav-collapsed .wx-brand .sx-mark { margin: 0 auto; }
+/* rebuild status tags on menu items: "เดิม" = old screen still in use, "รอทำ" = planned (disabled) */
+.sx-tag { margin-left: auto; font: 500 10px/16px 'Anuphan', 'Roboto', sans-serif; padding: 0 5px; border-radius: 2px; flex: none; }
+.sx-tag.old { color: #f6c27a; background: rgba(217,130,43,.16); }
+.sx-tag.plan { color: var(--sx-dim); border: 1px dashed rgba(255,255,255,.22); line-height: 14px; }
+.sx-item .cnt + .sx-tag { margin-left: 6px; }
+.sx-item.sx-off { opacity: .55; cursor: default; }
+.sx-item.sx-off:hover { background: none; }
+.oms.nav-collapsed .sx-tag { display: none; }

@@ -1,5 +1,6 @@
 @using System.Security.Claims
 @inject Microsoft.AspNetCore.Antiforgery.IAntiforgery Antiforgery
+@inject WMS.Web.Services.Wms.WmsNavCounts NavCounts
 @using Nav = WMS.Web.Services.Oms.OmsNavHtml
 @{
     // WMS screens on the OMS design (owner 2026-12-15: new WMS screens must match OMS exactly — tokens, spacing,
@@ -20,6 +21,7 @@
         ["boxes"] = ("ตั้งค่าคลัง", "กล่องบรรจุ"), ["stations"] = ("ตั้งค่าคลัง", "โต๊ะแพ็ก"), ["serial"] = ("สต็อก", "ประวัติ Serial"),
         ["po"] = ("งานขาเข้า", "ใบสั่งซื้อ (PO)"), ["gr"] = ("งานขาเข้า", "รับสินค้า"), ["asn"] = ("งานขาเข้า", "แจ้งส่งของ (ASN)"),
     };
+    var navK = await NavCounts.GetAsync(Context.RequestAborted);
     var (groupLabel, activeLabel) = navMap.TryGetValue(active, out var nm) ? nm : ((string?)null, (string?)null);
 }
 <!DOCTYPE html>
@@ -59,36 +61,76 @@
                 <span class="sx-logo wx-word">Ship Code <b>WMS</b></span>
             </a>
         </div>
-        <nav class="sx-nav" id="sxNav">
+        <div class="sx-find" role="search">
+            <i class="ti ti-search" aria-hidden="true"></i>
+            <input type="search" id="sxFind" autocomplete="off" spellcheck="false" placeholder="ค้นหาเมนู" aria-label="ค้นหาเมนู" />
+            <span class="nf-count" hidden></span>
+        </div>
+        @* WMS rebuild (2026-12-16): full menu in the agreed order. Tag "เดิม" = still the old screen (being rebuilt),
+           "รอทำ" = planned screen, not built yet (disabled). Pills = work waiting in this warehouse (60 s cache). *@
+        <nav class="sx-nav" id="sxNav" data-find-hint="ลองคำอื่น เช่น po, sku, แพ็ก, ล็อต">
             @Nav.Item(active, "home", Url.Action("Index", "Home"), "ti-layout-dashboard", "แดชบอร์ด", null, 0, "")
             <div class="sx-cap">งานคลัง</div>
-            @Nav.GroupOpen(active, "inbound", "ti-truck-delivery", "งานขาเข้า", new[] { "po", "gr", "putaway" })
-                @Nav.Item(active, "po", Url.Action("Index", "InboundPurchaseOrders"), "ti-file-invoice", "ใบสั่งซื้อ", "PO + ยอดค้างรับ", 0, "")
-                @Nav.Item(active, "asn", Url.Action("Index", "InboundAsns"), "ti-truck-loading", "แจ้งส่งของ (ASN)", "รายการตาม LPN · หลาย PO", 0, "")
-                @Nav.Item(active, "gr", Url.Action("Index", "InboundReceipts"), "ti-truck-delivery", "รับสินค้า", "ตาม PO / ASN / ไม่มี PO", 0, "")
-                @Nav.Item(active, "putaway", Url.Action("Index", "Putaway"), "ti-arrow-bar-to-down", "จัดเก็บ", null, 0, "")
+            @Nav.GroupOpen(active, "inbound", "ti-truck-delivery", "งานขาเข้า", new[] { "po", "asn", "gr", "putaway" })
+                @Nav.Item(active, "po", Url.Action("Index", "InboundPurchaseOrders"), "ti-file-invoice", "ใบสั่งซื้อ (PO)", "PO + ยอดค้างรับ", navK?.PoOpen ?? 0, "")
+                @Nav.ItemTag(active, "asn", null, "ti-file-import", "แจ้งส่งของ (ASN)", "ASN 1 ใบครอบหลาย PO · รับด้วยการสแกน LPN", 0, "", "รอทำ", "plan")
+                @Nav.Item(active, "gr", Url.Action("Index", "InboundReceipts"), "ti-package-import", "รับสินค้า", "ตาม PO / ไม่มี PO", 0, "")
+                @Nav.ItemTag(active, "putaway", Url.Action("Index", "Putaway"), "ti-arrow-bar-to-down", "จัดเก็บ", "ของที่พักอยู่โซนรับเข้า รอเก็บเข้าช่อง", navK?.PutawayRows ?? 0, "warn", "เดิม", "old")
             @Nav.GroupClose()
             @Nav.GroupOpen(active, "outbound", "ti-package-export", "งานขาออก", new[] { "so", "pick", "pack", "ship" })
-                @Nav.Item(active, "so", Url.Action("Index", "SalesOrders"), "ti-file-text", "ออเดอร์ขาออก", null, 0, "")
-                @Nav.Item(active, "pick", Url.Action("Index", "PickTasks"), "ti-hand-grab", "หยิบสินค้า", null, 0, "")
-                @Nav.Item(active, "pack", Url.Action("Index", "PackStation"), "ti-package", "สถานีแพ็ก", "สแกนแพ็กลงกล่อง", 0, "")
-                @Nav.Item(active, "ship", Url.Action("Index", "Shipments"), "ti-truck", "จัดส่ง", null, 0, "")
+                @Nav.ItemTag(active, "so", Url.Action("Index", "SalesOrders"), "ti-file-text", "ออเดอร์ขาออก", "ออเดอร์ + จัดสรรสต็อก", 0, "", "เดิม", "old")
+                @Nav.ItemTag(active, "pick", Url.Action("Index", "PickTasks"), "ti-hand-grab", "หยิบสินค้า", "งานหยิบ", navK?.ToPick ?? 0, "", "เดิม", "old")
+                @Nav.Item(active, "pack", Url.Action("Index", "PackStation"), "ti-package", "สถานีแพ็ก", "สแกนแพ็กลงกล่อง", navK?.ToPack ?? 0, "")
+                @Nav.ItemTag(active, "ship", Url.Action("Index", "Shipments"), "ti-truck", "จัดส่ง", "ส่งมอบขนส่ง + เลขพัสดุ", 0, "", "เดิม", "old")
             @Nav.GroupClose()
-            @Nav.GroupOpen(active, "stock", "ti-stack-2", "สต็อก", new[] { "locate", "transfer", "adjust", "count", "serial" })
-                @Nav.Item(active, "locate", Url.Action("Index", "Locate"), "ti-map-search", "ค้นหาสต็อก", null, 0, "")
+            @Nav.GroupOpen(active, "stock", "ti-stack-2", "สต็อก", new[] { "balance", "lots", "move", "transfer", "adjust", "count", "moves", "serial" })
+                @Nav.ItemTag(active, "balance", Url.Action("Index", "Locate"), "ti-map-search", "ยอดคงเหลือ", "ค้นหาสต็อกตาม SKU / ตำแหน่ง / ล็อต / เจ้าของ", 0, "", "เดิม", "old")
+                @Nav.ItemTag(active, "lots", null, "ti-tags", "ล็อต / LPN", "สถานะล็อต · กัก / ปล่อย · แยกล็อต · LPN", 0, "", "รอทำ", "plan")
+                @Nav.ItemTag(active, "move", null, "ti-arrows-move", "ย้ายสต็อก", "ย้ายในคลัง ทีละรายการ / ทั้ง LPN", 0, "", "รอทำ", "plan")
                 @Nav.Item(active, "transfer", Url.Action("Index", "InventoryTransfers"), "ti-arrows-exchange", "โอนข้ามคลัง", "ใบโอน + เลือกสต็อก F2", 0, "")
-                @Nav.Item(active, "adjust", Url.Action("Index", "Adjustments"), "ti-adjustments", "ปรับสต็อก", null, 0, "")
-                @Nav.Item(active, "count", Url.Action("Index", "CycleCounts"), "ti-checklist", "ตรวจนับ", null, 0, "")
+                @Nav.ItemTag(active, "adjust", Url.Action("Index", "Adjustments"), "ti-adjustments", "ปรับสต็อก", "ขอปรับ + อนุมัติ", 0, "", "เดิม", "old")
+                @Nav.ItemTag(active, "count", Url.Action("Index", "CycleCounts"), "ti-checklist", "ตรวจนับ", "รอบนับ + อนุมัติผลต่าง", 0, "", "เดิม", "old")
+                @Nav.ItemTag(active, "moves", null, "ti-history", "ความเคลื่อนไหว", "ประวัติเข้า-ออกของสต็อกทุกรายการ", 0, "", "รอทำ", "plan")
                 @Nav.Item(active, "serial", Url.Action("Serial", "PackStation"), "ti-barcode", "ประวัติ Serial", null, 0, "")
             @Nav.GroupClose()
             <div class="sx-cap">ข้อมูลหลัก</div>
+            @Nav.GroupOpen(active, "master", "ti-database", "สินค้าและคู่ค้า", new[] { "sku", "packkey", "storer", "consignee", "supplier" })
                 @Nav.Item(active, "sku", Url.Action("Index", "MasterSkus"), "ti-package", "สินค้า (SKU)", "SKU + Pack Key + บาร์โค้ด", 0, "")
                 @Nav.Item(active, "packkey", Url.Action("Index", "MasterPackKeys"), "ti-stack-3", "Pack Key", "ระดับหน่วย ชิ้น / แพ็ก / ลัง / พาเลท", 0, "")
+                @Nav.ItemTag(active, "storer", null, "ti-building-store", "เจ้าของสินค้า (Storer)", "เจ้าของสินค้า 3PL / VMI / ของคลังเอง", 0, "", "รอทำ", "plan")
+                @Nav.ItemTag(active, "consignee", Url.Action("Index", "Customers"), "ti-users", "ผู้รับ (Consignee)", "ปลายทางส่งของ", 0, "", "เดิม", "old")
+                @Nav.ItemTag(active, "supplier", null, "ti-truck-loading", "ผู้ขาย (Supplier)", "ผู้ส่งของเข้าคลัง (ใช้ใน PO)", 0, "", "รอทำ", "plan")
+            @Nav.GroupClose()
+            @Nav.GroupOpen(active, "site", "ti-building-warehouse", "คลังและตำแหน่ง", new[] { "wh", "locations" })
+                @Nav.ItemTag(active, "wh", Url.Action("Index", "Warehouses"), "ti-building-warehouse", "คลังสินค้า", null, 0, "", "เดิม", "old")
+                @Nav.ItemTag(active, "locations", null, "ti-grid-dots", "โซนและตำแหน่ง", "สร้างช่องอัตโนมัติ 03-12-04-02 · ความจุ · บล็อก", 0, "", "รอทำ", "plan")
+            @Nav.GroupClose()
+            <div class="sx-cap">รายงาน</div>
+            @Nav.GroupOpen(active, "reports", "ti-chart-bar", "รายงาน", new[] { "rep-stock", "rep-orders", "rep-kpi" })
+                @Nav.ItemTag(active, "rep-stock", Url.Action("Inventory", "Reports"), "ti-stack-2", "สต็อก", null, 0, "", "เดิม", "old")
+                @Nav.ItemTag(active, "rep-orders", Url.Action("Orders", "Reports"), "ti-file-text", "ออเดอร์", null, 0, "", "เดิม", "old")
+                @Nav.ItemTag(active, "rep-kpi", Url.Action("Kpis", "Reports"), "ti-gauge", "KPI งานคลัง", null, 0, "", "เดิม", "old")
+            @Nav.GroupClose()
             <div class="sx-cap">ตั้งค่า</div>
-            @Nav.GroupOpen(active, "setup", "ti-settings", "ตั้งค่าคลัง", new[] { "pack-settings", "stations", "boxes" })
+            @Nav.GroupOpen(active, "setup", "ti-settings", "ตั้งค่าคลัง", new[] { "policy", "pack-settings", "stations", "boxes" })
+                @Nav.ItemTag(active, "policy", null, "ti-adjustments-horizontal", "นโยบายสต็อก", "FIFO / FEFO · อายุคงเหลือขั้นต่ำ · แบบฟอร์มข้อมูลล็อต", 0, "", "รอทำ", "plan")
                 @Nav.Item(active, "pack-settings", Url.Action("Settings", "PackStation"), "ti-video", "ตั้งค่าสถานีแพ็ก", "หลักฐานการแพ็ก (รูป / วิดีโอ)", 0, "")
                 @Nav.Item(active, "stations", Url.Action("Stations", "PackStation"), "ti-device-desktop", "โต๊ะแพ็ก", "โต๊ะ + เครื่องพิมพ์ ตาชั่ง กล้อง", 0, "")
                 @Nav.Item(active, "boxes", Url.Action("Boxes", "PackStation"), "ti-box", "กล่องบรรจุ", "กล่องกลาง + กล่องของเจ้าของสินค้า", 0, "")
+            @Nav.GroupClose()
+            @Nav.GroupOpen(active, "security", "ti-shield-lock", "ผู้ใช้และสิทธิ์", new[] { "users", "roles", "audit" })
+                @Nav.ItemTag(active, "users", Url.Action("Index", "Users"), "ti-user", "ผู้ใช้", null, 0, "", "เดิม", "old")
+                @Nav.ItemTag(active, "roles", Url.Action("Index", "Roles"), "ti-key", "บทบาทและสิทธิ์", null, 0, "", "เดิม", "old")
+                @Nav.ItemTag(active, "audit", Url.Action("Index", "AuditLog"), "ti-history-toggle", "ประวัติการแก้ไข", "Audit log", 0, "", "เดิม", "old")
+            @Nav.GroupClose()
+            <div class="sx-cap">มือถือ</div>
+            @Nav.GroupOpen(active, "mobile", "ti-device-mobile", "แอปสแกน (มือถือ)", new[] { "m-recv", "m-put", "m-pick", "m-pack", "m-count", "m-locate" })
+                @Nav.ItemTag(active, "m-recv", Url.Action("Index", "Receive"), "ti-package-import", "รับสินค้า", null, 0, "", "เดิม", "old")
+                @Nav.ItemTag(active, "m-put", Url.Action("Index", "Putaway"), "ti-arrow-bar-to-down", "จัดเก็บ", null, 0, "", "เดิม", "old")
+                @Nav.ItemTag(active, "m-pick", Url.Action("Index", "Pick"), "ti-hand-grab", "หยิบ", null, 0, "", "เดิม", "old")
+                @Nav.ItemTag(active, "m-pack", Url.Action("Index", "Pack"), "ti-package", "แพ็ก", null, 0, "", "เดิม", "old")
+                @Nav.ItemTag(active, "m-count", Url.Action("Index", "Count"), "ti-checklist", "นับ", null, 0, "", "เดิม", "old")
+                @Nav.ItemTag(active, "m-locate", Url.Action("Index", "Locate"), "ti-map-search", "ค้นหา", null, 0, "", "เดิม", "old")
             @Nav.GroupClose()
         </nav>
     </aside>
@@ -149,24 +191,24 @@
     </div>
     <div id="omsToast" class="toast" role="status" aria-live="polite" hidden></div>
     <script>
-        // Menu groups: same behaviour as the OMS shell (collapsed state remembered per browser).
+        // Menu groups = accordion like QMS: each load opens only the current page's group (dashboard: งานขาเข้า),
+        // opening one closes the others. Keeps the long WMS menu short.
         (function () {
-            var KEY = 'wms.nav.collapsedGroups', saved;
-            try { saved = JSON.parse(localStorage.getItem(KEY) || '[]'); } catch (e) { saved = []; }
-            var groups = document.querySelectorAll('.sx-group');
+            var groups = [].slice.call(document.querySelectorAll('.sx-group'));
+            var cur = groups.filter(function (g) { return g.classList.contains('has-active'); })[0] || groups[0];
             groups.forEach(function (g) {
-                if (saved.indexOf(g.dataset.group) >= 0 && !g.classList.contains('has-active')) g.classList.add('collapsed');
                 var b = g.querySelector('.sx-gbtn');
-                b.setAttribute('aria-expanded', String(!g.classList.contains('collapsed')));
+                g.classList.toggle('collapsed', g !== cur);
+                b.setAttribute('aria-expanded', String(g === cur));
                 b.addEventListener('click', function () {
-                    g.classList.toggle('collapsed');
-                    b.setAttribute('aria-expanded', String(!g.classList.contains('collapsed')));
-                    var list = [].filter.call(groups, function (x) { return x.classList.contains('collapsed'); }).map(function (x) { return x.dataset.group; });
-                    try { localStorage.setItem(KEY, JSON.stringify(list)); } catch (e) { }
+                    var open = g.classList.contains('collapsed');
+                    groups.forEach(function (x) { x.classList.add('collapsed'); x.querySelector('.sx-gbtn').setAttribute('aria-expanded', 'false'); });
+                    if (open) { g.classList.remove('collapsed'); b.setAttribute('aria-expanded', 'true'); }
                 });
             });
         })();
     </script>
+    <script src="~/js/sx-find.js" asp-append-version="true"></script>
     @await RenderSectionAsync("Scripts", required: false)
 </body>
 </html>
