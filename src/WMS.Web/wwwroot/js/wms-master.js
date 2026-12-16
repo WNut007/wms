@@ -86,8 +86,8 @@
             },
             close: function () { var self = this; self.guard().then(function (y) { if (y) { self.open = false; self.stale = true; self.err = ''; } }); },
             toggleFull: function () { this.full = !this.full; localStorage.setItem(o.fullKey, this.full ? '1' : '0'); },
-            // full form -> back to the list with the side pane (record stays open)
-            back: function () { if (this.full) this.toggleFull(); },
+            // full form -> back to the plain list (closes the record; asks first if unsaved)
+            back: function () { this.close(); },
             // empty state shared by every list page
             FILTERS: ['q', 'status', 'owner', 'ownerF', 'packKey', 'supplier', 'wh', 'source', 'mode', 'from', 'to'],
             filtered: function () { var self = this; return self.FILTERS.some(function (k) { return k in self && !!self[k]; }); },
@@ -200,7 +200,7 @@
     var levelLabel = function (t) { var x = LEVELS.find(function (l) { return l[0] === t; }); return x ? x[1] : t; };
     var dims = function (l) { return l.lengthCm == null && l.widthCm == null && l.heightCm == null ? '—' : [l.lengthCm, l.widthCm, l.heightCm].map(function (v) { return v == null ? '?' : fmt(v); }).join('×'); };
     var uses = function (l) { return [l.useReceive && 'รับ', l.usePick && 'หยิบ', l.usePack && 'แพ็ก'].filter(Boolean).join(' · ') || '—'; };
-    var KEYS_PANE = [['แผง', [['Ctrl+1..5', 'สลับแท็บ / ไปที่กล่อง'], ['F11', 'เต็มจอ ↔ แผงข้าง'], ['Alt+←', 'กลับไปหน้ารายการ (จากฟอร์มเต็ม)'], ['Alt+↑ / Alt+↓', 'รายการก่อนหน้า / ถัดไป'], ['Esc', 'ปิด (ถามก่อนถ้ายังไม่บันทึก)']]],
+    var KEYS_PANE = [['แผง', [['Ctrl+1..5', 'สลับแท็บ / ไปที่กล่อง'], ['F11', 'เต็มจอ ↔ แผงข้าง'], ['Alt+←', 'ฟอร์มเต็ม: ปิดกลับไปหน้ารายการ'], ['Alt+↑ / Alt+↓', 'รายการก่อนหน้า / ถัดไป'], ['Esc', 'ปิด (ถามก่อนถ้ายังไม่บันทึก)']]],
         ['บันทึก', [['Ctrl+S', 'บันทึก'], ['Ctrl+Shift+S', 'บันทึกแล้วเพิ่มต่อ']]],
         ['รายการ', [['/', 'ไปช่องค้นหา'], ['↑ / ↓', 'เลื่อนแถว'], ['Enter', 'เปิดรายการ'], ['N', 'เพิ่มใหม่']]]];
 
