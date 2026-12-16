@@ -38,9 +38,23 @@
         var base = P.listPane({ fullKey: 'wms.gr.full', dataUrl: '/Inbound/Receipts/Data', getUrl: '/Inbound/Receipts/Get/', histUrl: '/Inbound/Receipts/History/', saveUrl: '/Inbound/Receipts/Save', histTab: 2 });
         if (localStorage.getItem('wms.gr.full') === null) base.full = true;
         var baseDirty = base.dirty, baseKey = base.listKey;
-        return Object.assign(base, {
+        return Object.assign(base, P.skuAc({
+            url: function (q) { return '/Inbound/Receipts/Products?' + new URLSearchParams({ owner: this.rec.ownerId, q: q, take: 30 }).toString(); },
+            rows: function (j) { this.setUnits(j.units); this.setRules(j.rules); return j.rows; },
+            // the list only for receipts without PO; PO / ASN mode: Enter = jump to the scanned line
+            ready: function () { return this.rec.mode === 'Blind' && !!this.rec.ownerId; },
+            pick: 'addProduct', code: function (r) { return r.code; }, name: function (r) { return r.name; },
+            cols: [
+                { h: 'รหัสสินค้า', f: function (r) { return r.code; }, cls: 'mono' },
+                { h: 'ชื่อสินค้า', f: function (r) { return r.name; } },
+                { h: 'บาร์โค้ด', f: function (r) { return r.matchedBarcode || r.barcode; }, cls: 'mono dim' },
+                { h: 'Pack Key', f: function (r) { return r.packKeyCode; }, cls: 'mono' },
+                { h: 'หน่วย', f: function (r) { var us = this.unitsOf(r.productId); return us.length ? us.map(function (u) { return u.code + (u.qtyPerBase !== 1 ? ' ×' + fmt(u.qtyPerBase) : ''); }).join(' · ') : r.baseUomCode; } },
+                { h: 'ติดตาม', f: function (r) { return { Lot: 'Lot', LotAndSerial: 'Lot + Serial' }[r.trackingMethod] || ''; } }
+            ]
+        }), {
             cfg: cfg, mode: '', owner: '', wh: '', counts: {}, units: {}, rules: {}, locs: [], locsFor: '', po: null, poScan: '', lq: '', lineIdx: -1, acting: false,
-            ent: { scan: '' },
+            ent: { scan: '', pick: null },
             pp: { open: false, q: '', owner: '', wh: '', rows: [], idx: 0, loading: false, slow: false },
             pk: { open: false, q: '', rows: [], idx: 0, loading: false },
             asn: null, asnScan: '', lpnTime: {},
@@ -659,7 +673,7 @@
                 }).catch(function (e) { oms.toast(e.message); });
             },
             addProduct: function (p) {
-                var self = this, top = self.topUnit(p.productId);
+                var self = this, top = P.defUnit(self.unitsOf(p.productId), 'receive');
                 self.rec.lines.push({
                     key: 'n' + Date.now() + Math.random(), purchaseOrderLineId: null, productId: p.productId, productCode: p.code, productName: p.name,
                     baseUomCode: p.baseUomCode, entryUomId: top ? top.uomId : p.baseUomId, entryQuantity: '', locationId: self.rec.defaultLocationId,

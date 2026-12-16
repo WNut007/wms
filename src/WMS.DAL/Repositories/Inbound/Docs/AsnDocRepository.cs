@@ -197,7 +197,7 @@ internal sealed class AsnDocRepository : IAsnDocRepository
         var ids = productIds.Distinct().ToArray();
         if (ids.Length == 0) return Array.Empty<ProductUnit>();
         var rows = await _db.QueryAsync<ProductUnit>(new CommandDefinition(@"
-            SELECT p.Id AS ProductId, lv.UomId, u.Code, lv.QtyPerBase, lv.LevelNo, lv.LevelType
+            SELECT p.Id AS ProductId, lv.UomId, u.Code, lv.QtyPerBase, lv.LevelNo, lv.LevelType, lv.UseReceive, lv.UsePick
             FROM master.Products p
             JOIN master.PackKeyLevels lv ON lv.PackKeyId = p.PackKeyId AND lv.IsActive = 1
             JOIN master.UnitsOfMeasure u ON u.Id = lv.UomId

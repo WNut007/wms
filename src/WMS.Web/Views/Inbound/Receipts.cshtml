@@ -75,11 +75,15 @@
                 </tbody>
             </table>
         </div>
-        <div class="leg">
-            <span x-text="rangeText()"></span>
-            <button type="button" class="ib" :disabled="page <= 1" @@click="go(page - 1)" title="หน้าก่อน"><i class="ti ti-chevron-left"></i></button>
-            <button type="button" class="ib" :disabled="page >= pages" @@click="go(page + 1)" title="หน้าถัดไป"><i class="ti ti-chevron-right"></i></button>
-        </div>
+        <nav class="pager" aria-label="เปลี่ยนหน้า">
+            <span class="info mono" x-html="rangeHtml()"></span>
+            <span class="pg-b">
+                <label class="mono pg-sz">แถวต่อหน้า <select class="pb" x-model.number="size" @@change="search()"><option value="25">25</option><option value="50">50</option><option value="100">100</option></select></label>
+                <button type="button" class="pb" :disabled="page <= 1" @@click="go(1)">« หน้าแรก</button>
+                <button type="button" class="pb" :disabled="page <= 1" @@click="go(page - 1)">‹ ก่อนหน้า</button>
+                <button type="button" class="pb" :disabled="page >= pages" @@click="go(page + 1)">ถัดไป ›</button>
+            </span>
+        </nav>
     </section>
 
     <template x-if="open">
@@ -199,17 +203,14 @@
                                                 <span :style="asnProg().diff ? 'color:var(--warn)' : ''">ต่าง <b :style="asnProg().diff ? 'color:var(--warn)' : ''" x-text="asnProg().diff"></b> บรรทัด</span></div>
                                         </div>
                                     </template>
-                                    <div class="gw" style="border:0"><table class="g tl-g gr-g" style="min-width:1320px">
+                                    <div class="dg"><div class="gs dg-s dgx"><table class="g tl-g gr-g" style="min-width:1320px">
                                         <colgroup><col style="width:40px"><col><col style="width:84px"><col style="width:124px"><col style="width:150px"><col style="width:120px"><col style="width:120px"><col style="width:128px"><col style="width:128px"><col style="width:120px"><col :style="editable() ? 'width:52px' : 'width:0'"></colgroup>
                                         <thead><tr><th>#</th><th x-text="rec.mode === 'PO' ? 'สินค้า · ยอดตาม PO' : 'สินค้า · Pack Key'"></th><th class="num">รับ</th><th>หน่วย</th><th class="num">= หน่วยฐาน</th><th>ตำแหน่ง</th><th>Lot</th><th>วันผลิต</th><th>วันหมดอายุ</th><th>LPN</th><th :style="editable() ? '' : 'padding:0'"></th></tr></thead>
                                         <tbody>
                                             <template x-if="editable() && (rec.mode === 'Blind' || (rec.mode === 'PO' && po))">
                                                 <tr class="ent">
                                                     <td class="mono plus" style="text-align:center"><i class="ti" :class="rec.mode === 'PO' ? 'ti-scan' : 'ti-plus'"></i></td>
-                                                    <td colspan="3"><div class="sc">
-                                                        <input class="in" x-ref="entScan" :placeholder="rec.mode === 'PO' ? 'สแกนบาร์โค้ด / SKU แล้ว Enter = ไปที่บรรทัดนั้น' : 'สแกนบาร์โค้ด หรือพิมพ์ SKU / ชื่อ แล้ว Enter'" x-model="ent.scan" @@keydown.enter.prevent="if (!$event.ctrlKey && !$event.metaKey) { scan() }" :class="{ bad: bad('lines') }">
-                                                        <template x-if="rec.mode === 'Blind'"><button type="button" class="bt sm" style="height:30px" @@click="openPicker()"><i class="ti ti-list-search"></i>ค้นหา SKU<kbd>F2</kbd></button></template>
-                                                    </div></td>
+                                                    <td colspan="3">@await Html.PartialAsync("_WmsSkuAc", new ViewDataDictionary(ViewData) { ["PhExpr"] = "rec.mode === 'PO' ? 'สแกนบาร์โค้ด / SKU แล้ว Enter = ไปที่บรรทัดนั้น' : 'เพิ่มสินค้า: สแกนบาร์โค้ด หรือพิมพ์รหัส / ชื่อ…'" })</td>
                                                     <td colspan="7" class="dim" style="vertical-align:middle;font-size:12px" x-text="rec.mode === 'PO' ? 'ใส่จำนวนที่รับจริงในแต่ละบรรทัด · ว่าง = ไม่รับรอบนี้' : 'เพิ่มสินค้าแล้วใส่จำนวน · ตำแหน่ง · Lot ในแถว'"></td>
                                                 </tr>
                                             </template>
@@ -223,10 +224,10 @@
                                                         <template x-if="editable() && g.lpn && !grpDone(g)"><button type="button" class="bt sm" style="height:26px;margin-left:10px" @@click="confirmLpn(g.lpn)"><i class="ti ti-check"></i>ยืนยันพาเลทนี้ตาม ASN</button></template></td></tr>
                                             </template>
                                             <template x-for="x in g.rows" :key="x.l.key">
-                                                <tr :class="lineCls(x)" @@click="lineIdx = x.i" :data-line="x.i">
+                                                <tr :data-id="x.l.key" :class="lineCls(x)" @@click="lineIdx = x.i" :data-line="x.i">
                                                     <td class="mono dim" x-text="x.l.poLineNumber || (x.i + 1)"></td>
                                                     <td>
-                                                        <div class="p1"><b x-text="x.l.productCode"></b> <span x-text="x.l.productName"></span></div>
+                                                        <span class="pc"><b class="mono" x-text="x.l.productCode"></b></span><span class="pn" x-text="x.l.productName" :title="x.l.productName"></span>
                                                         <div class="p2" x-html="lineSub(x.l)"></div>
                                                     </td>
                                                     <td class="num">
@@ -280,9 +281,9 @@
                                         </tbody>
                                         </template>
                                         <tbody x-show="rec.lines.length === 0">
-                                            <tr><td colspan="11" style="height:90px;text-align:center;color:var(--text-muted)" x-text="emptyText()"></td></tr>
+                                            <tr class="emp"><td colspan="11"><div class="empty"><i class="ti ti-box-off" aria-hidden="true"></i><h3>ยังไม่มีรายการ</h3><p x-text="emptyText()"></p></div></td></tr>
                                         </tbody>
-                                    </table></div>
+                                    </table></div></div>
                                 </div>
                             </section>
 
@@ -413,7 +414,7 @@
                                     <td class="num mono" x-text="fmt(r.qtyBase)"></td>
                                 </tr>
                             </template>
-                            <tr x-show="!ap.loading && !ap.rows.length"><td colspan="9" style="height:90px;text-align:center;color:var(--text-muted)">ไม่พบ ASN ที่รอของเข้า</td></tr>
+                            <tr class="emp" x-show="!ap.loading && !ap.rows.length"><td colspan="9"><div class="empty"><i class="ti ti-box-off" aria-hidden="true"></i><h3>ไม่พบ ASN ที่รอของเข้า</h3></div></td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -468,7 +469,7 @@
                                     <td><span class="prg"><i :style="'width:' + pct(r.receivedBase, r.orderedBase) + '%'"></i></span><span class="mono pct" x-text="pct(r.receivedBase, r.orderedBase) + '%'"></span></td>
                                 </tr>
                             </template>
-                            <tr x-show="!pp.loading && !pp.rows.length"><td colspan="10" style="height:90px;text-align:center;color:var(--text-muted)">ไม่พบ PO ที่รอรับ</td></tr>
+                            <tr class="emp" x-show="!pp.loading && !pp.rows.length"><td colspan="10"><div class="empty"><i class="ti ti-box-off" aria-hidden="true"></i><h3>ไม่พบ PO ที่รอรับ</h3></div></td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -505,7 +506,7 @@
                                     <td class="mono"><b x-text="r.code"></b></td><td x-text="r.name"></td><td class="mono dim" x-text="r.packKeyCode || '—'"></td><td class="mono" x-text="r.baseUomCode"></td>
                                 </tr>
                             </template>
-                            <tr x-show="!pk.loading && !pk.rows.length"><td colspan="4" style="height:90px;text-align:center;color:var(--text-muted)">ไม่พบสินค้าของเจ้าของนี้</td></tr>
+                            <tr class="emp" x-show="!pk.loading && !pk.rows.length"><td colspan="4"><div class="empty"><i class="ti ti-box-off" aria-hidden="true"></i><h3>ไม่พบสินค้าของเจ้าของนี้</h3></div></td></tr>
                         </tbody>
                     </table>
                 </div>

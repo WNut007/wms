@@ -68,11 +68,15 @@
                 </tbody>
             </table>
         </div>
-        <div class="leg">
-            <span x-text="rangeText()"></span>
-            <button type="button" class="ib" :disabled="page <= 1" @@click="go(page - 1)" title="หน้าก่อน"><i class="ti ti-chevron-left"></i></button>
-            <button type="button" class="ib" :disabled="page >= pages" @@click="go(page + 1)" title="หน้าถัดไป"><i class="ti ti-chevron-right"></i></button>
-        </div>
+        <nav class="pager" aria-label="เปลี่ยนหน้า">
+            <span class="info mono" x-html="rangeHtml()"></span>
+            <span class="pg-b">
+                <label class="mono pg-sz">แถวต่อหน้า <select class="pb" x-model.number="size" @@change="search()"><option value="25">25</option><option value="50">50</option><option value="100">100</option></select></label>
+                <button type="button" class="pb" :disabled="page <= 1" @@click="go(1)">« หน้าแรก</button>
+                <button type="button" class="pb" :disabled="page <= 1" @@click="go(page - 1)">‹ ก่อนหน้า</button>
+                <button type="button" class="pb" :disabled="page >= pages" @@click="go(page + 1)">ถัดไป ›</button>
+            </span>
+        </nav>
     </section>
 
     <template x-if="open">
@@ -146,7 +150,7 @@
                                         <button type="button" class="bt pri" @@click="openPick()"><i class="ti ti-list-search"></i>เลือกจาก PO<kbd>F2</kbd></button>
                                     </span></template></h2>
                                 <div class="sec-b flush">
-                                    <div class="gw" style="border:0"><table class="g tl-g" :style="'min-width:' + (full ? 1100 : 760) + 'px'">
+                                    <div class="dg"><div class="gs dg-s dgx"><table class="g tl-g" :style="'min-width:' + (full ? 1100 : 760) + 'px'">
                                         <colgroup><col style="width:40px"><col><col style="width:90px"><col style="width:110px"><col style="width:120px"><col style="width:130px"><col style="width:130px"><col style="width:130px"><col :style="['Receiving','Received','ShortReceived'].includes(rec.status) ? 'width:100px' : 'width:0'"><col :style="editable() ? 'width:48px' : 'width:0'"></colgroup>
                                         <thead><tr><th>#</th><th>สินค้า · บรรทัด PO</th><th class="num">จำนวน</th><th>หน่วย</th><th class="num">= ฐาน</th><th>Lot</th><th>วันผลิต</th><th>วันหมดอายุ</th>
                                             <th class="num" x-text="['Receiving','Received','ShortReceived'].includes(rec.status) ? 'รับแล้ว' : ''"></th><th></th></tr></thead>
@@ -166,10 +170,10 @@
                                                     </td>
                                                 </tr>
                                                 <template x-for="x in g.rows" :key="x.l.key">
-                                                    <tr :class="{ lsel: lineIdx === x.i }" @@click="lineIdx = x.i">
+                                                    <tr :data-id="x.l.key" :class="{ lsel: lineIdx === x.i }" @@click="lineIdx = x.i">
                                                         <td class="mono dim" x-text="x.i + 1"></td>
                                                         <td>
-                                                            <div class="p1"><b x-text="x.l.productCode"></b> <span x-text="x.l.productName"></span></div>
+                                                            <span class="pc"><b class="mono" x-text="x.l.productCode"></b></span><span class="pn" x-text="x.l.productName" :title="x.l.productName"></span>
                                                             <div class="p2" x-text="lineSub(x.l, x.i)"></div>
                                                         </td>
                                                         <td class="num">
@@ -193,10 +197,10 @@
                                                 </template>
                                             </tbody>
                                         </template>
-                                        <tbody x-show="rec.lines.length === 0"><tr><td colspan="10" style="height:90px;text-align:center;color:var(--text-muted)">ยังไม่มีรายการ · ใส่เลข LPN (ถ้ามี) แล้วกด F2 เลือกบรรทัดจาก PO ได้หลาย PO</td></tr></tbody>
+                                        <tbody x-show="rec.lines.length === 0"><tr class="emp"><td colspan="10"><div class="empty"><i class="ti ti-box-off" aria-hidden="true"></i><h3>ยังไม่มีรายการ</h3><p>ใส่เลข LPN (ถ้ามี) แล้วกด F2 เลือกบรรทัดจาก PO ได้หลาย PO</p></div></td></tr></tbody>
                                         <tfoot x-show="rec.lines.length > 0"><tr><td></td><td><b>รวม</b> <small class="dim" x-text="lpnCount() + ' LPN · ' + poList().join(', ')"></small></td><td></td><td></td><td class="num"><b class="mono" x-text="fmt(totalBase())"></b></td><td colspan="3"></td>
                                             <td class="num"><b class="mono" x-show="['Receiving','Received','ShortReceived'].includes(rec.status)" x-text="fmt(receivedBase())"></b></td><td></td></tr></tfoot>
-                                    </table></div>
+                                    </table></div></div>
                                 </div>
                             </section>
 
@@ -255,7 +259,7 @@
                                     <td class="mono" x-text="dmy(r.expectedDate) || '—'"></td>
                                 </tr>
                             </template>
-                            <tr x-show="!pp.loading && !pp.rows.length"><td colspan="9" style="height:90px;text-align:center;color:var(--text-muted)">ไม่มี PO ที่ยังรอรับของ Storer / ผู้ขาย / คลังนี้</td></tr>
+                            <tr class="emp" x-show="!pp.loading && !pp.rows.length"><td colspan="9"><div class="empty"><i class="ti ti-box-off" aria-hidden="true"></i><h3>ไม่มี PO ที่ยังรอรับของ Storer / ผู้ขาย / คลังนี้</h3></div></td></tr>
                         </tbody>
                     </table>
                 </div>

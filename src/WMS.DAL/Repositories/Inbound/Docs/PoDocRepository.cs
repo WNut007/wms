@@ -162,7 +162,8 @@ internal sealed class PoDocRepository : IPoDocRepository
         var s = string.IsNullOrWhiteSpace(search) ? null : search.Trim();
         var rows = await _db.QueryAsync<ProductHit>(new CommandDefinition(@"
             SELECT TOP (@take) p.Id AS ProductId, p.Code, p.Name, k.Code AS PackKeyCode, p.BaseUomId, u.Code AS BaseUomCode, p.TrackingMethod,
-                   (SELECT TOP 1 b.Barcode FROM master.ProductBarcodes b WHERE b.ProductId = p.Id AND b.Barcode = @s) AS MatchedBarcode
+                   (SELECT TOP 1 b.Barcode FROM master.ProductBarcodes b WHERE b.ProductId = p.Id AND b.Barcode = @s) AS MatchedBarcode,
+                   (SELECT TOP 1 b.Barcode FROM master.ProductBarcodes b WHERE b.ProductId = p.Id AND b.IsActive = 1 ORDER BY b.IsPrimary DESC, b.Barcode) AS Barcode
             FROM master.Products p
             JOIN master.UnitsOfMeasure u ON u.Id = p.BaseUomId
             LEFT JOIN master.PackKeys k ON k.Id = p.PackKeyId
@@ -191,7 +192,7 @@ internal sealed class PoDocRepository : IPoDocRepository
         var ids = productIds.Distinct().ToArray();
         if (ids.Length == 0) return Array.Empty<ProductUnit>();
         var rows = await _db.QueryAsync<ProductUnit>(new CommandDefinition(@"
-            SELECT p.Id AS ProductId, lv.UomId, u.Code, lv.QtyPerBase, lv.LevelNo, lv.LevelType
+            SELECT p.Id AS ProductId, lv.UomId, u.Code, lv.QtyPerBase, lv.LevelNo, lv.LevelType, lv.UseReceive, lv.UsePick
             FROM master.Products p
             JOIN master.PackKeyLevels lv ON lv.PackKeyId = p.PackKeyId AND lv.IsActive = 1
             JOIN master.UnitsOfMeasure u ON u.Id = lv.UomId

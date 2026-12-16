@@ -91,6 +91,7 @@ public sealed class ProductHit
     public Guid BaseUomId { get; set; }
     public string BaseUomCode { get; set; } = "";
     public string? MatchedBarcode { get; set; }
+    public string? Barcode { get; set; }
     public string TrackingMethod { get; set; } = "None";
 }
 

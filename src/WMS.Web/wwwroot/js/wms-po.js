@@ -33,7 +33,19 @@
         var base = P.listPane({ fullKey: 'wms.po.full', dataUrl: '/Inbound/PurchaseOrders/Data', getUrl: '/Inbound/PurchaseOrders/Get/', histUrl: '/Inbound/PurchaseOrders/History/', saveUrl: '/Inbound/PurchaseOrders/Save', histTab: 3 });
         if (localStorage.getItem('wms.po.full') === null) base.full = true;
         var baseDirty = base.dirty, baseKey = base.listKey;
-        return Object.assign(base, {
+        return Object.assign(base, P.skuAc({
+            url: function (q) { return this.productsUrl(q, 30); },
+            rows: function (j) { this.mergeUnits(j.units); return j.rows; },
+            ready: function () { return this.canPick(); },
+            pick: 'pickOne', code: function (r) { return r.code; }, name: function (r) { return r.name; },
+            cols: [
+                { h: 'รหัสสินค้า', f: function (r) { return r.code; }, cls: 'mono' },
+                { h: 'ชื่อสินค้า', f: function (r) { return r.name; } },
+                { h: 'บาร์โค้ด', f: function (r) { return r.matchedBarcode || r.barcode; }, cls: 'mono dim' },
+                { h: 'Pack Key', f: function (r) { return r.packKeyCode; }, cls: 'mono' },
+                { h: 'หน่วย', f: function (r) { return this.unitsText(r.productId, r.baseUomCode); } }
+            ]
+        }), {
             cfg: cfg, owner: '', supplier: '', wh: '', source: '', counts: {}, units: {}, receipts: [], lq: '', onlyOpen: false, lineIdx: -1, acting: false,
             ent: { scan: '', pick: null, qty: '', uomId: '' },
             pk: { open: false, q: '', rows: [], idx: 0, loading: false, slow: false },
@@ -356,11 +368,15 @@
                     else self.openPicker(q);
                 }).catch(function (e) { oms.toast(e.message); });
             },
+            unitsText: function (pid, base) {
+                var us = this.unitsOf(pid); if (!us.length) return base;
+                return us.map(function (u) { return u.code + (u.qtyPerBase !== 1 ? ' ×' + fmt(u.qtyPerBase) : ''); }).join(' · ');
+            },
             pickOne: function (row) {
-                var self = this, top = self.topUnit(row.productId);
+                var self = this, d = P.defUnit(self.unitsOf(row.productId), 'receive');
                 self.ent.pick = row; self.ent.qty = '';
-                // barcode scans of a case unit would need the barcode -> unit link; default to the biggest unit
-                self.ent.uomId = top ? top.uomId : row.baseUomId;
+                // cascade: the SKU's own Pack Key units, default receive unit preselected
+                self.ent.uomId = d ? d.uomId : row.baseUomId;
                 self.ent.scan = row.code + ' · ' + row.name;
                 self.$nextTick(function () { var q = self.$refs.entQty; if (q) q.focus(); });
             },

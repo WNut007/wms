@@ -63,12 +63,15 @@
                 </tbody>
             </table>
         </div>
-        <div class="leg">
-            <span x-text="rangeText()"></span>
-            <button type="button" class="ib" :disabled="page <= 1" @@click="go(page - 1)" title="หน้าก่อน"><i class="ti ti-chevron-left"></i></button>
-            <button type="button" class="ib" :disabled="page >= pages" @@click="go(page + 1)" title="หน้าถัดไป"><i class="ti ti-chevron-right"></i></button>
-            <span class="sp"></span><span>↑↓ เลื่อน · Enter เปิด · N เพิ่ม · F1 คีย์ลัด</span>
-        </div>
+        <nav class="pager" aria-label="เปลี่ยนหน้า">
+            <span class="info mono" x-html="rangeHtml()"></span>
+            <span class="pg-b">
+                <label class="mono pg-sz">แถวต่อหน้า <select class="pb" x-model.number="size" @@change="search()"><option value="25">25</option><option value="50">50</option><option value="100">100</option></select></label>
+                <button type="button" class="pb" :disabled="page <= 1" @@click="go(1)">« หน้าแรก</button>
+                <button type="button" class="pb" :disabled="page <= 1" @@click="go(page - 1)">‹ ก่อนหน้า</button>
+                <button type="button" class="pb" :disabled="page >= pages" @@click="go(page + 1)">ถัดไป ›</button>
+            </span>
+        </nav>
     </section>
 
     <template x-if="open">
@@ -180,9 +183,9 @@
                                                     <td class="dim" x-text="b.note || ''"></td>
                                                     <td class="act"><span class="hbar"><button type="button" class="ib del" title="ลบ (Delete)" @@click="delBc(i)"><i class="ti ti-trash"></i></button></span></td></tr>
                                             </template>
-                                            <tr x-show="rec.barcodes.length === 0" class="emp"><td colspan="6" class="dim" style="height:44px">ยังไม่มีบาร์โค้ด · สแกนลงช่องด้านบน</td></tr>
+                                            <tr x-show="rec.barcodes.length === 0" class="emp"><td colspan="6"><div class="empty"><i class="ti ti-box-off" aria-hidden="true"></i><h3>ยังไม่มีบาร์โค้ด</h3><p>สแกนหรือพิมพ์ที่แถวบนสุด แล้วกด Enter · 1 สินค้ามีได้หลายบาร์โค้ด</p></div></td></tr>
                                         </tbody></table>
-                                </div><p class="dg-help" style="margin:8px 0 0">1 สินค้ามีได้หลายบาร์โค้ด · ไม่ผูกกับหน่วย · สแกนตัวไหนก็เจอ SKU นี้</p></div></div>
+                                </div></div></div>
                             </section>
                             <template x-if="!isNew">
                                 <section class="of-sec" data-sec="sku.hist" :class="{ on: tab === 4 }">

@@ -57,12 +57,15 @@
                 </tbody>
             </table>
         </div>
-        <div class="leg">
-            <span x-text="rangeText()"></span>
-            <button type="button" class="ib" :disabled="page <= 1" @@click="go(page - 1)" title="หน้าก่อน"><i class="ti ti-chevron-left"></i></button>
-            <button type="button" class="ib" :disabled="page >= pages" @@click="go(page + 1)" title="หน้าถัดไป"><i class="ti ti-chevron-right"></i></button>
-            <span class="sp"></span><span>↑↓ เลื่อน · Enter เปิด · N เพิ่ม · F1 คีย์ลัด</span>
-        </div>
+        <nav class="pager" aria-label="เปลี่ยนหน้า">
+            <span class="info mono" x-html="rangeHtml()"></span>
+            <span class="pg-b">
+                <label class="mono pg-sz">แถวต่อหน้า <select class="pb" x-model.number="size" @@change="search()"><option value="25">25</option><option value="50">50</option><option value="100">100</option></select></label>
+                <button type="button" class="pb" :disabled="page <= 1" @@click="go(1)">« หน้าแรก</button>
+                <button type="button" class="pb" :disabled="page <= 1" @@click="go(page - 1)">‹ ก่อนหน้า</button>
+                <button type="button" class="pb" :disabled="page >= pages" @@click="go(page + 1)">ถัดไป ›</button>
+            </span>
+        </nav>
     </section>
 
     <template x-if="open">

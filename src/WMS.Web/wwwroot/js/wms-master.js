@@ -64,6 +64,12 @@
                 var a = (this.page - 1) * this.size + 1, b = Math.min(this.total, this.page * this.size);
                 return 'แสดง ' + a + '–' + b + ' จาก ' + this.total.toLocaleString();
             },
+            // OMS pager text: "แสดง 1–25 จาก 120 รายการ · โหลดทีละหน้าจากเซิร์ฟเวอร์"
+            rangeHtml: function () {
+                var n = function (x) { return Number(x).toLocaleString('en-US'); };
+                var a = this.total ? (this.page - 1) * this.size + 1 : 0, b = Math.min(this.total, this.page * this.size);
+                return 'แสดง <b>' + n(a) + '–' + n(b) + '</b> จาก <b>' + n(this.total) + '</b> รายการ · โหลดทีละหน้าจากเซิร์ฟเวอร์';
+            },
             search: function () { this.page = 1; this.load(); },
             go: function (p) { this.page = Math.max(1, Math.min(this.pages, p)); this.load(); },
             load: function (keepId) {
@@ -193,8 +199,118 @@
         };
     }
 
+    // Default Pack Key unit when a SKU is picked (cascade combo): the biggest unit allowed for the job
+    // (use = 'receive' | 'pick'), skipping pallet / layer levels; falls back to the biggest unit, then base.
+    function defUnit(units, use) {
+        var us = (units || []).slice().sort(function (a, b) { return b.qtyPerBase - a.qtyPerBase; });
+        var ok = us.filter(function (u) { return use === 'pick' ? u.usePick !== false : use === 'receive' ? u.useReceive !== false : true; });
+        if (!ok.length) ok = us;
+        return ok.find(function (u) { return u.levelType !== 'Pallet' && u.levelType !== 'Layer'; }) || ok[0] || null;
+    }
+
+    // Multi-column SKU combo for document entry rows: same behaviour and markup as the OMS order grid
+    // (type -> list opens under the box, teleported to <body>, Up/Down + Enter, Esc; picked item shows as a
+    // code box + name, click it to search again). Markup: Views/Shared/_WmsSkuAc.cshtml.
+    //   o.url(q)        -> request url;   o.rows(j) -> hits (and lets the page merge units);
+    //   o.cols          -> [{ h, f(row) -> text, cls, num }];   o.pick -> page method name to call with the row;
+    //   o.code(row) / o.name(row) -> text for the picked box;   o.ready() -> false to block (e.g. no Storer yet).
+    // The page keeps ent.scan (search text) and ent.pick (picked row); Enter before results arrive -> page scan().
+    function skuAc(o) {
+        var esc = function (x) { return String(x).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
+        return {
+            ac: { hits: [], hi: 0, open: false, pos: {}, busy: false, seq: 0, done: null, prev: null, bound: false },
+            acCols: o.cols,
+            acCode: function (r) { return r ? o.code(r) : ''; },
+            acName: function (r) { return r ? o.name(r) : ''; },
+            acCell: function (c, r) { var t = c.f.call(this, r); return t == null || t === '' ? '<span class="dim">—</span>' : c.raw ? t : this.acMark(t); },
+            acMark: function (t) {
+                var q = (this.ent.scan || '').trim(); t = t == null ? '' : String(t);
+                var i = q ? t.toLowerCase().indexOf(q.toLowerCase()) : -1;
+                return i < 0 ? esc(t) : esc(t.slice(0, i)) + '<mark>' + esc(t.slice(i, i + q.length)) + '</mark>' + esc(t.slice(i + q.length));
+            },
+            acInput: function () {
+                var self = this, ac = this.ac, q = (this.ent.scan || '').trim(), my = ++ac.seq;
+                this.ent.pick = null;
+                if (!ac.bound) {
+                    ac.bound = true;
+                    var place = function () { if (self.ac.open) self.acPlace(); };
+                    window.addEventListener('scroll', place, true); window.addEventListener('resize', place);
+                }
+                clearTimeout(this._acT);
+                if (!q) { ac.hits = []; ac.open = false; ac.done = null; return; }
+                if (o.ready && !o.ready.call(this, true)) return;
+                this._acT = setTimeout(function () {
+                    ac.busy = true;
+                    P.getJson(o.url.call(self, q)).then(function (j) {
+                        if (my !== ac.seq) return;
+                        ac.hits = o.rows.call(self, j).slice(0, 50); ac.hi = 0; ac.done = q; ac.open = true;
+                        self.$nextTick(function () { self.acPlace(); });
+                    }).catch(function (e) { oms.toast(e.message); }).finally(function () { if (my === ac.seq) ac.busy = false; });
+                }, 160);
+            },
+            acPlace: function () {
+                var el = this.$refs.entScan; if (!el) return;
+                var box = el.closest('.ab-in') || el, r = box.getBoundingClientRect(), vh = window.innerHeight, vw = window.innerWidth;
+                var below = vh - r.bottom - 12, above = r.top - 12, up = below < 280 && above > below;
+                var w = Math.min(Math.max(r.width, 760), vw - 24), left = Math.max(12, Math.min(r.left, vw - w - 12));
+                this.ac.pos = { left: left + 'px', width: w + 'px', maxHeight: Math.max(160, Math.min(520, up ? above : below)) + 'px',
+                    top: up ? 'auto' : (r.bottom + 4) + 'px', bottom: up ? (vh - r.top + 4) + 'px' : 'auto' };
+            },
+            acFocus: function () { var self = this; if (this.ac.hits.length && (this.ent.scan || '').trim()) { this.ac.open = true; this.$nextTick(function () { self.acPlace(); }); } },
+            acMove: function (d) {
+                var ac = this.ac, n = ac.hits.length; if (!n) return; ac.hi = (ac.hi + d + n) % n;
+                this.$nextTick(function () { var tr = document.querySelector('#wmsAcList tbody tr[aria-selected=true]'); if (tr) tr.scrollIntoView({ block: 'nearest' }); });
+            },
+            acKey: function (ev) {
+                var ac = this.ac, self = this;
+                if (ev.key === 'ArrowDown') { ev.preventDefault(); if (!ac.open) this.acFocus(); else this.acMove(1); return; }
+                if (ev.key === 'ArrowUp') { ev.preventDefault(); this.acMove(-1); return; }
+                if (ev.key === 'Escape') {
+                    if (ac.open) { ac.open = false; ev.stopPropagation(); ev.preventDefault(); }
+                    else if (ac.prev) { this.acRestore(); ev.stopPropagation(); ev.preventDefault(); }
+                    return;
+                }
+                if (ev.key === 'Enter' && !ev.ctrlKey && !ev.metaKey) {
+                    ev.preventDefault();
+                    var q = (this.ent.scan || '').trim();
+                    if (ac.open && ac.hits.length && ac.done === q) { this.acPick(ac.hi); return; }
+                    // scanner speed: Enter came before the list -> resolve on the server (exact barcode / code)
+                    ++ac.seq; clearTimeout(this._acT); ac.open = false; ac.busy = false;
+                    if (typeof self.scan === 'function') self.scan();
+                }
+            },
+            acPick: function (i) {
+                var r = this.ac.hits[i == null ? this.ac.hi : i]; if (!r) return;
+                this.ac.open = false; this.ac.prev = null; this.ac.hits = []; this.ac.done = null;
+                this[o.pick](r);
+            },
+            // picked box clicked / focused: back to search with the code typed in (qty / unit kept)
+            acEdit: function () {
+                if (!this.ent.pick) return;
+                var self = this, p = this.ent.pick;
+                this.ac.prev = { pick: p, uomId: this.ent.uomId }; this.ent.pick = null; this.ent.scan = o.code(p);
+                this.$nextTick(function () { var i = self.$refs.entScan; if (i) { i.focus(); i.select(); } self.acInput(); });
+            },
+            acRestore: function () {
+                var pv = this.ac.prev; if (!pv) return;
+                this.ac.prev = null; this.ent.pick = pv.pick; this.ent.uomId = pv.uomId; this.ent.scan = o.code(pv.pick) + ' · ' + o.name(pv.pick);
+                var self = this; this.$nextTick(function () { var q = self.$refs.entQty; if (q) q.focus(); });
+            },
+            acBlur: function () {
+                var self = this;
+                setTimeout(function () {
+                    self.ac.open = false;
+                    if (!self.ent.pick && self.ac.prev && (self.ent.scan || '').trim() === o.code(self.ac.prev.pick)) self.acRestore();
+                    if (self.ent.pick) self.ac.prev = null;
+                }, 150);
+            }
+        };
+    }
+
     P.listPane = listPane;
     P.historyHtml = historyHtml;
+    P.skuAc = skuAc;
+    P.defUnit = defUnit;
 
     var LEVELS = [['Piece', 'ชิ้น'], ['Inner', 'แพ็กย่อย'], ['Carton', 'ลัง'], ['Layer', 'ชั้นพาเลท'], ['Pallet', 'พาเลท'], ['Other', 'อื่นๆ']];
     var levelLabel = function (t) { var x = LEVELS.find(function (l) { return l[0] === t; }); return x ? x[1] : t; };

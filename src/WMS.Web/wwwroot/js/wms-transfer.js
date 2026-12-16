@@ -33,7 +33,22 @@
         var base = P.listPane({ fullKey: 'wms.trn.full', dataUrl: '/Inventory/Transfers/Data', getUrl: '/Inventory/Transfers/Get/', histUrl: '/Inventory/Transfers/History/', saveUrl: '/Inventory/Transfers/Save', histTab: 2 });
         if (localStorage.getItem('wms.trn.full') === null) base.full = true;
         var baseDirty = base.dirty, baseKey = base.listKey;
-        return Object.assign(base, {
+        return Object.assign(base, P.skuAc({
+            url: function (q) { return this.stockUrl(q, 30); },
+            rows: function (j) { this.mergeUnits(j.units); return j.rows; },
+            ready: function () { return !!this.rec.fromWarehouseId; },
+            pick: 'acStock', code: function (r) { return r.productCode; },
+            name: function (r) { return r.productName + ' · ' + stk(r.stockNo) + ' · ' + r.locationCode + (r.lotNumber ? ' · Lot ' + r.lotNumber : ''); },
+            cols: [
+                { h: 'Stock ID', f: function (r) { return stk(r.stockNo); }, cls: 'mono' },
+                { h: 'รหัสสินค้า', f: function (r) { return r.productCode; }, cls: 'mono' },
+                { h: 'ชื่อสินค้า', f: function (r) { return r.productName; } },
+                { h: 'ตำแหน่ง', f: function (r) { return r.locationCode; }, cls: 'mono' },
+                { h: 'Lot', f: function (r) { return r.lotNumber; }, cls: 'mono' },
+                { h: 'LPN', f: function (r) { return r.palletNumber; }, cls: 'mono dim' },
+                { h: 'ว่างให้โอน', f: function (r) { return r.blocked ? this.blockLabel(r.blocked) : fmt(this.pkAvail(r)) + ' ' + r.baseUomCode; }, num: true }
+            ]
+        }), {
             cfg: cfg, owner: '', from: '', to: '', counts: {}, units: {}, toLocs: [], toLocsFor: '', lq: '', order: 'new', lineIdx: -1, acting: false,
             ent: { scan: '', pick: null, qty: '', uomId: '', toLocationId: '', busy: false },
             pk: { open: false, q: '', loc: '', blocked: false, lpn: false, rows: [], idx: 0, sel: {}, loading: false, slow: false },
@@ -268,9 +283,14 @@
                     else self.openPicker(q);
                 }).catch(function (e) { oms.toast(e.message); }).finally(function () { self.ent.busy = false; });
             },
+            acStock: function (row) {
+                if (!this.pkCan(row)) { oms.toast(row.blocked ? 'โอนไม่ได้: ' + this.blockLabel(row.blocked) : 'สต็อกแถวนี้ไม่มีจำนวนว่างให้โอน'); return; }
+                this.pickOne(row);
+            },
             pickOne: function (row) {
-                var self = this;
-                self.ent.pick = row; self.ent.uomId = row.uomId; self.ent.qty = '';
+                var self = this, d = P.defUnit(self.unitsOf(row.productId), 'pick');
+                // cascade: default pick unit when at least one fits the free qty, else the base unit
+                self.ent.pick = row; self.ent.uomId = d && d.qtyPerBase <= self.pkAvail(row) ? d.uomId : row.uomId; self.ent.qty = '';
                 self.ent.scan = stk(row.stockNo) + ' · ' + row.productCode;
                 self.$nextTick(function () { var q = self.$refs.entQty; if (q) q.focus(); });
             },

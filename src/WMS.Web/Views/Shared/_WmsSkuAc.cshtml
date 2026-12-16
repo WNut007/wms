@@ -1,0 +1,36 @@
+@* Entry-row SKU combo (same look + keys as the OMS order grid). Needs the page app to mix in wmsPage.skuAc(...)
+   and keep ent.scan / ent.pick. ViewData["Ph"] = placeholder, ViewData["Empty"] = text when nothing matches. *@
+@{
+    var ph = ViewData["Ph"] as string ?? "เพิ่มสินค้า: รหัส ชื่อ หรือบาร์โค้ด…";
+    var empty = ViewData["Empty"] as string ?? "ไม่พบสินค้า";
+    var phx = ViewData["PhExpr"] as string;
+}
+<span class="ab-in" x-show="!ent.pick" :class="{ 'is-open': ac.open && (ent.scan || '').trim() }">
+    <i class="ti ti-search" aria-hidden="true"></i>
+    <input class="in" x-ref="entScan" x-model="ent.scan" placeholder="@ph" @Html.Raw(phx == null ? "" : ":placeholder=\"" + phx + "\" ")autocomplete="off" role="combobox" aria-controls="wmsAcList" :aria-expanded="ac.open"
+           @@input="acInput()" @@keydown="acKey($event)" @@focus="acFocus()" @@blur="acBlur()" :class="{ bad: bad('lines') }" aria-label="ค้นหาสินค้าเพื่อเพิ่มบรรทัด">
+    <span x-show="ac.busy" class="spn"></span>
+</span>
+<div class="ent-pick" x-show="ent.pick" x-cloak>
+    <div class="ep-t" tabindex="0" role="combobox" aria-label="สินค้าที่เลือก คลิกหรือ Enter เพื่อเปลี่ยน" title="คลิกเพื่อเปลี่ยน" @@click="acEdit()" @@keydown.enter.prevent="acEdit()"><b class="mono" x-text="acCode(ent.pick)"></b><i class="ti ti-search" aria-hidden="true"></i></div>
+    <span class="pn" x-text="acName(ent.pick)" :title="acName(ent.pick)"></span>
+</div>
+<template x-teleport="body">
+    <div class="ac" id="wmsAcList" x-show="ac.open && (ent.scan || '').trim()" x-cloak role="listbox" :style="ac.pos" @@mousedown.prevent>
+        <div class="ac-list" x-show="ac.hits.length">
+            <table>
+                <thead><tr><template x-for="c in acCols" :key="c.h"><th :style="c.num ? 'text-align:right' : ''" x-text="c.h"></th></template></tr></thead>
+                <tbody>
+                    <template x-for="(r, i) in ac.hits" :key="i">
+                        <tr :aria-selected="i === ac.hi" @@mousedown.prevent="acPick(i)" @@mouseenter="ac.hi = i">
+                            <template x-for="c in acCols" :key="c.h"><td :class="c.cls || ''" :style="c.num ? 'text-align:right' : ''" x-html="acCell(c, r)"></td></template>
+                        </tr>
+                    </template>
+                </tbody>
+            </table>
+        </div>
+        <div class="ac-empty" x-show="!ac.hits.length && !ac.busy"><i class="ti ti-box-off" aria-hidden="true"></i><span>@empty “<span x-text="ent.scan"></span>”</span></div>
+        <div class="foot"><span><kbd>↑</kbd><kbd>↓</kbd> เลือก</span><span><kbd>Enter</kbd> ใช้รายการนี้</span><span><kbd>Esc</kbd> ปิด</span><span><kbd>F2</kbd> ค้นหาแบบเต็ม</span>
+            <span style="margin-left:auto" x-text="ac.hits.length + ' รายการ'"></span> <span x-show="ac.busy" class="spn" style="vertical-align:middle"></span></div>
+    </div>
+</template>

@@ -76,11 +76,15 @@
                 </tbody>
             </table>
         </div>
-        <div class="leg">
-            <span x-text="rangeText()"></span>
-            <button type="button" class="ib" :disabled="page <= 1" @@click="go(page - 1)" title="หน้าก่อน"><i class="ti ti-chevron-left"></i></button>
-            <button type="button" class="ib" :disabled="page >= pages" @@click="go(page + 1)" title="หน้าถัดไป"><i class="ti ti-chevron-right"></i></button>
-        </div>
+        <nav class="pager" aria-label="เปลี่ยนหน้า">
+            <span class="info mono" x-html="rangeHtml()"></span>
+            <span class="pg-b">
+                <label class="mono pg-sz">แถวต่อหน้า <select class="pb" x-model.number="size" @@change="search()"><option value="25">25</option><option value="50">50</option><option value="100">100</option></select></label>
+                <button type="button" class="pb" :disabled="page <= 1" @@click="go(1)">« หน้าแรก</button>
+                <button type="button" class="pb" :disabled="page <= 1" @@click="go(page - 1)">‹ ก่อนหน้า</button>
+                <button type="button" class="pb" :disabled="page >= pages" @@click="go(page + 1)">ถัดไป ›</button>
+            </span>
+        </nav>
     </section>
 
     <template x-if="open">
@@ -173,18 +177,14 @@
                                         <button type="button" style="height:32px" :aria-pressed="order === 'seq'" @@click="order = 'seq'">ตามลำดับ</button>
                                     </span></h2>
                                 <div class="sec-b flush">
-                                    <div class="gw" style="border:0"><table class="g tl-g" style="min-width:1000px">
+                                    <div class="dg"><div class="gs dg-s dgx"><table class="g tl-g" style="min-width:1000px">
                                         <colgroup><col style="width:40px"><col><col style="width:100px"><col style="width:92px"><col style="width:124px"><col style="width:104px"><col style="width:170px"><col :style="actCol() ? 'width:110px' : 'width:0'"><col style="width:96px"></colgroup>
                                         <thead><tr><th>#</th><th>สินค้า · แถวสต็อกที่เลือก</th><th class="num">ว่างให้โอน</th><th class="num">จำนวน</th><th>หน่วย (Pack Key)</th><th class="num">= หน่วยฐาน</th><th>รับเข้าที่ (ปลายทาง)</th><th class="num" x-text="actCol()" :style="actCol() ? '' : 'padding:0'"></th><th></th></tr></thead>
                                         <tbody>
                                             <template x-if="editable()">
                                                 <tr class="ent">
                                                     <td class="mono plus" style="text-align:center"><i class="ti ti-plus"></i></td>
-                                                    <td><div class="sc">
-                                                        <input class="in" x-ref="entScan" placeholder="สแกน Stock ID / LPN / ตำแหน่ง หรือพิมพ์ SKU แล้ว Enter" x-model="ent.scan"
-                                                               @@keydown.enter.prevent="if (!$event.ctrlKey && !$event.metaKey) { ent.pick ? $refs.entQty.focus() : scan() }" @@input="ent.pick = null" :class="{ bad: bad('lines') }">
-                                                        <button type="button" class="bt sm" style="height:30px" @@click="openPicker()"><i class="ti ti-list-search"></i>เลือกจากสต็อก<kbd>F2</kbd></button>
-                                                    </div></td>
+                                                    <td>@await Html.PartialAsync("_WmsSkuAc", new ViewDataDictionary(ViewData) { ["Ph"] = "เพิ่มรายการ: สแกน Stock ID / LPN / ตำแหน่ง หรือพิมพ์รหัส / ชื่อ…", ["Empty"] = "ไม่พบสต็อกที่โอนได้" })</td>
                                                     <td class="num mono" x-text="ent.pick ? fmt(entAvail()) : '—'"></td>
                                                     <td><input class="in mono num" x-ref="entQty" inputmode="decimal" placeholder="0" x-model="ent.qty" :disabled="!ent.pick" @@keydown.enter.prevent="if (!$event.ctrlKey && !$event.metaKey) { addEnt() }"></td>
                                                     <td><select class="in" x-model="ent.uomId" :disabled="!ent.pick">
@@ -197,14 +197,14 @@
                                                         <template x-for="l in toLocs" :key="l.id"><option :value="l.id" x-text="l.code + (l.zoneType ? ' (' + l.zoneType + ')' : '')" :selected="l.id === ent.toLocationId"></option></template>
                                                     </select></td>
                                                     <td style="padding:0"></td>
-                                                    <td style="padding:0 4px"><button type="button" class="bt pri sm" style="height:30px;padding:0 8px" title="เพิ่ม (Enter)" @@click="addEnt()"><i class="ti ti-plus"></i>เพิ่ม</button></td>
+                                                    <td class="go"><button type="button" class="bt pri sm" title="เพิ่ม (Enter)" @@click="addEnt()"><i class="ti ti-plus"></i>เพิ่ม</button></td>
                                                 </tr>
                                             </template>
                                             <template x-for="x in viewLines()" :key="x.l.key">
-                                                <tr :class="{ lsel: lineIdx === x.i }" @@click="lineIdx = x.i">
+                                                <tr :data-id="x.l.key" :class="{ lsel: lineIdx === x.i }" @@click="lineIdx = x.i">
                                                     <td class="mono dim" x-text="x.i + 1"></td>
                                                     <td>
-                                                        <div class="p1"><b x-text="x.l.productCode"></b> <span x-text="x.l.productName"></span></div>
+                                                        <span class="pc"><b class="mono" x-text="x.l.productCode"></b></span><span class="pn" x-text="x.l.productName" :title="x.l.productName"></span>
                                                         <div class="p2"><b x-text="stk(x.l.stockNo)"></b> · <span x-text="x.l.fromLocationCode"></span> · Lot <b x-text="x.l.lotNumber || '—'"></b><template x-if="x.l.expiryDate"><span> · หมด <span x-text="day(x.l.expiryDate)"></span></span></template><template x-if="x.l.palletNumber"><span> · LPN <b x-text="x.l.palletNumber"></b></span></template></div>
                                                     </td>
                                                     <td class="num mono" x-text="x.l.available != null ? fmt(x.l.available) : '—'"></td>
@@ -235,9 +235,9 @@
                                                     <td class="act"><template x-if="editable()"><button type="button" class="ib del" title="ลบรายการ (Delete)" @@click.stop="delLine(x.i)"><i class="ti ti-trash"></i></button></template></td>
                                                 </tr>
                                             </template>
-                                            <tr x-show="rec.lines.length === 0"><td colspan="9" style="height:90px;text-align:center;color:var(--text-muted)">ยังไม่มีรายการ · สแกน Stock ID / LPN หรือกด F2 เลือกจากสต็อก</td></tr>
+                                            <tr class="emp" x-show="rec.lines.length === 0"><td colspan="9"><div class="empty"><i class="ti ti-box-off" aria-hidden="true"></i><h3>ยังไม่มีรายการ</h3><p>สแกน Stock ID / LPN หรือพิมพ์รหัสที่แถวบนสุด ใส่จำนวน แล้วกด Enter · F2 เลือกจากสต็อก</p></div></td></tr>
                                         </tbody>
-                                    </table></div>
+                                    </table></div></div>
                                 </div>
                             </section>
 
@@ -307,7 +307,7 @@
                                         <template x-if="!pkCan(r)"><span class="chip warn" x-text="r.blocked ? 'กัก' : 'หมด'"></span></template></td>
                                 </tr>
                             </template>
-                            <tr x-show="!pk.loading && !pk.rows.length"><td colspan="12" style="height:90px;text-align:center;color:var(--text-muted)">ไม่พบสต็อกของเจ้าของนี้ในคลังต้นทาง</td></tr>
+                            <tr class="emp" x-show="!pk.loading && !pk.rows.length"><td colspan="12"><div class="empty"><i class="ti ti-box-off" aria-hidden="true"></i><h3>ไม่พบสต็อกของเจ้าของนี้ในคลังต้นทาง</h3></div></td></tr>
                         </tbody>
                     </table>
                 </div>

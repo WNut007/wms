@@ -168,16 +168,13 @@ tr.sel>td:first-child{box-shadow:inset 2px 0 0 var(--accent)}
 .tl-g tfoot td{border-top:1px solid var(--border);background:var(--surface-2);height:36px}
 
 /* ---- document line grid (.tl-g) + picker overlay (.pkm): transfer, PO, receive ---- */
-.tl-g td { vertical-align: top; padding-top: 8px; padding-bottom: 8px; }
 .tl-g .p1 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tl-g .p1 b { font-family: var(--mono); }
 .tl-g .p2 { font-size: 12px; color: var(--text-dim); margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tl-g .p2 b { color: var(--text); font-weight: 600; font-family: var(--mono); }
-.tl-g .in { height: 30px; }
 .tl-g td.num, .tl-g th.num { text-align: right; }
 .tl-g .warn-s { display: block; font-size: 11px; color: var(--warn); margin-top: 2px; white-space: nowrap; }
 .tl-g .ovr { display: block; font-size: 11px; color: var(--error); margin-top: 2px; white-space: nowrap; }
-.tl-g tr.ent td { vertical-align: middle; background: var(--surface-2); }
 .tl-g tr.ent .sc { display: flex; gap: 6px; }
 .tl-g tr.ent .sc .in { flex: 1; min-width: 0; }
 .tl-g tr.lsel td { background: var(--accent-bg, rgba(31,77,43,.06)); }
@@ -254,3 +251,28 @@ tr.diff td { background: var(--warn-bg); }
 .gw tr.emp .empty{min-height:340px;display:flex;flex-direction:column;align-items:center;justify-content:center}
 .gw tr.emp .empty p{margin:0 0 10px;font-size:13px}
 @media (prefers-reduced-motion:reduce){.dr.loading .dr-head::after,.dr.loading .dr-body::after{animation:none}}
+
+/* ---- document line grids = the OMS order-entry grid (.dg in oms.css), 2026-12-16 Nut007 "copy OMS" ----
+   wrapper <div class="dg"><div class="gs dg-s dgx"><table class="g tl-g">; data rows carry :data-id so the
+   OMS row rules (56px rows, code line + name line) apply. Below: only what WMS grids have and OMS does not. */
+.sec-b .dg { margin: 14px; }
+.dg .gs.dg-s.dgx { overflow-x: auto; }
+.dg .g.tl-g td.num, .dg .g.tl-g th.num { text-align: right; }
+.dg .g .p2 { display: block; margin-top: 2px; font-size: 12px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.35; }
+.dg .g .p2 b { color: var(--text-dim); font-weight: 600; font-family: var(--mono); }
+/* always-editable cells in WMS rows: the OMS "cell being edited" box (32px, 1px line), sits on the code line */
+.dg .g tbody tr[data-id] td > .in, .dg .g tbody tr[data-id] td > span > .in { height: 32px; margin: -6px 0 -6px; padding: 0 8px; border: 1px solid var(--border-bright); border-radius: 2px; background: var(--surface); }
+.dg .g tbody tr[data-id] td > .in:focus, .dg .g tbody tr[data-id] td > span > .in:focus { border-color: var(--accent); box-shadow: none; }
+.dg .g tbody tr[data-id] td > .in.bad { border-color: var(--error); }
+.dg .g tbody tr[data-id] td > select.in { padding-right: 4px; }
+.dg .g tbody tr.lpn-h td { height: 38px; vertical-align: middle; padding-top: 0; padding-bottom: 0; line-height: normal; }
+.dg tr.ent td[colspan] { white-space: normal; }
+.dg tr.ent .in.bad { border-color: var(--error); }
+.dg .g .u { line-height: 1.35; }
+.dg .g tbody tr.lsel td { background: var(--accent-bg); }
+.sec-b .dg tr.emp td .empty { min-height: 220px; padding: 24px 16px; }
+#wmsAcList.ac { z-index: 1200; }
+/* list pager = OMS .pager (info left; rows-per-page + first / prev / next right) */
+.pager .pg-b { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.pager .pg-sz { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-dim); }
+.sec-b .dg[style*="margin:0"] tr.emp td .empty { min-height: 160px; padding: 20px 16px; }

@@ -107,7 +107,7 @@ public sealed class StockPickRow
     public string? Blocked { get; set; }
 }
 
-public sealed record ProductUnit(Guid ProductId, Guid UomId, string Code, decimal QtyPerBase, byte LevelNo, string LevelType);
+public sealed record ProductUnit(Guid ProductId, Guid UomId, string Code, decimal QtyPerBase, byte LevelNo, string LevelType, bool UseReceive, bool UsePick);
 
 public sealed record StockPickFilter(
     Guid WarehouseId, Guid OwnerId, string? Search, Guid? ZoneId, string? Location,
