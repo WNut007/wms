@@ -65,7 +65,7 @@
                         </tr>
                     </template>
                     <tr class="emp" x-show="!loading && rows.length === 0" x-cloak><td colspan="9"><div class="empty"><i class="ti ti-box-off" aria-hidden="true"></i><h3 x-text="emptyTitle('รอบรถ')"></h3><p x-text="filtered() ? 'ลองเปลี่ยนการ์ด ตัวกรอง หรือคำค้นหา' : 'กดสร้างรอบรถเมื่อรถขนส่งมาถึงช่องโหลด'"></p><button type="button" class="bt" x-show="filtered()" @@click="clearFilters()">ล้างตัวกรอง</button></div></td></tr>
-                </tbody>
+                <tr class="gfill" aria-hidden="true"><td colspan="9"></td></tr></tbody>
                 <tfoot x-show="rows.length"><tr>
                     <td colspan="5" class="dim" x-text="'รวมหน้านี้ ' + rows.length + ' รอบ'"></td>
                     <td class="num mono" x-text="sum('ships')"></td><td class="mono" x-text="sum('loaded') + '/' + sum('cartons') + ' กล่อง'"></td><td class="num mono" x-text="sum('weight').toFixed(1)"></td><td></td>

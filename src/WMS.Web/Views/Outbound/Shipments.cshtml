@@ -82,7 +82,7 @@
                         </tr>
                     </template>
                     <tr class="emp" x-show="!loading && rows.length === 0" x-cloak><td colspan="9"><div class="empty"><i class="ti ti-box-off" aria-hidden="true"></i><h3 x-text="emptyTitle('การจัดส่ง')"></h3><p x-text="filtered() ? 'ลองเปลี่ยนการ์ด ตัวกรอง หรือคำค้นหา' : 'ออเดอร์ที่แพ็กเสร็จจะขึ้นที่นี่อัตโนมัติ'"></p><button type="button" class="bt" x-show="filtered()" @@click="clearFilters()">ล้างตัวกรอง</button></div></td></tr>
-                </tbody>
+                <tr class="gfill" aria-hidden="true"><td colspan="9"></td></tr></tbody>
                 <tfoot x-show="rows.length"><tr>
                     <td></td><td colspan="5" class="dim" x-text="'รวมหน้านี้ ' + rows.length + ' ใบ' + (sel.length ? ' · เลือกไว้ ' + sel.length : '')"></td>
                     <td class="num mono" x-text="sum('cartons') + ' · ' + sum('weight').toFixed(1)"></td><td colspan="2"></td>

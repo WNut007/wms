@@ -422,3 +422,10 @@ select.f{appearance:none;-webkit-appearance:none;padding-right:30px;background-i
 .chb-row{display:inline-flex;align-items:center;gap:6px;flex-wrap:nowrap;max-width:100%;min-width:0;white-space:nowrap;vertical-align:middle}
 .chb-row>.chb{flex:none}
 .chb-row>span:not(.chb){min-width:0;overflow:hidden;text-overflow:ellipsis}
+/* List grids with a summary row (Nut007 2026-12-16): the total row is pinned to the bottom of the grid like a footer.
+   The table fills the grid height and an empty tr.gfill (last tbody row) takes the spare space; when rows overflow,
+   tfoot stays sticky at the bottom while the rows scroll. */
+.gw.gfull>table.g:has(>tfoot){height:100%}
+.gw.gfull>table.g>tbody>tr.gfill>td{height:auto!important;padding:0!important;border:0!important;background:none!important}
+.gw.gfull>table.g>tbody>tr.gfill:hover>td{background:none!important}
+.gw.gfix>table.g>tfoot td{position:sticky;bottom:0;z-index:3}

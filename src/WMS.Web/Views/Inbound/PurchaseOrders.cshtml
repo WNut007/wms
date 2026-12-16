@@ -224,7 +224,7 @@
                                                 </tr>
                                             </template>
                                             <tr class="emp" x-show="rec.lines.length === 0"><td colspan="9"><div class="empty"><i class="ti ti-box-off" aria-hidden="true"></i><h3>ยังไม่มีรายการสินค้า</h3><p>พิมพ์รหัส ชื่อ หรือบาร์โค้ดที่แถวบนสุด ใส่จำนวน แล้วกด Enter · F2 ค้นหาแบบเต็ม</p></div></td></tr>
-                                        </tbody>
+                                        <tr class="gfill" aria-hidden="true"><td colspan="9"></td></tr></tbody>
                                         <tfoot x-show="rec.lines.length > 0"><tr><td></td><td><b>รวม</b></td><td></td><td></td><td class="num"><b class="mono" x-text="fmt(kpi().ordered)"></b></td>
                                             <td class="num" :style="isNew ? 'padding:0' : ''"><b class="mono" style="color:var(--ok)" x-show="!isNew" x-text="fmt(kpi().received)"></b></td>
                                             <td class="num" :style="isNew ? 'padding:0' : ''"><b class="mono" style="color:var(--info)" x-show="!isNew" x-text="fmt(kpi().remaining)"></b></td><td :style="isNew ? 'padding:0' : ''"></td><td :style="editable() ? '' : 'padding:0'"></td></tr></tfoot>
