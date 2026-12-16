@@ -4,7 +4,7 @@ using WMS.Common.Multitenancy;
 
 namespace WMS.DAL.Repositories.Master.Equipment;
 
-// Equipment registry (migration 20261216_049): forklifts, IP cameras, temperature / humidity sensors, scanners,
+// Equipment registry (migration 20261216_050): forklifts, IP cameras, temperature / humidity sensors, scanners,
 // printers, scales, tracking cards. List -> pane -> save; the floor plan + Control Room read the same rows.
 // Latest reading / position (Last*) is written by the ingest API, history sits in master.EquipmentReadings.
 public interface IEquipmentRepository

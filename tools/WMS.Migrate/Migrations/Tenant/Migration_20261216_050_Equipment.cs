@@ -21,9 +21,9 @@ namespace WMS.Migrate.Migrations.Tenant;
 //   UX_Equipment_Tag            ingest resolves a tag id -> equipment in one seek (filtered: bound tags only).
 //   IX_Equipment_Camera_Zone    cameras of a zone (Zone -> Camera ID, decided 2026-12-15).
 //   PK EquipmentReadings        clustered (EquipmentId, At): trail / chart of one device over a time range = one range scan.
-[Migration(20261216049L)]
+[Migration(20261216050L)]
 [Tags("Tenant")]
-public class Migration_20261216_049_Equipment : MigrationBase
+public class Migration_20261216_050_Equipment : MigrationBase
 {
     public override void Up()
     {
