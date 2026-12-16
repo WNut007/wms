@@ -363,3 +363,12 @@ fieldset.bt-crit{border:0;margin:0;padding:0 4px 0 0;min-width:0}fieldset.bt-cri
 .nruns span{padding:2px 8px;background:var(--surface-2);border:1px solid var(--border);color:var(--text)}
 .fld .radio{margin-top:4px}
 .g td .ell{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* ---- pick jobs (wms-pick.js): tote splits per route line + event list ---- */
+.totes{display:flex;flex-wrap:wrap;gap:4px}
+.tote{display:inline-flex;align-items:center;gap:3px;height:22px;padding:0 6px;border:1px solid var(--border);background:var(--surface-2);font-family:var(--mono);font-size:11.5px;white-space:nowrap}
+.tote b{font-weight:700}.tote span{color:var(--text-dim)}
+.tote.ok{border-color:color-mix(in srgb,var(--ok) 40%,transparent);background:var(--ok-bg)}.tote.ok b{color:var(--ok)}
+.tote.warn{border-color:color-mix(in srgb,var(--warn) 40%,transparent);background:var(--warn-bg)}.tote.warn b{color:var(--warn)}
+.pk-ev{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+.pk-ev li{display:grid;grid-template-columns:110px 200px 1fr;gap:12px;padding:8px 0;border-bottom:1px solid var(--border);font-size:13px}
+.pk-ev li:last-child{border-bottom:0}
