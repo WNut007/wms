@@ -388,3 +388,8 @@ fieldset.bt-crit{border:0;margin:0;padding:0 4px 0 0;min-width:0}fieldset.bt-cri
 .sflow .sf.now { background: var(--accent-bg); color: var(--accent); }
 .sflow .sf.now b { color: var(--accent); }
 .sflow .sf.bad { color: var(--error); }
+
+/* product cell in plain list tables (stock pages): same as OMS .dg grid */
+.gw .g .pc{display:flex;align-items:baseline;gap:8px;white-space:nowrap;min-width:0}.gw .g .pc>b.mono{font-weight:600}.gw .g .pc .pn{overflow:hidden;text-overflow:ellipsis}
+.f.lnkf{display:flex;align-items:center;gap:4px;white-space:nowrap;overflow:hidden;background:var(--bg-soft,#f8f8fa)}
+.seg button>i.ti{margin-right:5px}
