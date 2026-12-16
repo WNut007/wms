@@ -37,7 +37,9 @@ internal sealed class ReceivingHeaderRepository : IReceivingHeaderRepository
         Guid? userId,
         CancellationToken ct = default)
     {
-        if (_connection.State != ConnectionState.Open)
+        // Inside an ambient TransactionScope leave the connection closed: Dapper opens/closes per
+            // command, so pooled reuse keeps one enlisted connection (no MSDTC promotion).
+        if (Transaction.Current is null && _connection.State != ConnectionState.Open)
             (_connection as SqlConnection)?.Open();
 
         // TD-022 — when the orchestrator already wraps us in a

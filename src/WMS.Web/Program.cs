@@ -162,6 +162,8 @@ builder.Services.AddScoped<IProductRepositoryFactory, ProductRepositoryFactory>(
 builder.Services.AddScoped<WMS.DAL.Repositories.Master.PackKeys.IPackKeyRepositoryFactory, WMS.DAL.Repositories.Master.PackKeys.PackKeyRepositoryFactory>();
 builder.Services.AddScoped<WMS.DAL.Repositories.Master.Skus.ISkuRepositoryFactory, WMS.DAL.Repositories.Master.Skus.SkuRepositoryFactory>();
 builder.Services.AddScoped<WMS.DAL.Repositories.Inventory.TransferDocs.ITransferDocRepositoryFactory, WMS.DAL.Repositories.Inventory.TransferDocs.TransferDocRepositoryFactory>();
+builder.Services.AddScoped<WMS.DAL.Repositories.Inbound.Docs.IPoDocRepositoryFactory, WMS.DAL.Repositories.Inbound.Docs.PoDocRepositoryFactory>();
+builder.Services.AddScoped<WMS.DAL.Repositories.Inbound.Docs.IReceiptDocRepositoryFactory, WMS.DAL.Repositories.Inbound.Docs.ReceiptDocRepositoryFactory>();
 builder.Services.AddScoped<ICustomerRepositoryFactory, CustomerRepositoryFactory>();
 builder.Services.AddScoped<IProductCategoryRepositoryFactory, ProductCategoryRepositoryFactory>();
 builder.Services.AddScoped<IUomRepositoryFactory, UomRepositoryFactory>();

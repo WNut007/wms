@@ -24,46 +24,6 @@
         .tw .arr { display: flex; align-items: center; justify-content: center; color: var(--text-dim); font-size: 20px; }
         .dr:not(.full) .tw { grid-template-columns: 1fr; }
         .dr:not(.full) .tw .arr { transform: rotate(90deg); height: 20px; }
-        .tl-g td { vertical-align: top; padding-top: 8px; padding-bottom: 8px; }
-        .tl-g .p1 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-        .tl-g .p1 b { font-family: var(--mono); }
-        .tl-g .p2 { font-size: 12px; color: var(--text-dim); margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-        .tl-g .p2 b { color: var(--text); font-weight: 600; font-family: var(--mono); }
-        .tl-g .in { height: 30px; }
-        .tl-g td.num, .tl-g th.num { text-align: right; }
-        .tl-g .warn-s { display: block; font-size: 11px; color: var(--warn); margin-top: 2px; white-space: nowrap; }
-        .tl-g .ovr { display: block; font-size: 11px; color: var(--error); margin-top: 2px; white-space: nowrap; }
-        .tl-g tr.ent td { vertical-align: middle; background: var(--surface-2); }
-        .tl-g tr.ent .sc { display: flex; gap: 6px; }
-        .tl-g tr.ent .sc .in { flex: 1; min-width: 0; }
-        .tl-g tr.lsel td { background: var(--accent-bg, rgba(31,77,43,.06)); }
-        .tl-g .del { visibility: hidden; }
-        .tl-g tr:hover .del, .tl-g tr.lsel .del { visibility: visible; }
-        .lpn-b { display: inline-block; font-size: 11px; padding: 0 6px; margin-left: 6px; border-radius: 2px; background: var(--info-bg); color: var(--info); }
-        .sec-q { height: 32px; width: 220px; }
-        .pkm { position: fixed; inset: 0; z-index: 950; background: rgba(15,23,42,.45); display: flex; align-items: flex-start; justify-content: center; padding-top: 56px; }
-        .pkm .box { background: var(--surface); width: min(1240px, calc(100vw - 48px)); max-height: calc(100vh - 90px); display: flex; flex-direction: column; border: 1px solid var(--border); box-shadow: 0 20px 50px rgba(0,0,0,.25); }
-        .pkm .hd { display: flex; align-items: center; gap: 10px; padding: 14px 18px; border-bottom: 1px solid var(--border); }
-        .pkm .hd h3 { margin: 0; font-size: 16px; }
-        .pkm .hd small { color: var(--text-dim); }
-        .pkm .tb { display: flex; gap: 8px; align-items: center; padding: 12px 18px; flex-wrap: wrap; }
-        .pkm .tb > * { height: 32px; }
-        .pkm .tb .q { flex: 1 1 260px; }
-        .pkm .tb .loc { width: 150px; }
-        .pkm .tg { height: 32px; padding: 0 10px; border: 1px solid var(--border-bright); background: var(--surface); font: inherit; font-size: 13px; cursor: pointer; border-radius: 2px; }
-        .pkm .tg[aria-pressed="true"] { background: var(--info-bg); color: var(--info); border-color: transparent; font-weight: 600; }
-        .pkm .gw { flex: 1; overflow: auto; margin: 0 18px; border: 1px solid var(--border); outline: none; }
-        .pkm .gw:focus-visible { border-color: var(--accent); }
-        .pkm table td { height: 40px; }
-        .pkm tr.dis td { color: var(--text-dim); }
-        .pkm tr.on td { background: var(--ok-bg); }
-        .pkm tr.sel td { box-shadow: inset 0 1px 0 var(--accent), inset 0 -1px 0 var(--accent); }
-        .pkm tr.sel td:first-child { box-shadow: inset 1px 0 0 var(--accent), inset 0 1px 0 var(--accent), inset 0 -1px 0 var(--accent); }
-        .pkm .sub { display: block; font-size: 11px; color: var(--text-dim); }
-        .pkm .pq { width: 84px; height: 30px; text-align: right; }
-        .pkm .kh { display: flex; gap: 14px; align-items: center; padding: 8px 18px; font-size: 12px; color: var(--text-dim); flex-wrap: wrap; }
-        .pkm .ft { display: flex; gap: 8px; align-items: center; padding: 12px 18px; border-top: 1px solid var(--border); }
-        .pkm .ft small { color: var(--text-dim); }
     </style>
 }
 <div class="pg" x-data='transferPage(@Html.Raw(cfg))' x-init="init()" @@keydown.window="listKey($event)">
@@ -92,7 +52,7 @@
             <a class="bt" :href="exportUrl()"><i class="ti ti-file-download"></i>Excel</a>
             <button type="button" class="bt pri" @@click="add()"><i class="ti ti-plus"></i>สร้างใบโอน<kbd>N</kbd></button>
         </div>
-        <div class="gw">
+        <div class="gw gfix gfull">
             <table class="g">
                 <colgroup><col style="width:170px"><col style="width:110px"><col style="width:180px"><col style="width:90px"><col><col style="width:96px"><col style="width:96px"><col style="width:70px"><col style="width:110px"><col style="width:140px"></colgroup>
                 <thead><tr><th>เลขที่</th><th>สถานะ</th><th>เส้นทาง</th><th>Storer</th><th>เหตุผล</th><th>วันส่ง</th><th>คาดว่าถึง</th><th class="num">รายการ</th><th class="num">จำนวน (ฐาน)</th><th>สร้างโดย</th></tr></thead>

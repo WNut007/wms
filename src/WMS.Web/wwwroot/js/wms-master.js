@@ -23,10 +23,14 @@
         SubmittedAt: 'ส่งขออนุมัติ', ApprovedAt: 'อนุมัติ', DispatchedAt: 'ส่งออก', ReceivedAt: 'รับเข้า', CancelledAt: 'ยกเลิก', CancelReason: 'เหตุผลยกเลิก',
         SubmittedBy: 'ผู้ส่ง', ApprovedBy: 'ผู้อนุมัติ', DispatchedBy: 'ผู้ส่งออก', ReceivedBy: 'ผู้รับ', CancelledBy: 'ผู้ยกเลิก', LossReason: 'เหตุผลสูญหาย',
         LineNumber: 'ลำดับ', FromLocationId: 'ตำแหน่งต้นทาง', ToLocationId: 'รับเข้าที่', QtyRequested: 'จำนวน (ฐาน)', QtyDispatched: 'ส่งออก',
-        QtyReceived: 'รับเข้า', OrderQuantity: 'จำนวน', OrderUomId: 'หน่วย', StockId: 'แถวสต็อก', LotId: 'Lot', PalletId: 'LPN', TransitLocationId: 'ตำแหน่งระหว่างทาง', QtyWrittenOff: 'ตัดสูญหาย'
+        QtyReceived: 'รับเข้า', PoNumber: 'เลขที่ PO', SupplierId: 'ผู้ขาย', OrderDate: 'วันที่สั่ง', Source: 'ที่มา', SourceRef: 'อ้างอิงที่มา',
+        OverReceivePct: 'ยอมรับเกิน %', CloseReason: 'เหตุผลปิด', ExpectedQuantity: 'สั่ง (ฐาน)', ReceivedQuantity: 'รับ (ฐาน)', ExpectedLot: 'Lot ที่คาด',
+        ExpectedExpiry: 'หมดอายุที่คาด', ReceivingNumber: 'เลขที่ใบรับ', Mode: 'แบบ', BlindReason: 'เหตุผลไม่มี PO', LocationId: 'ตำแหน่ง',
+        LotNumber: 'Lot', PalletNumber: 'LPN', EntryUomId: 'หน่วย', EntryQuantity: 'จำนวน', ManufactureDate: 'วันผลิต', ExpiryDate: 'วันหมดอายุ',
+        PurchaseOrderId: 'PO', PurchaseOrderLineId: 'บรรทัด PO', WarehouseId: 'คลัง', OrderQuantity: 'จำนวน', OrderUomId: 'หน่วย', StockId: 'แถวสต็อก', LotId: 'Lot', PalletId: 'LPN', TransitLocationId: 'ตำแหน่งระหว่างทาง', QtyWrittenOff: 'ตัดสูญหาย'
     };
     var SKIP = { CreatedAt: 1, UpdatedAt: 1, CreatedBy: 1, UpdatedBy: 1, Id: 1, ProductId: 1, PackKeyId_parent: 1, Version: 1 };
-    var ENT = { 'inventory.TransferOrders': 'ใบโอน', 'inventory.TransferOrderLines': 'รายการ', 'master.Products': 'สินค้า', 'master.ProductBarcodes': 'บาร์โค้ด', 'master.PackKeys': 'Pack Key', 'master.PackKeyLevels': 'ระดับหน่วย', 'master.InventoryPolicies': 'นโยบาย Lot' };
+    var ENT = { 'inventory.TransferOrders': 'ใบโอน', 'inventory.TransferOrderLines': 'รายการ', 'master.Products': 'สินค้า', 'master.ProductBarcodes': 'บาร์โค้ด', 'master.PackKeys': 'Pack Key', 'master.PackKeyLevels': 'ระดับหน่วย', 'master.InventoryPolicies': 'นโยบาย Lot', 'inbound.PurchaseOrders': 'PO', 'inbound.PurchaseOrderLines': 'รายการ', 'inbound.ReceivingHeaders': 'ใบรับ', 'inbound.ReceivingLines': 'รายการ' };
     var ACT = { I: 'เพิ่ม', U: 'แก้ไข', D: 'ลบ', B: 'หลายแถว' };
 
     function historyHtml(rows, loading) {
@@ -43,7 +47,7 @@
             }).join('');
             if (a === 'U' && !lines && ch.length) return '';   // only hidden / technical fields changed
             return '<div class="it"><span class="act ' + a + '">' + a + '</span><div><div class="w"><b>' + P.esc(r.userName || 'ระบบ') + '</b> · ' +
-                P.esc(ACT[a] || a) + ' ' + P.esc(ENT[r.entityType] || r.entityType) + (r.entityType !== 'master.Products' && r.entityType !== 'master.PackKeys' && r.entityType !== 'inventory.TransferOrders' && r.label ? ' <b class="mono">' + P.esc(r.label) + '</b>' : '') +
+                P.esc(ACT[a] || a) + ' ' + P.esc(ENT[r.entityType] || r.entityType) + (r.entityType !== 'master.Products' && r.entityType !== 'master.PackKeys' && r.entityType !== 'inventory.TransferOrders' && r.entityType !== 'inbound.PurchaseOrders' && r.entityType !== 'inbound.ReceivingHeaders' && r.label ? ' <b class="mono">' + P.esc(r.label) + '</b>' : '') +
                 ' · ' + when(r.occurredAt) + (r.reason ? ' · ' + P.esc(r.reason) : '') + '</div>' +
                 (lines ? '<div class="ch">' + lines + '</div>' : '') + '</div></div>';
         }).join('') + '</div>';

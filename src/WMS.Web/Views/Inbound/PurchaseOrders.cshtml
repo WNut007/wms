@@ -1,0 +1,309 @@
+@using WMS.DAL.Repositories.Inbound.Docs
+@{
+    Layout = "_WmsShellLayout";
+    ViewData["Title"] = "ใบสั่งซื้อ (PO)";
+    ViewData["WmsNav"] = "po";
+    var jso = new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web);
+    var cfg = System.Text.Json.JsonSerializer.Serialize(new
+    {
+        owners = (IReadOnlyList<InboundLookupItem>)ViewBag.Owners,
+        suppliers = (IReadOnlyList<InboundLookupItem>)ViewBag.Suppliers,
+        warehouses = (IReadOnlyList<InboundLookupItem>)ViewBag.Warehouses,
+        currentWh = (Guid?)ViewBag.CurrentWarehouseId,
+    }, jso);
+}
+@section Head {
+    <script defer src="~/js/kpi-stacks.js" asp-append-version="true"></script>
+    <script defer src="~/js/wms-master.js" asp-append-version="true"></script>
+    <script defer src="~/js/wms-po.js" asp-append-version="true"></script>
+}
+<div class="pg" x-data='poPage(@Html.Raw(cfg))' x-init="init()" @@keydown.window="listKey($event)">
+    <section class="card" style="display:flex;flex-direction:column">
+        <div class="flts">
+            <input class="f q" placeholder="เลขที่ PO / เลข PO ผู้ขาย / SKU / ผู้ขาย" x-model="q" x-ref="q" @@keydown.enter.prevent="search()" aria-label="ค้นหา">
+            <select class="f" x-model="status" @@change="search()" aria-label="สถานะ">
+                <option value="" x-text="'สถานะ: ทั้งหมด (' + countAll() + ')'"></option>
+                <option value="Pending" x-text="'ยังไม่ปิด (ร่าง + รอรับ) (' + ((counts.Draft || 0) + (counts.Open || 0) + (counts.Receiving || 0)) + ')'"></option>
+                <template x-for="s in ['Draft','Open','Receiving','Closed','ShortClosed','Cancelled']" :key="s"><option :value="s" x-text="statusLabel(s) + ' (' + (counts[s] || 0) + ')'"></option></template>
+            </select>
+            <select class="f" x-model="owner" @@change="search()" aria-label="เจ้าของสินค้า">
+                <option value="">Storer: ทั้งหมด</option>
+                <template x-for="o in cfg.owners" :key="o.id"><option :value="o.id" x-text="o.code"></option></template>
+            </select>
+            <select class="f" x-model="supplier" @@change="search()" aria-label="ผู้ขาย">
+                <option value="">ผู้ขาย: ทั้งหมด</option>
+                <template x-for="o in cfg.suppliers" :key="o.id"><option :value="o.id" x-text="o.code + ' · ' + o.name"></option></template>
+            </select>
+            <select class="f" x-model="wh" @@change="search()" aria-label="คลัง">
+                <option value="">คลัง: ทั้งหมด</option>
+                <template x-for="w in cfg.warehouses" :key="w.id"><option :value="w.id" x-text="w.code"></option></template>
+            </select>
+            <select class="f" x-model="source" @@change="search()" aria-label="ที่มา">
+                <option value="">ที่มา: ทั้งหมด</option>
+                <template x-for="s in ['Manual','EDI','Excel','API']" :key="s"><option :value="s" x-text="s"></option></template>
+            </select>
+            <button type="button" class="bt" @@click="search()"><i class="ti ti-search"></i>ค้นหา</button>
+            <span class="sp"></span>
+            <span class="hint" x-text="total.toLocaleString() + ' ใบ'"></span>
+            <a class="bt" :href="exportUrl()"><i class="ti ti-file-download"></i>Excel</a>
+            <button type="button" class="bt" disabled title="นำเข้าจาก Excel / EDI — รอบถัดไป"><i class="ti ti-file-upload"></i>Import</button>
+            <button type="button" class="bt pri" @@click="add()"><i class="ti ti-plus"></i>สร้าง PO<kbd>N</kbd></button>
+        </div>
+        <div class="gw gfix gfull">
+            <table class="g">
+                <colgroup><col style="width:140px"><col style="width:116px"><col style="width:90px"><col><col style="width:90px"><col style="width:100px"><col style="width:80px"><col style="width:70px"><col style="width:110px"><col style="width:110px"><col style="width:140px"></colgroup>
+                <thead><tr><th>เลขที่ PO</th><th>สถานะ</th><th>Storer</th><th>ผู้ขาย (Supplier)</th><th>คลังรับ</th><th>นัดส่ง</th><th>ที่มา</th><th class="num">รายการ</th><th class="num">สั่ง (ฐาน)</th><th class="num">ค้างรับ (ฐาน)</th><th>รับแล้ว</th></tr></thead>
+                <tbody>
+                    <template x-for="i in (slowList ? 8 : 0)" :key="'sk' + i"><tr><td colspan="11"><span class="skel" style="width:70%"></span></td></tr></template>
+                    <template x-for="(r, i) in rows" :key="r.id">
+                        <tr :class="{ sel: i === selIdx }" x-show="!slowList" @@click="openRow(i)">
+                            <td class="mono"><b x-text="r.poNumber"></b></td>
+                            <td><span class="chip" :class="statusChip(r.status)" x-text="statusLabel(r.status)"></span></td>
+                            <td x-text="r.ownerCode || '—'"></td>
+                            <td style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis" x-text="r.supplierCode ? r.supplierCode + ' ' + r.supplierName : '—'"></td>
+                            <td class="mono" x-text="r.warehouseCode"></td>
+                            <td class="mono" x-text="dmy(r.expectedDate) || '—'"></td>
+                            <td><span class="srcb" x-text="r.source"></span></td>
+                            <td class="num mono" x-text="r.lineCount"></td>
+                            <td class="num mono" x-text="fmt(r.orderedBase)"></td>
+                            <td class="num mono" x-text="fmt(Math.max(0, r.orderedBase - r.receivedBase))"></td>
+                            <td><span class="prg"><i :style="'width:' + pct(r.receivedBase, r.orderedBase) + '%'"></i></span><span class="mono pct" x-text="pct(r.receivedBase, r.orderedBase) + '%'"></span></td>
+                        </tr>
+                    </template>
+                    <tr x-show="!loading && rows.length === 0" x-cloak><td colspan="11" style="height:120px;text-align:center;color:var(--text-muted)">ไม่พบ PO</td></tr>
+                </tbody>
+            </table>
+        </div>
+        <div class="leg">
+            <span x-text="rangeText()"></span>
+            <button type="button" class="ib" :disabled="page <= 1" @@click="go(page - 1)" title="หน้าก่อน"><i class="ti ti-chevron-left"></i></button>
+            <button type="button" class="ib" :disabled="page >= pages" @@click="go(page + 1)" title="หน้าถัดไป"><i class="ti ti-chevron-right"></i></button>
+        </div>
+    </section>
+
+    <template x-if="open">
+        <div>
+            <div class="dr-back" x-show="!full" @@click="close()"></div>
+            <aside class="dr" :class="{ full }" role="dialog" aria-modal="true" aria-labelledby="drT">
+                <div class="dr-head">
+                    <div><h2 id="drT"><span x-text="!rec ? '' : isNew ? 'สร้าง PO' : rec.poNumber"></span>
+                        <template x-if="rec && !isNew"><span class="chip" style="margin-left:8px;vertical-align:2px" :class="statusChip(rec.status)" x-text="statusLabel(rec.status)"></span></template></h2>
+                        <div class="sub" x-text="subText()"></div></div>
+                    <div class="acts">
+                        <template x-if="!isNew">
+                            <span style="display:flex;gap:4px">
+                                <button type="button" class="ib" title="ก่อนหน้า (Alt+↑)" :disabled="selIdx <= 0" @@click="step(-1)"><i class="ti ti-chevron-up"></i></button>
+                                <button type="button" class="ib" title="ถัดไป (Alt+↓)" :disabled="selIdx >= rows.length - 1" @@click="step(1)"><i class="ti ti-chevron-down"></i></button>
+                            </span>
+                        </template>
+                        <button type="button" class="ib" :title="full ? 'ย่อเป็นแผงข้าง (F11)' : 'เต็มจอ (F11)'" @@click="toggleFull()"><i class="ti" :class="full ? 'ti-arrows-diagonal-minimize-2' : 'ti-arrows-diagonal'"></i></button>
+                        <button type="button" class="ib" title="ปิด (Esc)" @@click="close()"><i class="ti ti-x"></i></button>
+                    </div>
+                </div>
+                <div class="dr-tabs" role="tablist">
+                    <template x-for="(t, i) in tabs()" :key="t">
+                        <a role="tab" :class="{ on: tab === i }" :aria-selected="tab === i" @@click="goTab(i)"><span class="n" x-text="i + 1"></span><span x-text="t"></span><i class="ti" :class="tabIcon(i)"></i></a>
+                    </template>
+                    <span class="sp"></span>
+                    <span class="dr-tools" x-show="full">
+                        <button type="button" class="gb" title="ย่อทุกกล่อง  Alt+−" @@click="wmsPage.collapseAll(true)"><i class="ti ti-chevrons-up"></i></button>
+                        <button type="button" class="gb" title="ขยายทุกกล่อง  Alt+=" @@click="wmsPage.collapseAll(false)"><i class="ti ti-chevrons-down"></i></button>
+                        <span class="dv"></span>
+                    </span>
+                    <button type="button" class="gb" title="คีย์ลัดทั้งหมด  F1" @@click="wmsPage.kbHelp()"><i class="ti ti-keyboard"></i></button>
+                </div>
+                <div class="dr-body" x-ref="body">
+                    <template x-if="slowRec"><div><span class="skel" style="width:60%;margin:8px 0"></span><span class="skel" style="width:80%;margin:16px 0"></span></div></template>
+                    <template x-if="!recLoading && rec">
+                        <div style="display:contents">
+                            <template x-if="!isNew && rec.lines.length">
+                                <div class="bkpis">
+                                    <div class="bkpi"><div class="eb">สั่งทั้งหมด</div><div class="val"><span x-text="fmt(kpi().ordered)"></span><small x-text="baseCodes()"></small></div>
+                                        <div class="sub" x-text="rec.lines.length + ' รายการ · สั่งเป็น ' + orderUnits()"></div>
+                                        <svg class="illus stack tone-good" viewBox="0 0 120 100" x-html="stack('capa', 100, 'good')"></svg></div>
+                                    <div class="bkpi"><div class="eb">รับแล้ว <template x-if="kpi().received > 0 && kpi().remaining > 0"><span class="chip warn">บางส่วน</span></template><template x-if="kpi().remaining <= 0"><span class="chip ok">ครบ</span></template></div>
+                                        <div class="val"><span x-text="kpi().pct"></span><small>%</small></div>
+                                        <div class="sub" x-text="fmt(kpi().received) + ' จาก ' + fmt(kpi().ordered) + ' ' + baseCodes() + ' · ' + receipts.length + ' ใบรับ' + (receipts[0] ? ' · ล่าสุด ' + dmy(receipts[0].receivedAt).slice(0, 5) : '')"></div>
+                                        <svg class="illus stack tone-good" viewBox="0 0 120 100" x-html="stack('ncr', kpi().pct, 'good')"></svg></div>
+                                    <div class="bkpi"><div class="eb">ค้างรับ</div><div class="val" :style="kpi().remaining > 0 ? 'color:var(--info)' : ''"><span x-text="fmt(kpi().remaining)"></span><small x-text="baseCodes()"></small></div>
+                                        <div class="sub" x-text="remainText()"></div>
+                                        <svg class="illus stack" viewBox="0 0 120 100" :class="kpi().remaining > 0 ? 'tone-warn' : 'tone-good'" x-html="stack('doc', 100 - kpi().pct, kpi().remaining > 0 ? 'warn' : 'good')"></svg></div>
+                                    <div class="bkpi"><div class="eb">นัดส่ง <template x-if="late() > 0"><span class="chip warn" x-text="'ช้า ' + late() + ' วัน'"></span></template></div>
+                                        <div class="val" x-text="rec.expectedDate ? dmy(rec.expectedDate).slice(0, 5) : '—'"></div>
+                                        <div class="sub" x-text="etaText()"></div>
+                                        <svg class="illus stack" viewBox="0 0 120 100" :class="late() > 0 ? 'tone-warn' : 'tone-good'" x-html="stack('ncr', kpi().pct, late() > 0 ? 'warn' : 'good', 1)"></svg></div>
+                                </div>
+                            </template>
+
+                            <section class="of-sec" data-sec="po.head" :class="{ on: tab === 0 }">
+                                <h2><span class="n">1</span>หัว PO<small class="sec-sum" x-text="sumHead()"></small></h2>
+                                <div class="sec-b"><div class="fg">
+                                    <label class="fld"><span>เจ้าของสินค้า (Storer) <span class="rq">*</span></span>
+                                        <select class="f" x-model="rec.ownerId" :disabled="!editable() || hasReceived()" :class="{ bad: bad('owner') }" @@change="ownerChanged()">
+                                            <option value="">เลือก Storer…</option>
+                                            <template x-for="o in cfg.owners" :key="o.id"><option :value="o.id" x-text="o.code + ' · ' + o.name" :selected="o.id === rec.ownerId"></option></template>
+                                        </select></label>
+                                    <label class="fld"><span>ผู้ขาย (Supplier) <span class="rq">*</span></span>
+                                        <select class="f" x-model="rec.supplierId" :disabled="!editable()" :class="{ bad: bad('supplier') }">
+                                            <option value="">เลือกผู้ขาย…</option>
+                                            <template x-for="o in cfg.suppliers" :key="o.id"><option :value="o.id" x-text="o.code + ' · ' + o.name" :selected="o.id === rec.supplierId"></option></template>
+                                        </select></label>
+                                    <label class="fld"><span>คลังที่รับ <span class="rq">*</span></span>
+                                        <select class="f" x-model="rec.warehouseId" :disabled="!editable()" :class="{ bad: bad('wh') }">
+                                            <option value="">เลือกคลัง…</option>
+                                            <template x-for="w in cfg.warehouses" :key="w.id"><option :value="w.id" x-text="w.code + ' · ' + w.name" :selected="w.id === rec.warehouseId"></option></template>
+                                        </select></label>
+                                    <label class="fld"><span>วันที่สั่ง</span><input class="f mono" type="date" x-model="rec.orderDate" :disabled="!editable()"></label>
+                                    <label class="fld"><span>นัดส่ง (คาดว่าถึง)</span><input class="f mono" type="date" x-model="rec.expectedDate" :min="rec.orderDate" :disabled="!editable()" :class="{ bad: bad('expected') }"></label>
+                                    <label class="fld"><span>เลข PO ของลูกค้า / ผู้ขาย</span><input class="f mono" maxlength="50" placeholder="ไม่บังคับ" x-model="rec.externalRef" :disabled="!editable()"></label>
+                                    <label class="fld"><span>ที่มา</span><input class="f" disabled :value="sourceText()"></label>
+                                    <label class="fld"><span>ยอมรับรับเกิน (%)</span><input class="f mono" inputmode="decimal" x-model="rec.overReceivePct" :disabled="!editable()" :class="{ bad: bad('over') }"></label>
+                                    <label class="fld w2"><span>หมายเหตุ</span><input class="f" maxlength="1000" x-model="rec.notes" :disabled="!editable()"></label>
+                                </div></div>
+                            </section>
+
+                            <section class="of-sec" data-sec="po.lines" :class="{ on: tab === 1 }">
+                                <h2><span class="n">2</span>รายการสั่งซื้อ<small class="sec-sum" x-text="sumLines()"></small><span class="sec-sp"></span>
+                                    <input class="f sec-q" placeholder="ค้นหาในรายการนี้…" x-model="lq" aria-label="ค้นหาในรายการ">
+                                    <template x-if="!isNew"><span class="seg" role="group" aria-label="แสดง">
+                                        <button type="button" style="height:32px" :aria-pressed="!onlyOpen" @@click="onlyOpen = false">ทั้งหมด</button>
+                                        <button type="button" style="height:32px" :aria-pressed="onlyOpen" @@click="onlyOpen = true">เฉพาะค้างรับ</button>
+                                    </span></template></h2>
+                                <div class="sec-b flush">
+                                    <div class="gw" style="border:0"><table class="g tl-g" :style="'min-width:' + (full ? 1000 : 640) + 'px'">
+                                        <colgroup><col style="width:40px"><col><col style="width:90px"><col style="width:110px"><col style="width:110px"><col :style="isNew ? 'width:0' : 'width:130px'"><col :style="isNew ? 'width:0' : 'width:130px'"><col :style="isNew ? 'width:0' : 'width:96px'"><col :style="editable() ? 'width:96px' : 'width:0'"></colgroup>
+                                        <thead><tr><th>#</th><th>สินค้า · Pack Key</th><th class="num">สั่ง</th><th>หน่วย</th><th class="num">= สั่ง (ฐาน)</th>
+                                            <th class="num" :style="isNew ? 'padding:0' : ''" x-text="isNew ? '' : 'รับแล้ว'"></th><th class="num" :style="isNew ? 'padding:0' : ''" x-text="isNew ? '' : 'ค้างรับ'"></th><th :style="isNew ? 'padding:0' : ''" x-text="isNew ? '' : 'สถานะ'"></th><th :style="editable() ? '' : 'padding:0'"></th></tr></thead>
+                                        <tbody>
+                                            <template x-if="editable()">
+                                                <tr class="ent">
+                                                    <td class="mono plus" style="text-align:center"><i class="ti ti-plus"></i></td>
+                                                    <td><div class="sc">
+                                                        <input class="in" x-ref="entScan" placeholder="สแกนบาร์โค้ด หรือพิมพ์ SKU / ชื่อ แล้ว Enter" x-model="ent.scan"
+                                                               @@keydown.enter.prevent="ent.pick ? $refs.entQty.focus() : scan()" @@input="ent.pick = null" :class="{ bad: bad('lines') }">
+                                                        <button type="button" class="bt sm" style="height:30px" @@click="openPicker()"><i class="ti ti-list-search"></i><span x-show="full">ค้นหา SKU</span><kbd>F2</kbd></button>
+                                                    </div></td>
+                                                    <td><input class="in mono num" x-ref="entQty" inputmode="decimal" placeholder="0" x-model="ent.qty" :disabled="!ent.pick" @@keydown.enter.prevent="addEnt()"></td>
+                                                    <td><select class="in" x-model="ent.uomId" :disabled="!ent.pick" @@keydown.enter.prevent="addEnt()">
+                                                        <template x-if="!ent.pick"><option value="">—</option></template>
+                                                        <template x-for="u in (ent.pick ? unitsOf(ent.pick.productId) : [])" :key="u.uomId"><option :value="u.uomId" x-text="u.code + (u.qtyPerBase !== 1 ? ' ×' + fmt(u.qtyPerBase) : '')" :selected="u.uomId === ent.uomId"></option></template>
+                                                    </select></td>
+                                                    <td class="num mono" x-text="entBase() != null ? fmt(entBase()) : '—'"></td>
+                                                    <td style="padding:0"></td><td style="padding:0"></td><td style="padding:0"></td>
+                                                    <td style="padding:0 4px"><button type="button" class="bt pri sm" style="height:30px;padding:0 8px" title="เพิ่ม (Enter)" @@click="addEnt()"><i class="ti ti-plus"></i>เพิ่ม</button></td>
+                                                </tr>
+                                            </template>
+                                            <template x-for="x in viewLines()" :key="x.l.key">
+                                                <tr :class="{ lsel: lineIdx === x.i, full: !isNew && remaining(x.l) <= 0 }" @@click="lineIdx = x.i">
+                                                    <td class="mono dim" x-text="x.i + 1"></td>
+                                                    <td>
+                                                        <div class="p1"><b x-text="x.l.productCode"></b> <span x-text="x.l.productName"></span></div>
+                                                        <div class="p2" x-text="lineSub(x.l)"></div>
+                                                    </td>
+                                                    <td class="num">
+                                                        <template x-if="editable()"><input class="in mono num" inputmode="decimal" x-model="x.l.orderQuantity" :class="{ bad: bad('q' + x.i) }"></template>
+                                                        <template x-if="!editable()"><span class="mono" x-text="fmt(x.l.orderQuantity)"></span></template>
+                                                    </td>
+                                                    <td>
+                                                        <template x-if="editable()"><select class="in" x-model="x.l.orderUomId">
+                                                            <template x-for="u in unitsOf(x.l.productId)" :key="u.uomId"><option :value="u.uomId" x-text="u.code + (u.qtyPerBase !== 1 ? ' ×' + fmt(u.qtyPerBase) : '')" :selected="u.uomId === x.l.orderUomId"></option></template>
+                                                        </select></template>
+                                                        <template x-if="!editable()"><span class="mono" x-text="unitCode(x.l.productId, x.l.orderUomId) || x.l.baseUomCode"></span></template>
+                                                    </td>
+                                                    <td class="num"><b class="mono" x-text="fmt(baseOf(x.l))"></b> <small class="dim" x-text="x.l.baseUomCode"></small>
+                                                        <template x-if="editable() && x.l.receivedQuantity > 0 && baseOf(x.l) < x.l.receivedQuantity"><span class="ovr" x-text="'น้อยกว่าที่รับแล้ว ' + fmt(x.l.receivedQuantity)"></span></template></td>
+                                                    <td class="num done" :style="isNew ? 'padding:0' : ''"><template x-if="!isNew"><span><b class="mono" x-text="fmt(x.l.receivedQuantity)"></b><span class="u" x-text="x.l.receivedQuantity ? inUnits(x.l.productId, x.l.receivedQuantity) : '—'"></span></span></template></td>
+                                                    <td class="num rem" :style="isNew ? 'padding:0' : ''"><template x-if="!isNew"><span><b class="mono" x-text="fmt(remaining(x.l))"></b><span class="u" x-text="remaining(x.l) > 0 ? inUnits(x.l.productId, remaining(x.l)) : '—'"></span></span></template></td>
+                                                    <td :style="isNew ? 'padding:0' : ''"><template x-if="!isNew"><span class="chip" :class="lineChip(x.l)" x-text="lineLabel(x.l)"></span></template></td>
+                                                    <td class="act" :style="editable() ? '' : 'padding:0'"><template x-if="editable() && !(x.l.receivedQuantity > 0)"><button type="button" class="ib del" title="ลบรายการ (Delete)" @@click.stop="delLine(x.i)"><i class="ti ti-trash"></i></button></template></td>
+                                                </tr>
+                                            </template>
+                                            <tr x-show="rec.lines.length === 0"><td colspan="9" style="height:90px;text-align:center;color:var(--text-muted)">ยังไม่มีรายการ · สแกนบาร์โค้ด / พิมพ์ SKU หรือกด F2</td></tr>
+                                        </tbody>
+                                        <tfoot x-show="rec.lines.length > 0"><tr><td></td><td><b>รวม</b></td><td></td><td></td><td class="num"><b class="mono" x-text="fmt(kpi().ordered)"></b></td>
+                                            <td class="num" :style="isNew ? 'padding:0' : ''"><b class="mono" style="color:var(--ok)" x-show="!isNew" x-text="fmt(kpi().received)"></b></td>
+                                            <td class="num" :style="isNew ? 'padding:0' : ''"><b class="mono" style="color:var(--info)" x-show="!isNew" x-text="fmt(kpi().remaining)"></b></td><td :style="isNew ? 'padding:0' : ''"></td><td :style="editable() ? '' : 'padding:0'"></td></tr></tfoot>
+                                    </table></div>
+                                </div>
+                            </section>
+
+                            <template x-if="!isNew">
+                                <section class="of-sec" data-sec="po.gr" :class="{ on: tab === 2 }">
+                                    <h2><span class="n">3</span>ใบรับที่อ้างอิง PO นี้<small class="sec-sum" x-text="receipts.length + ' ใบ' + (receipts.length ? ' · รับรวม ' + fmt(kpi().received) + ' ' + baseCodes() : '')"></small></h2>
+                                    <div class="sec-b flush"><div class="gw" style="border:0"><table class="g">
+                                        <colgroup><col style="width:170px"><col style="width:150px"><col style="width:150px"><col style="width:70px"><col style="width:110px"><col><col style="width:100px"></colgroup>
+                                        <thead><tr><th>เลขที่ใบรับ</th><th>รับเมื่อ</th><th>ผู้รับ</th><th class="num">รายการ</th><th class="num">จำนวน (ฐาน)</th><th>สรุป</th><th>สถานะ</th></tr></thead>
+                                        <tbody>
+                                            <template x-for="g in receipts" :key="g.id">
+                                                <tr><td><a class="lk" :href="'/Inbound/Receipts?id=' + g.id" x-text="g.receivingNumber"></a></td><td class="mono" x-text="when(g.receivedAt)"></td><td x-text="g.receivedByName || '—'"></td>
+                                                    <td class="num mono" x-text="g.lineCount"></td><td class="num mono" x-text="fmt(g.totalBase)"></td><td class="dim" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis" x-text="g.summary"></td>
+                                                    <td><span class="chip" :class="grChip(g.status)" x-text="grLabel(g.status)"></span></td></tr>
+                                            </template>
+                                            <tr x-show="!receipts.length"><td colspan="7" style="height:70px;text-align:center;color:var(--text-muted)">ยังไม่มีใบรับ</td></tr>
+                                        </tbody>
+                                    </table></div></div>
+                                </section>
+                            </template>
+
+                            <template x-if="!isNew">
+                                <section class="of-sec" data-sec="po.hist" :class="{ on: tab === 3 }">
+                                    <h2><span class="n">4</span>ประวัติ<small class="sec-sum" x-text="history.length + ' รายการ'"></small></h2>
+                                    <div class="sec-b"><div x-html="historyHtml()"></div></div>
+                                </section>
+                            </template>
+                        </div>
+                    </template>
+                </div>
+                <div class="sbar">
+                    <template x-if="err"><span class="err"><i class="ti ti-alert-circle"></i> <span x-text="err"></span></span></template>
+                    <template x-if="!err && rec"><small x-text="footText()"></small></template>
+                    <span class="sp"></span>
+                    <template x-if="rec && !isNew && rec.status === 'Draft'"><button type="button" class="bt" :disabled="acting" @@click="discard()">ทิ้งใบร่าง</button></template>
+                    <template x-if="rec && rec.status === 'Open' && !hasReceived()"><button type="button" class="bt" :disabled="acting" @@click="cancelPo()">ยกเลิก PO</button></template>
+                    <template x-if="rec && rec.status === 'Receiving'"><button type="button" class="bt" :disabled="acting" title="ปิด PO ทั้งที่ยังรับไม่ครบ (ต้องใส่เหตุผล)" @@click="shortClose()">ปิดแบบขาด</button></template>
+                    <template x-if="rec && editable()"><button type="button" class="bt" :disabled="acting" @@click="saveDraft()"><i class="ti ti-device-floppy"></i><span x-text="rec.status === 'Draft' ? 'บันทึกร่าง' : 'บันทึก'"></span><kbd>Ctrl+S</kbd></button></template>
+                    <template x-if="rec && nextLabel()"><button type="button" class="bt pri" :disabled="acting" @@click="next()"><i class="ti" :class="acting ? 'ti-loader-2' : nextIcon()"></i><span x-text="acting ? 'กำลังทำ…' : nextLabel()"></span><kbd>Ctrl+Enter</kbd></button></template>
+                    <template x-if="rec && !nextLabel()"><button type="button" class="bt" @@click="close()">ปิด<kbd>Esc</kbd></button></template>
+                </div>
+            </aside>
+        </div>
+    </template>
+
+    <template x-if="pk.open">
+        <div class="pkm" @@keydown="pkKey($event)" @@click.self="pk.open = false">
+            <div class="box" role="dialog" aria-modal="true" aria-labelledby="pkT" style="width:min(900px, calc(100vw - 48px))">
+                <div class="hd"><i class="ti ti-list-search" style="font-size:20px"></i>
+                    <h3 id="pkT">ค้นหาสินค้า</h3>
+                    <small x-text="'เฉพาะ SKU ของ ' + ((ownerOf(rec.ownerId) || {}).code || '')"></small>
+                    <span class="sp" style="flex:1"></span>
+                    <button type="button" class="ib" title="ปิด (Esc)" @@click="pk.open = false"><i class="ti ti-x"></i></button>
+                </div>
+                <div class="tb">
+                    <input class="f q" x-ref="pkQ" placeholder="SKU / ชื่อ / บาร์โค้ด แล้ว Enter" x-model="pk.q">
+                    <button type="button" class="bt" @@click="pkLoad()"><i class="ti ti-search"></i>ค้นหา</button>
+                </div>
+                <div class="gw" x-ref="pkGrid" tabindex="0">
+                    <table class="g">
+                        <colgroup><col style="width:150px"><col><col style="width:160px"><col style="width:120px"></colgroup>
+                        <thead><tr><th>SKU</th><th>ชื่อสินค้า</th><th>Pack Key</th><th>หน่วยฐาน</th></tr></thead>
+                        <tbody>
+                            <template x-for="i in (pk.slow ? 6 : 0)" :key="'pks' + i"><tr><td colspan="4"><span class="skel" style="width:70%"></span></td></tr></template>
+                            <template x-for="(r, i) in pk.rows" :key="r.productId">
+                                <tr x-show="!pk.slow" :class="{ sel: i === pk.idx }" @@click="pk.idx = i" @@dblclick="pkChoose(r)">
+                                    <td class="mono"><b x-text="r.code"></b></td><td x-text="r.name"></td><td class="mono dim" x-text="r.packKeyCode || '—'"></td><td class="mono" x-text="r.baseUomCode"></td>
+                                </tr>
+                            </template>
+                            <tr x-show="!pk.loading && !pk.rows.length"><td colspan="4" style="height:90px;text-align:center;color:var(--text-muted)">ไม่พบสินค้าของเจ้าของนี้</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+                <div class="ft">
+                    <small x-text="pk.rows.length + ' รายการ · ↑ ↓ เลือก · Enter ใช้สินค้านี้'"></small>
+                    <span class="sp" style="flex:1"></span>
+                    <button type="button" class="bt" @@click="pk.open = false">ยกเลิก<kbd>Esc</kbd></button>
+                    <button type="button" class="bt pri" @@click="pkChoose(pk.rows[pk.idx])"><i class="ti ti-check"></i>เลือก<kbd>Enter</kbd></button>
+                </div>
+            </div>
+        </div>
+    </template>
+</div>
