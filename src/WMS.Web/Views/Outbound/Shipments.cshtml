@@ -71,7 +71,7 @@
                     <template x-for="(r, i) in rows" :key="r.id">
                         <tr :class="{ sel: i === selIdx, chk: isSel(r.id) }" x-show="!slowList" @@click="openRow(i)">
                             <td class="ck" @@click.stop><input type="checkbox" :aria-label="'เลือก ' + r.so" :checked="isSel(r.id)" @@change="toggleSel(r.id, $event.target.checked)"></td>
-                            <td class="mono"><b x-text="r.so"></b><div class="p2 mono" x-text="r.no"></div></td>
+                            <td class="mono"><b x-text="r.so"></b></td>
                             <td><span class="chip" :class="stChip(r.status)" x-text="stLabel(r.status)"></span></td>
                             <td style="overflow:hidden"><span class="chb-row"><span x-html="badge(r.channelCode, r.channelName)"></span><span x-text="r.customer"></span></span><div class="p2" x-text="r.province + (r.cod ? ' · COD ' + fmt(r.cod) : '')"></div></td>
                             <td><span x-html="carrierBadge(r.carrier)"></span></td>
@@ -108,7 +108,7 @@
                     <button type="button" class="bt dr-bk" x-show="full" title="กลับไปหน้ารายการ (Alt+←)" @@click="back()"><i class="ti ti-arrow-left"></i>รายการ</button>
                     <div><h2 id="drT"><span x-text="rec ? rec.head.so : ''"></span>
                         <template x-if="rec"><span class="chip" style="margin-left:8px;vertical-align:2px" :class="stChip(rec.head.status)" x-text="stLabel(rec.head.status)"></span></template></h2>
-                        <div class="sub" x-text="rec ? rec.head.no + ' · ' + rec.head.carrier + ' · ' + rec.head.cartons + ' กล่อง · คลัง ' + (cfg.wh || '') : ''"></div></div>
+                        <div class="sub" x-text="rec ? rec.head.carrier + ' · ' + rec.head.cartons + ' กล่อง · คลัง ' + (cfg.wh || '') : ''"></div></div>
                     <div class="acts">
                         <span style="display:flex;gap:4px;align-items:center">
                             <span class="pos mono" x-text="posText()"></span>
