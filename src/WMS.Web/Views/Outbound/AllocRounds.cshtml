@@ -47,7 +47,7 @@
         <div class="gw gfix gfull">
             <table class="g">
                 <colgroup><col style="width:128px"><col style="width:110px"><col style="width:200px"><col><col style="width:190px"><col style="width:150px"><col style="width:150px"><col style="width:120px"></colgroup>
-                <thead><tr><th>เลขรอบ</th><th>สถานะ</th><th>ที่มา</th><th>เงื่อนไข · ลำดับ</th><th>ความคืบหน้า</th><th>ผล ครบ · บางส่วน · ไม่สำเร็จ</th><th>เริ่ม</th><th>ใช้เวลา</th></tr></thead>
+                <thead><tr><th>เลขรอบ</th><th>สถานะ</th><th>ที่มา</th><th>เงื่อนไข · ลำดับ</th><th>ความคืบหน้า</th><th>ครบ · บางส่วน · ไม่สำเร็จ · ข้าม</th><th>เริ่ม</th><th>ใช้เวลา</th></tr></thead>
                 <tbody>
                     <template x-for="i in (slowList ? 8 : 0)" :key="'sk' + i"><tr><td colspan="8"><span class="skel" style="width:70%"></span></td></tr></template>
                     <template x-for="(r, i) in rows" :key="r.id">
@@ -55,9 +55,9 @@
                             <td class="mono"><b x-text="r.no"></b></td>
                             <td><span class="chip" :class="stChip(r.status)"><i class="ti spin" x-show="r.status === 'Running'" :class="'ti-loader-2'" style="margin-right:3px"></i><span x-text="stLabel(r.status)"></span></span></td>
                             <td style="overflow:hidden;text-overflow:ellipsis"><i class="ti" :class="r.source === 'rule' ? 'ti-clock-play' : 'ti-user'" style="color:var(--text-muted);margin-right:5px"></i><span x-text="r.source === 'rule' ? r.ruleName : 'สั่งเอง · ' + r.by"></span></td>
-                            <td><div class="ell" x-text="r.criteria"></div><div class="p2 ell" x-text="orderText(r.order) + (r.fullOnly ? ' · เฉพาะใบที่ได้ครบ' : ' · จัดสรรเท่าที่มี')"></div></td>
-                            <td><span class="rprg"><i class="ok" :style="'width:' + seg(r).ok + '%'"></i><i class="warn" :style="'width:' + seg(r).part + '%'"></i><i class="err" :style="'width:' + seg(r).fail + '%'"></i></span><span class="mono dim" x-text="r.done + ' / ' + r.total"></span></td>
-                            <td class="mono"><span class="rn ok" x-text="r.ok"></span> · <span class="rn warn" x-text="r.part"></span> · <span class="rn err" x-text="r.fail"></span></td>
+                            <td><div class="ell" x-text="r.criteria"></div><div class="p2 ell" x-text="orderText(r.order) + ' · ' + fullText(r.fullMode)"></div></td>
+                            <td><span class="rprg"><i class="ok" :style="'width:' + seg(r).ok + '%'"></i><i class="warn" :style="'width:' + seg(r).part + '%'"></i><i class="err" :style="'width:' + seg(r).fail + '%'"></i><i class="dim" :style="'width:' + seg(r).skip + '%'"></i></span><span class="mono dim" x-text="r.done + ' / ' + r.total"></span></td>
+                            <td class="mono"><span class="rn ok" x-text="r.ok"></span> · <span class="rn warn" x-text="r.part"></span> · <span class="rn err" x-text="r.fail"></span> · <span class="rn dim" x-text="r.skip"></span></td>
                             <td class="mono dim" x-text="r.status === 'Queued' ? 'รอรอบก่อนหน้า' : ago(r.startedAt)"></td>
                             <td class="mono dim" x-text="r.status === 'Queued' ? '—' : dur(r.sec)"></td>
                         </tr>
@@ -99,11 +99,11 @@
                             <template x-if="rec.head.status === 'Running' || rec.head.status === 'Queued'">
                                 <div class="bt-run" role="status">
                                     <div class="rh"><i class="ti" :class="rec.head.status === 'Running' ? 'ti-loader-2 spin' : 'ti-clock'"></i>
-                                        <b x-text="rec.head.status === 'Running' ? 'เซิร์ฟเวอร์กำลังจัดสรร ' + rec.head.cur : 'รอคิว · เริ่มเมื่อรอบที่กำลังรันเสร็จ'"></b>
+                                        <b x-text="rec.head.status === 'Running' ? (rec.head.stopRequested ? 'กำลังหยุดหลังใบนี้ ' : 'เซิร์ฟเวอร์กำลังจัดสรร ') + (rec.head.cur || '') : 'รอคิว · เริ่มเมื่อรอบที่กำลังรันเสร็จ'"></b>
                                         <span class="mono" x-text="rec.head.done + ' / ' + rec.head.total + ' ออเดอร์ · ' + pct(rec.head.done, rec.head.total) + '%'"></span>
                                         <span class="sp"></span><small x-text="left(rec.head)"></small></div>
-                                    <div class="rbar"><i class="ok" :style="'width:' + seg(rec.head).ok + '%'"></i><i class="warn" :style="'width:' + seg(rec.head).part + '%'"></i><i class="err" :style="'width:' + seg(rec.head).fail + '%'"></i></div>
-                                    <div class="rlg"><span class="ok">ครบ <b x-text="rec.head.ok"></b></span><span class="warn">บางส่วน <b x-text="rec.head.part"></b></span><span class="err">ไม่สำเร็จ <b x-text="rec.head.fail"></b></span><span class="dim">รอคิว <b x-text="rec.head.total - rec.head.done"></b></span><span class="sp" style="flex:1"></span><small class="dim">ปิดหน้านี้ได้ งานยังทำต่อบนเซิร์ฟเวอร์</small></div>
+                                    <div class="rbar"><i class="ok" :style="'width:' + seg(rec.head).ok + '%'"></i><i class="warn" :style="'width:' + seg(rec.head).part + '%'"></i><i class="err" :style="'width:' + seg(rec.head).fail + '%'"></i><i class="dim" :style="'width:' + seg(rec.head).skip + '%'"></i></div>
+                                    <div class="rlg"><span class="ok">ครบ <b x-text="rec.head.ok"></b></span><span class="warn">บางส่วน <b x-text="rec.head.part"></b></span><span class="err">ไม่สำเร็จ <b x-text="rec.head.fail"></b></span><span class="dim">ข้าม <b x-text="rec.head.skip"></b></span><span class="dim">รอคิว <b x-text="rec.head.total - rec.head.done"></b></span><span class="sp" style="flex:1"></span><small class="dim">ปิดหน้านี้ได้ งานยังทำต่อบนเซิร์ฟเวอร์</small></div>
                                 </div>
                             </template>
                             <div class="bkpis">
@@ -113,7 +113,7 @@
                                     <svg class="illus stack tone-good" viewBox="0 0 120 100" x-html="window.QmsStacks ? QmsStacks.svg('capa', pct(rec.head.ok, rec.head.total), 'good') : ''"></svg></div>
                                 <div class="bkpi"><div class="eb">ได้บางส่วน</div><div class="val"><span x-text="rec.head.part"></span><small>ใบ</small></div><div class="sub">ค้างสถานะ "จัดสรรไม่ครบ" ให้รอบถัดไป</div>
                                     <svg class="illus stack tone-warn" viewBox="0 0 120 100" x-html="window.QmsStacks ? QmsStacks.svg('ncr', rec.head.part ? 60 : 0, 'warn') : ''"></svg></div>
-                                <div class="bkpi"><div class="eb">ไม่สำเร็จ</div><div class="val"><span x-text="rec.head.fail"></span><small>ใบ</small></div><div class="sub" x-text="rec.head.finishedAt ? 'จบ ' + hm(rec.head.finishedAt) + ' · ' + dur(rec.head.sec) : 'ยังไม่จบรอบ'"></div>
+                                <div class="bkpi"><div class="eb">ไม่สำเร็จ · ข้าม</div><div class="val"><span x-text="rec.head.fail + ' · ' + rec.head.skip"></span><small>ใบ</small></div><div class="sub" x-text="rec.head.finishedAt ? 'จบ ' + hm(rec.head.finishedAt) + ' · ' + dur(rec.head.sec) : 'ยังไม่จบรอบ'"></div>
                                     <svg class="illus stack tone-warn" viewBox="0 0 120 100" x-html="window.QmsStacks ? QmsStacks.svg('ncr', rec.head.fail ? 40 : 0, 'warn') : ''"></svg></div>
                             </div>
                             <section class="of-sec" data-sec="alr.head" :class="{ on: tab === 0 }">
@@ -121,16 +121,16 @@
                                 <div class="sec-b"><div class="fg">
                                     <label class="fld"><span>ที่มา</span><input class="f" disabled :value="rec.head.source === 'rule' ? 'รอบอัตโนมัติ · ' + rec.head.ruleName : 'สั่งเองจากหน้าออเดอร์'"></label>
                                     <label class="fld"><span>ผู้สั่ง</span><input class="f" disabled :value="rec.head.by"></label>
-                                    <label class="fld"><span>Storer</span><input class="f mono" disabled :value="rec.head.owner"></label>
+                                    <label class="fld"><span>Storer</span><input class="f mono" disabled :value="rec.head.owner || 'ทุก Storer'"></label>
                                     <label class="fld"><span>เริ่ม · จบ</span><input class="f mono" disabled :value="dd(rec.head.startedAt) + ' ' + hm(rec.head.startedAt) + (rec.head.finishedAt ? ' → ' + hm(rec.head.finishedAt) : ' → ยังไม่จบ')"></label>
                                     <label class="fld w2"><span>เงื่อนไขเลือกออเดอร์</span><input class="f" disabled :value="rec.head.criteria"></label>
                                     <label class="fld"><span>ลำดับการจัดสรร</span><input class="f" disabled :value="orderText(rec.head.order)"></label>
-                                    <label class="fld"><span>ถ้าสต็อกไม่พอ</span><input class="f" disabled :value="rec.head.fullOnly ? 'จัดสรรเฉพาะใบที่ได้ครบ' : 'จัดสรรเท่าที่มี'"></label>
+                                    <label class="fld"><span>ถ้าสต็อกไม่พอ</span><input class="f" disabled :value="fullText(rec.head.fullMode)"></label>
                                 </div></div>
                             </section>
                             <section class="of-sec" data-sec="alr.lines" :class="{ on: tab === 1 }">
                                 <h2><span class="n">2</span>ผลรายออเดอร์<small class="sec-sum" x-text="rec.lines.length + ' ใบ ตามลำดับที่จัดสรร'"></small><span class="sec-sp"></span>
-                                    <span class="seg"><button type="button" :aria-pressed="rf === 'all'" @@click="rf = 'all'">ทั้งหมด</button><button type="button" :aria-pressed="rf === 'fail'" @@click="rf = 'fail'" x-text="'ไม่สำเร็จ ' + lineCnt('fail')"></button><button type="button" :aria-pressed="rf === 'part'" @@click="rf = 'part'" x-text="'บางส่วน ' + lineCnt('part')"></button><button type="button" :aria-pressed="rf === 'todo'" @@click="rf = 'todo'">ยังไม่ได้ทำ</button></span></h2>
+                                    <span class="seg"><button type="button" :aria-pressed="rf === 'all'" @@click="rf = 'all'">ทั้งหมด</button><button type="button" :aria-pressed="rf === 'fail'" @@click="rf = 'fail'" x-text="'ไม่สำเร็จ ' + lineCnt('fail')"></button><button type="button" :aria-pressed="rf === 'part'" @@click="rf = 'part'" x-text="'บางส่วน ' + lineCnt('part')"></button><button type="button" :aria-pressed="rf === 'skip'" @@click="rf = 'skip'" x-text="'ข้าม ' + lineCnt('skip')"></button><button type="button" :aria-pressed="rf === 'todo'" @@click="rf = 'todo'">ยังไม่ได้ทำ</button></span></h2>
                                 <div class="sec-b flush">
                                     <div class="dg"><div class="gs dg-s dgx"><table class="g tl-g" :style="'min-width:' + (full ? 1000 : 640) + 'px'">
                                         <colgroup><col style="width:44px"><col style="width:130px"><col style="width:190px"><col style="width:110px"><col style="width:70px"><col style="width:130px"><col></colgroup>
@@ -154,12 +154,11 @@
                     </template>
                 </div>
                 <div class="sbar">
-                    <template x-if="rec"><small x-text="rec.head.done + ' / ' + rec.head.total + ' ใบ · ครบ ' + rec.head.ok + ' · บางส่วน ' + rec.head.part + ' · ไม่สำเร็จ ' + rec.head.fail"></small></template>
+                    <template x-if="rec"><small x-text="rec.head.done + ' / ' + rec.head.total + ' ใบ · ครบ ' + rec.head.ok + ' · บางส่วน ' + rec.head.part + ' · ไม่สำเร็จ ' + rec.head.fail + ' · ข้าม ' + rec.head.skip + (rec.head.error ? ' · ' + rec.head.error : '')"></small></template>
                     <span class="sp"></span>
-                    <template x-if="rec && rec.head.status === 'Running'"><button type="button" class="bt" @@click="mock('หยุดรอบหลังใบปัจจุบัน')"><i class="ti ti-player-stop"></i>หยุดรอบ</button></template>
-                    <template x-if="rec && rec.head.status === 'Queued'"><button type="button" class="bt" @@click="mock('ยกเลิกคิว')"><i class="ti ti-x"></i>ยกเลิกคิว</button></template>
-                    <template x-if="rec && /Done|Stopped|Failed/.test(rec.head.status)"><button type="button" class="bt" @@click="mock('เปิดเงื่อนไขนี้ในหน้าจัดสรรแบบกลุ่ม')"><i class="ti ti-adjustments"></i>ใช้เงื่อนไขนี้อีกครั้ง</button></template>
-                    <template x-if="rec && (rec.head.fail + rec.head.part > 0 || rec.head.status === 'Stopped') && rec.head.status !== 'Running'"><button type="button" class="bt pri" @@click="mock('รันใหม่เฉพาะใบที่ยังไม่ครบ')"><i class="ti ti-refresh"></i>รันใหม่เฉพาะใบที่ยังไม่ครบ</button></template>
+                    <template x-if="rec && rec.head.status === 'Running'"><button type="button" class="bt" :disabled="rec.head.stopRequested" @@click="stop()"><i class="ti ti-player-stop"></i><span x-text="rec.head.stopRequested ? 'กำลังหยุด…' : 'หยุดรอบ'"></span></button></template>
+                    <template x-if="rec && rec.head.status === 'Queued'"><button type="button" class="bt" @@click="stop()"><i class="ti ti-x"></i>ยกเลิกคิว</button></template>
+                    <template x-if="rec && (rec.head.fail + rec.head.part + rec.head.skip > 0 || rec.head.status === 'Stopped' || rec.head.status === 'Failed') && !/Running|Queued/.test(rec.head.status)"><button type="button" class="bt pri" @@click="rerun()"><i class="ti ti-refresh"></i>รันใหม่เฉพาะใบที่ยังไม่ครบ</button></template>
                 </div>
             </aside>
         </div>

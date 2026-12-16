@@ -29,13 +29,14 @@
         return Object.assign(base, {
             cfg: cfg, stage: 'all', other: '', owner: '', channel: '', carrier: '', due: '', counts: {}, lq: '', lineIdx: -1,
             FILTERS: ['q', 'owner', 'channel', 'carrier', 'due', 'other'],
-            bt: { open: false, c: {}, p: null, slow: false, busy: false, t: 0, run: null },
+            bt: { open: false, c: {}, p: null, slow: false, busy: false, t: 0, run: null, res: {}, timer: null, sel: false },
             init: function () {
                 var self = this, u = new URLSearchParams(location.search);
                 self.q = u.get('q') || ''; self.stage = u.get('stage') || 'all';
                 P.keys = KEYS;
                 P.ctx = function () { return self.open && self.rec ? { rec: self.rec.head.soNumber + ' (' + self.statusLabel(self.rec.head.status) + ')' } : null; };
                 self.load().then(function () { if (u.get('id')) self.fetchRec(u.get('id')); if (u.get('batch')) self.openBatch(); });
+                document.addEventListener('wms:rounds-done', function () { self.load(); if (self.open && self.rec) self.fetchRec(self.rec.head.id); });
             },
             params: function () {
                 var p = { page: this.page, size: this.size, tab: this.stage };
@@ -129,69 +130,119 @@
             },
 
             // ---------- bulk bar ----------
-            bulkAllocate: function () { this.bulkRun({ url: '/Outbound/Orders/Allocate', title: 'จัดสรรสต็อก ' + this.sel.length + ' ออเดอร์?', message: 'จัดสรรทีละใบตามลำดับวันส่ง ใบที่สต็อกไม่พอจะได้เท่าที่มี ออเดอร์ที่ไม่ได้อยู่ในขั้นรอจัดสรรจะถูกข้าม', ok: 'จัดสรร', done: 'จัดสรรแล้ว' }); },
+            // Selected orders = a server round too (same monitor + background rule as the batch dialog).
+            bulkAllocate: function () {
+                var self = this, n = self.sel.length;
+                oms.ask({ title: 'จัดสรรสต็อก ' + n + ' ออเดอร์?', message: 'ทำเป็นรอบจัดสรรบนเซิร์ฟเวอร์ ตามลำดับวันที่สั่ง (FIFO) และค่าตั้ง "จองเท่าที่มี / เฉพาะที่ได้ครบ" ของแต่ละร้าน ออเดอร์ที่ไม่ได้รอจัดสรรจะถูกข้าม' + (n > self.cfg.live ? '\nเกิน ' + self.cfg.live + ' ใบ จะทำเป็นงานเบื้องหลัง ดูความคืบหน้าที่หน้ารอบจัดสรร' : ''), ok: 'จัดสรร', cancel: 'ไม่ใช่ตอนนี้' }).then(function (y) {
+                    if (y) self.startRound({ ids: self.sel.slice(), order: 'fifo', fullMode: 'config' }, false);
+                });
+            },
             bulkPick: function () { this.bulkRun({ url: '/Outbound/Orders/GeneratePick', title: 'สร้างใบหยิบ ' + this.sel.length + ' ออเดอร์?', message: 'สร้างใบหยิบให้ออเดอร์ที่จัดสรรครบแล้ว ใบอื่นจะแจ้งว่าข้าม', ok: 'สร้างใบหยิบ', done: 'สร้างใบหยิบแล้ว' }); },
             bulkCancel: function () { this.bulkRun({ url: '/Outbound/Orders/Cancel', title: 'ยกเลิก ' + this.sel.length + ' ออเดอร์?', message: 'สต็อกที่จัดสรรไว้จะถูกคืน ออเดอร์ที่เริ่มหยิบแล้วยกเลิกไม่ได้ ยกเลิกแล้วย้อนกลับไม่ได้', ok: 'ยกเลิกออเดอร์', danger: true, done: 'ยกเลิกแล้ว' }); },
             showFail: function () {
                 oms.ask({ title: 'ไม่สำเร็จ ' + this.bulkFail.length + ' ออเดอร์', message: this.bulkFail.map(function (f) { return (f.no ? f.no + ': ' : '') + f.msg; }).join('\n'), ok: 'รับทราบ', cancel: 'ปิด' });
             },
 
-            // ---------- batch allocation ----------
+            // ---------- batch allocation (server rounds) ----------
+            // Every run is a round on the server (AllocationRounds). Up to cfg.live orders the dialog stays
+            // open and polls the round; more than that closes the dialog with a link to the Rounds page.
+            shopsOf: function (ch) { return (this.cfg.shops || []).filter(function (s) { return !ch || s.code === ch; }); },
             openBatch: function () {
                 var self = this;
-                self.bt.c = { ownerId: self.owner, channel: self.channel, carrier: self.carrier, shipByUntil: '', orderType: '', sku: '', minPriority: '', overdueOnly: false, order: 'shipby', fullOnly: true };
-                self.bt.p = null; self.bt.run = null; self.bt.open = true; self.preview();
+                self.stopPoll();
+                self.bt.c = { ownerId: self.owner, channel: self.channel, carrier: self.carrier, shopId: '', province: '', shipByUntil: '', orderType: '', sku: '', minPriority: '', overdueOnly: false, order: 'fifo', fullMode: 'config' };
+                self.bt.p = null; self.bt.run = null; self.bt.res = {}; self.bt.open = true; self.preview();
+            },
+            critBody: function () {
+                var c = this.bt.c;
+                if (c.shopId && !this.shopsOf(c.channel).some(function (s) { return s.id === c.shopId; })) c.shopId = '';
+                return {
+                    ownerId: c.ownerId || null, channel: c.channel || null, carrier: c.carrier || null, shopId: c.shopId || null, province: c.province || null,
+                    shipByUntil: c.shipByUntil ? new Date(c.shipByUntil).toISOString() : null, overdueOnly: !!c.overdueOnly,
+                    orderType: c.orderType || null, sku: c.sku || null, minPriority: c.minPriority ? Number(c.minPriority) : null, order: c.order, fullMode: c.fullMode
+                };
             },
             preview: function () {
-                var self = this, c = self.bt.c, t = ++self.bt.t;
-                var body = {
-                    ownerId: c.ownerId || null, channel: c.channel || null, carrier: c.carrier || null,
-                    shipByUntil: c.shipByUntil ? new Date(c.shipByUntil).toISOString() : null, overdueOnly: !!c.overdueOnly,
-                    orderType: c.orderType || null, sku: c.sku || null, minPriority: c.minPriority ? Number(c.minPriority) : null, order: c.order, fullOnly: !!c.fullOnly
-                };
+                var self = this, t = ++self.bt.t, body = self.critBody();
+                body.fullOnly = body.fullMode === 'full';
                 var p = P.postJson('/Outbound/Orders/BatchPreview', body);
                 P.slow(p, function (v) { if (t === self.bt.t) self.bt.slow = v; });
                 p.then(function (j) { if (t === self.bt.t) self.bt.p = j; }).catch(function (e) { oms.toast(e.message); });
             },
-            targets: function () {
-                var full = this.bt.c.fullOnly;
-                return (this.bt.p ? this.bt.p.rows : []).filter(function (r) { return full ? r.outcome === 'full' : r.outcome !== 'none'; });
-            },
-            // Batch run = one order per request so the dialog can show live progress (Nut007: progress bar of what it is doing)
+            targets: function () { return this.bt.p ? this.bt.p.rows : []; },
             runBatch: function () {
-                var self = this, list = self.targets();
-                if (!list.length || self.bt.busy) return;
-                var run = { total: list.length, done: 0, ok: 0, part: 0, fail: 0, cur: '', stop: false, finished: false, res: {}, t0: Date.now(), sec: 0 };
-                self.bt.run = run; run = self.bt.run; self.bt.busy = true;
-                var tick = setInterval(function () { run.sec = Math.round((Date.now() - run.t0) / 1000); }, 500);
-                var next = function (i) {
-                    if (i >= list.length || run.stop) {
-                        clearInterval(tick); run.cur = ''; run.finished = true; self.bt.busy = false; self.load();
-                        oms.toast((run.stop ? 'หยุดแล้ว · ' : '') + 'จัดสรรแล้ว ' + (run.ok + run.part) + ' ออเดอร์' + (run.fail ? ' · ไม่สำเร็จ ' + run.fail : ''));
+                var self = this;
+                if (!self.targets().length || self.bt.busy) return;
+                self.startRound(self.critBody(), true);
+            },
+            // Creates the round; small ones are watched live in the dialog, big ones go to the background.
+            startRound: function (body, inDialog) {
+                var self = this;
+                self.bt.busy = true;
+                return P.postJson('/Outbound/Orders/Rounds/Create', body).then(function (j) {
+                    if (!j.total) { oms.toast(j.no + ' · ไม่มีออเดอร์ที่ตรงเงื่อนไข'); return; }
+                    if (!j.live) {
+                        if (inDialog) self.closeBatch();
+                        self.sel = [];
+                        oms.toast(j.no + ' · ' + j.total.toLocaleString() + ' ออเดอร์ (เกิน ' + j.threshold + ' ใบ) ทำเป็นงานเบื้องหลัง', { href: '/Outbound/Orders/Rounds?id=' + j.id, link: 'ดูรอบนี้' });
+                        if (window.wmsRunPill) window.wmsRunPill.kick();
                         return;
                     }
-                    var r = list[i]; run.cur = r.soNumber;
-                    self.$nextTick(function () { var el = document.querySelector('.bt-g tr[data-id="' + r.id + '"]'); if (el) el.scrollIntoView({ block: 'nearest' }); });
-                    P.postJson('/Outbound/Orders/Allocate', { ids: [r.id], fullOnly: self.bt.c.fullOnly }).then(function (j) {
-                        var x = (j.results || [])[0] || { ok: false, message: 'ไม่มีผลตอบกลับ' };
-                        var full = x.ok && /ครบ/.test(x.message || '');
-                        run.res[r.id] = { k: !x.ok ? 'fail' : full ? 'ok' : 'part', m: x.message };
-                        if (!x.ok) run.fail++; else if (full) run.ok++; else run.part++;
-                    }).catch(function (e) { run.res[r.id] = { k: 'fail', m: e.message }; run.fail++; })
-                    .finally(function () { run.done++; next(i + 1); });
-                };
-                next(0);
+                    if (!inDialog) { self.sel = []; self.bt.p = null; self.bt.c = {}; self.bt.open = true; self.bt.sel = true; }
+                    self.bt.res = {};
+                    self.bt.run = { id: j.id, no: j.no, total: j.total, done: 0, ok: 0, part: 0, fail: 0, skip: 0, cur: '', status: 'Queued', stopRequested: false, finished: false, sec: 0 };
+                    if (window.wmsRunPill) window.wmsRunPill.kick();
+                    self.poll();
+                }).catch(function (e) { oms.toast(e.message); }).finally(function () { self.bt.busy = false; });
+            },
+            poll: function () {
+                var self = this, run = self.bt.run;
+                if (!run) return;
+                P.getJson('/Outbound/Orders/Rounds/Get/' + run.id).then(function (j) {
+                    if (!self.bt.run || self.bt.run.id !== run.id) return;
+                    var h = j.head, r = self.bt.run;
+                    ['total', 'done', 'ok', 'part', 'fail', 'skip', 'cur', 'status', 'stopRequested', 'sec'].forEach(function (k) { r[k] = h[k]; });
+                    var res = {}, rows = [];
+                    (j.lines || []).forEach(function (l) {
+                        if (l.result !== 'queued' && l.result !== 'now') res[l.id] = { k: l.result, m: l.message };
+                        rows.push({ id: l.id, soNumber: l.soNumber, customerName: l.customerName, channelName: l.channelName, shipByDeadline: l.shipByDeadline, need: l.need, fullOnly: l.fullOnly, outcome: 'queued' });
+                    });
+                    self.bt.res = res;
+                    if (self.bt.sel || !self.bt.p) self.bt.p = { orders: rows.length, lines: 0, qty: rows.reduce(function (a, x) { return a + x.need; }, 0), full: '—', partial: '—', none: '—', rows: rows };
+                    if (h.cur) self.$nextTick(function () { var el = document.querySelector('.bt-g tr.cur'); if (el) el.scrollIntoView({ block: 'nearest' }); });
+                    r.finished = /^(Done|Stopped|Failed)$/.test(h.status);
+                    if (r.finished) {
+                        self.load();
+                        oms.toast(h.no + ' · ' + (h.status === 'Stopped' ? 'หยุดแล้ว · ' : '') + 'จัดสรรแล้ว ' + (h.ok + h.part) + ' ออเดอร์' + (h.fail ? ' · ไม่สำเร็จ ' + h.fail : '') + (h.skip ? ' · ข้าม ' + h.skip : ''));
+                        return;
+                    }
+                    self.bt.timer = setTimeout(function () { self.poll(); }, 1000);
+                }).catch(function () { self.bt.timer = setTimeout(function () { self.poll(); }, 3000); });
+            },
+            stopPoll: function () { if (this.bt.timer) clearTimeout(this.bt.timer); this.bt.timer = null; },
+            stopRun: function () {
+                var self = this, r = self.bt.run;
+                if (!r) return;
+                P.postJson('/Outbound/Orders/Rounds/Stop/' + r.id, {}).then(function (j) { r.stopRequested = true; oms.toast(j.message); }).catch(function (e) { oms.toast(e.message); });
+            },
+            saveAsRule: function () {
+                try { sessionStorage.setItem('wms.alloc.rule.draft', JSON.stringify(this.critBody())); } catch (e) { void e; }
+                location.href = '/Outbound/Orders/Rules?new=1';
             },
             runPct: function () { var r = this.bt.run; return r ? Math.round(r.done * 100 / Math.max(1, r.total)) : 0; },
-            runRes: function (id) { var r = this.bt.run; return r ? r.res[id] : null; },
+            runRes: function (id) { return this.bt.run ? this.bt.res[id] : null; },
             runLeft: function () {
-                var r = this.bt.run; if (!r || !r.done || r.finished) return '';
-                var s = Math.round((Date.now() - r.t0) / r.done * (r.total - r.done) / 1000);
+                var r = this.bt.run; if (!r || !r.done || r.finished || !r.sec) return '';
+                var s = Math.round(r.sec / r.done * (r.total - r.done));
                 return s < 60 ? 'เหลืออีกราว ' + s + ' วินาที' : 'เหลืออีกราว ' + Math.ceil(s / 60) + ' นาที';
             },
-            closeBatch: function () { if (this.bt.busy) return; this.bt.open = false; this.bt.run = null; },
+            closeBatch: function () {
+                var r = this.bt.run;
+                if (r && !r.finished) oms.toast(r.no + ' · ทำต่อเบื้องหลัง', { href: '/Outbound/Orders/Rounds?id=' + r.id, link: 'ดูรอบนี้' });
+                this.stopPoll(); this.bt.open = false; this.bt.run = null; this.bt.sel = false;
+            },
             batchKey: function (e) {
-                if (e.key === 'Escape' && !this.bt.busy) { e.preventDefault(); e.stopPropagation(); this.closeBatch(); }
+                if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); this.closeBatch(); }
                 else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); e.stopPropagation(); if (!this.bt.run) this.runBatch(); }
             },
             listKey: function (e) {

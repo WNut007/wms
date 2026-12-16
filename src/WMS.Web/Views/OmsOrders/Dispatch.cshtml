@@ -9,6 +9,13 @@
         "HoldForDecision" => "พักไว้ให้คนตัดสิน",
         _ => "ตามค่าของเจ้าของสินค้า",
     };
+    static string AllocText(string mode) => mode switch
+    {
+        "Partial" => "จองเท่าที่มี",
+        "FullOnly" => "จองเฉพาะออเดอร์ที่ได้ครบ",
+        _ => "ตามค่าของเจ้าของสินค้า",
+    };
+    var hasWms = WMS.Web.Filters.TenantModulesHttpExtensions.TenantModules(Context).Wms;
 }
 <div class="oms-head">
     <div style="min-width: 0; flex: 1 1 auto">
@@ -36,8 +43,15 @@
                     <option value="@m" selected="@(s.IncompleteStockMode == m)">@ModeText(m)</option>
                 }
             </select></label>
-        @if (WMS.Web.Filters.TenantModulesHttpExtensions.TenantModules(Context).Wms)
+        @if (hasWms)
         {
+        <label class="fld" style="width: 280px"><span>สต็อกในคลังไม่พอทั้งออเดอร์</span>
+            <select class="f" name="allocateMode" disabled="@(!Model.CanEdit)">
+                @foreach (var m in new[] { "Partial", "FullOnly" })
+                {
+                    <option value="@m" selected="@(s.AllocateMode == m)">@AllocText(m)</option>
+                }
+            </select></label>
         <label style="display: flex; gap: 8px; align-items: center; min-height: 36px; font-size: 13px">
             <input type="checkbox" name="autoAllocate" value="true" checked="@s.AutoAllocate" disabled="@(!Model.CanEdit)" />
             จองสต็อกในคลังทันทีที่ส่งเข้าคลัง (ถ้าของยังไม่พอ ระบบจองเพิ่มให้เองเมื่อของเข้า)
@@ -62,7 +76,7 @@
     {
         <div class="gw gfix gfull">
             <table class="g">
-                <thead><tr><th scope="col">ร้าน</th><th scope="col" style="width: 260px">ไม่มีคลังเดียวที่มีครบ</th><th scope="col" style="width: 190px">ร้านรับการแยกส่ง</th><th scope="col" style="width: 110px" aria-label="บันทึก"></th></tr></thead>
+                <thead><tr><th scope="col">ร้าน</th><th scope="col" style="width: 260px">ไม่มีคลังเดียวที่มีครบ</th>@if (hasWms) {<th scope="col" style="width: 240px">สต็อกในคลังไม่พอทั้งออเดอร์</th>}<th scope="col" style="width: 190px">ร้านรับการแยกส่ง</th><th scope="col" style="width: 110px" aria-label="บันทึก"></th></tr></thead>
                 <tbody>
                     @foreach (var shop in s.Shops)
                     {
@@ -75,6 +89,15 @@
                                     <option value="@m" selected="@(shop.IncompleteStockMode == m)">@ModeText(m)</option>
                                 }
                             </select></td>
+                            @if (hasWms)
+                            {
+                            <td><select class="f" name="allocateMode" form="@formId" aria-label="การจองสต็อกของร้าน @shop.Name" disabled="@(!Model.CanEdit)">
+                                @foreach (var m in new[] { "Inherit", "Partial", "FullOnly" })
+                                {
+                                    <option value="@m" selected="@(shop.AllocateMode == m)">@AllocText(m)</option>
+                                }
+                            </select></td>
+                            }
                             <td><label style="display: flex; gap: 6px; align-items: center"><input type="checkbox" name="allowSplit" value="true" form="@formId" checked="@shop.AllowSplitShipment" disabled="@(!Model.CanEdit)" />รับได้</label></td>
                             <td>
                                 @if (Model.CanEdit)

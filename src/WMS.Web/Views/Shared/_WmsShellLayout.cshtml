@@ -146,6 +146,10 @@
                 <span id="crumbExtra"></span>
             </div>
             <div class="sx-spacer"></div>
+            @if (!string.IsNullOrEmpty(whCode))
+            {
+                <a id="wmsRunPill" class="sx-run" href="/Outbound/Orders/Rounds" hidden title="รอบจัดสรรที่กำลังทำงาน"><span class="dot" aria-hidden="true"></span><span class="t"></span></a>
+            }
             <span class="sx-owner" title="คลังที่เลือก" style="cursor: default"><span class="oc">@(whCode.Length > 3 ? whCode[^3..] : whCode)</span><span class="on">@whCode</span></span>
 
             <div class="sx-profile" x-data="{ open: false, sub: '', theme: document.documentElement.getAttribute('data-theme') }" @@keydown.escape.window="open = false" @@click.outside="open = false">
@@ -211,6 +215,7 @@
         })();
     </script>
     <script src="~/js/sx-find.js" asp-append-version="true"></script>
+    <script src="~/js/wms-runpill.js" asp-append-version="true"></script>
     @await RenderSectionAsync("Scripts", required: false)
 </body>
 </html>

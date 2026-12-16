@@ -135,12 +135,19 @@ public sealed class SoLookups
     public List<SoLookupItem> Owners { get; set; } = new();
     public List<SoLookupItem> Channels { get; set; } = new();
     public List<string> Carriers { get; set; } = new();
+    public List<SoLookupItem> Shops { get; set; } = new();      // Id = shop id, Code = channel code
+    public List<string> Provinces { get; set; } = new();
 }
 
 // Batch allocation criteria. Scope is always Open + Allocating orders of one warehouse.
 public sealed record SoBatchCriteria(
     Guid WarehouseId, Guid? OwnerId, string? Channel, string? Carrier, DateTime? ShipByUntil, bool OverdueOnly,
-    string? OrderType, string? Sku, int? MinPriority, string? Order, bool FullOnly, int Limit = 500);
+    string? OrderType, string? Sku, int? MinPriority, string? Order, bool FullOnly, int Limit = 500,
+    Guid? ShopId = null, string? Province = null, string? FullMode = null, IReadOnlyCollection<Guid>? Ids = null)
+{
+    // config = follow the order configuration (Storer / shop AllocateMode); full / partial = override for this run.
+    public string EffectiveFullMode => FullMode is "config" or "full" or "partial" ? FullMode : FullOnly ? "full" : "partial";
+}
 
 public sealed class SoBatchPreview
 {
@@ -164,6 +171,8 @@ public sealed class SoBatchRow
     public decimal Need { get; set; }
     public decimal CanAllocate { get; set; }
     public string Outcome { get; set; } = "";   // full | partial | none
+    public string AllocateMode { get; set; } = "Partial"; // order configuration (shop > Storer), Partial | FullOnly
+    public bool FullOnly { get; set; }                     // effective for this run
 }
 
 internal sealed class SoDocRepository : ISoDocRepository
@@ -208,11 +217,14 @@ internal sealed class SoDocRepository : ISoDocRepository
         OUTER APPLY (SELECT TOP 1 fo.FulfillmentNumber, fo.CarrierName, co.PlatformCarrierName, co.ExternalOrderNumber, co.ExternalOrderId,
                             co.RecipientName, co.RecipientPhone, co.PaymentMethod, fo.CodAmount,
                             CONCAT_WS(' ', co.AddressLine, co.SubDistrict, co.District, co.Province, co.PostalCode) AS Address,
-                            ch.Code AS ChannelCode, ch.Name AS ChannelName, sh.ShopName
+                            ch.Code AS ChannelCode, ch.Name AS ChannelName, sh.ShopName, co.ShopId, co.Province,
+                            CASE WHEN sh.AllocateMode IN ('Partial','FullOnly') THEN sh.AllocateMode
+                                 ELSE ISNULL(os.AllocateMode, 'Partial') END AS AllocateMode
                      FROM oms.FulfillmentOrders fo
                      JOIN oms.ChannelOrders co ON co.Id = fo.ChannelOrderId
                      LEFT JOIN master.Channels ch ON ch.Id = co.ChannelId
                      LEFT JOIN oms.Shops sh ON sh.Id = co.ShopId
+                     LEFT JOIN oms.OwnerSettings os ON os.OwnerId = fo.OwnerId
                      WHERE fo.SalesOrderId = so.Id) x";
 
     private const string Where = @"
@@ -343,13 +355,18 @@ internal sealed class SoDocRepository : ISoDocRepository
             SELECT DISTINCT TOP 30 v.Carrier FROM (
                 SELECT fo.CarrierName AS Carrier FROM oms.FulfillmentOrders fo WHERE fo.SalesOrderId IS NOT NULL AND fo.CarrierName IS NOT NULL
                 UNION SELECT co.PlatformCarrierName FROM oms.FulfillmentOrders fo JOIN oms.ChannelOrders co ON co.Id = fo.ChannelOrderId
-                      WHERE fo.SalesOrderId IS NOT NULL AND co.PlatformCarrierName IS NOT NULL) v ORDER BY v.Carrier;",
+                      WHERE fo.SalesOrderId IS NOT NULL AND co.PlatformCarrierName IS NOT NULL) v ORDER BY v.Carrier;
+            SELECT CAST(s.Id AS NVARCHAR(36)) AS Id, c.Code, s.ShopName AS Name
+              FROM oms.Shops s JOIN master.Channels c ON c.Id = s.ChannelId WHERE s.Status <> 'Disconnected' ORDER BY c.Code, s.ShopName;
+            SELECT NameTh FROM master.GeoProvinces ORDER BY NameTh;",
             cancellationToken: ct));
         return new SoLookups
         {
             Owners = (await multi.ReadAsync<SoLookupItem>()).AsList(),
             Channels = (await multi.ReadAsync<SoLookupItem>()).AsList(),
             Carriers = (await multi.ReadAsync<string>()).AsList(),
+            Shops = (await multi.ReadAsync<SoLookupItem>()).AsList(),
+            Provinces = (await multi.ReadAsync<string>()).AsList(),
         };
     }
 
@@ -366,7 +383,8 @@ internal sealed class SoDocRepository : ISoDocRepository
     // preview shows which orders would allocate in full, partly, or not at all.
     public async Task<SoBatchPreview> PreviewBatchAsync(SoBatchCriteria c, CancellationToken ct = default)
     {
-        var order = BatchOrders.TryGetValue(c.Order ?? "", out var o) ? o : BatchOrders["shipby"];
+        var order = BatchOrders.TryGetValue(c.Order ?? "", out var o) ? o : BatchOrders["fifo"];
+        var mode = c.EffectiveFullMode;
         var sku = string.IsNullOrWhiteSpace(c.Sku) ? null : c.Sku.Trim();
         var args = new
         {
@@ -376,12 +394,15 @@ internal sealed class SoDocRepository : ISoDocRepository
             until = c.ShipByUntil, overdue = c.OverdueOnly ? 1 : 0,
             type = c.OrderType is "single" or "multi" ? c.OrderType : null,
             sku, minPriority = c.MinPriority, take = Math.Clamp(c.Limit, 1, 2000),
+            ids = c.Ids is { Count: > 0 } ? c.Ids.ToArray() : new[] { Guid.Empty }, byIds = c.Ids is { Count: > 0 } ? 1 : 0,
+            shopId = c.ShopId, province = string.IsNullOrWhiteSpace(c.Province) ? null : c.Province.Trim(),
         };
         using var multi = await _db.QueryMultipleAsync(new CommandDefinition($@"
             SELECT TOP (@take) so.Id, so.SoNumber, c.Name AS CustomerName, x.ChannelName, so.ShipByDeadline, ISNULL(a.LineCount, 0) AS LineCount,
-                   ISNULL(a.Ordered, 0) - ISNULL(a.Allocated, 0) AS Need
+                   ISNULL(a.Ordered, 0) - ISNULL(a.Allocated, 0) AS Need, ISNULL(x.AllocateMode, 'Partial') AS AllocateMode
             {From}
             WHERE so.WarehouseId = @wh AND so.Status IN ('Open','Allocating')
+              AND (@byIds = 0 OR so.Id IN @ids)
               AND (@ownerId IS NULL OR EXISTS (SELECT 1 FROM outbound.SalesOrderLines l WHERE l.SalesOrderId = so.Id AND l.OwnerId = @ownerId))
               AND (@channel IS NULL OR x.ChannelCode = @channel)
               AND (@carrier IS NULL OR COALESCE(x.CarrierName, x.PlatformCarrierName) = @carrier)
@@ -391,6 +412,8 @@ internal sealed class SoDocRepository : ISoDocRepository
               AND (@sku IS NULL OR EXISTS (SELECT 1 FROM outbound.SalesOrderLines l JOIN master.Products p ON p.Id = l.ProductId
                                            WHERE l.SalesOrderId = so.Id AND p.Code = @sku))
               AND (@minPriority IS NULL OR ISNULL(c.AllocationPriority, 0) >= @minPriority)
+              AND (@shopId IS NULL OR x.ShopId = @shopId)
+              AND (@province IS NULL OR x.Province = @province)
             ORDER BY {order};
             SELECT l.SalesOrderId, l.ProductId, l.OwnerId, l.OrderedQuantity - l.AllocatedQuantity AS Need
             FROM outbound.SalesOrderLines l JOIN outbound.SalesOrders so ON so.Id = l.SalesOrderId
@@ -409,7 +432,8 @@ internal sealed class SoDocRepository : ISoDocRepository
             decimal can = 0;
             var ls = lines[r.Id].ToList();
             var full = ls.All(l => free.GetValueOrDefault((l.ProductId, l.OwnerId)) >= l.Need);
-            if (!c.FullOnly || full)
+            r.FullOnly = mode == "full" || (mode == "config" && r.AllocateMode == "FullOnly");
+            if (!r.FullOnly || full)
             {
                 foreach (var l in ls)
                 {

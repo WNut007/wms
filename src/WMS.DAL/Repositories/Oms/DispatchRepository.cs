@@ -9,8 +9,9 @@ namespace WMS.DAL.Repositories.Oms;
 public interface IDispatchRepository
 {
     Task<DispatchSettings> GetSettingsAsync(Guid ownerId, CancellationToken ct = default);
-    Task SaveOwnerSettingsAsync(Guid ownerId, string incompleteStockMode, bool autoAllocate, Guid? userId, CancellationToken ct = default);
-    Task<bool> SaveShopSettingsAsync(Guid ownerId, Guid shopId, string incompleteStockMode, bool allowSplit, Guid? userId, CancellationToken ct = default);
+    // allocateMode (order configuration, Partial | FullOnly; shops also Inherit): null = keep.
+    Task SaveOwnerSettingsAsync(Guid ownerId, string incompleteStockMode, bool autoAllocate, Guid? userId, string? allocateMode = null, CancellationToken ct = default);
+    Task<bool> SaveShopSettingsAsync(Guid ownerId, Guid shopId, string incompleteStockMode, bool allowSplit, Guid? userId, string? allocateMode = null, CancellationToken ct = default);
 
     Task<IReadOnlyList<WarehouseNameRow>> GetWarehouseNamesAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default);
 
@@ -23,6 +24,8 @@ public interface IDispatchRepository
 
     // Sales orders of OMS orders still waiting for (more) stock, Owner has AutoAllocate on.
     Task<IReadOnlyList<Guid>> GetAllocationQueueAsync(int top, CancellationToken ct = default);
+    // Of these sales orders, the ones whose order configuration says "allocate full orders only".
+    Task<IReadOnlySet<Guid>> GetFullOnlySalesOrdersAsync(IReadOnlyCollection<Guid> salesOrderIds, CancellationToken ct = default);
 
     // Two-step cancel.
     Task<int> MarkCancelRequestedAsync(Guid ownerId, Guid orderId, Guid? userId, CancellationToken ct = default);
@@ -43,6 +46,7 @@ public sealed class DispatchSettings
 {
     public string IncompleteStockMode { get; set; } = "HoldForDecision";
     public bool AutoAllocate { get; set; } = true;
+    public string AllocateMode { get; set; } = "Partial";
     public IReadOnlyList<DispatchShopSettings> Shops { get; set; } = Array.Empty<DispatchShopSettings>();
 }
 
@@ -53,6 +57,7 @@ public sealed class DispatchShopSettings
     public string ChannelCode { get; set; } = "";
     public string IncompleteStockMode { get; set; } = "Inherit";
     public bool AllowSplitShipment { get; set; }
+    public string AllocateMode { get; set; } = "Inherit";
 }
 
 public sealed record WarehouseNameRow(Guid Id, string Code, string Name);
@@ -83,10 +88,10 @@ internal sealed class DispatchRepository : IDispatchRepository
     public async Task<DispatchSettings> GetSettingsAsync(Guid ownerId, CancellationToken ct = default)
     {
         var s = await _db.QuerySingleOrDefaultAsync<DispatchSettings>(new CommandDefinition(
-            "SELECT IncompleteStockMode, AutoAllocate FROM oms.OwnerSettings WHERE OwnerId = @ownerId",
+            "SELECT IncompleteStockMode, AutoAllocate, AllocateMode FROM oms.OwnerSettings WHERE OwnerId = @ownerId",
             new { ownerId }, cancellationToken: ct)) ?? new DispatchSettings();
         s.Shops = (await _db.QueryAsync<DispatchShopSettings>(new CommandDefinition(
-            @"SELECT s.Id, s.ShopName AS Name, c.Code AS ChannelCode, s.IncompleteStockMode, s.AllowSplitShipment
+            @"SELECT s.Id, s.ShopName AS Name, c.Code AS ChannelCode, s.IncompleteStockMode, s.AllowSplitShipment, s.AllocateMode
               FROM oms.Shops s JOIN master.Channels c ON c.Id = s.ChannelId
               WHERE s.OwnerId = @ownerId AND s.Status <> 'Disconnected'
               ORDER BY c.Code, s.ShopName",
@@ -94,22 +99,23 @@ internal sealed class DispatchRepository : IDispatchRepository
         return s;
     }
 
-    public Task SaveOwnerSettingsAsync(Guid ownerId, string incompleteStockMode, bool autoAllocate, Guid? userId, CancellationToken ct = default) =>
+    public Task SaveOwnerSettingsAsync(Guid ownerId, string incompleteStockMode, bool autoAllocate, Guid? userId, string? allocateMode = null, CancellationToken ct = default) =>
         _db.ExecuteAsync(new CommandDefinition(
             @"MERGE oms.OwnerSettings WITH (HOLDLOCK) AS t
               USING (SELECT @ownerId AS OwnerId) AS src ON t.OwnerId = src.OwnerId
               WHEN MATCHED THEN UPDATE SET IncompleteStockMode = @incompleteStockMode, AutoAllocate = @autoAllocate,
-                  UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId, Version = t.Version + 1
-              WHEN NOT MATCHED THEN INSERT (OwnerId, IncompleteStockMode, AutoAllocate, CreatedBy)
-                  VALUES (@ownerId, @incompleteStockMode, @autoAllocate, @userId);",
-            new { ownerId, incompleteStockMode, autoAllocate, userId }, cancellationToken: ct));
+                  AllocateMode = COALESCE(@allocateMode, t.AllocateMode), UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId, Version = t.Version + 1
+              WHEN NOT MATCHED THEN INSERT (OwnerId, IncompleteStockMode, AutoAllocate, AllocateMode, CreatedBy)
+                  VALUES (@ownerId, @incompleteStockMode, @autoAllocate, COALESCE(@allocateMode, 'Partial'), @userId);",
+            new { ownerId, incompleteStockMode, autoAllocate, userId, allocateMode }, cancellationToken: ct));
 
-    public async Task<bool> SaveShopSettingsAsync(Guid ownerId, Guid shopId, string incompleteStockMode, bool allowSplit, Guid? userId, CancellationToken ct = default) =>
+    public async Task<bool> SaveShopSettingsAsync(Guid ownerId, Guid shopId, string incompleteStockMode, bool allowSplit, Guid? userId, string? allocateMode = null, CancellationToken ct = default) =>
         await _db.ExecuteAsync(new CommandDefinition(
             @"UPDATE oms.Shops SET IncompleteStockMode = @incompleteStockMode, AllowSplitShipment = @allowSplit,
+                  AllocateMode = COALESCE(@allocateMode, AllocateMode),
                   UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId, Version = Version + 1
               WHERE Id = @shopId AND OwnerId = @ownerId",
-            new { ownerId, shopId, incompleteStockMode, allowSplit, userId }, cancellationToken: ct)) == 1;
+            new { ownerId, shopId, incompleteStockMode, allowSplit, userId, allocateMode }, cancellationToken: ct)) == 1;
 
     public async Task<IReadOnlyList<WarehouseNameRow>> GetWarehouseNamesAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default)
     {
@@ -169,6 +175,20 @@ internal sealed class DispatchRepository : IDispatchRepository
                 AND ISNULL(os.AutoAllocate, 1) = 1
               ORDER BY CASE so.Status WHEN 'Open' THEN 0 ELSE 1 END, so.ShipByDeadline, so.CreatedAt",
             new { top }, cancellationToken: ct))).ToList();
+
+    public async Task<IReadOnlySet<Guid>> GetFullOnlySalesOrdersAsync(IReadOnlyCollection<Guid> salesOrderIds, CancellationToken ct = default)
+    {
+        if (salesOrderIds.Count == 0) return new HashSet<Guid>();
+        return (await _db.QueryAsync<Guid>(new CommandDefinition(
+            @"SELECT fo.SalesOrderId
+              FROM oms.FulfillmentOrders fo
+              JOIN oms.ChannelOrders co ON co.Id = fo.ChannelOrderId
+              LEFT JOIN oms.Shops sh ON sh.Id = co.ShopId
+              LEFT JOIN oms.OwnerSettings os ON os.OwnerId = fo.OwnerId
+              WHERE fo.SalesOrderId IN @salesOrderIds
+                AND (CASE WHEN sh.AllocateMode IN ('Partial','FullOnly') THEN sh.AllocateMode ELSE ISNULL(os.AllocateMode, 'Partial') END) = 'FullOnly'",
+            new { salesOrderIds }, cancellationToken: ct))).ToHashSet();
+    }
 
     public Task<int> MarkCancelRequestedAsync(Guid ownerId, Guid orderId, Guid? userId, CancellationToken ct = default) =>
         _db.ExecuteAsync(new CommandDefinition(

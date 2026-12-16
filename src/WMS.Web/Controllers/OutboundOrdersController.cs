@@ -24,11 +24,15 @@ public sealed partial class OutboundOrdersController : Controller
     private readonly ISalesOrderService _so;
     private readonly ITenantContext _tenant;
     private readonly ICurrentUser _user;
+    private readonly IAllocRoundRepositoryFactory _rounds;
+    private readonly IAllocationRoundService _roundSvc;
+    private readonly IConfiguration _config;
 
     public OutboundOrdersController(ISoDocRepositoryFactory docs, IAllocationService alloc, IPickTaskService pick, ISalesOrderService so,
-        ITenantContext tenant, ICurrentUser user)
+        ITenantContext tenant, ICurrentUser user, IAllocRoundRepositoryFactory rounds, IAllocationRoundService roundSvc, IConfiguration config)
     {
         _docs = docs; _alloc = alloc; _pick = pick; _so = so; _tenant = tenant; _user = user;
+        _rounds = rounds; _roundSvc = roundSvc; _config = config;
     }
 
     private Guid TenantId => _tenant.CurrentTenantId ?? throw new InvalidOperationException("No tenant");
@@ -39,6 +43,7 @@ public sealed partial class OutboundOrdersController : Controller
     {
         ViewBag.Lookups = await _docs.For(TenantId).GetLookupsAsync(ct);
         ViewBag.WarehouseCode = User.FindFirst(WmsClaimTypes.WarehouseCode)?.Value;
+        ViewBag.LiveThreshold = LiveThreshold;
         return View("~/Views/Outbound/Orders.cshtml");
     }
 
@@ -64,14 +69,15 @@ public sealed partial class OutboundOrdersController : Controller
     }
 
     public sealed record BatchBody(Guid? OwnerId, string? Channel, string? Carrier, DateTime? ShipByUntil, bool OverdueOnly,
-        string? OrderType, string? Sku, int? MinPriority, string? Order, bool FullOnly);
+        string? OrderType, string? Sku, int? MinPriority, string? Order, bool FullOnly, Guid? ShopId = null, string? Province = null, string? FullMode = null);
 
     [HttpPost("BatchPreview")]
     public async Task<IActionResult> BatchPreview([FromBody] BatchBody b, CancellationToken ct)
     {
         if (_user.WarehouseId is not { } wh) return BadRequest(new { error = "เลือกคลังก่อน" });
         var res = await _docs.For(TenantId).PreviewBatchAsync(new SoBatchCriteria(wh, b.OwnerId, b.Channel, b.Carrier,
-            b.ShipByUntil?.ToUniversalTime(), b.OverdueOnly, b.OrderType, b.Sku, b.MinPriority, b.Order, b.FullOnly), ct);
+            b.ShipByUntil?.ToUniversalTime(), b.OverdueOnly, b.OrderType, b.Sku, b.MinPriority, b.Order, b.FullOnly, 500, b.ShopId,
+            string.IsNullOrWhiteSpace(b.Province) ? null : b.Province, b.FullMode), ct);
         return Json(res);
     }
 

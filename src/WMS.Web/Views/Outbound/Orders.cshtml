@@ -5,7 +5,7 @@
     ViewData["WmsNav"] = "so";
     var lk = (SoLookups)ViewBag.Lookups;
     var jso = new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web);
-    var cfg = System.Text.Json.JsonSerializer.Serialize(new { owners = lk.Owners, channels = lk.Channels, carriers = lk.Carriers, wh = (string?)ViewBag.WarehouseCode }, jso);
+    var cfg = System.Text.Json.JsonSerializer.Serialize(new { owners = lk.Owners, channels = lk.Channels, carriers = lk.Carriers, shops = lk.Shops, provinces = lk.Provinces, wh = (string?)ViewBag.WarehouseCode, live = (int)(ViewBag.LiveThreshold ?? 50) }, jso);
     // KPI strip = OMS order list strip; each card is a work-stage filter.
     var cards = new[]
     {
@@ -287,7 +287,7 @@
                     <h3 id="btT">จัดสรรสต็อกแบบกลุ่ม</h3>
                     <small x-text="'คลัง ' + (cfg.wh || '') + ' · เฉพาะออเดอร์ที่รอจัดสรร (เปิด / จัดสรรไม่ครบ)'"></small>
                     <span class="sp" style="flex:1"></span>
-                    <button type="button" class="ib" title="ปิด (Esc)" :disabled="bt.busy" @@click="closeBatch()"><i class="ti ti-x"></i></button>
+                    <button type="button" class="ib" title="ปิด (Esc)" @@click="closeBatch()"><i class="ti ti-x"></i></button>
                 </div>
                 <div class="bd bt-two">
                     <fieldset class="bt-crit" :disabled="!!bt.run">
@@ -296,6 +296,8 @@
                                 <label class="fld"><span>เจ้าของสินค้า (Storer)</span><select class="f" x-model="bt.c.ownerId" @@change="preview()"><option value="">ทั้งหมด</option><template x-for="o in cfg.owners" :key="o.id"><option :value="o.id" x-text="o.code + ' · ' + o.name"></option></template></select></label>
                                 <label class="fld"><span>ช่องทางขาย</span><select class="f" x-model="bt.c.channel" @@change="preview()"><option value="">ทั้งหมด</option><template x-for="c in cfg.channels" :key="c.id"><option :value="c.id" x-text="c.name"></option></template></select></label>
                                 <label class="fld"><span>ขนส่ง</span><select class="f" x-model="bt.c.carrier" @@change="preview()"><option value="">ทั้งหมด</option><template x-for="c in cfg.carriers" :key="c"><option :value="c" x-text="c"></option></template></select></label>
+                                <label class="fld"><span>ร้านค้า</span><select class="f" x-model="bt.c.shopId" @@change="preview()"><option value="">ทั้งหมด</option><template x-for="s in shopsOf(bt.c.channel)" :key="s.id"><option :value="s.id" :selected="s.id === bt.c.shopId" x-text="s.code + ' · ' + s.name"></option></template></select></label>
+                                <label class="fld"><span>จังหวัดผู้รับ</span><select class="f" x-model="bt.c.province" @@change="preview()"><option value="">ทั้งหมด</option><template x-for="p in cfg.provinces" :key="p"><option :value="p" x-text="p"></option></template></select></label>
                                 <label class="fld"><span>ส่งภายใน (Cut-off) ไม่เกิน</span><input class="f mono" type="datetime-local" x-model="bt.c.shipByUntil" @@change="preview()"></label>
                                 <label class="fld"><span>ประเภทออเดอร์</span><select class="f" x-model="bt.c.orderType" @@change="preview()"><option value="">ทั้งหมด</option><option value="single">ชิ้นเดียว (1 SKU 1 ชิ้น)</option><option value="multi">หลายชิ้น / หลาย SKU</option></select></label>
                                 <label class="fld"><span>มี SKU นี้</span><input class="f mono" placeholder="ไม่บังคับ" x-model="bt.c.sku" @@change="preview()"></label>
@@ -303,13 +305,14 @@
                                 <label class="fld ck"><span>&nbsp;</span><span class="cbx"><input type="checkbox" x-model="bt.c.overdueOnly" @@change="preview()">เฉพาะที่เลยกำหนดส่งแล้ว</span></label>
                             </div></div>
                         <div class="opt"><b>2 · ลำดับการจัดสรร (ใครได้ก่อนเมื่อสต็อกไม่พอ)</b>
+                            <label class="radio"><input type="radio" value="fifo" x-model="bt.c.order" @@change="preview()">สั่งก่อนได้ก่อน (FIFO ตามวันที่สั่ง) · ค่าเริ่มต้น</label>
                             <label class="radio"><input type="radio" value="shipby" x-model="bt.c.order" @@change="preview()">ส่งก่อนได้ก่อน (ใกล้ cut-off ก่อน)</label>
                             <label class="radio"><input type="radio" value="priority" x-model="bt.c.order" @@change="preview()">ลูกค้าสำคัญก่อน แล้วตามเวลาส่ง</label>
-                            <label class="radio"><input type="radio" value="fifo" x-model="bt.c.order" @@change="preview()">สั่งก่อนได้ก่อน (FIFO ตามวันที่สั่ง)</label>
                             <label class="radio"><input type="radio" value="small" x-model="bt.c.order" @@change="preview()">ออเดอร์เล็กก่อน (ปิดได้มากใบที่สุด)</label></div>
                         <div class="opt"><b>3 · ถ้าสต็อกไม่พอ</b>
-                            <label class="radio"><input type="radio" :value="true" x-model.boolean="bt.c.fullOnly" @@change="preview()">จัดสรรเฉพาะออเดอร์ที่ได้ครบทั้งใบ (ข้ามใบที่ขาด)</label>
-                            <label class="radio"><input type="radio" :value="false" x-model.boolean="bt.c.fullOnly" @@change="preview()">จัดสรรเท่าที่มี (ออเดอร์ขาดบางส่วนได้)</label>
+                            <label class="radio"><input type="radio" value="config" x-model="bt.c.fullMode" @@change="preview()">ตามค่าตั้งของออเดอร์ (ร้าน / Storer ในหน้าตั้งค่าส่งเข้าคลัง)</label>
+                            <label class="radio"><input type="radio" value="full" x-model="bt.c.fullMode" @@change="preview()">จัดสรรเฉพาะออเดอร์ที่ได้ครบทั้งใบ (ข้ามใบที่ขาด)</label>
+                            <label class="radio"><input type="radio" value="partial" x-model="bt.c.fullMode" @@change="preview()">จัดสรรเท่าที่มี (ออเดอร์ขาดบางส่วนได้)</label>
                             <span class="rule">เลือก Lot / ตำแหน่ง ตามนโยบายสต็อกของแต่ละ Storer (FIFO / FEFO, อายุคงเหลือขั้นต่ำ)</span></div>
                     </fieldset>
                     <div class="bt-prev">
@@ -322,11 +325,11 @@
                         <template x-if="bt.run">
                             <div class="bt-run" :class="{ done: bt.run.finished }" role="status" aria-live="polite">
                                 <div class="rh"><i class="ti" :class="bt.run.finished ? (bt.run.fail ? 'ti-alert-triangle' : 'ti-circle-check') : 'ti-loader-2 spin'"></i>
-                                    <b x-text="bt.run.finished ? (bt.run.stop ? 'หยุดแล้ว' : 'จัดสรรเสร็จแล้ว') : 'กำลังจัดสรร ' + bt.run.cur"></b>
+                                    <b x-text="bt.run.finished ? (bt.run.status === 'Stopped' ? 'หยุดแล้ว' : bt.run.status === 'Failed' ? 'รอบล้มเหลว' : 'จัดสรรเสร็จแล้ว') : bt.run.status === 'Queued' ? 'รอคิว (มีรอบอื่นกำลังรันในคลังนี้)' : 'กำลังจัดสรร ' + (bt.run.cur || '')"></b><a class="mono lnk" :href="'/Outbound/Orders/Rounds?id=' + bt.run.id" x-text="bt.run.no" title="เปิดในหน้ารอบจัดสรร"></a>
                                     <span class="mono" x-text="bt.run.done + ' / ' + bt.run.total + ' ออเดอร์ · ' + runPct() + '%'"></span>
                                     <span class="sp"></span><small x-text="bt.run.finished ? 'ใช้เวลา ' + bt.run.sec + ' วินาที' : runLeft()"></small></div>
-                                <div class="rbar"><i class="ok" :style="'width:' + (bt.run.ok * 100 / bt.run.total) + '%'"></i><i class="warn" :style="'width:' + (bt.run.part * 100 / bt.run.total) + '%'"></i><i class="err" :style="'width:' + (bt.run.fail * 100 / bt.run.total) + '%'"></i></div>
-                                <div class="rlg"><span class="ok">ครบ <b x-text="bt.run.ok"></b></span><span class="warn">บางส่วน <b x-text="bt.run.part"></b></span><span class="err">ไม่สำเร็จ <b x-text="bt.run.fail"></b></span><span class="dim">รอคิว <b x-text="bt.run.total - bt.run.done"></b></span></div>
+                                <div class="rbar"><i class="ok" :style="'width:' + (bt.run.ok * 100 / bt.run.total) + '%'"></i><i class="warn" :style="'width:' + (bt.run.part * 100 / bt.run.total) + '%'"></i><i class="err" :style="'width:' + (bt.run.fail * 100 / bt.run.total) + '%'"></i><i class="dim" :style="'width:' + (bt.run.skip * 100 / bt.run.total) + '%'"></i></div>
+                                <div class="rlg"><span class="ok">ครบ <b x-text="bt.run.ok"></b></span><span class="warn">บางส่วน <b x-text="bt.run.part"></b></span><span class="err">ไม่สำเร็จ <b x-text="bt.run.fail"></b></span><span class="dim">ข้าม (ไม่ครบ) <b x-text="bt.run.skip"></b></span><span class="dim">รอคิว <b x-text="bt.run.total - bt.run.done"></b></span></div>
                             </div>
                         </template>
                         <div class="gw bt-g">
@@ -340,8 +343,8 @@
                                             <td style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis" x-text="(r.customerName || '—') + (r.channelName ? ' · ' + r.channelName : '')"></td>
                                             <td class="mono" :class="dueCls(r)" x-text="r.shipByDeadline ? dt(r.shipByDeadline).slice(0, 5) + ' ' + hm(r.shipByDeadline) : '—'"></td>
                                             <td class="num mono" x-text="fmt(r.need)"></td>
-                                            <td><template x-if="!runRes(r.id)"><span class="chip" :class="bt.run && bt.run.cur === r.soNumber && !bt.run.finished ? 'info' : { full: 'ok', partial: 'warn', none: 'error' }[r.outcome]" x-text="bt.run && bt.run.cur === r.soNumber && !bt.run.finished ? 'กำลังจัดสรร…' : { full: 'ครบ', partial: 'บางส่วน ' + pct(r.canAllocate, r.need) + '%', none: 'ไม่พอ' }[r.outcome]"></span></template>
-                                                <template x-if="runRes(r.id)"><span class="chip" :class="{ ok: 'ok', part: 'warn', fail: 'error' }[runRes(r.id).k]" :title="runRes(r.id).m"><i class="ti" :class="{ ok: 'ti-check', part: 'ti-progress', fail: 'ti-x' }[runRes(r.id).k]"></i><span x-text="{ ok: 'จัดสรรแล้ว', part: 'ได้บางส่วน', fail: 'ไม่สำเร็จ' }[runRes(r.id).k]"></span></span></template></td></tr>
+                                            <td><template x-if="!runRes(r.id)"><span class="chip" :class="bt.run && bt.run.cur === r.soNumber && !bt.run.finished ? 'info' : r.fullOnly && r.outcome === 'partial' ? '' : { full: 'ok', partial: 'warn', none: 'error' }[r.outcome]" :title="r.fullOnly ? 'ออเดอร์นี้ตั้งให้จองเฉพาะเมื่อได้ครบทั้งใบ' : ''" x-text="bt.run && bt.run.cur === r.soNumber && !bt.run.finished ? 'กำลังจัดสรร…' : r.fullOnly && r.outcome === 'partial' ? 'จะข้าม (ไม่ครบ)' : { full: 'ครบ', partial: 'บางส่วน ' + pct(r.canAllocate, r.need) + '%', none: 'ไม่พอ' }[r.outcome]"></span></template>
+                                                <template x-if="runRes(r.id)"><span class="chip" :class="{ ok: 'ok', part: 'warn', fail: 'error', skip: '' }[runRes(r.id).k]" :title="runRes(r.id).m"><i class="ti" :class="{ ok: 'ti-check', part: 'ti-progress', fail: 'ti-x', skip: 'ti-player-skip-forward' }[runRes(r.id).k]"></i><span x-text="{ ok: 'จัดสรรแล้ว', part: 'ได้บางส่วน', fail: 'ไม่สำเร็จ', skip: 'ข้าม' }[runRes(r.id).k]"></span></span></template></td></tr>
                                     </template>
                                     <tr class="emp" x-show="bt.p && !bt.slow && !bt.p.rows.length"><td colspan="6"><div class="empty"><i class="ti ti-box-off" aria-hidden="true"></i><h3>ไม่มีออเดอร์ตรงเงื่อนไขนี้</h3><p>ลองขยายเวลา cut-off หรือเลือก Storer อื่น</p></div></td></tr>
                                 </tbody>
@@ -350,14 +353,15 @@
                     </div>
                 </div>
                 <div class="ft">
-                    <small>ผลจัดสรรคำนวณจากสต็อกว่างตอนนี้ · กดแล้วเซิร์ฟเวอร์ทำเป็นงานเบื้องหลังทีละใบ ปิดหน้านี้ได้</small>
+                    <small x-text="bt.run ? 'ทำงานบนเซิร์ฟเวอร์ ปิดหน้าต่างนี้ได้ ดูต่อที่หน้ารอบจัดสรร' : 'ผลจัดสรรคำนวณจากสต็อกว่างตอนนี้ · เกิน ' + cfg.live + ' ใบ จะทำเป็นงานเบื้องหลังแล้วปิดหน้าต่างนี้'"></small>
                     <span class="sp" style="flex:1"></span>
                     <template x-if="!bt.run">
                         <span style="display:contents"><button type="button" class="bt" @@click="closeBatch()">ยกเลิก<kbd>Esc</kbd></button>
-                        <button type="button" class="bt" @@click="oms.toast('ตัวอย่างหน้าจอ: บันทึกเงื่อนไขนี้เป็นรอบอัตโนมัติ (ยังไม่ได้สร้างจริง)')"><i class="ti ti-clock-play"></i>บันทึกเป็นรอบอัตโนมัติ</button>
-                        <button type="button" class="bt pri" :disabled="!bt.p || !targets().length" @@click="runBatch()"><i class="ti ti-stack-2"></i><span x-text="'จัดสรร ' + targets().length + ' ออเดอร์'"></span><kbd>Ctrl+Enter</kbd></button></span>
+                        <button type="button" class="bt" @@click="saveAsRule()" title="เปิดหน้ารอบอัตโนมัติพร้อมเงื่อนไขนี้"><i class="ti ti-clock-play"></i>บันทึกเป็นรอบอัตโนมัติ</button>
+                        <button type="button" class="bt pri" :disabled="!bt.p || !targets().length || bt.busy" @@click="runBatch()"><i class="ti ti-stack-2"></i><span x-text="'จัดสรร ' + targets().length + ' ออเดอร์'"></span><kbd>Ctrl+Enter</kbd></button></span>
                     </template>
-                    <template x-if="bt.run && !bt.run.finished"><button type="button" class="bt" :disabled="bt.run.stop" @@click="bt.run.stop = true"><i class="ti ti-player-stop"></i><span x-text="bt.run.stop ? 'กำลังหยุดหลังใบนี้…' : 'หยุด'"></span></button></template>
+                    <template x-if="bt.run && !bt.run.finished"><span style="display:contents"><button type="button" class="bt" :disabled="bt.run.stopRequested" @@click="stopRun()"><i class="ti ti-player-stop"></i><span x-text="bt.run.stopRequested ? 'กำลังหยุดหลังใบนี้…' : 'หยุด'"></span></button>
+                        <button type="button" class="bt" @@click="closeBatch()" title="รอบยังทำงานต่อบนเซิร์ฟเวอร์"><i class="ti ti-arrows-diagonal-minimize-2"></i>ทำต่อเบื้องหลัง<kbd>Esc</kbd></button></span></template>
                     <template x-if="bt.run && bt.run.finished"><button type="button" class="bt pri" @@click="closeBatch()">ปิด<kbd>Esc</kbd></button></template>
                 </div>
             </div>

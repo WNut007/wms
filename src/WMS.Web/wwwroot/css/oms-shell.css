@@ -206,3 +206,11 @@
 .oms .over-box { width: min(1180px, calc(100vw - var(--sx-w))); }
 /* No thin sliver of the list beside the panel on laptop-size screens: fill up to the menu. */
 @media (max-width: 1600px) { .oms .over-box { width: calc(100vw - var(--sx-w)); } }
+
+/* Allocation round indicator (top bar): same height + border as .sx-owner; fill = progress */
+.sx-run{display:inline-flex;align-items:center;gap:8px;height:34px;padding:0 10px;margin-right:8px;border:1px solid var(--border);color:var(--text);font-size:12px;text-decoration:none;white-space:nowrap;background:linear-gradient(90deg,var(--accent-bg) var(--p,0%),var(--surface) var(--p,0%))}
+.sx-run[hidden]{display:none}
+.sx-run:hover{border-color:var(--border-bright);text-decoration:none}
+.sx-run .dot{width:8px;height:8px;border-radius:50%;background:#1D9E75;animation:sxRunBlink 1.2s ease-in-out infinite}
+.sx-run.q .dot{background:#d97706}
+@keyframes sxRunBlink{50%{opacity:.25}}

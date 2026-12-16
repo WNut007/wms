@@ -77,12 +77,13 @@ public sealed partial class OmsOrdersController
     [HttpPost("Dispatch")]
     [ValidateAntiForgeryToken]
     [RequirePermission("OMS.ORDERS", PermissionAction.Edit)]
-    public async Task<IActionResult> SaveDispatch(string mode, bool autoAllocate, CancellationToken ct)
+    public async Task<IActionResult> SaveDispatch(string mode, bool autoAllocate, string? allocateMode, CancellationToken ct)
     {
         var owner = await _owner.GetCurrentAsync(ct);
         if (owner is null) return NotFound();
         if (mode is not (OrderRoutingPlanner.AutoSplit or OrderRoutingPlanner.HoldForDecision)) return BadRequest();
-        await _repos.Dispatch(_tenant.RequireTenantId()).SaveOwnerSettingsAsync(owner.Id, mode, autoAllocate, _user.UserId, ct);
+        if (allocateMode is not (null or "Partial" or "FullOnly")) return BadRequest();
+        await _repos.Dispatch(_tenant.RequireTenantId()).SaveOwnerSettingsAsync(owner.Id, mode, autoAllocate, _user.UserId, allocateMode, ct);
         TempData["DispatchMessage"] = "บันทึกการตั้งค่าของเจ้าของสินค้าแล้ว";
         return RedirectToAction(nameof(Dispatch));
     }
@@ -90,12 +91,13 @@ public sealed partial class OmsOrdersController
     [HttpPost("Dispatch/Shop/{shopId:guid}")]
     [ValidateAntiForgeryToken]
     [RequirePermission("OMS.ORDERS", PermissionAction.Edit)]
-    public async Task<IActionResult> SaveDispatchShop(Guid shopId, string mode, bool allowSplit, CancellationToken ct)
+    public async Task<IActionResult> SaveDispatchShop(Guid shopId, string mode, bool allowSplit, string? allocateMode, CancellationToken ct)
     {
         var owner = await _owner.GetCurrentAsync(ct);
         if (owner is null) return NotFound();
         if (mode is not ("Inherit" or OrderRoutingPlanner.AutoSplit or OrderRoutingPlanner.HoldForDecision)) return BadRequest();
-        var ok = await _repos.Dispatch(_tenant.RequireTenantId()).SaveShopSettingsAsync(owner.Id, shopId, mode, allowSplit, _user.UserId, ct);
+        if (allocateMode is not (null or "Inherit" or "Partial" or "FullOnly")) return BadRequest();
+        var ok = await _repos.Dispatch(_tenant.RequireTenantId()).SaveShopSettingsAsync(owner.Id, shopId, mode, allowSplit, _user.UserId, allocateMode, ct);
         if (!ok) return NotFound();
         TempData["DispatchMessage"] = "บันทึกการตั้งค่าร้านแล้ว";
         return RedirectToAction(nameof(Dispatch));

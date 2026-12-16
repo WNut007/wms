@@ -145,11 +145,13 @@ public sealed partial class OrderReleaseService
     {
         if (_allocation is null || await ExternalOnlyAsync(tenantId, ct)) return 0;
         var full = 0;
-        foreach (var soId in await _repos.Dispatch(tenantId).GetAllocationQueueAsync(JobBatch, ct))
+        var queue = await _repos.Dispatch(tenantId).GetAllocationQueueAsync(JobBatch, ct);
+        var fullOnly = await _repos.Dispatch(tenantId).GetFullOnlySalesOrdersAsync(queue, ct);
+        foreach (var soId in queue)
         {
             try
             {
-                if ((await _allocation.AllocateAsync(tenantId, soId, null, Guid.Empty, ct)).IsFullyAllocated) full++;
+                if ((await AllocateOneAsync(tenantId, soId, fullOnly.Contains(soId), Guid.Empty, ct)).IsFullyAllocated) full++;
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -165,11 +167,12 @@ public sealed partial class OrderReleaseService
         Guid tenantId, ReleaseResult result, bool autoAllocate, Guid? userId, CancellationToken ct)
     {
         if (!result.Released || !autoAllocate || _allocation is null) return result;
+        var fullOnly = await _repos.Dispatch(tenantId).GetFullOnlySalesOrdersAsync(result.SalesOrderIds, ct);
         foreach (var soId in result.SalesOrderIds)
         {
             try
             {
-                await _allocation.AllocateAsync(tenantId, soId, null, userId ?? Guid.Empty, ct);
+                await AllocateOneAsync(tenantId, soId, fullOnly.Contains(soId), userId ?? Guid.Empty, ct);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -178,4 +181,11 @@ public sealed partial class OrderReleaseService
         }
         return result;
     }
+
+    // Order configuration (shop > Storer AllocateMode): FullOnly orders are allocated only when the
+    // whole order fits; otherwise they wait for the next try.
+    private Task<WMS.BLL.Services.Outbound.AllocationResult> AllocateOneAsync(Guid tenantId, Guid soId, bool fullOnly, Guid userId, CancellationToken ct) =>
+        fullOnly
+            ? _allocation!.AllocateAsync(tenantId, soId, null, userId, true, ct)
+            : _allocation!.AllocateAsync(tenantId, soId, null, userId, ct);
 }

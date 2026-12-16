@@ -76,11 +76,17 @@
             var on = document.body.classList.toggle('nav-collapsed');
             save('wms.navCollapsed', on ? '1' : '0');
         },
-        toast: function (msg) {
+        // o = { href, link }: optional link after the text (e.g. "ดูรอบนี้"); stays longer.
+        toast: function (msg, o) {
             var el = document.getElementById('omsToast');
             if (!el || !msg) return;
             el.textContent = msg; el.hidden = false;
-            clearTimeout(el._t); el._t = setTimeout(function () { el.hidden = true; }, 4000);
+            if (o && o.href) {
+                var a = document.createElement('a');
+                a.href = o.href; a.textContent = o.link || 'เปิด'; a.className = 'toast-lnk';
+                el.appendChild(document.createTextNode(' · ')); el.appendChild(a);
+            }
+            clearTimeout(el._t); el._t = setTimeout(function () { el.hidden = true; }, o && o.href ? 9000 : 4000);
         },
 
         // ── List selection + panel ──────────────────────────────────────

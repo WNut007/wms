@@ -22,6 +22,18 @@ public interface IAllocationService
         Guid currentUserId,
         CancellationToken ct = default);
 
+    // Same, with the order configuration "full orders only": when the SO cannot be allocated in
+    // full right now, nothing is written (the transaction is rolled back) and the result has
+    // SkippedNotFull = true. Default body (fakes / mocks) ignores the flag.
+    Task<AllocationResult> AllocateAsync(
+        Guid tenantId,
+        Guid salesOrderId,
+        string? strategyName,
+        Guid currentUserId,
+        bool fullOnly,
+        CancellationToken ct = default) =>
+        AllocateAsync(tenantId, salesOrderId, strategyName, currentUserId, ct);
+
     // Releases every Active OrderAllocation on the SO's lines:
     //   1. UPDATE OrderAllocations SET Status='Released' (audit stamped)
     //   2. UPDATE Stock SET QuantityAllocated -= each freed qty
@@ -45,4 +57,5 @@ public sealed record AllocationResult(
     bool IsFullyAllocated,
     int LineCount,
     int FullyAllocatedLineCount,
-    IReadOnlyDictionary<Guid, decimal> ShortfallByLineId);
+    IReadOnlyDictionary<Guid, decimal> ShortfallByLineId,
+    bool SkippedNotFull = false);

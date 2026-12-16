@@ -201,6 +201,10 @@ builder.Services.AddScoped<ISalesOrderService, SalesOrderService>();
 // Phase 14B — Allocation primitive (ADR-005).
 builder.Services.AddScoped<IOrderAllocationRepositoryFactory, OrderAllocationRepositoryFactory>();
 builder.Services.AddScoped<IAllocationService, AllocationService>();
+builder.Services.AddScoped<WMS.DAL.Repositories.Outbound.Docs.IAllocRoundRepositoryFactory, WMS.DAL.Repositories.Outbound.Docs.AllocRoundRepositoryFactory>();
+builder.Services.AddSingleton<IAllocationRoundQueue, WMS.Web.Services.Outbound.HangfireAllocationRoundQueue>();
+builder.Services.AddScoped<IAllocationRoundService, AllocationRoundService>();
+builder.Services.AddScoped<WMS.Web.Services.Outbound.AllocationRoundJob>();
 // Strategy registrations — every IAllocationStrategy here flows into
 // the resolver's DI-injected IEnumerable<>. Adding FEFO/Tier/etc.
 // later is one more AddScoped line; no service-code change.
@@ -513,6 +517,13 @@ app.MapHangfireDashboard("/hangfire", new Hangfire.DashboardOptions
         retentionOptions.JobId,
         job => job.ExecuteAsync(CancellationToken.None),
         retentionOptions.CronSchedule,
+        new RecurringJobOptions { TimeZone = TimeZoneInfo.Utc });
+
+    // WMS allocation rounds: auto-round rules + restart recovery every minute (rounds themselves run as enqueued jobs).
+    RecurringJob.AddOrUpdate<WMS.Web.Services.Outbound.AllocationRoundJob>(
+        WMS.Web.Services.Outbound.AllocationRoundJob.JobId,
+        job => job.TickAsync(CancellationToken.None),
+        Cron.Minutely(),
         new RecurringJobOptions { TimeZone = TimeZoneInfo.Utc });
 
     // OMS: follow WMS sales order statuses every minute (until outbox events exist).

@@ -39,11 +39,20 @@ public sealed class AllocationService : IAllocationService
         _logger = logger;
     }
 
+    public Task<AllocationResult> AllocateAsync(
+        Guid tenantId,
+        Guid salesOrderId,
+        string? strategyName,
+        Guid currentUserId,
+        CancellationToken ct = default) =>
+        AllocateAsync(tenantId, salesOrderId, strategyName, currentUserId, false, ct);
+
     public async Task<AllocationResult> AllocateAsync(
         Guid tenantId,
         Guid salesOrderId,
         string? strategyName,
         Guid currentUserId,
+        bool fullOnly,
         CancellationToken ct = default)
     {
         var soRepo = _soRepoFactory.For(tenantId);
@@ -184,6 +193,14 @@ public sealed class AllocationService : IAllocationService
 
         var totalShortfall = perLineShortfall.Values.Sum();
         var targetStatus = totalShortfall <= 0m ? "Allocated" : "Allocating";
+
+        // Order configuration "full orders only": not enough stock for the whole order -> write
+        // nothing (scope not completed = rolled back) and leave the SO as it was.
+        if (fullOnly && totalShortfall > 0m)
+        {
+            _logger.LogInformation("SO {SoNumber} skipped (full-only, short {Shortfall})", detail.Header.SoNumber, totalShortfall);
+            return BuildResult(detail.Lines, Array.Empty<(Guid, decimal)>()) with { SkippedNotFull = true };
+        }
 
         // Try Open → target, then Allocating → target. Whichever applies
         // hits; the other is a no-op via WHERE Status=@from filter.
