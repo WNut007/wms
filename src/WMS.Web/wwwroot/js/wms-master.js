@@ -58,7 +58,7 @@
         return {
             q: '', status: '', page: 1, size: 50, rows: [], total: 0, pages: 1, loading: false, slowList: false, selIdx: -1,
             open: false, full: localStorage.getItem(o.fullKey) === '1', tab: 0, rec: null, orig: '', isNew: false,
-            recLoading: false, slowRec: false, saving: false, err: '', errs: {}, history: [], histLoading: false,
+            recLoading: false, slowRec: false, stale: true, saving: false, err: '', errs: {}, history: [], histLoading: false,
             rangeText: function () {
                 if (!this.total) return 'ไม่มีรายการ';
                 var a = (this.page - 1) * this.size + 1, b = Math.min(this.total, this.page * this.size);
@@ -84,8 +84,19 @@
                 if (!this.open || !this.dirty()) return Promise.resolve(true);
                 return oms.ask({ title: 'ทิ้งการแก้ไข?', message: 'มีการแก้ไขที่ยังไม่บันทึก ถ้าไปต่อการแก้ไขนี้จะหายไป', ok: 'ทิ้งการแก้ไข', cancel: 'กลับไปแก้ต่อ', danger: true });
             },
-            close: function () { var self = this; self.guard().then(function (y) { if (y) { self.open = false; self.err = ''; } }); },
+            close: function () { var self = this; self.guard().then(function (y) { if (y) { self.open = false; self.stale = true; self.err = ''; } }); },
             toggleFull: function () { this.full = !this.full; localStorage.setItem(o.fullKey, this.full ? '1' : '0'); },
+            // full form -> back to the list with the side pane (record stays open)
+            back: function () { if (this.full) this.toggleFull(); },
+            // empty state shared by every list page
+            FILTERS: ['q', 'status', 'owner', 'ownerF', 'packKey', 'supplier', 'wh', 'source', 'mode', 'from', 'to'],
+            filtered: function () { var self = this; return self.FILTERS.some(function (k) { return k in self && !!self[k]; }); },
+            clearFilters: function () { var self = this; self.FILTERS.forEach(function (k) { if (k in self && typeof self[k] === 'string') self[k] = ''; }); self.search(); },
+            emptyTitle: function (noun) { return this.filtered() ? 'ไม่พบ' + noun + 'ตามตัวกรองนี้' : 'ยังไม่มี' + noun; },
+            emptyHint: function () { return this.filtered() ? 'ลองเปลี่ยนตัวกรองหรือคำค้นหา' : 'กด N เพื่อสร้างรายการแรก'; },
+            // record position across all pages, e.g. "3 / 120"
+            posText: function () { if (this.isNew || this.selIdx < 0 || !this.total) return ''; return ((this.page - 1) * this.size + this.selIdx + 1).toLocaleString() + ' / ' + this.total.toLocaleString(); },
+            canStep: function (d) { if (this.isNew || this.selIdx < 0) return false; var at = (this.page - 1) * this.size + this.selIdx + d; return at >= 0 && at < this.total; },
             goTab: function (i) {
                 this.tab = i;
                 var self = this;
@@ -102,18 +113,29 @@
                 if (self.open && self.rec && self.rec.id === r.id) { self.selIdx = i; return; }
                 self.guard().then(function (y) { if (y) { self.selIdx = i; self.fetchRec(r.id); } });
             },
-            step: function (d) { this.openRow(this.selIdx + d); },
+            // prev / next record; crosses into the next / previous list page
+            step: function (d) {
+                var self = this, i = self.selIdx + d;
+                if (!self.canStep(d)) return;
+                if (i >= 0 && i < self.rows.length) { self.openRow(i); return; }
+                self.guard().then(function (y) {
+                    if (!y) return;
+                    self.page += d; self.orig = JSON.stringify(self.payload());
+                    self.load().then(function () { var j = d > 0 ? 0 : self.rows.length - 1; if (self.rows[j]) { self.selIdx = j; self.fetchRec(self.rows[j].id); } });
+                });
+            },
             fetchRec: function (id) {
                 var self = this;
+                // pane stays where it is; the old record dims under a loading bar until the new data swaps in
                 self.recLoading = true; self.open = true; self.err = ''; self.errs = {}; self.history = [];
                 var p = P.getJson(o.getUrl + id);
                 P.slow(p, function (v) { self.slowRec = v; });
                 return p.then(function (j) {
-                    self.rec = self.fromServer(j); self.isNew = false;
+                    self.rec = self.fromServer(j); self.isNew = false; self.stale = false;
                     self.orig = JSON.stringify(self.payload());
                     self.afterOpen();
                     if (self.tab === o.histTab || self.full) self.loadHistory();
-                }).catch(function (e) { self.open = false; oms.toast(e.message); }).finally(function () { self.recLoading = false; });
+                }).catch(function (e) { if (self.stale) self.open = false; oms.toast(e.message); }).finally(function () { self.recLoading = false; });
             },
             loadHistory: function () {
                 var self = this;
@@ -124,7 +146,7 @@
             },
             historyHtml: function () { return historyHtml(this.history, this.histLoading); },
             startNew: function (rec) {
-                this.rec = rec; this.isNew = true; this.open = true; this.tab = 0; this.selIdx = -1;
+                this.rec = rec; this.isNew = true; this.open = true; this.stale = false; this.tab = 0; this.selIdx = -1;
                 this.err = ''; this.errs = {}; this.history = [];
                 this.orig = JSON.stringify(this.payload());
                 this.afterOpen();
@@ -153,6 +175,7 @@
                 if (self.open) {
                     if (e.key === 'Escape') { e.preventDefault(); self.close(); return; }
                     if (e.key === 'F11') { e.preventDefault(); self.toggleFull(); return; }
+                    if (e.altKey && e.key === 'ArrowLeft' && self.full) { e.preventDefault(); self.back(); return; }
                     if (e.altKey && e.key === 'ArrowUp') { e.preventDefault(); if (!self.isNew) self.step(-1); return; }
                     if (e.altKey && e.key === 'ArrowDown') { e.preventDefault(); if (!self.isNew) self.step(1); return; }
                     var m = (e.ctrlKey || e.metaKey) && /^Digit([1-9])$/.exec(e.code);
@@ -177,7 +200,7 @@
     var levelLabel = function (t) { var x = LEVELS.find(function (l) { return l[0] === t; }); return x ? x[1] : t; };
     var dims = function (l) { return l.lengthCm == null && l.widthCm == null && l.heightCm == null ? '—' : [l.lengthCm, l.widthCm, l.heightCm].map(function (v) { return v == null ? '?' : fmt(v); }).join('×'); };
     var uses = function (l) { return [l.useReceive && 'รับ', l.usePick && 'หยิบ', l.usePack && 'แพ็ก'].filter(Boolean).join(' · ') || '—'; };
-    var KEYS_PANE = [['แผง', [['Ctrl+1..5', 'สลับแท็บ / ไปที่กล่อง'], ['F11', 'เต็มจอ ↔ แผงข้าง'], ['Alt+↑ / Alt+↓', 'รายการก่อนหน้า / ถัดไป'], ['Esc', 'ปิด (ถามก่อนถ้ายังไม่บันทึก)']]],
+    var KEYS_PANE = [['แผง', [['Ctrl+1..5', 'สลับแท็บ / ไปที่กล่อง'], ['F11', 'เต็มจอ ↔ แผงข้าง'], ['Alt+←', 'กลับไปหน้ารายการ (จากฟอร์มเต็ม)'], ['Alt+↑ / Alt+↓', 'รายการก่อนหน้า / ถัดไป'], ['Esc', 'ปิด (ถามก่อนถ้ายังไม่บันทึก)']]],
         ['บันทึก', [['Ctrl+S', 'บันทึก'], ['Ctrl+Shift+S', 'บันทึกแล้วเพิ่มต่อ']]],
         ['รายการ', [['/', 'ไปช่องค้นหา'], ['↑ / ↓', 'เลื่อนแถว'], ['Enter', 'เปิดรายการ'], ['N', 'เพิ่มใหม่']]]];
 

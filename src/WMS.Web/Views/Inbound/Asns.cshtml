@@ -64,7 +64,7 @@
                             <td><span class="prg"><i :style="'width:' + pct(r.receivedBase, r.qtyBase) + '%'"></i></span><span class="mono pct" x-text="pct(r.receivedBase, r.qtyBase) + '%'"></span></td>
                         </tr>
                     </template>
-                    <tr x-show="!loading && rows.length === 0" x-cloak><td colspan="11" style="height:120px;text-align:center;color:var(--text-muted)">ไม่พบ ASN</td></tr>
+                    <tr class="emp" x-show="!loading && rows.length === 0" x-cloak><td colspan="11"><div class="empty"><i class="ti ti-box-off" aria-hidden="true"></i><h3 x-text="emptyTitle(' ASN ')"></h3><p x-text="emptyHint()"></p><button type="button" class="bt" x-show="filtered()" @@click="clearFilters()">ล้างตัวกรอง</button></div></td></tr>
                 </tbody>
             </table>
         </div>
@@ -77,17 +77,18 @@
 
     <template x-if="open">
         <div>
-            <div class="dr-back" x-show="!full" @@click="close()"></div>
-            <aside class="dr" :class="{ full }" role="dialog" aria-modal="true" aria-labelledby="drT">
+            <aside class="dr" :class="{ full, loading: recLoading && slowRec && !stale }" role="complementary" aria-labelledby="drT" :aria-busy="recLoading">
                 <div class="dr-head">
+                    <button type="button" class="bt dr-bk" x-show="full" title="กลับไปหน้ารายการ (Alt+←)" @@click="back()"><i class="ti ti-arrow-left"></i>รายการ</button>
                     <div><h2 id="drT"><span x-text="!rec ? '' : isNew ? 'สร้าง ASN' : rec.asnNumber"></span>
                         <template x-if="rec && !isNew"><span class="chip" style="margin-left:8px;vertical-align:2px" :class="statusChip(rec.status)" x-text="statusLabel(rec.status)"></span></template></h2>
                         <div class="sub" x-text="subText()"></div></div>
                     <div class="acts">
                         <template x-if="!isNew">
-                            <span style="display:flex;gap:4px">
-                                <button type="button" class="ib" title="ก่อนหน้า (Alt+↑)" :disabled="selIdx <= 0" @@click="step(-1)"><i class="ti ti-chevron-up"></i></button>
-                                <button type="button" class="ib" title="ถัดไป (Alt+↓)" :disabled="selIdx >= rows.length - 1" @@click="step(1)"><i class="ti ti-chevron-down"></i></button>
+                            <span style="display:flex;gap:4px;align-items:center">
+                                <span class="pos mono" x-text="posText()"></span>
+                                <button type="button" class="ib" title="ก่อนหน้า (Alt+↑)" :disabled="!canStep(-1)" @@click="step(-1)"><i class="ti ti-chevron-up"></i></button>
+                                <button type="button" class="ib" title="ถัดไป (Alt+↓)" :disabled="!canStep(1)" @@click="step(1)"><i class="ti ti-chevron-down"></i></button>
                             </span>
                         </template>
                         <button type="button" class="ib" :title="full ? 'ย่อเป็นแผงข้าง (F11)' : 'เต็มจอ (F11)'" @@click="toggleFull()"><i class="ti" :class="full ? 'ti-arrows-diagonal-minimize-2' : 'ti-arrows-diagonal'"></i></button>
@@ -107,8 +108,8 @@
                     <button type="button" class="gb" title="คีย์ลัดทั้งหมด  F1" @@click="wmsPage.kbHelp()"><i class="ti ti-keyboard"></i></button>
                 </div>
                 <div class="dr-body" x-ref="body">
-                    <template x-if="slowRec"><div><span class="skel" style="width:60%;margin:8px 0"></span><span class="skel" style="width:80%;margin:16px 0"></span></div></template>
-                    <template x-if="!recLoading && rec">
+                    <template x-if="stale && slowRec"><div class="dr-sk" aria-busy="true" aria-label="กำลังโหลด"><span class="skel" style="width:45%"></span><span class="skel" style="width:90%"></span><span class="skel" style="width:75%"></span><span class="skel" style="width:30%;margin-top:14px"></span><span class="skel"></span><span class="skel" style="width:85%"></span><span class="skel" style="width:60%"></span></div></template>
+                    <template x-if="rec && !stale">
                         <div style="display:contents">
                             <section class="of-sec" data-sec="asn.head" :class="{ on: tab === 0 }">
                                 <h2><span class="n">1</span>หัว ASN<small class="sec-sum" x-text="sumHead()"></small></h2>
