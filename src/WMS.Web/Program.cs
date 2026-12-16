@@ -512,6 +512,8 @@ app.MapHangfireDashboard("/hangfire", new Hangfire.DashboardOptions
 // stable JobId from PackVideoRetentionOptions). Cron resolved from
 // config; default is "0 3 * * *" (03:00 UTC daily).
 {
+    // Leftover id from before Billing moved to "oms-billing-collect": its type no longer loads (JobLoadException).
+    RecurringJob.RemoveIfExists("billing-collect");
     var retentionOptions = app.Services.GetRequiredService<IOptions<PackVideoRetentionOptions>>().Value;
     RecurringJob.AddOrUpdate<PackVideoRetentionCleanupJob>(
         retentionOptions.JobId,
