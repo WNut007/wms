@@ -31,7 +31,6 @@
 
     @* ---------- station bar ---------- *@
     <div class="card pk-sess2">
-        <img class="pk-tbl" src="~/img/iso/packing-station.svg" alt="" aria-hidden="true" />
         @if (station is not null)
         {
             var tblNo = System.Text.RegularExpressions.Regex.Match(station.Code, @"(\d+)\D*$") is { Success: true } mm ? int.Parse(mm.Groups[1].Value).ToString() : station.Code;
