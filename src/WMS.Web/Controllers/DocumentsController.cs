@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
+using WMS.BLL.Services.Files;
 using WMS.Web.Services.Storage;
 
 namespace WMS.Web.Controllers;
@@ -17,11 +18,11 @@ namespace WMS.Web.Controllers;
 public class DocumentsController : BaseController
 {
     private readonly IDocumentStorageService _storage;
-    private readonly DocumentStorageOptions _options;
+    private readonly FileStorageOptions _options;
 
     public DocumentsController(
         IDocumentStorageService storage,
-        IOptions<DocumentStorageOptions> options)
+        IOptions<FileStorageOptions> options)
     {
         _storage = storage;
         _options = options.Value;
@@ -76,7 +77,7 @@ public class DocumentsController : BaseController
     [HttpGet("Download/{id:guid}")]
     public async Task<IActionResult> Download(Guid id, CancellationToken ct)
     {
-        var result = await _storage.GetStreamAsync(id, ct);
+        var result = await _storage.GetStreamAsync(id, ct, "Downloaded");
         if (result is null) return NotFound();
 
         var (stream, meta) = result.Value;
@@ -86,8 +87,15 @@ public class DocumentsController : BaseController
     [HttpDelete("{id:guid}")]
     public async Task<IActionResult> Delete(Guid id, CancellationToken ct)
     {
-        var ok = await _storage.DeleteAsync(id, ct);
-        return ok ? NoContent() : NotFound();
+        try
+        {
+            var ok = await _storage.DeleteAsync(id, ct);
+            return ok ? NoContent() : NotFound();
+        }
+        catch (StorageValidationException ex)
+        {
+            return JsonError(ex.Message);   // e.g. legal hold
+        }
     }
 
     [HttpGet("List")]

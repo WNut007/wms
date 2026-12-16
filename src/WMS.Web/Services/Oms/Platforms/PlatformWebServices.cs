@@ -2,6 +2,7 @@ using Dapper;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Options;
+using WMS.BLL.Services.Files;
 using WMS.BLL.Services.Oms.Platforms;
 using WMS.Common.Multitenancy;
 using WMS.DAL.Repositories.Documents;
@@ -36,68 +37,60 @@ public sealed class HttpClientPlatformProvider : IPlatformHttpClientProvider
     public HttpClient Get() => _factory.CreateClient(ClientName);
 }
 
-// Platform shipping labels (PDF) go to the same storage root and documents.Files
-// layout as uploaded documents: {root}/{tenantId:N}/Parcel/{parcelId}/{fileId:N}.pdf.
-// Runs from background jobs, so the tenant comes in as an argument, not from the
-// request, and CreatedBy is NULL (system action).
+// Platform / carrier shipping labels (PDF). Runs from background jobs, so the tenant comes in
+// as an argument and CreatedBy is NULL (system action). Goes through IFileStore so labels get
+// FileClass ShippingLabel, the parcel's owner + warehouse, and the owner's retention policy.
 public sealed class OmsLabelFileStore : ILabelFileStore
 {
-    private readonly IDocumentRepositoryFactory _docs;
-    private readonly string _root;
+    private readonly IFileStore _files;
+    private readonly ITenantConnectionFactory _db;
 
-    public OmsLabelFileStore(IDocumentRepositoryFactory docs, IOptions<DocumentStorageOptions> options, IWebHostEnvironment env)
+    public OmsLabelFileStore(IFileStore files, ITenantConnectionFactory db)
     {
-        _docs = docs;
-        var configured = options.Value.Local.RootPath;
-        _root = Path.IsPathRooted(configured) ? configured : Path.GetFullPath(Path.Combine(env.ContentRootPath, configured));
+        _files = files;
+        _db = db;
     }
 
     public async Task<Guid> SaveAsync(Guid tenantId, Guid parcelId, PlatformLabel label, CancellationToken ct)
     {
         if (label.Content.Length == 0) throw new InvalidOperationException("Label file is empty.");
         var ext = label.ContentType.Contains("pdf", StringComparison.OrdinalIgnoreCase) ? ".pdf"
-            : (Path.GetExtension(label.FileName) is { Length: > 1 and < 8 } e ? e.ToLowerInvariant() : ".bin");
-        var id = Guid.NewGuid();
-        var rel = $"{tenantId:N}/Parcel/{parcelId:N}/{id:N}{ext}";
-        var abs = Path.GetFullPath(Path.Combine(_root, rel));
-        if (!abs.StartsWith(Path.GetFullPath(_root), StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException("Label path escapes storage root.");
-        Directory.CreateDirectory(Path.GetDirectoryName(abs)!);
-        await File.WriteAllBytesAsync(abs, label.Content, ct);
-        try
+            : (Path.GetExtension(label.FileName) is { Length: > 1 and < 8 } e ? e.ToLowerInvariant() : ".pdf");
+        var fileName = string.IsNullOrWhiteSpace(label.FileName) ? $"label-{parcelId:N}{ext}" : label.FileName;
+        if (!fileName.EndsWith(ext, StringComparison.OrdinalIgnoreCase)) fileName += ext;
+
+        LabelCtx? ctx;
+        using (var conn = _db.CreateConnection(tenantId))
         {
-            await _docs.For(tenantId).InsertAsync(new DocumentFile
-            {
-                Id = id,
-                EntityType = "Parcel",
-                EntityId = parcelId.ToString(),
-                FileName = string.IsNullOrWhiteSpace(label.FileName) ? $"label-{parcelId:N}{ext}" : label.FileName,
-                ContentType = string.IsNullOrWhiteSpace(label.ContentType) ? "application/pdf" : label.ContentType,
-                FileSize = label.Content.Length,
-                Extension = ext,
-                Category = "Label",
-                StorageProvider = "Local",
-                StorageKey = rel,
-                CreatedAt = DateTime.UtcNow,
-                CreatedBy = null,
-            }, ct);
+            ctx = await conn.QuerySingleOrDefaultAsync<LabelCtx>(new CommandDefinition(@"
+SELECT fo.OwnerId, fo.WarehouseId, w.Code AS WhCode
+FROM [shipping].[Parcels] p
+JOIN [oms].[FulfillmentOrders] fo ON fo.Id = p.FulfillmentOrderId
+JOIN [master].[Warehouses] w ON w.Id = fo.WarehouseId
+WHERE p.Id = @parcelId", new { parcelId }, cancellationToken: ct));
         }
-        catch
-        {
-            try { File.Delete(abs); } catch { /* best effort */ }
-            throw;
-        }
-        return id;
+
+        using var ms = new MemoryStream(label.Content, writable: false);
+        var saved = await _files.SaveAsync(tenantId, new NewFile(
+            FileClasses.ShippingLabel, "Parcel", parcelId.ToString(), fileName,
+            string.IsNullOrWhiteSpace(label.ContentType) ? "application/pdf" : label.ContentType,
+            OwnerId: ctx?.OwnerId, WarehouseId: ctx?.WarehouseId, Category: "Label",
+            WarehouseCode: ctx?.WhCode), ms, userId: null, ct);
+        return saved.Id;
     }
 
     // For the label download on the order panel (caller has already checked Owner).
-    public async Task<(Stream Stream, DocumentFile File)?> OpenAsync(Guid tenantId, Guid fileId, CancellationToken ct)
+    public async Task<(Stream Stream, DocumentFile File)?> OpenAsync(Guid tenantId, Guid fileId, Guid? userId, string? clientIp, CancellationToken ct)
     {
-        var doc = await _docs.For(tenantId).GetByIdAsync(fileId, ct);
-        if (doc is null) return null;
-        var abs = Path.GetFullPath(Path.Combine(_root, doc.StorageKey));
-        if (!abs.StartsWith(Path.GetFullPath(_root), StringComparison.OrdinalIgnoreCase) || !File.Exists(abs)) return null;
-        return (new FileStream(abs, FileMode.Open, FileAccess.Read, FileShare.Read), doc);
+        var r = await _files.OpenAsync(tenantId, fileId, userId, clientIp, "Downloaded", preferSignedUrl: false, ct);
+        return r.Status == FileOpenStatus.Ok && r.Stream is not null && r.File is not null ? (r.Stream, r.File) : null;
+    }
+
+    private sealed class LabelCtx
+    {
+        public Guid OwnerId { get; set; }
+        public Guid WarehouseId { get; set; }
+        public string WhCode { get; set; } = "";
     }
 }
 

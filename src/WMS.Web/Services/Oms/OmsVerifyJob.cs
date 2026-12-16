@@ -1,3 +1,4 @@
+using WMS.BLL.Services.Files;
 using Dapper;
 using Hangfire;
 using Microsoft.Data.SqlClient;
@@ -61,22 +62,19 @@ public sealed class OmsVerifyJob
 public sealed class OmsSlipImageSource : ISlipImageSource
 {
     public const long MaxBytes = 10 * 1024 * 1024;
-    private readonly IDocumentRepositoryFactory _files;
-    private readonly string _root;
+    private readonly IFileStore _files;
 
-    public OmsSlipImageSource(IDocumentRepositoryFactory files, IOptions<DocumentStorageOptions> options, IWebHostEnvironment env)
-    {
-        _files = files;
-        _root = LocalFileStorageService.ResolveRoot(options.Value.Local.RootPath, env.ContentRootPath);
-    }
+    public OmsSlipImageSource(IFileStore files) => _files = files;
 
     public async Task<(byte[] Bytes, string ContentType)?> LoadAsync(Guid tenantId, Guid fileId, CancellationToken ct = default)
     {
-        var f = await _files.For(tenantId).GetByIdAsync(fileId, ct);
-        if (f is null) return null;
-        var path = Path.GetFullPath(Path.Combine(_root, f.StorageKey.Replace('/', Path.DirectorySeparatorChar)));
-        if (!path.StartsWith(Path.GetFullPath(_root), StringComparison.Ordinal) || !File.Exists(path)) return null;
-        if (new FileInfo(path).Length > MaxBytes) return null;
-        return (await File.ReadAllBytesAsync(path, ct), f.ContentType);
+        // Internal read for the AI reader: not logged as a user view.
+        var r = await _files.OpenAsync(tenantId, fileId, null, null, logAs: null, preferSignedUrl: false, ct);
+        if (r.Status != FileOpenStatus.Ok || r.Stream is null || r.File is null) return null;
+        await using var s = r.Stream;
+        if (r.File.FileSize > MaxBytes) return null;
+        using var ms = new MemoryStream();
+        await s.CopyToAsync(ms, ct);
+        return ms.Length > MaxBytes ? null : (ms.ToArray(), r.File.ContentType);
     }
 }

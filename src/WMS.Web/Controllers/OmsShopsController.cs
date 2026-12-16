@@ -151,7 +151,7 @@ public sealed class OmsShopsController : Controller
         var tenantId = _tenant.RequireTenantId();
         var parcel = await _repos.Integration(tenantId).GetParcelForOwnerAsync(owner.Id, id, ct);
         if (parcel?.LabelFileId is not { } fileId) return NotFound();
-        var file = await _labels.OpenAsync(tenantId, fileId, ct);
+        var file = await _labels.OpenAsync(tenantId, fileId, _user.UserId, HttpContext.Connection.RemoteIpAddress?.ToString(), ct);
         if (file is null) return NotFound();
         return File(file.Value.Stream, file.Value.File.ContentType, file.Value.File.FileName);
     }

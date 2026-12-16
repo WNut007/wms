@@ -1,3 +1,4 @@
+using WMS.BLL.Services.Files;
 using System.Security.Cryptography;
 using Hangfire;
 using Microsoft.AspNetCore.Authorization;
@@ -124,7 +125,8 @@ public sealed partial class OmsVerifyController : Controller
         try
         {
             var meta = await _storage.UploadAsync(buffer, Path.GetFileName(file.FileName), file.ContentType, "ChannelOrder", orderId.ToString(),
-                "PaymentSlip", _user.UserId?.ToString() ?? "", ct);
+                "PaymentSlip", _user.UserId?.ToString() ?? "", ct,
+                new FileContext(FileClass: FileClasses.PaymentSlip, OwnerId: owner.Id));
             stored = meta.DocumentId;
             var slipId = await _verify.AttachSlipAsync(Tenant, owner.Id, orderId, meta.DocumentId, sha, "Upload", _user.UserId, ct);
             if (_verify.AiEnabled)
@@ -168,7 +170,7 @@ public sealed partial class OmsVerifyController : Controller
         if (owner is null) return NotFound();
         var slip = await _repos.Verification(Tenant).GetSlipAsync(owner.Id, id, ct);
         if (slip is null) return NotFound();
-        var stream = await _storage.GetStreamAsync(slip.FileId, ct);
+        var stream = await _storage.GetStreamAsync(slip.FileId, ct, "Viewed");
         if (stream is not { } s) return NotFound();
         Response.Headers.CacheControl = "private, max-age=300";
         return File(s.Stream, s.Metadata.ContentType);

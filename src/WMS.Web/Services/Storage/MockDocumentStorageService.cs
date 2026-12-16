@@ -14,7 +14,8 @@ public class MockDocumentStorageService : IDocumentStorageService
         string entityId,
         string category,
         string uploadedBy,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        FileContext? context = null)
     {
         EnsureSeeded();
 
@@ -47,7 +48,7 @@ public class MockDocumentStorageService : IDocumentStorageService
     }
 
     public Task<(Stream Stream, DocumentMetadata Metadata)?> GetStreamAsync(
-        Guid documentId, CancellationToken ct = default)
+        Guid documentId, CancellationToken ct = default, string? logAs = "Downloaded")
     {
         EnsureSeeded();
         DocumentMetadata? meta;
