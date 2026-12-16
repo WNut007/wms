@@ -197,7 +197,7 @@
                                                 </template>
                                             </tbody>
                                         </template>
-                                        <tbody x-show="rec.lines.length === 0"><tr class="emp"><td colspan="10"><div class="empty"><i class="ti ti-box-off" aria-hidden="true"></i><h3>ยังไม่มีรายการ</h3><p>ใส่เลข LPN (ถ้ามี) แล้วกด F2 เลือกบรรทัดจาก PO ได้หลาย PO</p></div></td></tr></tbody>
+                                        <tbody x-show="rec.lines.length === 0"><tr class="emp"><td colspan="10"><div class="empty"><i class="ti ti-box-off" aria-hidden="true"></i><h3>ยังไม่มีรายการ</h3><p>ใส่เลข LPN (ถ้ามี) แล้วกด F2 เลือกบรรทัดจาก PO ได้หลาย PO</p></div></td></tr><tr class="gfill" aria-hidden="true"><td colspan="10"></td></tr></tbody>
                                         <tfoot x-show="rec.lines.length > 0"><tr><td></td><td><b>รวม</b> <small class="dim" x-text="lpnCount() + ' LPN · ' + poList().join(', ')"></small></td><td></td><td></td><td class="num"><b class="mono" x-text="fmt(totalBase())"></b></td><td colspan="3"></td>
                                             <td class="num"><b class="mono" x-show="['Receiving','Received','ShortReceived'].includes(rec.status)" x-text="fmt(receivedBase())"></b></td><td></td></tr></tfoot>
                                     </table></div></div>
