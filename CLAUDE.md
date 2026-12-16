@@ -2766,6 +2766,7 @@ Change them only via a new ADR.
 - ADR-012: Inter-warehouse Transfer — 9-state workflow, header+lines, status history, owner-aware
 - ADR-013: General Stock Adjustment — separate from cycle count, reason-driven, approval workflow, billing hooks
 - ADR-014: Stock Movement Log — materialised log table, transactional with Stock mutations, signed `QuantityDelta`, `StockId`-FK'd, forward-only
+- ADR-022: Public Integration API — `api.shipcodehub.com/{product}/v1` (one host for WMS/OMS/QMS/TMS), separate WMS.Api + WMS.Contracts + WMS.Integration, `sk_live_`/`sk_test_` keys with product-prefixed scopes + Storer list, inbox + transactional outbox (`integration.*`) on Hangfire queues api-in/webhook-out, HMAC webhooks, sandbox from phase 1
 
 (Add ADRs in `docs/decisions/` when making architectural decisions)
 
