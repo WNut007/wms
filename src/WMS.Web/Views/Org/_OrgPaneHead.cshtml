@@ -1,0 +1,30 @@
+@* Pane header + tab strip shared by the three org pages (same markup as Views/Master/PackKeys.cshtml). Model = extra header buttons. *@
+@model Microsoft.AspNetCore.Html.IHtmlContent?
+<div class="dr-head">
+    <button type="button" class="bt dr-bk" x-show="full" title="กลับไปหน้ารายการ (Alt+←)" @@click="back()"><i class="ti ti-arrow-left"></i>รายการ</button>
+    <div><h2 id="drT" x-text="drTitle()"></h2><div class="sub" x-text="subText()"></div></div>
+    <div class="acts">
+        @Model
+        <template x-if="!isNew">
+            <span style="display:flex;gap:4px;align-items:center">
+                <span class="pos mono" x-text="posText()"></span>
+                <button type="button" class="ib" title="ก่อนหน้า (Alt+↑)" :disabled="!canStep(-1)" @@click="step(-1)"><i class="ti ti-chevron-up"></i></button>
+                <button type="button" class="ib" title="ถัดไป (Alt+↓)" :disabled="!canStep(1)" @@click="step(1)"><i class="ti ti-chevron-down"></i></button>
+            </span>
+        </template>
+        <button type="button" class="ib" :title="full ? 'ย่อเป็นแผงข้าง (F11)' : 'เต็มจอ (F11)'" @@click="toggleFull()"><i class="ti" :class="full ? 'ti-arrows-diagonal-minimize-2' : 'ti-arrows-diagonal'"></i></button>
+        <button type="button" class="ib" title="ปิด (Esc)" @@click="close()"><i class="ti ti-x"></i></button>
+    </div>
+</div>
+<div class="dr-tabs" role="tablist">
+    <template x-for="(t, i) in tabs()" :key="t">
+        <a role="tab" :class="{ on: tab === i }" :aria-selected="tab === i" @@click="goTab(i)"><span class="n" x-text="i + 1"></span><span x-text="t"></span><i class="ti" :class="tabIcon(i)"></i></a>
+    </template>
+    <span class="sp"></span>
+    <span class="dr-tools" x-show="full">
+        <button type="button" class="gb" title="ย่อทุกกล่อง  Alt+−" @@click="wmsPage.collapseAll(true)"><i class="ti ti-chevrons-up"></i></button>
+        <button type="button" class="gb" title="ขยายทุกกล่อง  Alt+=" @@click="wmsPage.collapseAll(false)"><i class="ti ti-chevrons-down"></i></button>
+        <span class="dv"></span>
+    </span>
+    <button type="button" class="gb" title="คีย์ลัดทั้งหมด  F1" @@click="wmsPage.kbHelp()"><i class="ti ti-keyboard"></i></button>
+</div>

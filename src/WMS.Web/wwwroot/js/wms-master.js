@@ -27,10 +27,15 @@
         OverReceivePct: 'ยอมรับเกิน %', CloseReason: 'เหตุผลปิด', ExpectedQuantity: 'สั่ง (ฐาน)', ReceivedQuantity: 'รับ (ฐาน)', ExpectedLot: 'Lot ที่คาด',
         ExpectedExpiry: 'หมดอายุที่คาด', ReceivingNumber: 'เลขที่ใบรับ', Mode: 'แบบ', BlindReason: 'เหตุผลไม่มี PO', LocationId: 'ตำแหน่ง',
         LotNumber: 'Lot', PalletNumber: 'LPN', EntryUomId: 'หน่วย', EntryQuantity: 'จำนวน', ManufactureDate: 'วันผลิต', ExpiryDate: 'วันหมดอายุ',
-        PurchaseOrderId: 'PO', PurchaseOrderLineId: 'บรรทัด PO', LinkedAt: 'ผูก PO ภายหลังเมื่อ', AsnId: 'ASN', AsnCloseReason: 'เหตุผลที่ต่างจาก ASN', LpnNumber: 'LPN', LpnType: 'ชนิด LPN', WarehouseId: 'คลัง', OrderQuantity: 'จำนวน', OrderUomId: 'หน่วย', StockId: 'แถวสต็อก', LotId: 'Lot', PalletId: 'LPN', TransitLocationId: 'ตำแหน่งระหว่างทาง', QtyWrittenOff: 'ตัดสูญหาย'
+        PurchaseOrderId: 'PO', PurchaseOrderLineId: 'บรรทัด PO', LinkedAt: 'ผูก PO ภายหลังเมื่อ', AsnId: 'ASN', AsnCloseReason: 'เหตุผลที่ต่างจาก ASN', LpnNumber: 'LPN', LpnType: 'ชนิด LPN', WarehouseId: 'คลัง', OrderQuantity: 'จำนวน', OrderUomId: 'หน่วย', StockId: 'แถวสต็อก', LotId: 'Lot', PalletId: 'LPN', TransitLocationId: 'ตำแหน่งระหว่างทาง', QtyWrittenOff: 'ตัดสูญหาย',
+        FullName: 'ชื่อ', Email: 'อีเมล', Position: 'ตำแหน่ง', EmployeeCode: 'รหัสพนักงาน', HomeOrgUnitId: 'สังกัด', UserType: 'ประเภทผู้ใช้',
+        AllOwners: 'เห็นทุก Storer', MustChangePassword: 'ต้องเปลี่ยนรหัสผ่าน', FailedLoginAttempts: 'ใส่รหัสผิด', LockedUntil: 'ล็อกถึง',
+        ParentId: 'อยู่ภายใต้', UnitType: 'ประเภท', NameEn: 'ชื่ออังกฤษ', ManagerUserId: 'หัวหน้า', TaxBranchCode: 'เลขสาขา (ภาษี)', SortOrder: 'ลำดับ',
+        Description: 'คำอธิบาย', RoleId: 'บทบาท', ScopeOrgUnitId: 'ขอบเขต', ValidFrom: 'เริ่ม', ValidTo: 'หมดอายุ', FunctionId: 'เมนู',
+        CanView: 'ดู', CanAdd: 'สร้าง', CanEdit: 'แก้ไข', CanApprove: 'อนุมัติ', CanDelete: 'ลบ', CanExport: 'ส่งออก'
     };
-    var SKIP = { CreatedAt: 1, UpdatedAt: 1, CreatedBy: 1, UpdatedBy: 1, Id: 1, ProductId: 1, PackKeyId_parent: 1, Version: 1 };
-    var ENT = { 'inventory.TransferOrders': 'ใบโอน', 'inventory.TransferOrderLines': 'รายการ', 'master.Products': 'สินค้า', 'master.ProductBarcodes': 'บาร์โค้ด', 'master.PackKeys': 'Pack Key', 'master.PackKeyLevels': 'ระดับหน่วย', 'master.InventoryPolicies': 'นโยบาย Lot', 'inbound.PurchaseOrders': 'PO', 'inbound.PurchaseOrderLines': 'รายการ', 'inbound.ReceivingHeaders': 'ใบรับ', 'inbound.ReceivingLines': 'รายการ' };
+    var SKIP = { CreatedAt: 1, UpdatedAt: 1, CreatedBy: 1, UpdatedBy: 1, Id: 1, ProductId: 1, PackKeyId_parent: 1, Version: 1, NodePath: 1, Depth: 1, AssignedBy: 1, PasswordHash: 1, PinHash: 1, BadgeCode: 1, PinSetAt: 1, IsSystemRole: 1 };
+    var ENT = { 'inventory.TransferOrders': 'ใบโอน', 'inventory.TransferOrderLines': 'รายการ', 'master.Products': 'สินค้า', 'master.ProductBarcodes': 'บาร์โค้ด', 'master.PackKeys': 'Pack Key', 'master.PackKeyLevels': 'ระดับหน่วย', 'master.InventoryPolicies': 'นโยบาย Lot', 'inbound.PurchaseOrders': 'PO', 'inbound.PurchaseOrderLines': 'รายการ', 'inbound.ReceivingHeaders': 'ใบรับ', 'inbound.ReceivingLines': 'รายการ', 'security.Users': 'ผู้ใช้', 'security.UserRoles': 'บทบาทของผู้ใช้', 'security.Roles': 'บทบาท', 'security.RoleFunctionPermissions': 'สิทธิ์', 'security.OrgUnits': 'หน่วยงาน' };
     var ACT = { I: 'เพิ่ม', U: 'แก้ไข', D: 'ลบ', B: 'หลายแถว' };
 
     function historyHtml(rows, loading) {
@@ -47,7 +52,7 @@
             }).join('');
             if (a === 'U' && !lines && ch.length) return '';   // only hidden / technical fields changed
             return '<div class="it"><span class="act ' + a + '">' + a + '</span><div><div class="w"><b>' + P.esc(r.userName || 'ระบบ') + '</b> · ' +
-                P.esc(ACT[a] || a) + ' ' + P.esc(ENT[r.entityType] || r.entityType) + (r.entityType !== 'master.Products' && r.entityType !== 'master.PackKeys' && r.entityType !== 'inventory.TransferOrders' && r.entityType !== 'inbound.PurchaseOrders' && r.entityType !== 'inbound.ReceivingHeaders' && r.label ? ' <b class="mono">' + P.esc(r.label) + '</b>' : '') +
+                P.esc(ACT[a] || a) + ' ' + P.esc(ENT[r.entityType] || r.entityType) + (r.entityType !== 'master.Products' && r.entityType !== 'master.PackKeys' && r.entityType !== 'inventory.TransferOrders' && r.entityType !== 'inbound.PurchaseOrders' && r.entityType !== 'inbound.ReceivingHeaders' && r.entityType !== 'security.OrgUnits' && r.entityType !== 'security.Users' && r.entityType !== 'security.Roles' && r.label ? ' <b class="mono">' + P.esc(r.label) + '</b>' : '') +
                 ' · ' + when(r.occurredAt) + (r.reason ? ' · ' + P.esc(r.reason) : '') + '</div>' +
                 (lines ? '<div class="ch">' + lines + '</div>' : '') + '</div></div>';
         }).join('') + '</div>';

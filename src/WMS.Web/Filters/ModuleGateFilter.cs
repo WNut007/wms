@@ -31,7 +31,7 @@ public sealed class ModuleGateFilter : IAsyncAuthorizationFilter
 
     private static readonly HashSet<string> Shared = new(StringComparer.OrdinalIgnoreCase)
     {
-        "Account", "Auth", "Error", "SuperAdmin", "SuperAdminAuth", "Users", "Roles", "AuditLog",
+        "Account", "Auth", "Error", "SuperAdmin", "SuperAdminAuth", "Users", "Roles", "AuditLog", "Org",
         "Documents", "Products", "Customers", "Warehouses", "Home", "TaxRequest", "OmsWebhook",
     };
 

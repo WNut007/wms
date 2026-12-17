@@ -1,0 +1,52 @@
+@* Scripts + styles for the org pages. Inside the OMS shell the WMS page kit (wms-pages.css/js) is loaded too. *@
+@if ((string?)ViewData["OrgApp"] == "oms")
+{
+    <link rel="stylesheet" href="~/css/wms-pages.css" asp-append-version="true" />
+    <script defer src="~/js/wms-pages.js" asp-append-version="true"></script>
+}
+<script defer src="~/js/wms-master.js" asp-append-version="true"></script>
+<script defer src="~/js/wms-org.js" asp-append-version="true"></script>
+<style>
+    .seg button.on { background: var(--accent); color: var(--accent-fg); font-weight: 600; }
+    .seg button:disabled { opacity: .5; cursor: default; }
+    .g td.ell { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .pm-bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
+    .ou-n { display: flex; align-items: center; gap: 6px; min-width: 0; }
+    .ou-n .cx { width: 20px; height: 20px; display: inline-grid; place-items: center; border: 0; background: none; color: var(--text-dim); cursor: pointer; padding: 0; flex: none; }
+    .ou-n .cx:hover { color: var(--text); }
+    .ou-n .cx.no { visibility: hidden; }
+    .ou-n > .ti { color: var(--text-dim); flex: none; }
+    .ou-n b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+    tr.d0 .ou-n b { font-weight: 700; }
+    .ou-wh { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--accent); }
+    .og-av { width: 28px; height: 28px; border-radius: 50%; display: inline-grid; place-items: center; font-size: 11px; font-weight: 700; background: var(--accent-bg, var(--surface-3)); color: var(--accent); flex: none; }
+    .og-nm { display: flex; align-items: center; gap: 8px; min-width: 0; }
+    .og-nm > div { min-width: 0; }
+    .og-nm small { display: block; color: var(--text-dim); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .og-nm b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .og-note { display: flex; gap: 8px; align-items: flex-start; padding: 9px 12px; border: 1px solid var(--border); background: var(--surface-2); font-size: 13px; color: var(--text-dim); margin: 0 0 10px; }
+    .og-note.warn { border-color: var(--warn); background: var(--warn-bg); color: var(--text); }
+    .og-note .ti { margin-top: 2px; }
+    .og-kv { display: grid; grid-template-columns: 170px 1fr; gap: 8px 14px; font-size: 13px; }
+    .og-kv dt { color: var(--text-dim); }
+    .og-kv dd { margin: 0; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .og-pw { font-family: var(--mono, monospace); font-size: 18px; letter-spacing: 1px; padding: 4px 10px; border: 1px dashed var(--accent); background: var(--surface); }
+    .og-own { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 6px; margin-top: 10px; }
+    .og-own label { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border: 1px solid var(--border); cursor: pointer; font-size: 13px; }
+    .og-own label.on { border-color: var(--accent); background: var(--surface-2); }
+    .og-own label.off { opacity: .55; cursor: default; }
+    .pm td, .pm th { height: 34px; }
+    .pm th.f, .pm td.f { width: 72px; text-align: center; }
+    .pm th.f button { border: 0; background: none; font: inherit; font-weight: 600; color: inherit; cursor: pointer; display: inline-flex; flex-direction: column; align-items: center; gap: 2px; }
+    .pm tr.gh td { background: var(--surface-2); font-weight: 700; cursor: pointer; }
+    .pm tr.gh td small { font-weight: 400; color: var(--text-dim); margin-left: 6px; }
+    .pm input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--accent); cursor: pointer; }
+    .pm input[type=checkbox]:disabled { cursor: default; }
+    .pm .cd { color: var(--text-dim); font-size: 12px; margin-left: 6px; }
+    .ef .y { color: var(--ok); }
+    .ef .n { color: var(--border-bright); }
+    .rl td { height: 40px; }
+    .rl td .in { width: 100%; }
+    .rl tr.exp td { color: var(--text-dim); text-decoration: line-through; }
+    .rl tr.exp td .in { text-decoration: line-through; }
+</style>

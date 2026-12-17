@@ -2766,6 +2766,7 @@ Change them only via a new ADR.
 - ADR-012: Inter-warehouse Transfer — 9-state workflow, header+lines, status history, owner-aware
 - ADR-013: General Stock Adjustment — separate from cycle count, reason-driven, approval workflow, billing hooks
 - ADR-014: Stock Movement Log — materialised log table, transactional with Stock mutations, signed `QuantityDelta`, `StockId`-FK'd, forward-only
+- ADR-021: Control Room 3D phase 1 — rack runs auto-create locations {AA}-{RR}-{LL}-{PP} + XYZ, read-only 3D view with Three.js (vendored), fill colours per warehouse thresholds
 
 (Add ADRs in `docs/decisions/` when making architectural decisions)
 
@@ -2814,7 +2815,7 @@ dotnet run --project tools/WMS.SeedData
 - ❌ DO NOT commit secrets (use User Secrets / Azure Key Vault)
 - ❌ DO NOT add EntityFramework, Newtonsoft.Json (use System.Text.Json)
 - ❌ DO NOT change architectural patterns without ADR
-- ❌ DO NOT install Three.js or 3D libraries (Phase 4 only)
+- ❌ DO NOT install other 3D libraries; Three.js is allowed only for the Control Room (vendored in wwwroot/lib/three, see ADR-021)
 - ❌ DO NOT skip filling X/Y/Z coords (needed even if 3D not yet built)
 - ❌ DO NOT use Adjustment for Cycle Count results (use counts.CountAdjustments)
 - ❌ DO NOT skip OwnerId in Transfer lines (preserve owner identity)
