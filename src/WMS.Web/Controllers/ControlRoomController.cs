@@ -62,7 +62,7 @@ public sealed class ControlRoomController : Controller
         var now = DateTime.UtcNow;
         return (await _equip.For(TenantId).ListAsync(Wh, null, ct)).Where(e => e.Status != "Retired").Select(e => (object)new
         {
-            id = e.Id, type = e.Type is "ReachTruck" or "PalletJack" ? "Forklift" : e.Type, kind = e.Type, code = e.Code, name = e.Name, zone = e.ZoneCode,
+            id = e.Id, type = e.Type, kind = e.Type, code = e.Code, name = e.Name, zone = e.ZoneCode,
             x = e.LastX ?? e.X, y = e.LastY ?? e.Y, z = e.Z, rot = e.Rotation, state = e.State(now), value = e.LastValue, unit = e.Unit,
             min = e.MinValue, max = e.MaxValue, seen = e.LastSeenAt, battery = e.Battery, tag = e.TagId, stream = e.StreamUrl,
             live = e.LastX != null,

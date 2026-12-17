@@ -6,13 +6,16 @@
 }
 @section Head {
     <link rel="stylesheet" href="~/lib/fonts/barlow/barlow.css" asp-append-version="true">
+    <link rel="stylesheet" href="~/lib/fonts/bai-jamjuree/bai-jamjuree.css" asp-append-version="true">
     <link rel="stylesheet" href="~/css/wms-3d.css" asp-append-version="true">
     <link rel="stylesheet" href="~/css/wms-cr.css" asp-append-version="true">
     <script type="importmap">{ "imports": { "three": "/lib/three/three.module.min.js", "three/addons/": "/lib/three/addons/" } }</script>
     <script type="module" src="~/js/wms-3d.js" asp-append-version="true"></script>
+    <script src="~/js/wms-eqtypes.js" asp-append-version="true"></script>
+    <script defer src="~/js/wms-floor-levels.js" asp-append-version="true"></script>
     <script defer src="~/js/wms-ctrl.js" asp-append-version="true"></script>
 }
-<div class="cr" :class="{ light: theme === 'light' }" x-ref="root" x-data='ctrlRoom(@Html.Raw(cfg))' @@keydown.window="keys($event)">
+<div class="cr" :class="{ noL: !showL, noR: !showR }" x-ref="root" x-data='ctrlRoom(@Html.Raw(cfg))' @@keydown.window="keys($event)">
     <header class="cr-top">
         <div class="cr-brand"><span class="cr-live" aria-hidden="true"></span>Control Room<small x-text="'· ' + (cfg.wh || '')"></small></div>
         <nav class="cr-seg" role="tablist" aria-label="มุมมอง">
@@ -39,15 +42,17 @@
         </select>
         <span class="cr-sp"></span>
         <span class="cr-pill">Live · 30 s</span>
+        <button type="button" class="cr-ib" :class="{ on: !showL && !showR }" title="โชว์ 3D เต็มพื้นที่ ซ่อนแผงซ้าย-ขวา (\)" @@click="focusView()"><i class="ti ti-layout-distribute-vertical"></i></button>
         <a class="cr-ib" href="/Site/Floor" title="ผังคลัง (Layout)"><i class="ti ti-layout-board-split"></i></a>
         <a class="cr-ib" href="/Master/Equipment" title="อุปกรณ์ (Equipment)"><i class="ti ti-forklift"></i></a>
-        <button type="button" class="cr-ib" :title="theme === 'dark' ? 'โหมดสว่าง' : 'โหมดมืด'" @@click="setTheme(theme === 'dark' ? 'light' : 'dark')"><i class="ti" :class="theme === 'dark' ? 'ti-sun' : 'ti-moon'"></i></button>
         <button type="button" class="cr-ib" title="คีย์ลัด (F1)" @@click="wmsPage.kbHelp()"><i class="ti ti-keyboard"></i></button>
         <span class="cr-clock" x-text="clock"></span>
     </header>
 
     <div class="cr-main">
-        <aside class="cr-col" aria-label="ตัวชี้วัด">
+        <aside class="cr-col l" aria-label="ตัวชี้วัด">
+            <div class="cr-colh"><span>Overview</span><button type="button" title="ซ่อนแผงซ้าย ([)" @@click="toggleL()"><i class="ti ti-layout-sidebar-left-collapse"></i></button></div>
+            <button type="button" class="cr-rail" title="เปิดแผงซ้าย ([)" @@click="toggleL()"><i class="ti ti-layout-sidebar-left-expand"></i><span>Overview · Docks · Alerts</span></button>
             <section class="cr-card">
                 <h2>Space utilization<span class="r mono" x-text="fmt(locs.length) + ' ช่อง'"></span></h2>
                 <div class="cr-score"><b x-text="fmt(pct(used(), locs.length))">0</b><span>%</span></div>
@@ -88,7 +93,7 @@
 
         <section class="cr-stage gstage" x-ref="view" aria-label="คลัง 3D">
             <div class="cr-hud"><h1 x-text="tab === 'docks' ? 'Dock board' : tab === 'equip' ? 'Equipment' : 'Warehouse heat map'"></h1>
-                <p x-text="tab === 'docks' ? 'สถานะประตูสดจากรอบรถ · คลิกรถหรือประตูเพื่อดูรายละเอียด' : tab === 'equip' ? 'กล้อง IP · เซนเซอร์อุณหภูมิ · โฟล์คลิฟท์จากการ์ดติดตาม' : 'สีกล่องตามความเต็มของช่อง · คลิกช่องเพื่อดูสินค้า'"></p></div>
+                <p x-text="tab === 'docks' ? 'สถานะประตูสดจากรอบรถ · คลิกรถหรือประตูเพื่อดูรายละเอียด' : tab === 'equip' ? 'ทุกอุปกรณ์จาก master ที่วางบนผัง · โต๊ะแพ็ค · กล้อง · เซนเซอร์ · รถจากการ์ดติดตาม' : 'สีกล่องตามความเต็มของช่อง · คลิกช่องเพื่อดูสินค้า'"></p></div>
             <div class="cr-find" x-show="found" x-cloak><i class="ti ti-focus-centered"></i><span x-text="found"></span><a href="#" @@click.prevent="clearFind()" title="ล้าง"><i class="ti ti-x"></i></a></div>
             <div class="cr-load" x-show="busy" x-cloak>Loading scene…</div>
             <div class="cr-tip" x-show="tip" x-cloak :style="tip ? 'left:' + tip.x + 'px;top:' + tip.y + 'px' : ''"><template x-if="tip"><div><b class="mono" x-text="tip.t"></b> <span class="dim" x-text="tip.s"></span></div></template></div>
@@ -130,11 +135,28 @@
                 </div>
             </template>
 
-            <div class="cr-ctl">
-                <button type="button" class="cr-ib" :class="{ on: spinning }" title="หมุนรอบ (O)" @@click="spin()"><i class="ti ti-rotate-360"></i>Rotate</button>
-                <button type="button" class="cr-ib" title="มุมบน (T)" @@click="view && view.top()"><i class="ti ti-layout-grid"></i>Top view</button>
-                <button type="button" class="cr-ib" title="มุมมองเริ่มต้น (R)" @@click="view && view.reset()"><i class="ti ti-zoom-reset"></i>Reset</button>
-                <button type="button" class="cr-ib" title="เต็มจอ (F)" @@click="fullscreen()"><i class="ti ti-arrows-maximize"></i></button>
+            <div class="cr-lv" x-show="lvls.length" x-cloak aria-label="ชั้นของอาคาร">
+                <button type="button" :class="{ on: lv === 'all' }" @@click="goLevel('all')">ALL</button>
+                <template x-for="f in lvls.slice().reverse()" :key="f.code"><button type="button" :class="{ on: lv === f.code }" :title="f.name" @@click="goLevel(f.code)" x-text="f.code"></button></template>
+                <small>FLOOR</small>
+            </div>
+            <div class="cr-ctl" role="toolbar" aria-label="ควบคุมมุมมอง">
+                <div class="vc-seg" title="ลากเมาส์ซ้าย = หมุน หรือ เลื่อน (V / H)">
+                    <button type="button" :class="{ on: drag === 'rotate' }" @@click="setDrag('rotate')" title="ลาก = หมุน (V)"><i class="ti ti-rotate-clockwise-2"></i></button>
+                    <button type="button" :class="{ on: drag === 'pan' }" @@click="setDrag('pan')" title="ลาก = เลื่อน (H)"><i class="ti ti-hand-stop"></i></button>
+                </div>
+                <button type="button" class="vc-play" :class="{ on: spinning }" @@click="spin()" :title="spinning ? 'หยุดหมุน (O)' : 'หมุนรอบอัตโนมัติ (O)'"><i class="ti" :class="spinning ? 'ti-player-pause-filled' : 'ti-player-play-filled'"></i></button>
+                <div class="vc-knob" @@pointerdown="knobDown($event)" @@wheel.prevent="setSpeed(speed * ($event.deltaY < 0 ? 1.25 : 0.8))" title="ความเร็วหมุน · ลากขึ้นลง หรือหมุนลูกกลิ้ง (, / .)">
+                    <svg viewBox="0 0 36 36" aria-hidden="true"><path class="tr" d="M9.5 28.5 A13 13 0 1 1 26.5 28.5"/><path class="v" :d="knobArc()"/><circle class="c" cx="18" cy="18" r="8.5"/><line class="n" x1="18" y1="18" :x2="knobTip()[0]" :y2="knobTip()[1]"/></svg>
+                    <div><b x-text="speed.toFixed(1) + '×'"></b><small>Speed</small></div>
+                </div>
+                <div class="vc-pre"><template x-for="v in [1, 2, 5, 10]" :key="v"><button type="button" :class="{ on: Math.abs(speed - v) < .05 }" @@click="setSpeed(v)" x-text="v + '×'"></button></template></div>
+                <i class="vc-sep"></i>
+                <button type="button" class="vc-lbl" :class="{ on: labels }" @@click="setLabelsOn(!labels)" title="ป้ายชื่อ เปิด/ปิด (L)"><i class="ti ti-tag"></i>Labels</button>
+                <i class="vc-sep"></i>
+                <button type="button" class="vc-ic" title="มุมบน (T)" @@click="view && view.top()"><i class="ti ti-layout-grid"></i></button>
+                <button type="button" class="vc-ic" title="มุมมองเริ่มต้น (R)" @@click="view && view.reset()"><i class="ti ti-zoom-reset"></i></button>
+                <button type="button" class="vc-ic" title="เต็มจอ (F)" @@click="fullscreen()"><i class="ti ti-arrows-maximize"></i></button>
             </div>
             <div class="cr-lg" x-show="locs.length" x-cloak>
                 <h3 x-text="tab === 'docks' ? 'Dock' : 'Fill'"></h3>
@@ -149,10 +171,12 @@
             <div class="cr-empty" x-show="err" x-cloak><div><i class="ti ti-alert-triangle" style="font-size:40px"></i><h3 x-text="err"></h3></div></div>
         </section>
 
-        <aside class="cr-col" aria-label="รายละเอียด">
+        <aside class="cr-col r" aria-label="รายละเอียด">
+            <div class="cr-colh"><span x-text="tab === 'docks' ? 'Dock board' : tab === 'equip' ? 'Equipment' : 'Zones'"></span><button type="button" title="ซ่อนแผงขวา (])" @@click="toggleR()"><i class="ti ti-layout-sidebar-right-collapse"></i></button></div>
+            <button type="button" class="cr-rail" title="เปิดแผงขวา (])" @@click="toggleR()"><i class="ti ti-layout-sidebar-right-expand"></i><span x-text="tab === 'docks' ? 'Dock board' : tab === 'equip' ? 'Equipment' : 'Zones'"></span></button>
             <template x-if="tab === 'wh'">
                 <section class="cr-card">
-                    <h2>Zones · select to highlight</h2>
+                    <div class="cr-sub" style="margin:0 0 7px">คลิกโซนเพื่อไฮไลต์ในคลัง 3D</div>
                     <div class="cr-list">
                         <template x-for="z in zoneRows()" :key="z.id">
                             <div class="cr-row" :class="{ on: zone === z.id }" @@click="setZone(z.id)">
@@ -166,7 +190,7 @@
             </template>
             <template x-if="tab === 'docks'">
                 <section class="cr-card">
-                    <h2>Dock board<span class="r" x-text="docksBusy() + ' / ' + docks.length"></span></h2>
+                    <div class="cr-sub" style="margin:0 0 7px" x-text="docksBusy() + ' จาก ' + docks.length + ' ประตูมีรถ · คลิกเพื่อดูรอบรถ'"></div>
                     <div class="cr-list">
                         <template x-for="d in docks" :key="d.id">
                             <div class="cr-row" :class="{ on: pop && pop.d && pop.d.id === d.id }" @@click="focusDock(d)">
@@ -183,11 +207,11 @@
             </template>
             <template x-if="tab === 'equip'">
                 <div style="display:contents">
-                    <template x-for="g in [['กล้อง IP', ['Camera']], ['เซนเซอร์', ['TempSensor', 'HumiditySensor']], ['รถ + การ์ดติดตาม', ['Forklift', 'Tag']]]" :key="g[0]">
+                    <template x-for="g in EQG" :key="g[0]">
                         <section class="cr-card">
-                            <h2 x-text="g[0]"></h2>
+                            <h2><span x-text="g[0]"></span><span class="r" x-text="eqIn(g[1]).length"></span></h2>
                             <div class="cr-list">
-                                <template x-for="e in eqOf(g[1])" :key="e.id">
+                                <template x-for="e in eqIn(g[1])" :key="e.id">
                                     <div class="cr-row" :class="{ on: pop && pop.e && pop.e.id === e.id }" @@click="showEquip(e)">
                                         <i class="ti" :class="eqIcon(e)" :style="'color:' + stColor(e.state)"></i>
                                         <span class="t mono" x-text="e.code"></span>
@@ -195,7 +219,7 @@
                                         <span class="m" x-text="e.name + (e.zone ? ' · โซน ' + e.zone : '') + (e.tag ? ' · ' + ago(e.seen) : '')"></span>
                                     </div>
                                 </template>
-                                <div class="cr-sub" x-show="!eqOf(g[1]).length">ยังไม่มี · เพิ่มที่หน้าอุปกรณ์</div>
+                                <div class="cr-sub" x-show="!eqIn(g[1]).length">ยังไม่มี · เพิ่มที่หน้าอุปกรณ์</div>
                             </div>
                         </section>
                     </template>

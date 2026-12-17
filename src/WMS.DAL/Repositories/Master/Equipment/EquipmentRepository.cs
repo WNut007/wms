@@ -13,6 +13,7 @@ public interface IEquipmentRepository
     Task<EquipmentRow?> GetAsync(Guid wh, Guid id, CancellationToken ct = default);
     Task<(Guid Id, string? Error)> SaveAsync(Guid wh, EquipmentRow e, Guid? user, CancellationToken ct = default);
     Task<IReadOnlyList<EquipmentReading>> ReadingsAsync(Guid wh, Guid id, DateTime since, int take, CancellationToken ct = default);
+    Task<int> PlaceAsync(Guid wh, IReadOnlyList<(Guid Id, decimal? X, decimal? Y, int Rot)> items, Guid? user, CancellationToken ct = default);
 }
 
 public interface IEquipmentRepositoryFactory { IEquipmentRepository For(Guid tenantId); }
@@ -61,8 +62,8 @@ public sealed class EquipmentRow
     public DateTime CreatedAt { get; set; }
     public DateTime? UpdatedAt { get; set; }
 
-    public static readonly string[] Types = { "Forklift", "ReachTruck", "PalletJack", "Camera", "TempSensor", "HumiditySensor", "Scanner", "Printer", "Scale", "Tag", "Other" };
-    public bool Moving => Type is "Forklift" or "ReachTruck" or "PalletJack" or "Tag";
+    public static readonly string[] Types = { "Forklift", "ReachTruck", "PalletJack", "Camera", "TempSensor", "HumiditySensor", "Scanner", "Printer", "Scale", "Tag", "Other", "PackStation", "Workstation", "Conveyor", "Wrapper", "AMR" };
+    public bool Moving => Type is "Forklift" or "ReachTruck" or "PalletJack" or "AMR" or "Tag";
     public bool Sensor => Type is "TempSensor" or "HumiditySensor";
 
     /// <summary>ok | warn | error | offline | maint. Sensors: outside Min/Max = error, within WarnMargin of a limit = warn.
@@ -134,6 +135,16 @@ INSERT INTO master.Equipment (Id, WarehouseId, Type, Code, Name, ZoneId, X, Y, Z
 VALUES (@id, @wh, @Type, @code, @Name, @ZoneId, @X, @Y, @Z, @Rotation, @Brand, @Model, @SerialNo, @IpAddress, @StreamUrl, @NvrChannel,
        @tag, @Unit, @MinValue, @MaxValue, @WarnMargin, @Status, @MaintenanceDue, @Notes, @user);", p, ct));
         return (p.id, null);
+    }
+
+    // Floor designer: position only (centre X/Y metres + rotation), PK seek per row, scoped to the warehouse. A handful of rows per save.
+    public async Task<int> PlaceAsync(Guid wh, IReadOnlyList<(Guid Id, decimal? X, decimal? Y, int Rot)> items, Guid? user, CancellationToken ct = default)
+    {
+        var n = 0;
+        foreach (var i in items)
+            n += await _db.ExecuteAsync(Cmd("UPDATE master.Equipment SET X=@X, Y=@Y, Rotation=@Rot, UpdatedAt=SYSUTCDATETIME(), UpdatedBy=@user WHERE Id=@Id AND WarehouseId=@wh;",
+                new { i.Id, i.X, i.Y, i.Rot, wh, user }, ct));
+        return n;
     }
 
     // PK (EquipmentId, At) -> range scan; newest first, capped.
