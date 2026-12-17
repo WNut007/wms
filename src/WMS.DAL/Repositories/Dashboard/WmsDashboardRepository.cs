@@ -7,12 +7,15 @@ namespace WMS.DAL.Repositories.Dashboard;
 // WMS home dashboard (one round-trip, scoped to the operator's current warehouse).
 // "Today" is the Bangkok calendar day (UTC+7) — every tenant today is in Thailand.
 //
-// Index use: POs -> IX_PurchaseOrders_Warehouse*/Status; SOs -> IX_SalesOrders_Warehouse_Status;
+// Index use: POs -> IX_PurchaseOrders_Warehouse*/Status; SOs -> IX_SalesOrders_Wh_Status_ShipBy;
 // stock per zone -> IX_Stock_Location + Locations(WarehouseId); movements -> IX_StockMovements_PerformedAt
 // (14-day range seek, then Stock/Location join by PK). All reads are small counts over open work.
 public interface IWmsDashboardRepository
 {
     Task<WmsDashboard> GetAsync(Guid warehouseId, CancellationToken ct = default);
+
+    /// <summary>Only the KPI row (menu pills on every page): the 3 cheap count statements, not the charts/zones/owners.</summary>
+    Task<WmsDashKpis> GetKpisAsync(Guid warehouseId, CancellationToken ct = default);
 }
 
 public interface IWmsDashboardRepositoryFactory
@@ -146,6 +149,33 @@ LEFT JOIN master.Locations fl ON fl.Id = mv.FromLocationId
 LEFT JOIN security.Users u ON u.Id = mv.PerformedBy
 WHERE lo.WarehouseId = @wh AND mv.PerformedAt >= DATEADD(DAY, -30, SYSUTCDATETIME())
 ORDER BY mv.PerformedAt DESC;";
+
+    private const string KpiSql = @"
+DECLARE @today DATE = CAST(DATEADD(HOUR, 7, SYSUTCDATETIME()) AS DATE);
+DECLARE @fromUtc DATETIME2 = DATEADD(HOUR, -7, CAST(DATEADD(DAY, -13, @today) AS DATETIME2));
+DECLARE @todayUtc DATETIME2 = DATEADD(HOUR, -7, CAST(@today AS DATETIME2));
+SELECT
+  (SELECT COUNT(*) FROM inbound.PurchaseOrders WHERE WarehouseId = @wh AND Status IN ('Open','Receiving')) AS PoOpen,
+  ISNULL((SELECT SUM(CASE WHEN l.ExpectedQuantity > l.ReceivedQuantity THEN l.ExpectedQuantity - l.ReceivedQuantity ELSE 0 END)
+          FROM inbound.PurchaseOrderLines l JOIN inbound.PurchaseOrders p ON p.Id = l.PurchaseOrderId
+          WHERE p.WarehouseId = @wh AND p.Status IN ('Open','Receiving') AND l.Status IN ('Open','PartiallyReceived')), 0) AS PoRemaining,
+  (SELECT COUNT(*) FROM inventory.Stock s JOIN master.Locations lo ON lo.Id = s.LocationId JOIN master.Zones z ON z.Id = lo.ZoneId
+   WHERE lo.WarehouseId = @wh AND z.Type IN ('Receiving','Staging') AND s.QuantityOnHand > 0) AS PutawayRows,
+  ISNULL((SELECT SUM(s.QuantityOnHand) FROM inventory.Stock s JOIN master.Locations lo ON lo.Id = s.LocationId JOIN master.Zones z ON z.Id = lo.ZoneId
+   WHERE lo.WarehouseId = @wh AND z.Type IN ('Receiving','Staging') AND s.QuantityOnHand > 0), 0) AS PutawayQty,
+  (SELECT COUNT(*) FROM outbound.SalesOrders WHERE WarehouseId = @wh AND Status IN ('Allocated','Picking')) AS ToPick,
+  (SELECT COUNT(*) FROM outbound.PickTasks t JOIN outbound.SalesOrders so ON so.Id = t.SalesOrderId
+   WHERE so.WarehouseId = @wh AND t.Status IN ('Pending','InProgress')) AS PickTasks,
+  (SELECT COUNT(*) FROM outbound.SalesOrders WHERE WarehouseId = @wh AND Status IN ('Picked','PartiallyPicked')) AS ToPack,
+  (SELECT COUNT(*) FROM outbound.PackTasks t JOIN outbound.SalesOrders so ON so.Id = t.SalesOrderId
+   WHERE so.WarehouseId = @wh AND t.Status = 'Pending') AS PackTasks,
+  (SELECT COUNT(*) FROM outbound.Shipments sh JOIN outbound.SalesOrders so ON so.Id = sh.SalesOrderId
+   WHERE so.WarehouseId = @wh AND sh.Status = 'Shipped' AND sh.ShippedAt >= @todayUtc) AS ShippedToday,
+  (SELECT COUNT(*) FROM outbound.Shipments sh JOIN outbound.SalesOrders so ON so.Id = sh.SalesOrderId
+   WHERE so.WarehouseId = @wh AND sh.Status = 'Shipped' AND sh.ShippedAt >= DATEADD(DAY, -1, @todayUtc) AND sh.ShippedAt < @todayUtc) AS ShippedYesterday;";
+
+    public async Task<WmsDashKpis> GetKpisAsync(Guid warehouseId, CancellationToken ct = default) =>
+        await _db.QuerySingleAsync<WmsDashKpis>(new CommandDefinition(KpiSql, new { wh = warehouseId }, cancellationToken: ct));
 
     public async Task<WmsDashboard> GetAsync(Guid warehouseId, CancellationToken ct = default)
     {

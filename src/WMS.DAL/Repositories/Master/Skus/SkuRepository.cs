@@ -48,30 +48,37 @@ internal sealed class SkuRepository : ISkuRepository
         var page = Math.Max(1, f.Page);
         var size = Math.Clamp(f.PageSize, 1, 500);
         var search = string.IsNullOrWhiteSpace(f.Search) ? null : f.Search.Trim();
-        const string where = @"
-            WHERE (@ownerId IS NULL OR p.OwnerId = @ownerId)
-              AND (@packKeyId IS NULL OR p.PackKeyId = @packKeyId)
-              AND (@status IS NULL OR p.Status = @status)
-              AND (@search IS NULL OR p.Code LIKE @like OR p.Name LIKE @like OR p.NameEn LIKE @like
-                   OR EXISTS (SELECT 1 FROM master.ProductBarcodes b WHERE b.ProductId = p.Id AND b.Barcode = @search))";
-        var args = new
+        // Only the active filters go into the WHERE (a catch-all "(@x IS NULL OR ...)" kept one generic plan), and
+        // codes/barcodes are sent as ANSI so the varchar indexes can seek (speed review 2026-12-17).
+        var w = new List<string>();
+        var args = new DynamicParameters();
+        if (f.OwnerId is { } ownerId) { w.Add("p.OwnerId = @ownerId"); args.Add("ownerId", ownerId); }
+        if (f.PackKeyId is { } packKeyId) { w.Add("p.PackKeyId = @packKeyId"); args.Add("packKeyId", packKeyId); }
+        if (!string.IsNullOrWhiteSpace(f.Status)) { w.Add("p.Status = @status"); args.Add("status", f.Status, DbType.AnsiString, size: 20); }
+        if (search is not null)
         {
-            ownerId = f.OwnerId, packKeyId = f.PackKeyId,
-            status = string.IsNullOrWhiteSpace(f.Status) ? null : f.Status,
-            search, like = $"%{search}%", skip = (page - 1) * size, take = size,
-        };
+            w.Add(@"(p.Code LIKE @likeA OR p.Name LIKE @like OR p.NameEn LIKE @like
+                     OR p.Id IN (SELECT b.ProductId FROM master.ProductBarcodes b WHERE b.Barcode = @searchA))");
+            args.Add("like", $"%{search}%");
+            args.Add("likeA", $"%{search}%", DbType.AnsiString, size: 200);
+            args.Add("searchA", search, DbType.AnsiString, size: 100);
+        }
+        var where = w.Count == 0 ? "" : "WHERE " + string.Join(" AND ", w);
+        args.Add("skip", (page - 1) * size);
+        args.Add("take", size);
         using var multi = await _db.QueryMultipleAsync(new CommandDefinition($@"
             SELECT COUNT(*) FROM master.Products p {where};
+            WITH pg AS (SELECT p.Id FROM master.Products p {where} ORDER BY p.Code OFFSET @skip ROWS FETCH NEXT @take ROWS ONLY)
             SELECT p.Id, p.Code, p.Name, p.NameEn, p.OwnerId, o.Code AS OwnerCode, p.PackKeyId, k.Code AS PackKeyCode,
                    u.Code AS BaseUomCode, p.TrackingMethod, p.Status,
                    (SELECT COUNT(*) FROM master.ProductBarcodes b WHERE b.ProductId = p.Id AND b.IsActive = 1) AS BarcodeCount
-            FROM master.Products p
+            FROM pg
+            JOIN master.Products p ON p.Id = pg.Id
             JOIN master.Owners o ON o.Id = p.OwnerId
             JOIN master.PackKeys k ON k.Id = p.PackKeyId
             JOIN master.UnitsOfMeasure u ON u.Id = p.BaseUomId
-            {where}
             ORDER BY p.Code
-            OFFSET @skip ROWS FETCH NEXT @take ROWS ONLY;", args, cancellationToken: ct));
+            OPTION (USE HINT('DISABLE_OPTIMIZER_ROWGOAL'));", args, cancellationToken: ct));
         var total = await multi.ReadSingleAsync<int>();
         var items = (await multi.ReadAsync<SkuListRow>()).AsList();
         return new PagedResult<SkuListRow>

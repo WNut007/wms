@@ -452,6 +452,20 @@ builder.Configuration.GetSection(SecurityHeadersOptions.SectionName)
     .Bind(securityHeaders);
 builder.Services.AddSingleton(securityHeaders);
 
+// Speed review 2026-12-17: compress HTML / JSON / CSS / JS (Orders HTML ~100 KB -> ~15 KB). Fastest level keeps CPU low.
+builder.Services.AddResponseCompression(o =>
+{
+    o.EnableForHttps = true;
+    o.Providers.Add<Microsoft.AspNetCore.ResponseCompression.BrotliCompressionProvider>();
+    o.Providers.Add<Microsoft.AspNetCore.ResponseCompression.GzipCompressionProvider>();
+    o.MimeTypes = Microsoft.AspNetCore.ResponseCompression.ResponseCompressionDefaults.MimeTypes
+        .Concat(new[] { "image/svg+xml", "application/manifest+json" });
+});
+builder.Services.Configure<Microsoft.AspNetCore.ResponseCompression.BrotliCompressionProviderOptions>(o =>
+    o.Level = System.IO.Compression.CompressionLevel.Fastest);
+builder.Services.Configure<Microsoft.AspNetCore.ResponseCompression.GzipCompressionProviderOptions>(o =>
+    o.Level = System.IO.Compression.CompressionLevel.Fastest);
+
 var app = builder.Build();
 
 if (!app.Environment.IsDevelopment())
@@ -472,7 +486,22 @@ if (!app.Environment.IsDevelopment())
 app.UseSecurityHeaders(securityHeaders);
 
 app.UseHttpsRedirection();
-app.UseStaticFiles();
+app.UseResponseCompression();
+// Static files: "?v=" (asp-append-version) URLs change whenever the file changes, so the browser may keep them a year
+// without asking again; before this every page click re-validated ~10 css/js files. lib/fonts/img: 7 days.
+app.UseStaticFiles(new StaticFileOptions
+{
+    OnPrepareResponse = ctx =>
+    {
+        var req = ctx.Context.Request;
+        var path = req.Path.Value ?? "";
+        ctx.Context.Response.Headers.CacheControl =
+            req.Query.ContainsKey("v") ? "public, max-age=31536000, immutable"
+            : path.StartsWith("/lib/", StringComparison.OrdinalIgnoreCase) || path.StartsWith("/fonts/", StringComparison.OrdinalIgnoreCase)
+              || path.StartsWith("/img/", StringComparison.OrdinalIgnoreCase) ? "public, max-age=604800"
+            : "no-cache";
+    },
+});
 app.UseSerilogRequestLogging();
 app.UseRouting();
 
