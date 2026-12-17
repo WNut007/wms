@@ -508,6 +508,8 @@ public sealed partial class AuthController : BaseController
         var modules = await _modules.GetAsync(tenantId);
         if (!modules.Wms) return "/Oms/Orders";
         if (!modules.Oms) return "/";
+        // Storer (3PL customer) users have no warehouse work: they always land in OMS.
+        if ((await AccessAsync(tenantId, HttpContext.RequestAborted))?.UserType == "Storer") return "/Oms/Orders";
         return Request.Cookies[AppCookieName] == "oms" ? "/Oms/Orders" : "/";
     }
 

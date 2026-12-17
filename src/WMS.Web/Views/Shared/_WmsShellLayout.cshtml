@@ -20,6 +20,7 @@
         ["transfer"] = ("สต็อก", "โอนข้ามคลัง"), ["sku"] = ("ข้อมูลหลัก", "สินค้า (SKU)"), ["packkey"] = ("ข้อมูลหลัก", "Pack Key"),
         ["boxes"] = ("ตั้งค่าคลัง", "กล่องบรรจุ"), ["stations"] = ("ตั้งค่าคลัง", "โต๊ะแพ็ก"), ["serial"] = ("สต็อก", "ประวัติ Serial"),
         ["po"] = ("งานขาเข้า", "ใบสั่งซื้อ (PO)"), ["gr"] = ("งานขาเข้า", "รับสินค้า"), ["asn"] = ("งานขาเข้า", "แจ้งส่งของ (ASN)"), ["so"] = ("งานขาออก", "ออเดอร์ขาออก"), ["alr"] = ("งานขาออก", "รอบจัดสรร"), ["pick"] = ("งานขาออก", "หยิบสินค้า"), ["load"] = ("งานขาออก", "โหลดขึ้นรถ"), ["ship"] = ("งานขาออก", "จัดส่ง"), ["st-alloc"] = ("ตั้งค่าคลัง", "กลยุทธ์จัดสรร"), ["st-pick"] = ("ตั้งค่าคลัง", "กลยุทธ์การหยิบ"), ["alrule"] = ("ตั้งค่าคลัง", "รอบจัดสรรอัตโนมัติ"), ["docks"] = ("คลังและตำแหน่ง", "ช่องโหลด"), ["layout3d"] = ("คลังและตำแหน่ง", "แถวชั้นวาง → โลเคชัน"), ["floor"] = ("คลังและตำแหน่ง", "ผังคลัง (Layout)"), ["equip"] = ("คลังและตำแหน่ง", "อุปกรณ์ (Equipment)"), ["ctrlroom"] = (null, "Control Room 3D"),
+        ["org"] = ("องค์กรและสิทธิ์", "ผังองค์กร"), ["users"] = ("องค์กรและสิทธิ์", "ผู้ใช้"), ["roles"] = ("องค์กรและสิทธิ์", "บทบาทและสิทธิ์"),
     };
     var navK = await NavCounts.GetAsync(Context.RequestAborted);
     var (groupLabel, activeLabel) = navMap.TryGetValue(active, out var nm) ? nm : ((string?)null, (string?)null);
@@ -128,9 +129,10 @@
                 @Nav.Item(active, "stations", Url.Action("Stations", "PackStation"), "ti-device-desktop", "โต๊ะแพ็ก", "โต๊ะ + เครื่องพิมพ์ ตาชั่ง กล้อง", 0, "")
                 @Nav.Item(active, "boxes", Url.Action("Boxes", "PackStation"), "ti-box", "กล่องบรรจุ", "กล่องกลาง + กล่องของเจ้าของสินค้า", 0, "")
             @Nav.GroupClose()
-            @Nav.GroupOpen(active, "security", "ti-shield-lock", "ผู้ใช้และสิทธิ์", new[] { "users", "roles", "audit" })
-                @Nav.ItemTag(active, "users", Url.Action("Index", "Users"), "ti-user", "ผู้ใช้", null, 0, "", "เดิม", "old")
-                @Nav.ItemTag(active, "roles", Url.Action("Index", "Roles"), "ti-key", "บทบาทและสิทธิ์", null, 0, "", "เดิม", "old")
+            @Nav.GroupOpen(active, "security", "ti-shield-lock", "องค์กรและสิทธิ์", new[] { "org", "users", "roles", "audit" })
+                @Nav.Item(active, "org", "/Org/Units?app=wms", "ti-sitemap", "ผังองค์กร", "บริษัท › คลัง › แผนก", 0, "")
+                @Nav.Item(active, "users", "/Org/Users?app=wms", "ti-users", "ผู้ใช้", "บทบาท + ขอบเขต · ผู้ใช้ฝั่ง Storer", 0, "")
+                @Nav.Item(active, "roles", "/Org/Roles?app=wms", "ti-key", "บทบาทและสิทธิ์", "สิทธิ์ 6 แบบต่อเมนู · สร้างบทบาทเอง", 0, "")
                 @Nav.ItemTag(active, "audit", Url.Action("Index", "AuditLog"), "ti-history-toggle", "ประวัติการแก้ไข", "Audit log", 0, "", "เดิม", "old")
             @Nav.GroupClose()
             <div class="sx-cap">มือถือ</div>

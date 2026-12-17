@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Mvc;
 using WMS.Common.Auth;
 using WMS.DAL.Repositories.Oms;
+using WMS.DAL.Repositories.Security.Org;
 using WMS.Web.Models.Auth;
 using WMS.Web.Services.Oms;
 
@@ -58,13 +59,16 @@ public sealed partial class AuthController
 
         if (model.SelectedOwnerId is { } ownerId)
         {
+            var access = await AccessAsync(tenantId, ct);
             var owners = await OmsLookups(tenantId).GetOwnerPickerAsync(ct);
-            if (owners.FirstOrDefault(o => o.Id == ownerId) is { } owner) return await FinishOmsAsync(owner);
+            if (owners.FirstOrDefault(o => o.Id == ownerId) is { } owner && (access?.OwnerIds is null || access.OwnerIds.Contains(owner.Id)))
+                return await FinishOmsAsync(owner);
         }
         else if (model.SelectedWarehouseId is { } whId)
         {
+            var access = await AccessAsync(tenantId, ct);
             var warehouses = await _warehouseRepoFactory.For(tenantId).GetActiveAsync(ct);
-            if (warehouses.FirstOrDefault(w => w.Id == whId) is { } wh)
+            if (warehouses.FirstOrDefault(w => w.Id == whId) is { } wh && (access?.WarehouseIds is null || access.WarehouseIds.Contains(wh.Id)))
                 return await CompleteWarehouseSelectionAsync(wh, returnUrl);
         }
         // Never trust the posted id: re-render with the real list.
@@ -136,6 +140,12 @@ public sealed partial class AuthController
             workspaces = workspaces.Append(new UserTenantInfo(tenantId, code, code)).ToList();
         }
         var kind = mode == "oms" ? "ow" : "wh";
+        // org chart scopes (migration 20261217_060): only the warehouses / Storers this user may work in
+        var access = await AccessAsync(tenantId, ct);
+        IReadOnlyList<WarehousePickerItem> warehouses = mode == "wms" ? await _warehouseRepoFactory.For(tenantId).GetPickerItemsAsync(ct) : Array.Empty<WarehousePickerItem>();
+        if (access?.WarehouseIds is { } whOk) warehouses = warehouses.Where(w => whOk.Contains(w.Id)).ToList();
+        IReadOnlyList<OwnerPickerRow> owners = mode == "oms" ? await OmsLookups(tenantId).GetOwnerPickerAsync(ct) : Array.Empty<OwnerPickerRow>();
+        if (access?.OwnerIds is { } owOk) owners = owners.Where(o => owOk.Contains(o.Id)).ToList();
         return new SelectContextViewModel
         {
             Mode = mode,
@@ -146,11 +156,19 @@ public sealed partial class AuthController
             WorkspaceLocked = locked,
             CurrentTenantId = tenantId,
             Workspaces = workspaces,
-            Warehouses = mode == "wms" ? await _warehouseRepoFactory.For(tenantId).GetPickerItemsAsync(ct) : Array.Empty<WarehousePickerItem>(),
-            Owners = mode == "oms" ? await OmsLookups(tenantId).GetOwnerPickerAsync(ct) : Array.Empty<OwnerPickerRow>(),
+            Warehouses = warehouses,
+            Owners = owners,
             Recent = ReadRecent().Where(r => r.K == kind && workspaces.Any(w => w.TenantId == r.T)).Take(2).ToList(),
             Error = error,
         };
+    }
+
+    // null = no limits known (tenant DB not upgraded yet / no user id) -> old behaviour
+    private async Task<UserAccess?> AccessAsync(Guid tenantId, CancellationToken ct)
+    {
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var uid)) return null;
+        try { return await HttpContext.RequestServices.GetRequiredService<IOrgRepositoryFactory>().For(tenantId).GetAccessAsync(uid, ct); }
+        catch (Microsoft.Data.SqlClient.SqlException) { return null; }
     }
 
     private IOmsLookupRepository OmsLookups(Guid tenantId) =>

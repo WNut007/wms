@@ -7,7 +7,7 @@ namespace WMS.Web.Services.Oms;
 // The Owner (customer of the 3PL) the OMS screens are working on. Picked in
 // the top bar and kept in a cookie; every OMS query is scoped to it. A cookie
 // naming an Owner that is gone or inactive falls back to the first active one.
-// TODO: once owner-portal users exist, restrict the list to the user's Owners.
+// Users limited to some Storers (security.Users.AllOwners = 0, migration 20261217_060) only get theirs.
 public interface IOmsOwnerContext
 {
     Task<IReadOnlyList<LookupItem>> GetOwnersAsync(CancellationToken ct = default);
@@ -31,8 +31,24 @@ public sealed class OmsOwnerContext : IOmsOwnerContext
         _http = http;
     }
 
-    public async Task<IReadOnlyList<LookupItem>> GetOwnersAsync(CancellationToken ct = default) =>
-        _owners ??= await _repos.Lookups(_tenant.RequireTenantId()).GetActiveOwnersAsync(ct);
+    public async Task<IReadOnlyList<LookupItem>> GetOwnersAsync(CancellationToken ct = default)
+    {
+        if (_owners is not null) return _owners;
+        var tenantId = _tenant.RequireTenantId();
+        IReadOnlyList<LookupItem> list = await _repos.Lookups(tenantId).GetActiveOwnersAsync(ct);
+        var http = _http.HttpContext;
+        if (http is not null && Guid.TryParse(http.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value, out var uid)
+            && http.RequestServices.GetService(typeof(WMS.DAL.Repositories.Security.Org.IOrgRepositoryFactory)) is WMS.DAL.Repositories.Security.Org.IOrgRepositoryFactory org)
+        {
+            try
+            {
+                var access = await org.For(tenantId).GetAccessAsync(uid, ct);
+                if (access.OwnerIds is { } ok) list = list.Where(o => ok.Contains(o.Id)).ToList();
+            }
+            catch (Microsoft.Data.SqlClient.SqlException) { /* tenant DB not upgraded yet: no limits */ }
+        }
+        return _owners = list;
+    }
 
     public async Task<LookupItem?> GetCurrentAsync(CancellationToken ct = default)
     {
