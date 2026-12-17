@@ -10,6 +10,7 @@
     <link rel="stylesheet" href="~/css/wms-cr.css" asp-append-version="true">
     <script type="importmap">{ "imports": { "three": "/lib/three/three.module.min.js", "three/addons/": "/lib/three/addons/" } }</script>
     <script type="module" src="~/js/wms-3d.js" asp-append-version="true"></script>
+    <script defer src="~/js/wms-floor-levels.js" asp-append-version="true"></script>
     <script defer src="~/js/wms-ctrl.js" asp-append-version="true"></script>
 }
 <div class="cr" :class="{ light: theme === 'light' }" x-ref="root" x-data='ctrlRoom(@Html.Raw(cfg))' @@keydown.window="keys($event)">
@@ -130,6 +131,11 @@
                 </div>
             </template>
 
+            <div class="cr-lv" x-show="lvls.length" x-cloak aria-label="ชั้นของอาคาร">
+                <button type="button" :class="{ on: lv === 'all' }" @@click="goLevel('all')">ALL</button>
+                <template x-for="f in lvls.slice().reverse()" :key="f.code"><button type="button" :class="{ on: lv === f.code }" :title="f.name" @@click="goLevel(f.code)" x-text="f.code"></button></template>
+                <small>FLOOR</small>
+            </div>
             <div class="cr-ctl">
                 <button type="button" class="cr-ib" :class="{ on: spinning }" title="หมุนรอบ (O)" @@click="spin()"><i class="ti ti-rotate-360"></i>Rotate</button>
                 <button type="button" class="cr-ib" title="มุมบน (T)" @@click="view && view.top()"><i class="ti ti-layout-grid"></i>Top view</button>

@@ -4,6 +4,10 @@
 //    Mapped shapes become editable floor elements; everything stays visible as a faint background drawing to trace over.
 //  - SVG / PNG / JPG (scan, photo, PDF exported as image): shown as a background; the user sets the scale by clicking two points with a
 //    known distance and clicks the origin (front-left corner on the dock side).
+//  - Picture with dimension lines (slide / scan / CAD print): "AI reads the plan". The server sends the picture to Claude (vision) and gets
+//    back JSON: building size from the dimension chain, zones (colour + label), rack rows, dock doors, rooms, fire walls, things to check.
+//    The user reviews it over the picture, then it becomes floor elements + draft zones + draft rack rows. Mockup: aiRead() returns a
+//    stored reading of the sample picture instead of calling the API.
 // Mockup: the background is kept in the browser (localStorage) until the server side is approved.
 (function () {
     var P = window.wmsPage = window.wmsPage || {};
@@ -65,15 +69,42 @@
         var b = [1e18, 1e18, -1e18, -1e18]; sh.pts.forEach(function (p) { b[0] = Math.min(b[0], p[0]); b[1] = Math.min(b[1], p[1]); b[2] = Math.max(b[2], p[0]); b[3] = Math.max(b[3], p[1]); }); return b;
     }
 
+    // ---------- AI reading of the sample picture (what the API would return). Drawing coords: x from the picture's left, y from the dock wall. ----------
+    var AI_STEPS = ['อ่านตัวเลขบนเส้นบอกขนาด', 'หาขอบอาคาร ผนังกันไฟ ทางเชื่อม', 'แยกโซนจากสีและป้ายชื่อ', 'นับแถวชั้นวางในแต่ละโซน', 'หาประตู Dock ห้อง และพื้นที่พิเศษ'];
+    var AI_SAMPLE = {
+        px: { ox: 97, oy: 283, sx: 96 / 396, sy: 100 / 395 }, w: 290, l: 100, clear: 14, dockTop: true,
+        dims: [['กว้าง', '96 + 90 + 96 ม. (3 อาคาร)'], ['ลึก', '25 × 4 = 100 ม.'], ['ความสูงใช้งาน', '14 ม.']],
+        zones: [
+            { code: 'FZ', name: 'ห้องแช่แข็ง', color: '#c93fd0', x: 0, y: 28, w: 24, l: 72, rows: 3, len: 68 },
+            { code: 'RM', name: 'วัตถุดิบ', color: '#c8692c', x: 24, y: 20, w: 24, l: 80, rows: 4, len: 76 },
+            { code: 'PM', name: 'บรรจุภัณฑ์', color: '#6a3a86', x: 48, y: 20, w: 48, l: 80, rows: 9, len: 76 },
+            { code: 'FG1', name: 'สินค้าสำเร็จรูป อาคาร 2', color: '#3f8a56', x: 100, y: 20, w: 90, l: 80, rows: 15, len: 62 },
+            { code: 'FG2', name: 'สินค้าสำเร็จรูป อาคาร 3', color: '#2f9b8e', x: 194, y: 20, w: 52, l: 80, rows: 11, len: 76 },
+            { code: 'CPK', name: 'Co-pack', color: '#e0803e', x: 248, y: 55, w: 40, l: 45, rows: 7, len: 40 }],
+        areas: [
+            { kind: 'Staging', label: 'Loading FZ 12°C', x: 0, y: 0, w: 24, l: 15 }, { kind: 'Office', label: 'Ante room 0–5°C', x: 0, y: 15, w: 24, l: 13 },
+            { kind: 'Staging', label: 'Dom. sorting', x: 195, y: 2, w: 29, l: 12 }, { kind: 'Office', label: 'Co-pack area', x: 248, y: 10, w: 40, l: 43 },
+            { kind: 'Staging', label: 'Empty pallets', x: 77, y: 85, w: 18, l: 14.5 }, { kind: 'Staging', label: 'Empty pallets', x: 101, y: 85, w: 21, l: 14.5 },
+            { kind: 'Walkway', label: 'ทางเชื่อม', x: 96.3, y: 0, w: 3.4, l: 100 }, { kind: 'Walkway', label: 'ทางเชื่อม', x: 190.3, y: 0, w: 3.4, l: 100 },
+            { kind: 'Wall', x: 96, y: 0, w: 0.3, l: 100 }, { kind: 'Wall', x: 99.7, y: 0, w: 0.3, l: 100 }, { kind: 'Wall', x: 190, y: 0, w: 0.3, l: 100 }, { kind: 'Wall', x: 193.7, y: 0, w: 0.3, l: 100 }],
+        docks: [8, 14.3, 39, 44.9, 51, 62.6, 68.6, 74.7, 80.7, 86.8, 92.9, 102.5, 108.6, 114.7, 121.4, 127.3, 133.3, 139.4, 145, 151, 157,
+            197.6, 203.6, 209.7, 215.7, 221.8, 227.8, 233.9, 240, 246, 252, 257.7],
+        warn: ['ทางเชื่อมระหว่างอาคาร 2 ช่องไม่มีตัวเลขในแบบ ประมาณจากสัดส่วนรูปได้กว้างช่องละ 4 ม.',
+            'ประตู Dock นับได้ 32 บาน ตำแหน่งประมาณจากรูป คลาดได้ราว ±1 ม.',
+            'ความลึกชั้นวางไม่มีในแบบ ใช้ค่ามาตรฐานแบบหลังชนหลัง 2.4 ม.',
+            'แบบนี้ Dock อยู่ด้านบน ระบบหมุน 180° ให้ฝั่ง Dock อยู่ล่างตามผังของระบบ',
+            'ลานจอดรถ จุด Packing และตู้สินค้าเสียหายอยู่นอกตัวอาคาร ไม่นำเข้า']
+    };
+
     P.floorImport = function (page) {
         return {
             MAPS: MAPS, MAPCOL: MAPCOL,
-            imp: { open: false, step: 1, kind: '', name: '', err: '', dxf: null, layers: [], unit: 6, rot: 0, img: null, mode: 'scale', pts: [], dist: 10, origin: null, keepOld: false },
+            imp: { open: false, step: 1, kind: '', name: '', err: '', dxf: null, layers: [], unit: 6, rot: 0, img: null, mode: 'scale', pts: [], dist: 10, origin: null, keepOld: false, how: 'ai', ai: null, aiBusy: false, aiDone: 0, aiShow: true },
             bg: null, bgOn: true, bgOp: 0.55,
             bgKey: function () { return 'wms.floor.bg.' + (this.cfg.wh || ''); },
             bgInit: function () { try { var s = localStorage.getItem(this.bgKey()); if (s) this.bg = JSON.parse(s); } catch (e) { } },
             bgStore: function () { try { if (this.bg) localStorage.setItem(this.bgKey(), JSON.stringify(this.bg)); else localStorage.removeItem(this.bgKey()); } catch (e) { this.imp.err = 'ไฟล์ใหญ่เกินกว่าจะเก็บในเบราว์เซอร์'; } },
-            openImport: function () { this.imp = Object.assign({}, this.imp, { open: true, step: 1, kind: '', name: '', err: '', dxf: null, layers: [], img: null, pts: [], origin: null, mode: 'scale' }); },
+            openImport: function () { this.imp = Object.assign({}, this.imp, { open: true, step: 1, kind: '', name: '', err: '', dxf: null, layers: [], img: null, pts: [], origin: null, mode: 'scale', how: 'ai', ai: null, aiBusy: false, aiDone: 0 }); },
             pickFile: function (ev) {
                 var self = this, f = ev.target.files && ev.target.files[0]; if (!f) return; ev.target.value = '';
                 var ext = (f.name.split('.').pop() || '').toLowerCase(); self.imp.name = f.name; self.imp.err = '';
@@ -90,7 +121,7 @@
                     rd.readAsText(f);
                 } else if (['png', 'jpg', 'jpeg', 'svg', 'webp'].indexOf(ext) >= 0) {
                     rd.onload = function () {
-                        var im = new Image(); im.onload = function () { self.imp.img = { src: rd.result, w: im.naturalWidth || 1000, h: im.naturalHeight || 700 }; self.imp.kind = 'img'; self.imp.step = 2; self.imp.mode = 'scale'; };
+                        var im = new Image(); im.onload = function () { self.imp.img = { src: rd.result, w: im.naturalWidth || 1000, h: im.naturalHeight || 700 }; self.imp.kind = 'img'; self.imp.step = 2; self.imp.mode = 'scale'; if (self.imp.how === 'ai') self.aiRead(); };
                         im.src = rd.result;
                     };
                     rd.readAsDataURL(f);
@@ -163,10 +194,46 @@
             mark: function (p) { var im = this.imp.img; return 'left:' + (p[0] / im.w * 100) + '%;top:' + (p[1] / im.h * 100) + '%'; },
             imgScale: function () { var p = this.imp.pts; if (p.length < 2 || !(+this.imp.dist > 0)) return 0; var d = Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1]); return d > 0 ? +this.imp.dist / d : 0; },
             imgSize: function () { var s = this.imgScale(), o = this.imp.origin, im = this.imp.img; if (!s || !o) return null; return { w: r2((im.w - o[0]) * s), l: r2(o[1] * s) }; },
-            canImport: function () { return this.imp.kind === 'dxf' ? !!this.imp.dxf : (this.imgScale() > 0 && !!this.imp.origin); },
+            canImport: function () { if (this.imp.kind === 'img' && this.imp.how === 'ai') return !!this.imp.ai && !this.imp.aiBusy; return this.imp.kind === 'dxf' ? !!this.imp.dxf : (this.imgScale() > 0 && !!this.imp.origin); },
+            // ---------- AI: read the picture (mockup: stored reading of the sample, ~3 s of progress) ----------
+            AI_STEPS: AI_STEPS,
+            aiRead: function () {
+                var self = this; self.imp.how = 'ai'; if (self.imp.ai || self.imp.aiBusy) return;
+                self.imp.aiBusy = true; self.imp.aiDone = 0;
+                var t = setInterval(function () {
+                    self.imp.aiDone++;
+                    if (self.imp.aiDone >= AI_STEPS.length) {
+                        clearInterval(t); var a = JSON.parse(JSON.stringify(AI_SAMPLE));
+                        a.zones.forEach(function (z) { z.on = true; }); self.imp.ai = a; self.imp.aiBusy = false;
+                    }
+                }, 650);
+            },
+            aiCount: function () {
+                var a = this.imp.ai; if (!a) return null; var n = function (k) { return a.areas.filter(function (x) { return x.kind === k; }).length; };
+                var zs = a.zones.filter(function (z) { return z.on; });
+                return { zones: zs.length, rows: zs.reduce(function (t, z) { return t + z.rows; }, 0), docks: a.docks.length, rooms: n('Office') + n('Staging'), walls: n('Wall'), walks: n('Walkway'),
+                    link: Math.min(a.docks.length, this.docks.length), add: Math.max(0, a.docks.length - this.docks.length) };
+            },
+            // what the AI saw, drawn over the picture (picture pixels)
+            aiOverlay: function () {
+                var a = this.imp.ai; if (!a || !this.imp.aiShow) return ''; var q = a.px, o = [];
+                var box = function (x, y, w, l, c, op, dash, txt) {
+                    var X = q.ox + x / q.sx, Y = q.oy + y / q.sy, W = w / q.sx, H = l / q.sy;
+                    o.push('<rect x="' + r2(X) + '" y="' + r2(Y) + '" width="' + r2(W) + '" height="' + r2(H) + '" fill="' + c + '" fill-opacity="' + op + '" stroke="' + c + '" stroke-width="2"' + (dash ? ' stroke-dasharray="6 4"' : '') + '/>');
+                    if (txt) o.push('<text x="' + r2(X + 4) + '" y="' + r2(Y + 14) + '" font-size="13" font-weight="700" fill="' + c + '" paint-order="stroke" stroke="#fff" stroke-width="3">' + esc(txt) + '</text>');
+                };
+                a.zones.forEach(function (z) {
+                    if (!z.on) return; box(z.x, z.y, z.w, z.l, z.color, 0.12, true, z.code + ' · ' + z.rows + ' แถว');
+                    for (var i = 0; i < z.rows; i++) { var cx = z.x + (i + 0.5) * z.w / z.rows; box(cx - 1.2, z.y + (z.l - z.len) / 2, 2.4, z.len, z.color, 0.45, false, ''); }
+                });
+                a.areas.forEach(function (e) { var c = e.kind === 'Wall' ? '#c0392b' : e.kind === 'Walkway' ? '#1d9e75' : e.kind === 'Office' ? '#2f6fd0' : '#d99a00'; box(e.x, e.y, e.w, e.l, c, e.kind === 'Wall' ? 1 : 0.15, e.kind === 'Walkway', e.kind === 'Wall' || e.kind === 'Walkway' ? '' : e.label); });
+                a.docks.forEach(function (x) { box(x - 1.6, -3.2, 3.2, 3.2, '#1d9e75', 0.55, false, ''); });
+                return o.join('');
+            },
             // ---------- apply ----------
             doImport: function () {
                 var self = this; if (!self.canImport()) return;
+                if (self.imp.kind === 'img' && self.imp.how === 'ai') return self.aiApply();
                 if (self.imp.kind === 'img') {
                     var s = self.imgScale(), o = self.imp.origin, sz = self.imgSize(), im = self.imp.img;
                     self.bg = { kind: 'img', name: self.imp.name, src: im.src, w: im.w, h: im.h, s: s, ox: o[0], oy: o[1] };
@@ -178,7 +245,7 @@
                 var pl = self.dxfPlan(), g = pl.geo;
                 self.bg = { kind: 'dxf', name: self.imp.name, shapes: g.shapes.map(function (x) { return { map: x.map, closed: x.closed, pts: x.pts, circle: x.circle }; }) };
                 self.w = Math.max(5, Math.ceil(g.w)); self.l = Math.max(5, Math.ceil(g.l));
-                if (!self.imp.keepOld) self.els = self.els.filter(function (e) { return e.kind === 'Label' || e.kind === 'Walkway' || e.kind === 'Charger'; });
+                if (!self.imp.keepOld) self.els = self.els.filter(function (e) { return e.kind === 'Label' || e.kind === 'Walkway' || e.kind === 'Charger' || e.kind === 'Lift' || e.kind === 'Ramp' || e.kind === 'Stair'; });
                 var docks = self.docks.slice().sort(function (a, b) { return a.code < b.code ? -1 : 1; }), used = {};
                 self.els.forEach(function (e) { if (e.dockId) used[e.dockId] = 1; });
                 pl.els.slice().sort(function (a, b) { return a.x - b.x; }).forEach(function (e) {
@@ -190,9 +257,45 @@
                 var unlinked = self.els.filter(function (e) { return e.kind === 'Dock' && !e.dockId; }).length;
                 oms.toast('นำเข้าแล้ว: ผนัง ' + pl.n.Wall + ' · เสา ' + pl.n.Column + ' · Dock ' + pl.n.Dock + ' · ห้อง ' + (pl.n.Office + pl.n.Staging) + (unlinked ? ' · Dock ' + unlinked + ' ประตูยังไม่ได้ผูกช่องโหลด' : '') + ' · กดบันทึกเพื่อเก็บ');
             },
+            // AI reading -> layout. The plan is turned so the dock wall is at y = 0 (picture with docks on top -> 180°: X = W - x).
+            aiApply: function () {
+                var self = this, a = self.imp.ai, W = +a.w, L = +a.l, flip = a.dockTop;
+                var X = function (x, w) { return r2(flip ? W - x - (w || 0) : x); };
+                self.w = W; self.l = L; self.sel = null;
+                if (!self.imp.keepOld) {
+                    self.els = self.els.filter(function (e) { return e.kind === 'Label' || e.kind === 'Charger' || e.kind === 'Lift' || e.kind === 'Ramp' || e.kind === 'Stair'; });
+                    self.zones.forEach(function (z) { if (z.id) { z.x = null; z.y = null; z.w = null; z.l = null; } });
+                    self.runs = [];
+                }
+                self.zones = self.zones.filter(function (z) { return z.id; });
+                a.zones.forEach(function (z) {
+                    if (!z.on) return;
+                    self.zones.push({ id: null, draft: true, code: z.code, name: z.name, x: X(z.x, z.w), y: z.y, w: z.w, l: z.l, color: z.color });
+                    for (var i = 0; i < z.rows; i++) {
+                        var cx = z.x + (i + 0.5) * z.w / z.rows;
+                        self.runs.push({ draft: true, code: z.code + '-' + String(i + 1).padStart(2, '0'), aisle: String(i + 1).padStart(2, '0'), x: r2((flip ? W - cx : cx) + 1.2), y: r2(z.y + (z.l - z.len) / 2), dir: 0, len: z.len, depth: 2.4, racks: Math.floor(z.len / 2.7), levels: 6, generated: false });
+                    }
+                });
+                a.areas.forEach(function (e) { var n = { id: null, kind: e.kind, label: e.label || '', x: X(e.x, e.w), y: e.y, w: e.w, l: e.l, rotation: 0, dockId: '', color: '' }; self.clamp(n); self.els.push(n); });
+                var docks = self.docks.slice().sort(function (p, q) { return p.code < q.code ? -1 : 1; }), used = {}, k = docks.length;
+                self.els.forEach(function (e) { if (e.dockId) used[e.dockId] = 1; });
+                a.docks.map(function (x) { return X(x - 1.6, 3.2); }).sort(function (p, q) { return p - q; }).forEach(function (x) {
+                    var n = { id: null, kind: 'Dock', label: '', x: x, y: 0, w: 3.2, l: 1.2, rotation: 0, dockId: '', color: '' };
+                    var d = docks.filter(function (q) { return !used[q.id]; })[0];
+                    if (d) { n.dockId = d.id; n.label = d.code; used[d.id] = 1; } else { k++; n.label = 'D' + String(k).padStart(2, '0') + ' ใหม่'; }
+                    self.els.push(n);
+                });
+                var im = self.imp.img, q = a.px;
+                self.bg = { kind: 'img', name: self.imp.name, src: im.src, w: im.w, h: im.h, s: q.sx, sy: q.sy, ox: q.ox, oy: q.oy, flip: flip, W: W };
+                self.bgOp = 0.3; self.bgStore(); self.imp.open = false; self.bgOn = false;  // the layout is built; the picture stays one click away
+                var c = self.aiCount();
+                oms.toast('สร้างผังจากแบบแล้ว: ' + W + ' × ' + L + ' ม. · โซนใหม่ ' + c.zones + ' · ร่างแถวชั้นวาง ' + c.rows + ' · Dock ' + c.docks + ' · ห้อง/พื้นที่ ' + c.rooms + ' · ตรวจแล้วกดบันทึก');
+            },
             clearBg: function () { var self = this; oms.ask({ title: 'เอาแบบพื้นหลังออก?', message: 'ของที่วางบนผังแล้วยังอยู่ครบ', ok: 'เอาออก', cancel: 'ไม่เอาออก', danger: true }).then(function (y) { if (y) { self.bg = null; self.bgStore(); } }); },
             bgSvg: function () {
                 var b = this.bg; if (!b || !this.bgOn) return '';
+                if (b.kind === 'img' && b.flip) { var sy = b.sy || b.s;
+                    return '<image href="' + b.src + '" width="' + b.w + '" height="' + b.h + '" opacity="' + this.bgOp + '" preserveAspectRatio="none" transform="matrix(' + (-b.s) + ' 0 0 ' + (-sy) + ' ' + r2(b.W + b.ox * b.s) + ' ' + r2(this.l + b.oy * sy) + ')"/>'; }
                 if (b.kind === 'img') return '<image href="' + b.src + '" x="' + r2(-b.ox * b.s) + '" y="' + r2(this.l - b.oy * b.s) + '" width="' + r2(b.w * b.s) + '" height="' + r2(b.h * b.s) + '" opacity="' + this.bgOp + '" preserveAspectRatio="none"/>';
                 return '<g opacity="' + this.bgOp + '">' + this.shapesSvg(b.shapes, this.l, 1, false) + '</g>';
             },

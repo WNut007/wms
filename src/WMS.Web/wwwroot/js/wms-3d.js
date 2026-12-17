@@ -85,7 +85,8 @@ function create(el, opts) {
     controls.autoRotateSpeed = 0.6;
 
     const world = new THREE.Group(); scene.add(world);
-    const dockGroup = new THREE.Group(), eqGroup = new THREE.Group();
+    const dockGroup = new THREE.Group(), eqGroup = new THREE.Group(), lvGroup = new THREE.Group();
+    let levels = [], lvActive = 'all';
     let pick = null, loads = null, pallets = null, locs = [], index = new Map(), colors = [], hl = null, edges = null, ghostMesh = null;
     let size = { width: 60, length: 40, height: 10 }, data = null, colorFn = null, dockObjs = [], eqObjs = [], blink = [], dockEls = [];
     const slotM = [];
@@ -364,7 +365,7 @@ function create(el, opts) {
 
     function setScene(d, colorOf) {
         data = d; if (colorOf) colorFn = colorOf;
-        world.clear(); world.add(dockGroup); world.add(eqGroup); hl = null; edges = null; ghostMesh = null; pick = loads = pallets = null;
+        world.clear(); world.add(dockGroup); world.add(eqGroup); world.add(lvGroup); hl = null; edges = null; ghostMesh = null; pick = loads = pallets = null;
         size = d.layout || size;
         const W = +size.width || 60, Lg = +size.length || 40, H = Math.max(6, +size.height || 10);
         buildShell(W, Lg, H);
@@ -384,9 +385,63 @@ function create(el, opts) {
         sun.position.set(W * 0.2 - R * 0.4, R * 1.1, -Lg * 0.2 + R * 0.6); sun.target.position.set(W / 2, 0, -Lg / 2);
         Object.assign(sun.shadow.camera, { left: -R * 0.8, right: R * 0.8, top: R * 0.8, bottom: -R * 0.8, near: 1, far: R * 4 }); sun.shadow.camera.updateProjectionMatrix();
         setDocks(d.docks || []); setEquipment(d.equipment || []);
-        recolor();
+        recolor(); buildLevels();
         if (!opts.keepView) reset(true);
         kick();
+    }
+
+    // ---------- multi-storey: upper floors stacked on the ground floor (ground = the saved scene) ----------
+    function lvElev(i) { let e = 0; for (let k = 0; k < i; k++) e += k === 0 ? Math.max(6, +size.height || 10) : (+levels[k].h || 6); return e; }
+    function lvIndex(c) { return levels.findIndex(f => f.code === c); }
+    function buildLevels() {
+        lvGroup.clear();
+        if (levels.length < 2) return;
+        const W = +size.width || 60, Lg = +size.length || 40, act = lvActive === 'all' ? levels.length - 1 : Math.max(0, lvIndex(lvActive));
+        const slabMat = (op) => new THREE.MeshStandardMaterial({ color: T.floor, transparent: true, opacity: op, roughness: 0.9, depthWrite: op > 0.8 });
+        for (let i = 1; i <= act; i++) {
+            const f = levels[i], E = lvElev(i), h = +f.h || 6, fw = +f.w || W, fl = +f.l || Lg, top = i === act;
+            const g = new THREE.Group(); g.position.y = E;
+            const slab = new THREE.Mesh(new THREE.BoxGeometry(fw, 0.3, fl), slabMat(lvActive === 'all' ? 0.28 : top ? 0.96 : 0.3)); slab.position.set(fw / 2, -0.15, -fl / 2); slab.receiveShadow = true; g.add(slab);
+            const edge = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(fw, h, fl)), new THREE.LineBasicMaterial({ color: T.roofEdge, transparent: true, opacity: top ? 0.6 : 0.3 }));
+            edge.position.set(fw / 2, h / 2, -fl / 2); g.add(edge);
+            if (lvActive !== 'all' && top) {   // the floor being looked at gets its grid + elements
+                const pts = []; for (let x = 5; x < fw; x += 5) pts.push(x, 0.01, 0, x, 0.01, -fl); for (let y = 5; y < fl; y += 5) pts.push(0, 0.01, -y, fw, 0.01, -y);
+                const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3)); g.add(new THREE.LineSegments(gg, new THREE.LineBasicMaterial({ color: T.line, transparent: true, opacity: 0.6 })));
+                const n0 = world.children.length; buildElements((f.els || []).filter(e => ['Lift', 'Ramp', 'Stair', 'Dock'].indexOf(e.kind) < 0), h);
+                world.children.slice(n0).forEach(o => { world.remove(o); g.add(o); });
+            }
+            const s = sign(f.name.toUpperCase() + ' · +' + E + ' M', { bg: T.textBg, color: T.text, h: Math.max(1.2, W / 60) }); s.position.set(-2, h * 0.5, 2); g.add(s);
+            lvGroup.add(g);
+        }
+        // lifts / ramps / stairs: one shaft per label from the lowest to the highest floor it serves
+        const shafts = new Map();
+        levels.forEach((f, i) => (f.els || []).forEach(e => { if (['Lift', 'Ramp', 'Stair'].indexOf(e.kind) < 0) return; const k = e.kind + ':' + e.label; const o = shafts.get(k) || { e, lo: i, hi: i }; o.lo = Math.min(o.lo, i); o.hi = Math.max(o.hi, i); shafts.set(k, o); }));
+        shafts.forEach(o => {
+            const e = o.e, x = +e.x, y = +e.y, w = +e.w, l = +e.l, hi = Math.min(o.hi, act), y0 = lvElev(o.lo), y1 = lvElev(hi) + (hi === 0 ? Math.max(6, +size.height || 10) * 0.4 : 3);
+            if (hi < o.lo) return;
+            const col = e.kind === 'Lift' ? 0xf29a2e : e.kind === 'Ramp' ? 0x8d6be8 : 0x8a94a8;
+            if (e.kind === 'Ramp') {   // slab rising from each floor to the next along the long side
+                for (let i = Math.max(1, o.lo + 1); i <= hi; i++) {
+                    const a = lvElev(i - 1), b = lvElev(i), long = l >= w, run = long ? l : w, ang = Math.atan2(b - a, run);
+                    const m = new THREE.Mesh(new THREE.BoxGeometry(long ? w : Math.hypot(run, b - a), 0.25, long ? Math.hypot(run, b - a) : l), new THREE.MeshStandardMaterial({ color: col, transparent: true, opacity: 0.75 }));
+                    m.position.set(x + w / 2, (a + b) / 2, -(y + l / 2)); if (long) m.rotation.x = ang; else m.rotation.z = ang; lvGroup.add(m);
+                }
+            } else {
+                const m = new THREE.Mesh(new THREE.BoxGeometry(w, y1 - y0, l), new THREE.MeshStandardMaterial({ color: col, transparent: true, opacity: 0.55 }));
+                m.position.set(x + w / 2, (y0 + y1) / 2, -(y + l / 2)); lvGroup.add(m);
+                const ed = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(w, y1 - y0, l)), new THREE.LineBasicMaterial({ color: col })); ed.position.copy(m.position); lvGroup.add(ed);
+            }
+            const s = sign(e.label + ' · ' + levels.filter((f, i) => i >= o.lo && i <= o.hi).map(f => f.code).join('/'), { bg: T.textBg, color: '#' + new THREE.Color(col).getHexString(), h: 0.9 });
+            s.position.set(x + w / 2, y1 + 1.2, -(y + l / 2)); lvGroup.add(s);
+        });
+        kick();
+    }
+    function setLevels(list, active) { levels = list || []; lvActive = active || 'all'; buildLevels(); }
+    function viewLevel(c) {
+        lvActive = c || 'all'; buildLevels();
+        const W = +size.width || 60, Lg = +size.length || 40, i = lvActive === 'all' ? -1 : lvIndex(lvActive);
+        if (i < 0) { const c0 = center(); c0.y = lvElev(levels.length - 1) * 0.35; moveTo(c0, Math.max(W, Lg) * 1.2 + 14, 700, new THREE.Vector3(-0.55, 0.75, 1).normalize()); return; }
+        const c1 = center(); c1.y = lvElev(i); moveTo(c1, Math.max(W, Lg) * 1.0 + 10, 700);
     }
 
     const tmp = new THREE.Color(), wood = new THREE.Color(0xb08a58);
@@ -515,7 +570,7 @@ function create(el, opts) {
     const ro = new ResizeObserver(resize); ro.observe(el); resize();
 
     return {
-        setScene, recolor, highlight, flyTo, flyToPoint, reset, docksView, top, spin, setTheme, setDocks, setEquipment, ghost, resize, render: kick,
+        setScene, setLevels, viewLevel, recolor, highlight, flyTo, flyToPoint, reset, docksView, top, spin, setTheme, setDocks, setEquipment, ghost, resize, render: kick,
         get spinning() { return spinning; },
         dispose() { ro.disconnect(); controls.dispose(); renderer.dispose(); el.removeChild(renderer.domElement); },
     };

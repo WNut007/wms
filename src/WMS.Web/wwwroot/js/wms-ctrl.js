@@ -13,7 +13,7 @@
             cfg: cfg, tab: 'wh', theme: localStorage.getItem('wms.cr.theme') || 'dark', clock: '',
             q: '', owner: '', band: 'all', zone: '', counts: {}, locs: [], zones: [], docks: [], equip: [], mid: 50, high: 90,
             sugg: [], sel: 0, found: '', foundIds: null, tip: null, bin: null, binBusy: false, pop: null, spinning: false,
-            busy: false, loaded: false, err: '',
+            busy: false, loaded: false, err: '', lvls: [], lv: 'all',
             BANDS: [['empty', 'ว่าง'], ['low', 'มีของบางส่วน'], ['mid', 'ใกล้เต็ม'], ['high', 'เต็ม / เกิน'], ['blocked', 'งดใช้ / ซ่อม']],
             get view() { return view; },
             init: function () {
@@ -90,6 +90,8 @@
                     d.locs.forEach(function (L) { c[self.band5(self.key(L))]++; });
                     self.counts = c;
                     view.setScene(d, function (L) { return self.color(self.key(L)); });
+                    var lv = P.levelsLoad ? P.levelsLoad(self.cfg.wh) : null; self.lvls = lv && lv.length > 1 ? lv : [];
+                    view.setLevels(self.lvls, self.lv);
                     if (!keepView) view.reset(true);
                     self.applyHighlight();
                     if (self.bin) self.openBin({ id: self.bin.id }, true);
@@ -97,6 +99,7 @@
                     if (eq && !keepView) { var e = self.equip.filter(function (x) { return x.id === eq; })[0]; if (e) { self.tab = 'equip'; self.showEquip(e); } }
                 }).catch(function (e) { self.err = e.message; self.loaded = true; }), function (b) { self.busy = b; });
             },
+            goLevel: function (c) { this.lv = c; this.pop = null; if (view) view.viewLevel(c); },
             live: function () {
                 var self = this; if (!view || !self.loaded) return;
                 P.getJson('/ControlRoom/Live').then(function (d) {
