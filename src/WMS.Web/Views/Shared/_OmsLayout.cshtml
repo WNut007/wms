@@ -31,6 +31,7 @@
         ["dispatch"] = ("ส่งเข้าคลังและจัดส่ง", "ตั้งค่าส่งเข้าคลัง"), ["points"] = ("ส่งเข้าคลังและจัดส่ง", "จุดส่ง"), ["carriers"] = ("ส่งเข้าคลังและจัดส่ง", "ขนส่ง"), ["returns"] = ("ส่งเข้าคลังและจัดส่ง", "รับคืนสินค้า"), ["external"] = ("ส่งเข้าคลังและจัดส่ง", "คลังภายนอก (API)"),
         ["cod"] = ("การเงินและเอกสาร", "ติดตาม COD"), ["verify"] = ("การเงินและเอกสาร", "ตรวจสลิป / ออเดอร์"), ["taxdocs"] = ("การเงินและเอกสาร", "ใบกำกับภาษี"),
         ["billing"] = ("บริการคลัง 3PL", "ค่าบริการ 3PL"),
+        ["o-org"] = ("องค์กรและสิทธิ์", "ผังองค์กร"), ["o-users"] = ("องค์กรและสิทธิ์", "ผู้ใช้"), ["o-roles"] = ("องค์กรและสิทธิ์", "บทบาทและสิทธิ์"),
     };
     var (groupLabel, activeLabel) = navMap.TryGetValue(active, out var nm) ? nm : ((string?)null, (string?)null);
 }
@@ -53,6 +54,7 @@
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@@tabler/icons-webfont@@3.19.0/dist/tabler-icons.min.css" />
     <link rel="stylesheet" href="~/css/oms.css" asp-append-version="true" />
     <link rel="stylesheet" href="~/css/oms-shell.css" asp-append-version="true" />
+    @await RenderSectionAsync("Head", required: false)
     <script defer src="https://cdn.jsdelivr.net/npm/htmx.org@@2.0.4/dist/htmx.min.js"></script>
     <script defer src="~/js/oms.js" asp-append-version="true"></script>
     <script defer src="~/js/oms-orderform.js" asp-append-version="true"></script>
@@ -103,6 +105,12 @@
                 <div class="sx-cap">บริการคลัง 3PL</div>
                 @Nav.Item(active, "billing", Url.Action("Index", "OmsBilling"), "ti-receipt-2", "ค่าบริการ 3PL", "ค่าบริการคลัง (3PL) และใบแจ้งหนี้", 0, "")
             }
+            <div class="sx-cap">ตั้งค่า</div>
+            @Nav.GroupOpen(active, "org", "ti-shield-lock", "องค์กรและสิทธิ์", new[] { "o-org", "o-users", "o-roles" })
+                    @Nav.Item(active, "o-org", "/Org/Units?app=oms", "ti-sitemap", "ผังองค์กร", "บริษัท › คลัง › แผนก", 0, "")
+                    @Nav.Item(active, "o-users", "/Org/Users?app=oms", "ti-users", "ผู้ใช้", "บทบาท + ขอบเขต · ผู้ใช้ฝั่ง Storer", 0, "")
+                    @Nav.Item(active, "o-roles", "/Org/Roles?app=oms", "ti-key", "บทบาทและสิทธิ์", "สิทธิ์ 6 แบบต่อเมนู · สร้างบทบาทเอง", 0, "")
+            @Nav.GroupClose()
         </nav>
     </aside>
 
