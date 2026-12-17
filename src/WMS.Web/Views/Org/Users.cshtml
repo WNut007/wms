@@ -101,7 +101,7 @@
                                 <div class="sec-b">
                                     <p class="og-note"><i class="ti ti-info-circle"></i><span x-text="rec.userType === 'Storer' ? 'ผู้ใช้ Storer ได้บทบาททั้งบริษัท แต่เห็นเฉพาะข้อมูลของ Storer ที่เลือก' : 'บทบาทในคลังหรือแผนกใช้ได้เฉพาะตอนเข้าทำงานในคลังนั้น · ทั้งบริษัท = ใช้ได้ทุกคลัง · ตอนเข้าระบบจะเห็นเฉพาะคลังที่มีบทบาท'"></span></p>
                                     <div class="gw" style="border:1px solid var(--border)">
-                                        <table class="g rl"><colgroup><col><col style="width:300px"><col style="width:160px"><col style="width:160px"><col style="width:52px"></colgroup>
+                                        <table class="g rl"><colgroup><col style="width:200px"><col style="width:220px"><col style="width:136px"><col style="width:136px"><col style="width:40px"></colgroup>
                                             <thead><tr><th>บทบาท</th><th>ขอบเขต</th><th>เริ่ม</th><th>หมดอายุ</th><th></th></tr></thead>
                                             <tbody>
                                                 <tr class="ent">
@@ -128,14 +128,14 @@
                                         <div style="margin-top:14px">
                                             <h3 style="font-size:13px;margin:0 0 6px">สิทธิ์ที่ได้จริง <small class="dim">(รวมจากทุกบทบาท · ตามที่บันทึกล่าสุด)</small></h3>
                                             <div class="gw" style="border:1px solid var(--border)">
-                                                <table class="g pm ef"><colgroup><col><col style="width:76px"><col style="width:76px"><col style="width:76px"><col style="width:76px"><col style="width:76px"><col style="width:76px"><col style="width:220px"></colgroup>
-                                                    <thead><tr><th>เมนู</th><template x-for="f in [['view','ดู'],['add','สร้าง'],['edit','แก้ไข'],['approve','อนุมัติ'],['delete','ลบ'],['export','ส่งออก']]" :key="f[0]"><th class="f" x-text="f[1]"></th></template><th>ใช้ได้ที่</th></tr></thead>
+                                                <table class="g pm ef"><colgroup><col style="width:210px"><col style="width:54px"><col style="width:54px"><col style="width:54px"><col style="width:54px"><col style="width:54px"><col style="width:54px"><col style="width:150px"></colgroup>
+                                                    <thead><tr><th>เมนู</th><template x-for="f in [['view','ดู'],['add','สร้าง'],['edit','แก้ไข'],['approve','อนุมัติ'],['delete','ลบ'],['export','ส่งออก']]" :key="f[0]"><th class="fc" x-text="f[1]"></th></template><th>ใช้ได้ที่</th></tr></thead>
                                                     <tbody>
                                                         <template x-for="g in effGroups()" :key="g.m">
                                                             <template x-for="(p, j) in g.rows" :key="p.code">
                                                                 <tr>
                                                                     <td><small class="dim" x-show="j === 0" x-text="modName(g.m) + ' · '"></small><span x-text="p.name"></span></td>
-                                                                    <template x-for="f in ['view','add','edit','approve','delete','export']" :key="f"><td class="f"><i class="ti" :class="p[f] ? 'ti-check y' : 'ti-minus n'"></i></td></template>
+                                                                    <template x-for="f in ['view','add','edit','approve','delete','export']" :key="f"><td class="fc"><i class="ti" :class="p[f] ? 'ti-check y' : 'ti-minus n'"></i></td></template>
                                                                     <td class="ell" x-text="p.where.join(', ')"></td>
                                                                 </tr>
                                                             </template>

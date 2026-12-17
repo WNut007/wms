@@ -3,9 +3,11 @@
     var oms = (string?)ViewData["OrgApp"] == "oms";
     Layout = oms ? "_OmsLayout" : "_WmsShellLayout";
     ViewData["Title"] = "บทบาทและสิทธิ์";
+    var jso = new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web);
+    var cfg = System.Text.Json.JsonSerializer.Serialize(new { roles = ((IReadOnlyList<WMS.DAL.Repositories.Security.Org.OrgRoleRow>)ViewBag.Roles).Select(r => new { r.Id, r.Code, r.Name }) }, jso);
 }
 @section Head { <partial name="_OrgHead" /> }
-<div class="pg" x-data='orgRolesPage({})' @@keydown.window="listKey($event)">
+<div class="pg" x-data='orgRolesPage(@Html.Raw(cfg))' @@keydown.window="listKey($event)">
     <section class="card" style="display:flex;flex-direction:column">
         <div class="flts">
             <input class="f q" placeholder="รหัส / ชื่อบทบาท" x-model="q" x-ref="q" @@keydown.enter.prevent="search()" aria-label="ค้นหา">
@@ -37,7 +39,15 @@
                 </tbody>
             </table>
         </div>
-        <nav class="pager" aria-label="สรุป"><span class="info mono" x-text="'ทั้งหมด ' + total + ' บทบาท'"></span></nav>
+        <nav class="pager" aria-label="เปลี่ยนหน้า">
+            <span class="info mono" x-html="rangeHtml()"></span>
+            <span class="pg-b">
+                <label class="mono pg-sz">แถวต่อหน้า <select class="pb" x-model.number="size" @@change="search()"><option value="25">25</option><option value="50">50</option><option value="100">100</option></select></label>
+                <button type="button" class="pb" :disabled="page <= 1" @@click="go(1)">« หน้าแรก</button>
+                <button type="button" class="pb" :disabled="page <= 1" @@click="go(page - 1)">‹ ก่อนหน้า</button>
+                <button type="button" class="pb" :disabled="page >= pages" @@click="go(page + 1)">ถัดไป ›</button>
+            </span>
+        </nav>
     </section>
 
     <template x-if="open">
@@ -74,24 +84,24 @@
                                         <template x-if="!ro()">
                                             <select class="f" style="width:240px" x-model="copyFrom" @@change="doCopy()" aria-label="คัดลอกสิทธิ์จาก">
                                                 <option value="">คัดลอกสิทธิ์จากบทบาท…</option>
-                                                <template x-for="r in rows.filter(function (x) { return x.id !== rec.id; })" :key="r.id"><option :value="r.id" x-text="r.name"></option></template>
+                                                <template x-for="r in cfg.roles.filter(function (x) { return x.id !== rec.id; })" :key="r.id"><option :value="r.id" x-text="r.name"></option></template>
                                             </select>
                                         </template>
                                     </div>
                                     <div class="gw" style="border:1px solid var(--border)">
-                                        <table class="g pm"><colgroup><col><col style="width:76px"><col style="width:76px"><col style="width:76px"><col style="width:76px"><col style="width:76px"><col style="width:76px"></colgroup>
+                                        <table class="g pm"><colgroup><col style="width:220px"><col style="width:62px"><col style="width:62px"><col style="width:62px"><col style="width:62px"><col style="width:62px"><col style="width:62px"></colgroup>
                                             <thead><tr><th>เมนู</th>
-                                                <template x-for="f in FLAGS" :key="f[0]"><th class="f"><button type="button" :disabled="ro()" :title="'เลือก / ยกเลิกทั้งคอลัมน์ ' + f[1]" @@click="setCol(shown(), f[0])"><span x-text="f[1]"></span><i class="ti" :class="{ on: 'ti-square-check', some: 'ti-square-minus', '': 'ti-square' }[colState(shown(), f[0])]"></i></button></th></template>
+                                                <template x-for="f in FLAGS" :key="f[0]"><th class="fc"><button type="button" :disabled="ro()" :title="'เลือก / ยกเลิกทั้งคอลัมน์ ' + f[1]" @@click="setCol(shown(), f[0])"><span x-text="f[1]"></span><i class="ti" :class="{ on: 'ti-square-check', some: 'ti-square-minus', '': 'ti-square' }[colState(shown(), f[0])]"></i></button></th></template>
                                             </tr></thead>
                                             <tbody>
                                                 <template x-for="it in permRows()" :key="it.k">
                                                     <tr :class="{ gh: it.g }">
                                                         <td @@click="it.g && setRows(it.g.rows)">
-                                                            <template x-if="it.g"><span><input type="checkbox" :checked="rowsState(it.g.rows) === 'on'" x-effect="$el.indeterminate = rowsState(it.g.rows) === 'some'" :disabled="ro()" @@click.prevent style="margin-right:8px;vertical-align:-3px"><span x-text="modName(it.g.m)"></span><small x-text="it.g.rows.filter(function (p) { return p.view; }).length + ' / ' + it.g.rows.length + ' เมนู'"></small></span></template>
+                                                            <template x-if="it.g"><span><input type="checkbox" x-effect="$el.checked = rowsState(it.g.rows) === 'on'; $el.indeterminate = rowsState(it.g.rows) === 'some'" :disabled="ro()" tabindex="-1" style="margin-right:8px;vertical-align:-3px"><span x-text="modName(it.g.m)"></span><small x-text="it.g.rows.filter(function (p) { return p.view; }).length + ' / ' + it.g.rows.length + ' เมนู'"></small></span></template>
                                                             <template x-if="!it.g"><span><span x-text="it.p.name"></span><span class="cd mono" x-text="it.p.code"></span></span></template>
                                                         </td>
-                                                        <template x-for="f in FLAGS" :key="f[0]"><td class="f">
-                                                            <input type="checkbox" x-show="it.g" :title="'ทั้งกลุ่ม: ' + f[1]" :checked="it.g && colState(it.g.rows, f[0]) === 'on'" x-effect="$el.indeterminate = it.g && colState(it.g.rows, f[0]) === 'some'" :disabled="ro()" @@click.prevent="setCol(it.g.rows, f[0])">
+                                                        <template x-for="f in FLAGS" :key="f[0]"><td class="fc">
+                                                            <input type="checkbox" x-show="it.g" :title="'ทั้งกลุ่ม: ' + f[1]" x-effect="$el.checked = !!it.g && colState(it.g.rows, f[0]) === 'on'; $el.indeterminate = !!it.g && colState(it.g.rows, f[0]) === 'some'" :disabled="ro()" @@change="setCol(it.g.rows, f[0])">
                                                             <input type="checkbox" x-show="!it.g" :checked="it.p && it.p[f[0]]" :disabled="ro()" @@change="setFlag(it.p, f[0], $event.target.checked)" :aria-label="it.p && (it.p.name + ' ' + f[1])">
                                                         </td></template>
                                                     </tr>

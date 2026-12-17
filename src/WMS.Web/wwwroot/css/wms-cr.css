@@ -335,3 +335,28 @@
 .vc-sep { width: 1px; height: 22px; background: var(--line); }
 .vc-lbl { gap: 4px; display: inline-flex !important; text-transform: uppercase; }
 .vc-lbl.on { background: var(--cyan) !important; border-color: var(--cyan) !important; color: var(--accent-fg) !important; }
+
+/* Nut007 2026-12-17: no heavy outlines on the floor plan; every outline is a 1px screen line at any zoom */
+.fp-stage .el > rect, .fp-stage .el > polygon, .fp-stage .el > circle, .fp-stage .el > path { vector-effect: non-scaling-stroke; stroke-width: 1px; }
+.fp-stage .el > [stroke-dasharray] { stroke-dasharray: 5 3; }
+.fp-stage .el.sel > rect:first-child, .fp-stage .el.eq.sel > rect:last-of-type { stroke: #0a7cc4; stroke-width: 1px; stroke-dasharray: none; }
+.fp-stage .hd { vector-effect: non-scaling-stroke; stroke-width: 1px; }
+
+/* Nut007 2026-12-17: one font family everywhere on the designer (buttons, tabs, property grid, lists used Arial / mono / system Thai) */
+.ide, .ide button, .ide input, .ide select, .ide textarea, .ide em, .ide b, .ide small, .ide code { font-family: Anuphan, "IBM Plex Sans Thai", system-ui, sans-serif !important; }
+.ide .ide-pg .r input, .ide .ide-pg .r em, .ide .ide-tree .r small, .ide .ide-tabs button small, .ide .zsel { font-variant-numeric: tabular-nums; }
+.fp-scale, .fp-img .mk, .fp-lv button b { font-family: Anuphan, "IBM Plex Sans Thai", system-ui, sans-serif; }
+/* Control Room: same weight for all Thai body text (band labels were 400, the rest 500) */
+.cr-band span { font-weight: 500; }
+/* Control Room empty state: standard button, icon + label on one row */
+.cr-empty .cr-ib { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 32px; padding: 0 14px; margin-top: 14px; white-space: nowrap; color: var(--cyan); border-color: var(--cyan); text-transform: none; letter-spacing: .02em; font-size: 14px; }
+.cr-empty .cr-ib i { font-size: 16px; }
+.cr-empty .cr-ib:hover { background: var(--cyan); color: var(--accent-fg); }
+.cr-empty p { margin: 6px 0 0; }
+/* Control Room top bar: clock never touches / overflows the right edge */
+.cr-top { padding: 5px 16px; min-width: 0; }
+.cr-top > * { flex-shrink: 0; }
+.cr-top .cr-sx { flex: 1 1 160px; min-width: 120px; flex-shrink: 1; }
+.cr-top .cr-sel { flex: 0 1 170px; min-width: 110px; flex-shrink: 1; }
+.cr-clock { flex: none; min-width: 0; padding-left: 4px; }
+@media (max-width: 1500px) { .cr-top .cr-pill { display: none; } .cr-top .cr-sx { min-width: 100px; } }
