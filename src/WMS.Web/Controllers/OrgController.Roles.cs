@@ -17,7 +17,7 @@ public sealed partial class OrgController
 
     [HttpGet("Roles/Data")]
     [RequirePermission("SECURITY.ROLES", PermissionAction.View)]
-    public async Task<IActionResult> RolesData(string? q, string? status, CancellationToken ct)
+    public async Task<IActionResult> RolesData(string? q, string? status, int page = 1, int size = 50, CancellationToken ct = default)
     {
         IEnumerable<OrgRoleRow> rows = await Repo.GetRolesAsync(ct);
         if (!string.IsNullOrWhiteSpace(q))
@@ -25,8 +25,12 @@ public sealed partial class OrgController
         if (status == "System") rows = rows.Where(r => r.IsSystemRole);
         else if (status == "Custom") rows = rows.Where(r => !r.IsSystemRole);
         else if (status == "Inactive") rows = rows.Where(r => !r.IsActive);
-        var items = rows.ToList();
-        return Json(new { items, total = items.Count, totalPages = 1 });
+        var all = rows.ToList();
+        size = Math.Clamp(size, 1, 500);
+        var pages = Math.Max(1, (all.Count + size - 1) / size);
+        page = Math.Clamp(page, 1, pages);
+        var items = all.Skip((page - 1) * size).Take(size).ToList();
+        return Json(new { items, total = all.Count, page, pageSize = size, totalPages = pages });
     }
 
     [HttpGet("Roles/Get/{id:guid}")]

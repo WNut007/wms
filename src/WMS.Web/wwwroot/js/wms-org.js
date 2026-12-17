@@ -329,14 +329,14 @@
         var base = P.listPane({ fullKey: 'wms.orole.full', dataUrl: '/Org/Roles/Data', getUrl: '/Org/Roles/Get/', histUrl: '/Org/Roles/History/', saveUrl: '/Org/Roles/Save', histTab: 3 });
         var baseSave = base.save;
         return Object.assign(base, {
-            cfg: cfg, size: 500, mod: '', copyFrom: '', FLAGS: FLAGS, modName: P.orgModName,
+            cfg: cfg, mod: '', copyFrom: '', FLAGS: FLAGS, modName: P.orgModName,
             init: function () {
                 var self = this, u = new URLSearchParams(location.search);
                 P.keys = KEYS([['สิทธิ์', [['คลิกหัวคอลัมน์', 'เลือก / ยกเลิกทั้งคอลัมน์'], ['คลิกชื่อกลุ่ม', 'เลือก / ยกเลิกทั้งกลุ่ม']]]]);
                 P.ctx = function () { if (!self.open || !self.rec) return null; return self.isNew ? { rec: 'บทบาทใหม่', isNew: true } : { rec: self.rec.code + ' · ' + self.rec.name }; };
                 self.load().then(function () { if (u.get('id')) self.fetchRec(u.get('id')); });
             },
-            params: function () { var p = {}; if (this.q) p.q = this.q; if (this.status) p.status = this.status; return p; },
+            params: function () { var p = { page: this.page, size: this.size }; if (this.q) p.q = this.q; if (this.status) p.status = this.status; return p; },
             tabs: function () { var t = ['ข้อมูลบทบาท', 'สิทธิ์', 'ผู้ใช้']; if (!this.isNew) t.push('ประวัติ'); return t; },
             ro: function () { return !!(this.rec && this.rec.isSystemRole); },
             readOnly: function () { return this.ro(); },
@@ -411,7 +411,7 @@
             setRows: function (rows) { var self = this, v = self.rowsState(rows) !== 'on'; rows.forEach(function (p) { FLAGS.forEach(function (f) { self.setFlag(p, f[0], v); }); }); },
             doCopy: function () {
                 var self = this, id = self.copyFrom; if (!id) return;
-                var src = self.rows.find(function (r) { return r.id === id; });
+                var src = self.cfg.roles.find(function (r) { return r.id === id; });
                 oms.ask({ title: 'คัดลอกสิทธิ์?', message: 'แทนที่สิทธิ์ทั้งหมดของบทบาทนี้ด้วยสิทธิ์ของ ' + (src ? src.name : '') + ' (มีผลเมื่อกดบันทึก)', ok: 'คัดลอกสิทธิ์' }).then(function (y) {
                     if (!y) { self.copyFrom = ''; return; }
                     P.getJson('/Org/Roles/Get/' + id).then(function (d) {
