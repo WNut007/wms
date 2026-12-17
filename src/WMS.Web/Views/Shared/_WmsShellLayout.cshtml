@@ -120,14 +120,19 @@
                 @Nav.ItemTag(active, "rep-kpi", Url.Action("Kpis", "Reports"), "ti-gauge", "KPI งานคลัง", null, 0, "", "เดิม", "old")
             @Nav.GroupClose()
             <div class="sx-cap">ตั้งค่า</div>
-            @Nav.GroupOpen(active, "setup", "ti-settings", "ตั้งค่าคลัง", new[] { "policy", "alrule", "st-alloc", "st-pick", "pack-settings", "stations", "boxes" })
+            @Nav.GroupOpen(active, "setup", "ti-settings", "ตั้งค่าคลัง", new[] { "policy", "alrule", "st-alloc", "st-pick", "st-put", "pack-settings", "stations", "boxes" })
                 @Nav.ItemTag(active, "policy", null, "ti-adjustments-horizontal", "นโยบายสต็อก", "FIFO / FEFO · อายุคงเหลือขั้นต่ำ · แบบฟอร์มข้อมูลล็อต", 0, "", "รอทำ", "plan")
-                @Nav.Item(active, "alrule", Url.Action("Rules", "OutboundOrders"), "ti-clock-play", "รอบจัดสรรอัตโนมัติ", "ตามรอบ / ทันที / กดเอง ต่อ Storer", 0, "")
-                @Nav.Item(active, "st-alloc", "/Outbound/Strategies/Allocation", "ti-chess-knight", "กลยุทธ์จัดสรร", "Allocation Strategy · FIFO/FEFO · ลำดับออเดอร์", 0, "")
-                @Nav.Item(active, "st-pick", "/Outbound/Strategies/Picking", "ti-route", "กลยุทธ์การหยิบ", "Picking Strategy · รวมงาน · เส้นทาง · ใบหยิบ", 0, "")
-                @Nav.Item(active, "pack-settings", Url.Action("Settings", "PackStation"), "ti-video", "ตั้งค่าสถานีแพ็ก", "หลักฐานการแพ็ก (รูป / วิดีโอ)", 0, "")
-                @Nav.Item(active, "stations", Url.Action("Stations", "PackStation"), "ti-device-desktop", "โต๊ะแพ็ก", "โต๊ะ + เครื่องพิมพ์ ตาชั่ง กล้อง", 0, "")
-                @Nav.Item(active, "boxes", Url.Action("Boxes", "PackStation"), "ti-box", "กล่องบรรจุ", "กล่องกลาง + กล่องของเจ้าของสินค้า", 0, "")
+                @Nav.SubOpen(active, "strategy", "ti-chess-knight", "กลยุทธ์", new[] { "st-alloc", "st-pick", "st-put", "alrule" })
+                    @Nav.Item(active, "st-alloc", "/Outbound/Strategies/Allocation", "ti-chess-knight", "กลยุทธ์จัดสรร", "Allocation Strategy · FIFO/FEFO · ลำดับออเดอร์", 0, "")
+                    @Nav.Item(active, "st-pick", "/Outbound/Strategies/Picking", "ti-route", "กลยุทธ์การหยิบ", "Picking Strategy · รวมงาน · เส้นทาง · ใบหยิบ", 0, "")
+                    @Nav.ItemTag(active, "st-put", null, "ti-arrow-bar-to-down", "กลยุทธ์จัดเก็บ", "Putaway Strategy · แนะนำโลเคชันจัดเก็บ", 0, "", "รอทำ", "plan")
+                    @Nav.Item(active, "alrule", Url.Action("Rules", "OutboundOrders"), "ti-clock-play", "รอบจัดสรรอัตโนมัติ", "ตามรอบ / ทันที / กดเอง ต่อ Storer", 0, "")
+                @Nav.SubClose()
+                @Nav.SubOpen(active, "packset", "ti-package", "สถานีแพ็ก", new[] { "pack-settings", "stations", "boxes" })
+                    @Nav.Item(active, "pack-settings", Url.Action("Settings", "PackStation"), "ti-video", "ตั้งค่าสถานีแพ็ก", "หลักฐานการแพ็ก (รูป / วิดีโอ)", 0, "")
+                    @Nav.Item(active, "stations", Url.Action("Stations", "PackStation"), "ti-device-desktop", "โต๊ะแพ็ก", "โต๊ะ + เครื่องพิมพ์ ตาชั่ง กล้อง", 0, "")
+                    @Nav.Item(active, "boxes", Url.Action("Boxes", "PackStation"), "ti-box", "กล่องบรรจุ", "กล่องกลาง + กล่องของเจ้าของสินค้า", 0, "")
+                @Nav.SubClose()
             @Nav.GroupClose()
             @Nav.GroupOpen(active, "security", "ti-shield-lock", "องค์กรและสิทธิ์", new[] { "org", "users", "roles", "audit" })
                 @Nav.Item(active, "org", "/Org/Units?app=wms", "ti-sitemap", "ผังองค์กร", "บริษัท › คลัง › แผนก", 0, "")
@@ -220,6 +225,16 @@
                     var open = g.classList.contains('collapsed');
                     groups.forEach(function (x) { x.classList.add('collapsed'); x.querySelector('.sx-gbtn').setAttribute('aria-expanded', 'false'); });
                     if (open) { g.classList.remove('collapsed'); b.setAttribute('aria-expanded', 'true'); }
+                });
+            });
+            // Sub-groups (ตั้งค่าคลัง › กลยุทธ์ ...): own toggle, remembered per browser.
+            [].slice.call(document.querySelectorAll('.sx-sg')).forEach(function (s) {
+                var b = s.querySelector('.sx-sgbtn'), k = 'wms.sub.' + s.dataset.sub;
+                var shut = function (c) { s.classList.toggle('collapsed', c); b.setAttribute('aria-expanded', String(!c)); };
+                try { shut(localStorage.getItem(k) === '0' && !s.classList.contains('has-active')); } catch (e) { }
+                b.addEventListener('click', function () {
+                    var c = !s.classList.contains('collapsed'); shut(c);
+                    try { localStorage.setItem(k, c ? '0' : '1'); } catch (e) { }
                 });
             });
         })();

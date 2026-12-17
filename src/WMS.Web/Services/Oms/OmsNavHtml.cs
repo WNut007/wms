@@ -44,4 +44,19 @@ public static class OmsNavHtml
     }
 
     public static IHtmlContent GroupClose() => new HtmlString("</div></div>");
+
+    /// <summary>
+    /// Sub-group inside a group (e.g. ตั้งค่าคลัง › กลยุทธ์): a small collapsible heading with indented items.
+    /// Not part of the group accordion; open by default. Close with <see cref="SubClose"/>.
+    /// </summary>
+    public static IHtmlContent SubOpen(string active, string key, string icon, string label, string[] keys)
+    {
+        var has = keys.Contains(active);
+        return new HtmlString(
+            $"<div class=\"sx-sg{(has ? " has-active" : "")}\" data-sub=\"{key}\">" +
+            $"<button type=\"button\" class=\"sx-sgbtn\" aria-expanded=\"true\"><i class=\"ti {icon}\" aria-hidden=\"true\"></i>" +
+            $"<span class=\"lbl\">{WebUtility.HtmlEncode(label)}</span><i class=\"ti ti-chevron-down chev\" aria-hidden=\"true\"></i></button><div class=\"sx-sgi\">");
+    }
+
+    public static IHtmlContent SubClose() => new HtmlString("</div></div>");
 }

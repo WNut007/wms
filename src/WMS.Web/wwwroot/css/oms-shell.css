@@ -214,3 +214,25 @@
 .sx-run .dot{width:8px;height:8px;border-radius:50%;background:#1D9E75;animation:sxRunBlink 1.2s ease-in-out infinite}
 .sx-run.q .dot{background:#d97706}
 @keyframes sxRunBlink{50%{opacity:.25}}
+
+/* sub-group inside a menu group (ตั้งค่าคลัง › กลยุทธ์ / สถานีแพ็ก) */
+.sx-sg { margin: 2px 0; }
+.sx-sgbtn {
+  all: unset; box-sizing: border-box; width: 100%; cursor: pointer; display: flex; align-items: center; gap: 10px;
+  padding: 8px 18px 6px 30px; font: 600 12px/1.2 inherit; font-family: inherit; letter-spacing: .02em; color: var(--sx-dim);
+}
+.sx-sgbtn:hover { color: #fff; background: var(--sx-hover); }
+.sx-sgbtn > .ti:first-child { font-size: 15px; width: 18px; text-align: center; }
+.sx-sgbtn .chev { margin-left: auto; font-size: 12px; transition: transform .15s; }
+.sx-sg.collapsed .sx-sgbtn .chev { transform: rotate(-90deg); }
+.sx-sg.collapsed .sx-sgi { display: none; }
+.sx-sg.collapsed.has-active .sx-sgbtn { color: #fff; }
+.sx-sgi { position: relative; }
+.sx-sgi::before { content: ""; position: absolute; left: 38px; top: 2px; bottom: 2px; border-left: 1px solid rgba(255,255,255,.12); }
+.sx-items .sx-sgi .sx-item { padding-left: 50px; }
+.oms.nav-collapsed .sx-sgbtn { display: none; }
+.oms.nav-collapsed .sx-sg.collapsed .sx-sgi { display: block; }
+.oms.nav-collapsed .sx-sgi::before { display: none; }
+.oms.nav-collapsed .sx-items .sx-sgi .sx-item { padding-left: 0; }
+.sx-nav.filtering .sx-sg .sx-sgi { display: block !important; }
+.sx-nav.filtering .sx-sgbtn { display: none; }
