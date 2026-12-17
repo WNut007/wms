@@ -1,0 +1,28 @@
+@{
+    Layout = "~/Views/M/_MLayout.cshtml";
+    ViewData["Title"] = "รับสินค้า";
+    ViewData["Sub"] = "PO-2612-0084 · SAMPLE · ประตู D02";
+    ViewData["Back"] = "/M";
+}
+<div class="step"><span>บรรทัด 3 / 6</span><span class="bar"><i style="width:42%"></i></span><span class="mono">212 / 504</span></div>
+<label class="scan ok"><i class="ti ti-circle-check"></i><input value="8851234500028" readonly><span class="hint">ตรง SKU</span></label>
+<div class="mc">
+    <div class="mrow"><div><div class="eb">สินค้า</div><b class="mono" style="font-size:18px">SMP-002</b></div><span class="sp"></span><span class="pill info">ล็อต + วันหมดอายุ</span></div>
+    <div style="font-size:16px;margin-top:2px">ครีมกันแดด SPF50 50 ml</div>
+    <div class="kv"><div><span>ตามใบสั่งซื้อ</span><b class="mono">144 ชิ้น</b></div><div><span>รับแล้ว</span><b class="mono">0</b></div><div><span>Pack Key</span><b>1 ลัง = 24 ชิ้น</b></div><div><span>เก็บที่</span><b class="mono">RCV-D02</b></div></div>
+</div>
+<div class="mc" x-data="{ q: 144 }">
+    <div class="eb" style="margin-bottom:8px">จำนวนที่รับ (ชิ้น) · 6 ลัง</div>
+    <div class="qty"><button type="button" @@click="q = Math.max(0, q - 24)">−</button><input type="number" x-model.number="q"><button type="button" @@click="q += 24">+</button></div>
+    <div class="kv"><div><span>ล็อต</span><b class="mono">L261201-A</b></div><div><span>วันหมดอายุ</span><b class="mono">01/12/2028</b></div><div><span>LPN</span><b class="mono">LPN241122 <span class="dim">(ใหม่)</span></b></div><div><span>สภาพ</span><b>ปกติ</b></div></div>
+</div>
+<div class="ml">
+    <div class="hd">บรรทัดในใบนี้</div>
+    <div class="it done"><span class="chk on"><i class="ti ti-check"></i></span><div class="tx"><b class="mono">SMP-001</b><small>เซรั่มบำรุงผิว 30 ml</small></div><span class="n">120 / 120</span></div>
+    <div class="it done"><span class="chk on"><i class="ti ti-check"></i></span><div class="tx"><b class="mono">SMP-009</b><small>น้ำผึ้งป่า 500 ก.</small></div><span class="n">92 / 96</span></div>
+    <div class="it cur"><span class="chk"></span><div class="tx"><b class="mono">SMP-002</b><small>ครีมกันแดด SPF50 50 ml</small></div><span class="n">0 / 144</span></div>
+    <div class="it"><span class="chk"></span><div class="tx"><b class="mono">SMP-010</b><small>หูฟังบลูทูธ ไร้สาย · Serial</small></div><span class="n">0 / 48</span></div>
+</div>
+@section Bar {
+    <div class="mb-bar"><button type="button" class="warn" onclick="mt('บันทึกของเสีย / ขาด พร้อมถ่ายรูป')"><i class="ti ti-camera"></i><span>ของเสีย <kbd>F3</kbd></span></button><button type="button" onclick="mt('พิมพ์ป้าย LPN241122')"><i class="ti ti-printer"></i><span>ป้าย LPN <kbd>F4</kbd></span></button><button type="button" class="pri" onclick="mt('รับ SMP-002 144 ชิ้น เข้า LPN241122')"><i class="ti ti-check"></i><span>ยืนยันรับ <kbd>Enter</kbd></span></button></div>
+}

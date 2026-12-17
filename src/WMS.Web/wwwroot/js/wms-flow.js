@@ -90,4 +90,20 @@
             docHref: function (d) { var p = String(d).split('-')[0]; return { GR: '/Inbound/Receive', ADJ: '/Inventory/Adjust', CYC: '/Inventory/Counts', MV: '/Inventory/Moves', PK: '/Outbound/Picks', TRN: '/Inventory/Transfers' }[p] || null; },
         }));
     };
+
+    // ---------------- Audit log (ประวัติการแก้ไข) ----------------
+    window.auditPage = function () {
+        return P.mockPage({ fullKey: 'wms.audit.full', dataUrl: '/System/Audit/Data', getUrl: '/System/Audit/Get/' }, Object.assign({}, flow, {
+            range: '7', user: '', FILTERS: ['q', 'user'],
+            USERS: ['System Administrator', 'สมชาย ใจดี', 'วิไล ศรีสุข', 'อรทัย แก้วมณี', 'ธนา รุ่งเรือง', 'ระบบ (งานอัตโนมัติ)', 'API · Shopee'],
+            A: { Update: ['แก้ไข', 'info', 'ti-pencil'], Insert: ['เพิ่ม', 'ok', 'ti-plus'], Delete: ['ลบ', 'error', 'ti-trash'], Approve: ['อนุมัติ', 'acc', 'ti-circle-check'],
+                Login: ['เข้าระบบ', 'mute', 'ti-login'], LoginFail: ['เข้าระบบไม่สำเร็จ', 'warn', 'ti-lock-exclamation'] },
+            init: function () { var self = this; P.mockKeys(); P.ctx = function () { return self.open && self.rec ? { rec: self.rec.head.code } : null; }; self.load(); },
+            params: function () { var p = { tab: this.stage, range: this.range, page: this.page, size: this.size }; if (this.q) p.q = this.q; if (this.user) p.user = this.user; return p; },
+            aText: function (a) { return (this.A[a] || [a])[0]; }, aChip: function (a) { return (this.A[a] || ['', 'mute'])[1]; }, aIcon: function (a) { return (this.A[a] || ['', '', 'ti-point'])[2]; },
+            fieldsText: function (r) { return r.action === 'Login' || r.action === 'LoginFail' ? '—' : r.action === 'Update' ? r.fields + ' ฟิลด์' : r.action === 'Insert' ? 'ทั้งเรคคอร์ด' : r.action === 'Delete' ? 'ทั้งเรคคอร์ด' : 'สถานะ'; },
+            tabs: function () { return ['สิ่งที่เปลี่ยน', 'ประวัติของรายการนี้']; },
+            add: function () { this.mock('ประวัติการแก้ไขบันทึกอัตโนมัติ เพิ่มหรือแก้เองไม่ได้'); },
+        }));
+    };
 })();

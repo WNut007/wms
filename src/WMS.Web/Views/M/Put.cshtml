@@ -1,0 +1,32 @@
+@{
+    Layout = "~/Views/M/_MLayout.cshtml";
+    ViewData["Title"] = "จัดเก็บ";
+    ViewData["Sub"] = "LPN241087 · จาก RCV-D02";
+    ViewData["Back"] = "/M";
+}
+<div class="step"><span>สแกน LPN แล้ว → ไปที่ตำแหน่ง → สแกนตำแหน่งยืนยัน</span></div>
+<div class="mc" style="border-color:var(--accent)">
+    <div class="eb">ไปที่ตำแหน่ง</div>
+    <div class="big acc">04-07-03-01</div>
+    <div class="mrow" style="margin-top:6px"><span class="pill ok"><i class="ti ti-sparkles"></i>แนะนำ</span><span class="dim" style="font-size:13px">SKU เดียวกันอยู่ชั้นเดียวกัน · ว่าง 2 พาเลท · โซน A ทางเดิน 04</span></div>
+</div>
+<label class="scan"><i class="ti ti-map-pin"></i><input placeholder="สแกนป้ายตำแหน่งเพื่อยืนยัน" autofocus><span class="hint">F2 = เลือกที่อื่น</span></label>
+<div class="mc">
+    <div class="eb">ของบน LPN</div>
+    <div class="mrow"><b class="mono" style="font-size:18px">SMP-001</b><span class="sp"></span><b class="mono" style="font-size:18px">240 ชิ้น</b></div>
+    <div>เซรั่มบำรุงผิว 30 ml</div>
+    <div class="kv"><div><span>ล็อต</span><b class="mono">L260611-2</b></div><div><span>หมดอายุ</span><b class="mono">11/06/2028</b></div><div><span>Storer</span><b class="mono">SAMPLE</b></div><div><span>รอเก็บมาแล้ว</span><b>1 ชม. 12 นาที</b></div></div>
+</div>
+<div class="ml">
+    <div class="hd">ตำแหน่งสำรอง</div>
+    <div class="it"><span class="ico"><i class="ti ti-map-pin"></i></span><div class="tx"><b class="mono">04-08-03-02</b><small>ว่าง · ห่าง 6 ม.</small></div><span class="n">2</span></div>
+    <div class="it"><span class="ico"><i class="ti ti-map-pin"></i></span><div class="tx"><b class="mono">05-02-02-01</b><small>ว่าง · โซน A ทางเดิน 05</small></div><span class="n">3</span></div>
+</div>
+<div class="ml">
+    <div class="hd">ยังรอเก็บที่ RCV (14 LPN)</div>
+    <div class="it"><span class="ico"><i class="ti ti-box"></i></span><div class="tx"><b class="mono">LPN241090</b><small>BEA-0412 · 96 ตลับ</small></div><span class="pill warn">2 ชม.</span></div>
+    <div class="it"><span class="ico"><i class="ti ti-box-multiple"></i></span><div class="tx"><b class="mono">LPN241094</b><small>หลาย SKU · 4 รายการ</small></div><span class="pill">40 นาที</span></div>
+</div>
+@section Bar {
+    <div class="mb-bar"><button type="button" onclick="mt('เก็บบางส่วน: ระบุจำนวน')"><i class="ti ti-arrows-split"></i><span>แยกเก็บ <kbd>F3</kbd></span></button><button type="button" onclick="mt('เลือกตำแหน่งอื่น ต้องระบุเหตุผล')"><i class="ti ti-map-2"></i><span>ที่อื่น <kbd>F2</kbd></span></button><button type="button" class="pri" onclick="mt('เก็บ LPN241087 ที่ 04-07-03-01 แล้ว')"><i class="ti ti-check"></i><span>เก็บแล้ว <kbd>Enter</kbd></span></button></div>
+}

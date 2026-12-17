@@ -1,0 +1,27 @@
+@{
+    Layout = "~/Views/M/_MLayout.cshtml";
+    ViewData["Title"] = "หยิบ PK-0412";
+    ViewData["Sub"] = "หยิบรวม 8 ออเดอร์ · ลงตะกร้า T01-T08";
+    ViewData["Back"] = "/M";
+}
+<div class="step"><span>จุด 4 / 12</span><span class="bar"><i style="width:33%"></i></span><span class="mono">31 / 86 ชิ้น</span></div>
+<div class="mc" style="border-color:var(--accent)">
+    <div class="eb">ไปที่</div>
+    <div class="big acc">PF-01-14-02</div>
+    <div class="dim" style="font-size:13px">หน้าหยิบ ทางเดิน 01 · ถัดไป PF-01-16-01 (4 ม.)</div>
+</div>
+<div class="mc">
+    <div class="mrow"><b class="mono" style="font-size:18px">BEA-0412</b><span class="sp"></span><span class="pill info">FEFO</span></div>
+    <div>แป้งพัฟ คุมมัน</div>
+    <div class="mrow" style="margin-top:10px;align-items:flex-end"><div><div class="eb">หยิบ</div><div class="big">9 <span style="font-size:18px" class="dim">ตลับ</span></div></div><span class="sp"></span><div style="text-align:right"><div class="eb">ล็อต</div><b class="mono">L260802-1</b><div class="dim" style="font-size:12px">หมดอายุ 02/08/2027</div></div></div>
+</div>
+<label class="scan"><i class="ti ti-barcode"></i><input placeholder="สแกนสินค้า (ทีละชิ้น หรือ สแกน + จำนวน)" autofocus><span class="hint">0 / 9</span></label>
+<div class="ml">
+    <div class="hd">ลงตะกร้า</div>
+    <div class="it"><span class="ico"><i class="ti ti-basket"></i></span><div class="tx"><b class="mono">T02 · SO-261217-0088</b><small>Shopee · ส่ง Flash</small></div><span class="n">4</span></div>
+    <div class="it"><span class="ico"><i class="ti ti-basket"></i></span><div class="tx"><b class="mono">T05 · SO-261217-0093</b><small>Lazada · ส่ง Kerry</small></div><span class="n">3</span></div>
+    <div class="it"><span class="ico"><i class="ti ti-basket"></i></span><div class="tx"><b class="mono">T07 · SO-261217-0101</b><small>TikTok · ส่ง J&amp;T</small></div><span class="n">2</span></div>
+</div>
+@section Bar {
+    <div class="mb-bar"><button type="button" class="warn" onclick="mt('หยิบขาด: ระบุจำนวนที่เจอ ระบบหาที่อื่นให้')"><i class="ti ti-alert-triangle"></i><span>ของขาด <kbd>F3</kbd></span></button><button type="button" onclick="mt('ข้ามจุดนี้ไว้ทำท้ายสุด')"><i class="ti ti-player-skip-forward"></i><span>ข้าม <kbd>F4</kbd></span></button><button type="button" class="pri" onclick="mt('หยิบ BEA-0412 9 ตลับ ครบ')"><i class="ti ti-check"></i><span>ครบ ไปจุดถัดไป <kbd>Enter</kbd></span></button></div>
+}

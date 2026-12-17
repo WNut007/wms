@@ -1,0 +1,23 @@
+@{
+    Layout = "~/Views/M/_MLayout.cshtml";
+    ViewData["Title"] = "ค้นหา";
+    ViewData["Sub"] = "สินค้า · ตำแหน่ง · LPN · ล็อต";
+    ViewData["Back"] = "/M";
+}
+<label class="scan ok"><i class="ti ti-search"></i><input value="SMP-001" readonly><span class="hint">พบเป็น SKU</span></label>
+<div class="mc">
+    <div class="mrow"><b class="mono" style="font-size:18px">SMP-001</b><span class="sp"></span><span class="pill">SAMPLE</span></div>
+    <div>เซรั่มบำรุงผิว 30 ml</div>
+    <div class="kv" style="grid-template-columns:1fr 1fr 1fr"><div><span>คงเหลือ</span><b class="mono">1,284</b></div><div><span>จองแล้ว</span><b class="mono" style="color:var(--warn)">312</b></div><div><span>ว่างจ่าย</span><b class="mono" style="color:var(--ok)">972</b></div></div>
+</div>
+<div class="ml">
+    <div class="hd">อยู่ที่ (เรียงตามวันหมดอายุ)</div>
+    <div class="it"><span class="ico"><i class="ti ti-hand-grab"></i></span><div class="tx"><b class="mono">PF-01-12-01</b><small>หน้าหยิบ · L260611-2 · หมด 11/06/28</small></div><span class="n">84</span></div>
+    <div class="it"><span class="ico"><i class="ti ti-stack-2"></i></span><div class="tx"><b class="mono">04-07-03-01</b><small>LPN241087 · L260611-2 · หมด 11/06/28</small></div><span class="n">240</span></div>
+    <div class="it"><span class="ico"><i class="ti ti-stack-2"></i></span><div class="tx"><b class="mono">04-07-04-01</b><small>LPN240951 · L260903-1 · หมด 03/09/28</small></div><span class="n">480</span></div>
+    <div class="it"><span class="ico"><i class="ti ti-stack-2"></i></span><div class="tx"><b class="mono">04-08-01-02</b><small>LPN241003 · L261020-4 · หมด 20/10/28</small></div><span class="n">480</span></div>
+    <div class="it"><span class="ico warn"><i class="ti ti-lock"></i></span><div class="tx"><b class="mono">QC-01</b><small>กักตรวจ · L260402-9 · กล่องบุบ</small></div><span class="n">0 <span class="pill warn">กัก</span></span></div>
+</div>
+@section Bar {
+    <div class="mb-bar"><button type="button" onclick="mt('สร้างใบย้ายจากตำแหน่งที่เลือก')"><i class="ti ti-arrows-move"></i><span>ย้าย <kbd>F2</kbd></span></button><button type="button" onclick="mt('สั่งนับตำแหน่งเหล่านี้')"><i class="ti ti-checklist"></i><span>สั่งนับ <kbd>F3</kbd></span></button><button type="button" onclick="mt('พิมพ์ป้ายสินค้า')"><i class="ti ti-printer"></i><span>พิมพ์ป้าย <kbd>F4</kbd></span></button></div>
+}

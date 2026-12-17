@@ -1,0 +1,57 @@
+/* MOCKUP (2026-12-17): scan app (PWA) on the new design. Theme tokens come from oms.css; square corners, 1px lines. */
+[x-cloak]{display:none!important}
+body.mb{margin:0;min-height:100vh;background:var(--bg);color:var(--text);font-family:'Roboto','IBM Plex Sans Thai',system-ui,sans-serif;font-size:15px;line-height:1.45;max-width:520px;margin:0 auto;display:flex;flex-direction:column;border-left:1px solid var(--border);border-right:1px solid var(--border)}
+.mono{font-family:'Roboto Mono','IBM Plex Sans Thai',monospace}
+.dim{color:var(--text-dim)}
+.mb-top{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:10px;height:56px;padding:0 12px;background:var(--surface);border-bottom:1px solid var(--border)}
+.mb-logo{font-weight:700;color:var(--accent-fg);background:var(--accent);padding:4px 8px;font-size:13px;letter-spacing:.5px}
+.mb-ib{display:grid;place-items:center;width:40px;height:40px;border:1px solid var(--border);color:var(--text);text-decoration:none;font-size:20px;background:var(--surface)}
+.mb-tt{flex:1;min-width:0;display:flex;flex-direction:column}.mb-tt b{font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.mb-tt small{font-size:12px;color:var(--text-dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mb-wh{font-size:12px;border:1px solid var(--border-bright);padding:3px 6px}
+.mb-net{color:var(--ok);font-size:18px}
+.mb-main{flex:1;padding:12px 12px 120px;display:flex;flex-direction:column;gap:12px}
+/* scan box: always focused, takes hardware scanner input */
+.scan{display:flex;align-items:center;gap:10px;height:60px;padding:0 14px;background:var(--surface);border:2px solid var(--accent)}
+.scan i{font-size:26px;color:var(--accent)}.scan input{flex:1;min-width:0;height:100%;border:0;background:none;font:inherit;font-size:18px;color:var(--text);outline:0;font-family:'Roboto Mono','IBM Plex Sans Thai',monospace}
+.scan .hint{font-size:12px;color:var(--text-dim);white-space:nowrap}
+.scan.ok{border-color:var(--ok)}.scan.ok i{color:var(--ok)}
+.step{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--text-dim)}
+.step .bar{flex:1;height:6px;background:var(--surface-3)}.step .bar i{display:block;height:100%;background:var(--accent)}
+.mc{background:var(--surface);border:1px solid var(--border);padding:12px 14px}
+.mc .eb{font-size:12px;color:var(--text-dim);font-weight:600;letter-spacing:.2px;text-transform:uppercase}
+.big{font-family:'Roboto Mono',monospace;font-size:40px;font-weight:600;line-height:1.1;letter-spacing:1px}
+.big.acc{color:var(--accent)}
+.mrow{display:flex;align-items:center;gap:10px}.mrow .sp{flex:1}
+.kv{display:grid;grid-template-columns:1fr 1fr;gap:10px 14px;margin-top:10px}.kv div{display:flex;flex-direction:column;min-width:0}.kv span{font-size:12px;color:var(--text-dim)}.kv b{font-size:15px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.qty{display:flex;align-items:stretch;border:1px solid var(--border-bright);height:64px;background:var(--surface)}
+.qty button{width:64px;border:0;background:var(--surface-2);font-size:26px;color:var(--text);cursor:pointer}.qty input{flex:1;min-width:0;border:0;border-left:1px solid var(--border-bright);border-right:1px solid var(--border-bright);text-align:center;font-family:'Roboto Mono',monospace;font-size:30px;font-weight:600;background:var(--surface);color:var(--text)}
+.pill{display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 8px;font-size:12px;font-weight:600;background:var(--surface-3);color:var(--text-dim)}
+.pill.ok{background:var(--ok-bg);color:var(--ok)}.pill.warn{background:var(--warn-bg);color:var(--warn)}.pill.bad{background:var(--error-bg);color:var(--error)}.pill.info{background:var(--info-bg);color:var(--info)}
+.ml{background:var(--surface);border:1px solid var(--border)}
+.ml .it{display:flex;align-items:center;gap:12px;padding:12px 14px;border-bottom:1px solid var(--border);color:var(--text);text-decoration:none}.ml .it:last-child{border-bottom:0}
+.ml .it .tx{flex:1;min-width:0;display:flex;flex-direction:column}.ml .it .tx b{font-size:15px}.ml .it .tx small{font-size:12px;color:var(--text-dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ml .it .n{font-family:'Roboto Mono',monospace;font-size:15px;font-weight:600;white-space:nowrap}
+.ml .it.done{opacity:.55}.ml .it.cur{background:var(--surface-2);box-shadow:inset 3px 0 0 var(--accent)}
+.ml .hd{padding:8px 14px;font-size:12px;font-weight:600;color:var(--text-dim);background:var(--surface-2);border-bottom:1px solid var(--border)}
+.ico{display:grid;place-items:center;width:40px;height:40px;flex:none;background:var(--surface-2);border:1px solid var(--border);font-size:20px;color:var(--accent)}
+.ico.ok{color:var(--ok)}.ico.warn{color:var(--warn)}
+/* home tiles */
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.tile{position:relative;display:flex;flex-direction:column;gap:6px;min-height:112px;padding:14px;background:var(--surface);border:1px solid var(--border);color:var(--text);text-decoration:none}
+.tile i{font-size:30px;color:var(--accent)}.tile b{font-size:17px}.tile small{font-size:12px;color:var(--text-dim)}
+.tile .cnt{position:absolute;top:12px;right:12px;font-family:'Roboto Mono',monospace;font-size:22px;font-weight:600}
+.tile .cnt.warn{color:var(--warn)}
+.tile kbd,.mb-bar kbd{font-family:'Roboto Mono',monospace;font-size:11px;border:1px solid var(--border-bright);padding:0 4px;color:var(--text-dim);background:var(--surface)}
+.tile kbd{position:absolute;bottom:12px;right:12px}
+/* bottom action bar: big buttons for gloves, F-keys for scanners with hardware keys */
+.mb-bar{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:100%;max-width:520px;box-sizing:border-box;display:flex;gap:8px;padding:10px 12px calc(10px + env(safe-area-inset-bottom));background:var(--surface);border-top:1px solid var(--border)}
+.mb-bar button,.mb-bar a{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;height:60px;border:1px solid var(--border-bright);background:var(--surface);color:var(--text);font:inherit;font-size:15px;font-weight:600;cursor:pointer;text-decoration:none}
+.mb-bar .pri{flex:2;background:var(--accent);border-color:var(--accent);color:var(--accent-fg)}.mb-bar .pri kbd{color:var(--accent-fg);background:transparent;border-color:currentColor;opacity:.8}
+.mb-bar .warn{color:var(--warn)}
+.mb-toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);max-width:480px;background:var(--text);color:var(--surface);padding:10px 14px;font-size:14px;z-index:20}
+.chk{display:grid;place-items:center;width:28px;height:28px;flex:none;border:1px solid var(--border-bright);font-size:16px}
+.chk.on{background:var(--ok);border-color:var(--ok);color:#fff}
+.warnbox{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;background:var(--warn-bg);color:var(--warn);border:1px solid var(--warn);font-size:14px}
+.keypad{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.keypad button{height:52px;border:1px solid var(--border);background:var(--surface);font-family:'Roboto Mono',monospace;font-size:22px;color:var(--text)}
+.scan input::placeholder{font-family:"Roboto","IBM Plex Sans Thai",sans-serif;font-size:16px}
+.mb-bar span{white-space:nowrap;font-size:14px}.mb-bar span kbd{margin-left:4px}

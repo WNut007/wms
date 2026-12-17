@@ -1,0 +1,108 @@
+@model WMS.Web.Controllers.ReportVm
+@{
+    // MOCKUP (waiting for OK): one report template for stock / orders / KPI. Sample data from ReportAuditMockController.
+    Layout = "_WmsShellLayout";
+    ViewData["Title"] = Model.Title;
+    ViewData["WmsNav"] = "rep-" + Model.Kind;
+    var links = new[] { ("stock", "/Report/Stock", "ti-stack-2", "สต็อก"), ("orders", "/Report/Orders", "ti-file-text", "ออเดอร์"), ("kpi", "/Report/Kpi", "ti-gauge", "KPI งานคลัง") };
+    string Fmt(decimal v, string unit) => unit == "%" ? v.ToString("0.00") : unit == "k" ? v.ToString("#,0") + "k" : v.ToString("#,0");
+}
+@section Head {
+    <script defer src="~/js/wms-report.js" asp-append-version="true"></script>
+}
+<div class="pg rp" x-data="reportPage()">
+    <section class="card">
+        <div class="flts">
+            <span class="seg" role="tablist" aria-label="รายงาน">
+                @foreach (var l in links)
+                {
+                    <a role="tab" href="@l.Item2" aria-selected="@(l.Item1 == Model.Kind ? "true" : "false")" class="sg @(l.Item1 == Model.Kind ? "on" : "")"><i class="ti @l.Item3"></i>@l.Item4</a>
+                }
+            </span>
+            <select class="f" style="width:150px" x-model="range" aria-label="ช่วงเวลา"><option value="0">วันนี้</option><option value="7">7 วันล่าสุด</option><option value="14">14 วันล่าสุด</option><option value="30">30 วันล่าสุด</option><option value="m">เดือนนี้</option><option value="c">กำหนดเอง…</option></select>
+            <select class="f" style="width:130px" aria-label="คลัง"><option>WH-DM01</option><option>ทุกคลัง</option></select>
+            <select class="f" style="width:150px" aria-label="Storer"><option>Storer: ทั้งหมด</option><option>SAMPLE</option><option>BEA</option><option>GRN</option><option>SELF</option></select>
+            <button type="button" class="bt" @@click="refresh()"><i class="ti ti-refresh"></i>ดูรายงาน</button>
+            <span class="sp"></span>
+            <span class="hint" x-text="'ข้อมูล ณ ' + asOf"></span>
+            <button type="button" class="bt" @@click="mock('ดาวน์โหลด Excel (ทุกตาราง + ข้อมูลดิบ)')"><i class="ti ti-file-spreadsheet"></i>Excel</button>
+            <button type="button" class="bt" @@click="mock('ดาวน์โหลด PDF ขนาด A4 แนวนอน')"><i class="ti ti-file-type-pdf"></i>PDF</button>
+            <button type="button" class="bt" @@click="sched = true"><i class="ti ti-mail-forward"></i>ส่งอีเมลตามรอบ</button>
+        </div>
+        <div class="rp-h"><h1>@Model.Title</h1><span class="dim">@Model.Sub</span></div>
+    </section>
+
+    <div class="bkpis rp-k" style="grid-template-columns:repeat(@Model.Tiles.Count,1fr);margin:0">
+        @foreach (var t in Model.Tiles)
+        {
+            <div class="bkpi tone-@t.Tone"><div class="eb"><i class="dot"></i>@t.Label</div><div class="val">@t.Value<small>@t.Unit</small></div><div class="sub" style="max-width:none">@t.Sub</div></div>
+        }
+    </div>
+
+    <div class="rp-cs">
+        @foreach (var c in Model.Charts)
+        {
+            var max = c.Bars.Max(b => Math.Max(b.A, b.B));
+            var min = c.Unit == "%" ? Math.Floor(c.Bars.Min(b => b.A) - 0.2m) : 0m;
+            var span = max - min == 0 ? 1 : max - min;
+            <section class="card rp-c">
+                <header><div><h2>@c.Title</h2><small>@c.Sub</small></div><span class="sp"></span>
+                    <span class="lg"><i class="a"></i>@c.LegendA</span>
+                    @if (c.LegendB is not null) { <span class="lg"><i class="b"></i>@c.LegendB</span> }
+                </header>
+                <div class="bars" style="--n:@c.Bars.Count">
+                    @foreach (var b in c.Bars)
+                    {
+                        <div class="col" title="@b.Label · @c.LegendA @Fmt(b.A, c.Unit)@(c.LegendB is null ? "" : " · " + c.LegendB + " " + Fmt(b.B, c.Unit))">
+                            <div class="st">
+                                <span class="b1" style="height:@((int)Math.Round((b.A - min) * 100 / span))%"><em>@Fmt(b.A, c.Unit)</em></span>
+                                @if (c.LegendB is not null) { <span class="b2" style="height:@((int)Math.Round((b.B - min) * 100 / span))%"></span> }
+                            </div>
+                            <label>@b.Label</label>
+                        </div>
+                    }
+                </div>
+            </section>
+        }
+    </div>
+
+    <section class="card" style="flex:1 1 auto">
+        <div class="flts"><b>@Model.TableTitle</b><span class="hint">@Model.Rows.Count รายการ</span><span class="sp"></span><input class="f q" style="max-width:260px" placeholder="กรองในตาราง" x-model="tq" aria-label="กรองในตาราง"></div>
+        <div class="gw gfix">
+            <table class="g">
+                <colgroup>@for (var i = 0; i < Model.Cols.Count; i++) { if (i == 1) { <col> } else { <col style="width:@(Model.Cols[i].Num ? 120 : i == 0 ? 150 : 110)px"> } }</colgroup>
+                <thead><tr>@foreach (var col in Model.Cols) { <th class="@(col.Num ? "num" : "")">@col.H</th> }</tr></thead>
+                <tbody>
+                    @foreach (var row in Model.Rows)
+                    {
+                        <tr x-show="!tq || $el.textContent.toLowerCase().includes(tq.toLowerCase())">
+                            @for (var i = 0; i < row.Length; i++)
+                            {
+                                var num = Model.Cols[i].Num; var mono = num || i == 0 && Model.Kind == "stock";
+                                <td class="@(num ? "num " : "")@(mono ? "mono" : "")">@if (Model.Kind == "stock" && i == 9) { <span class="chip @(row[i] == "A" ? "ok" : row[i] == "B" ? "info" : "mute")">@row[i]</span> } else { @row[i] }</td>
+                            }
+                        </tr>
+                    }
+                </tbody>
+                @if (Model.Foot is not null)
+                {
+                    <tfoot><tr>@for (var i = 0; i < Model.Foot.Length; i++) { <td class="@(Model.Cols[i].Num ? "num mono" : "")"><b>@Model.Foot[i]</b></td> }</tr></tfoot>
+                }
+            </table>
+        </div>
+    </section>
+
+    <template x-if="sched"><div class="pkm mk-batch" @@keydown.escape.window="sched = false" @@click.self="sched = false">
+        <div class="box" role="dialog" aria-modal="true" aria-labelledby="schT" style="width:560px;height:auto">
+            <div class="hd"><i class="ti ti-mail-forward" style="font-size:20px"></i><h3 id="schT">ส่ง @Model.Title ทางอีเมลตามรอบ</h3><span class="sp" style="flex:1"></span><button type="button" class="ib" title="ปิด (Esc)" @@click="sched = false"><i class="ti ti-x"></i></button></div>
+            <div class="bd" style="padding:16px 18px"><div class="fg" style="display:grid;grid-template-columns:repeat(2,1fr);gap:12px 14px">
+                <label class="fld"><span>รอบ</span><select class="f"><option>ทุกวัน</option><option>ทุกวันจันทร์</option><option>ทุกวันที่ 1 ของเดือน</option></select></label>
+                <label class="fld"><span>เวลา</span><input class="f mono" value="07:30"></label>
+                <label class="fld" style="grid-column:1/-1"><span>ผู้รับ (คั่นด้วย ,)</span><input class="f" placeholder="อีเมลผู้รับ"></label>
+                <label class="fld"><span>ไฟล์แนบ</span><select class="f"><option>Excel</option><option>PDF</option><option>Excel + PDF</option></select></label>
+                <label class="fld"><span>ช่วงข้อมูล</span><select class="f"><option>เมื่อวาน</option><option>7 วันล่าสุด</option><option>เดือนที่แล้ว</option></select></label>
+            </div></div>
+            <div class="ft"><span class="sp" style="flex:1"></span><button type="button" class="bt" @@click="sched = false">ยกเลิก<kbd>Esc</kbd></button><button type="button" class="bt pri" @@click="sched = false; mock('ตั้งรอบส่งอีเมลแล้ว (ตัวอย่าง)')"><i class="ti ti-check"></i>บันทึกรอบ</button></div>
+        </div>
+    </div></template>
+</div>
