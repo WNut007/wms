@@ -14,12 +14,13 @@
             q: '', owner: '', band: 'all', zone: '', counts: {}, locs: [], zones: [], docks: [], equip: [], mid: 50, high: 90,
             sugg: [], sel: 0, found: '', foundIds: null, tip: null, bin: null, binBusy: false, pop: null, spinning: false,
             busy: false, loaded: false, err: '', lvls: [], lv: 'all',
+            showL: localStorage.getItem('wms.cr.l') !== '0', showR: localStorage.getItem('wms.cr.r') !== '0',
             BANDS: [['empty', 'ว่าง'], ['low', 'มีของบางส่วน'], ['mid', 'ใกล้เต็ม'], ['high', 'เต็ม / เกิน'], ['blocked', 'งดใช้ / ซ่อม']],
             get view() { return view; },
             init: function () {
                 var self = this;
                 self.$watch('tab', function (t) { if (!view || !self.loaded) return; if (t === 'docks') view.docksView(); else view.reset(); });
-                P.keys = [['Control Room', [['/', 'ไปช่องค้นหา'], ['↑ / ↓ + Enter', 'เลือกผลค้นหา'], ['1 / 2 / 3', 'คลัง 3D / Dock / อุปกรณ์'], ['R', 'มุมมองเริ่มต้น'], ['T', 'มุมบน'], ['O', 'หมุนรอบ'], ['F', 'เต็มจอ'], ['Esc', 'ปิดแผง / ล้างการค้นหา']]],
+                P.keys = [['Control Room', [['/', 'ไปช่องค้นหา'], ['↑ / ↓ + Enter', 'เลือกผลค้นหา'], ['1 / 2 / 3', 'คลัง 3D / Dock / อุปกรณ์'], ['R', 'มุมมองเริ่มต้น'], ['T', 'มุมบน'], ['O', 'หมุนรอบ'], ['F', 'เต็มจอ'], ['[ / ]', 'ซ่อน / เปิดแผงซ้าย / ขวา'], ['\\', 'โชว์ 3D เต็มพื้นที่'], ['Esc', 'ปิดแผง / ล้างการค้นหา']]],
                           ['เมาส์', [['ลากซ้าย', 'หมุนมุมมอง'], ['ลากขวา', 'เลื่อน'], ['ลูกกลิ้ง', 'ซูม'], ['คลิกช่อง / รถ / กล้อง', 'ดูรายละเอียด']]]];
                 var tickClock = function () { self.clock = new Date().toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit', second: '2-digit' }); };
                 tickClock(); setInterval(tickClock, 1000);
@@ -48,8 +49,11 @@
             dockColor: function (s) { return window.wms3d ? window.wms3d.DOCK[s] : '#888'; },
             dockTh: function (s) { return window.wms3d ? window.wms3d.DOCK_TH[s] : s; },
             dockText: function (d) { return this.dockTh(d.state) + (d.carrier ? ' · ' + d.carrier : '') + (d.plate ? ' · ' + d.plate : ''); },
-            eqIcon: function (e) { return (EQ[e.type] || ['', 'ti-box'])[1]; },
-            eqKind: function (e) { return (EQ[e.type] || [e.type])[0]; },
+            eqIcon: function (e) { return EQ[e.type] ? EQ[e.type][1] : window.WMS_EQ ? window.WMS_EQ.of(e.type).icon : 'ti-box'; },
+            eqKind: function (e) { return EQ[e.type] ? EQ[e.type][0] : window.WMS_EQ ? window.WMS_EQ.of(e.type).name.split(' (')[0] : e.type; },
+            // right panel groups by what the type is (wms-eqtypes.js), so any new type from the master lands in a group
+            EQG: [['กล้อง IP', 'camera'], ['เซนเซอร์', 'sensor'], ['รถ · คน · การ์ดติดตาม', 'mobile'], ['สถานี · เครื่องจักร', 'fixed']],
+            eqIn: function (k) { return this.equip.filter(function (e) { return (window.WMS_EQ ? window.WMS_EQ.of(e.type).kind : 'fixed') === k; }); },
             stText: function (s) { return (ST[s] || [s])[0]; }, stColor: function (s) { return (ST[s] || ['', 'var(--mute)'])[1]; },
             eqText: function (e) {
                 if (e.type === 'TempSensor' || e.type === 'HumiditySensor') return (e.value == null ? '—' : this.fmt(e.value) + ' ' + (e.unit || '')) + ' · ' + this.stText(e.state);
@@ -150,6 +154,11 @@
             binKey: function () { var b = this.bin; return this.key({ st: b.status, q: b.rows.reduce(function (s, r) { return s + r.onHand; }, 0), f: b.fill }); },
             closeBin: function () { this.bin = null; },
             cover: function () { var r = this.$refs.view.getBoundingClientRect(), hid = r.right - Math.max(0, window.innerWidth - 720); return hid > 0 ? Math.min(0.8, hid / r.width) : 0; },
+            // side panels collapse to a slim rail so the 3D gets the room; the canvas follows via its ResizeObserver
+            toggleL: function () { this.showL = !this.showL; localStorage.setItem('wms.cr.l', this.showL ? '1' : '0'); this.refit(); },
+            toggleR: function () { this.showR = !this.showR; localStorage.setItem('wms.cr.r', this.showR ? '1' : '0'); this.refit(); },
+            focusView: function () { var on = !(this.showL || this.showR); this.showL = this.showR = on; localStorage.setItem('wms.cr.l', on ? '1' : '0'); localStorage.setItem('wms.cr.r', on ? '1' : '0'); this.refit(); },
+            refit: function () { var self = this; if (!view || self.pop || self.bin || self.found) return; setTimeout(function () { if (self.tab === 'docks') view.docksView(); else view.reset(); }, 230); },
             spin: function () { this.spinning = !this.spinning; view.spin(this.spinning); },
             fullscreen: function () { var el = this.$refs.root; if (document.fullscreenElement) document.exitFullscreen(); else if (el.requestFullscreen) el.requestFullscreen(); },
             keys: function (e) {
@@ -161,6 +170,7 @@
                 else if (e.key === 't' || e.key === 'T') view.top();
                 else if (e.key === 'o' || e.key === 'O') this.spin();
                 else if (e.key === 'f' || e.key === 'F') this.fullscreen();
+                else if (e.key === '[') this.toggleL(); else if (e.key === ']') this.toggleR(); else if (e.key === '\\') this.focusView();
                 else if (e.key === '1') this.tab = 'wh'; else if (e.key === '2') this.tab = 'docks'; else if (e.key === '3') this.tab = 'equip';
             },
         };

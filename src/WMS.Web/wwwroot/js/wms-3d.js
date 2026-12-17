@@ -324,6 +324,63 @@ function create(el, opts) {
         [[-0.55, -0.45], [0.55, -0.45], [-0.55, 0.75], [0.55, 0.75]].forEach(p => { const t = mesh(wg, mats.tyre, p[0], 0.25, p[1], 1, 1, 1); t.rotation.z = Math.PI / 2; f.add(t); });
         return f;
     }
+    // ---------- every other equipment type from the master: one model per type, sized by its footprint (wms-eqtypes.js) ----------
+    let eqm = null;
+    function eqMats() {
+        if (eqm) return eqm;
+        const M = (c, r, m) => new THREE.MeshStandardMaterial({ color: c, roughness: r ?? 0.6, metalness: m ?? 0.1 });
+        eqm = { top: M(0xd9c7a3, 0.8), frame: M(0x8a94a6, 0.4, 0.5), dark: M(0x2a3140, 0.5, 0.2), screen: new THREE.MeshBasicMaterial({ color: 0x3cc8ff }),
+            carton: M(0xc89a5a, 0.85), belt: M(0x30343c, 0.9), roller: M(0xb8c0cc, 0.3, 0.7), yellow: M(0xf2c230, 0.5), orange: M(0xf29a2e, 0.5),
+            white: M(0xf2f4f7, 0.6), skin: M(0xe8b98f, 0.7), vest: M(0xff8a3d, 0.6), film: new THREE.MeshStandardMaterial({ color: 0xcfe8ff, transparent: true, opacity: 0.35, roughness: 0.2 }) };
+        return eqm;
+    }
+    function eqModel(q) {
+        const t = (window.WMS_EQ ? window.WMS_EQ.of(q.type) : { w: 1, d: 1, h: 1.2 }), m = eqMats(), g = new THREE.Group();
+        const w = +t.w, d = +t.d, h = +t.h, add = (mat, x, y, z, sx, sy, sz, geo) => { g.add(mesh(geo || null, mat, x, y, z, sx, sy, sz)); };
+        switch (q.type) {
+            case 'PackStation':   // bench + monitor + label printer + scale pad + cartons on a shelf
+                add(m.top, 0, 0.88, 0, w, 0.05, d); add(m.frame, 0, 0.4, 0, w * 0.96, 0.04, d * 0.9);
+                [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(p => add(m.frame, p[0] * (w / 2 - 0.05), 0.44, p[1] * (d / 2 - 0.05), 0.05, 0.88, 0.05));
+                add(m.frame, 0, 1.5, d / 2 - 0.05, w, 0.04, 0.3); add(m.frame, -w / 2 + 0.05, 1.2, d / 2 - 0.05, 0.04, 0.64, 0.04); add(m.frame, w / 2 - 0.05, 1.2, d / 2 - 0.05, 0.04, 0.64, 0.04);
+                add(m.dark, -w * 0.25, 1.17, d / 2 - 0.2, 0.55, 0.35, 0.04); add(m.screen, -w * 0.25, 1.17, d / 2 - 0.225, 0.5, 0.3, 0.01);
+                add(m.white, w * 0.3, 1.02, d / 2 - 0.25, 0.3, 0.22, 0.3); add(m.dark, 0, 0.93, -d * 0.1, 0.45, 0.04, 0.4);
+                add(m.carton, -w * 0.35, 1.68, d / 2 - 0.1, 0.4, 0.32, 0.3); add(m.carton, 0.05, 1.64, d / 2 - 0.1, 0.32, 0.24, 0.26); add(m.carton, w * 0.32, 1.66, d / 2 - 0.1, 0.36, 0.28, 0.28);
+                add(m.carton, w * 0.18, 0.62, 0, 0.5, 0.4, 0.4); add(m.carton, -w * 0.2, 0.55, -0.05, 0.4, 0.26, 0.35);
+                return { g, top: 1.95 };
+            case 'Workstation':
+                add(m.top, 0, h, 0, w, 0.05, d); [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(p => add(m.frame, p[0] * (w / 2 - 0.05), h / 2, p[1] * (d / 2 - 0.05), 0.05, h, 0.05));
+                add(m.dark, 0, h + 0.3, d / 2 - 0.15, 0.6, 0.38, 0.04); add(m.screen, 0, h + 0.3, d / 2 - 0.175, 0.55, 0.32, 0.01); add(m.dark, 0, h + 0.05, 0, 0.45, 0.03, 0.16);
+                return { g, top: h + 0.6 };
+            case 'Conveyor': {    // frame + rollers along its length (w), belt width d
+                add(m.frame, 0, h - 0.06, -d / 2, w, 0.12, 0.06); add(m.frame, 0, h - 0.06, d / 2, w, 0.12, 0.06);
+                const n = Math.max(2, Math.round(w / 0.25)), rg = new THREE.CylinderGeometry(0.04, 0.04, 1, 10);
+                for (let i = 0; i < n; i++) { const r = mesh(rg, m.roller, -w / 2 + (i + 0.5) * w / n, h - 0.04, 0, 1, d - 0.08, 1); r.rotation.x = Math.PI / 2; g.add(r); }
+                for (let x = -w / 2 + 0.2; x <= w / 2; x += 1.5) { add(m.frame, x, (h - 0.1) / 2, -d / 2, 0.05, h - 0.1, 0.05); add(m.frame, x, (h - 0.1) / 2, d / 2, 0.05, h - 0.1, 0.05); }
+                add(m.carton, -w * 0.25, h + 0.15, 0, 0.45, 0.3, 0.4); add(m.carton, w * 0.15, h + 0.12, 0, 0.35, 0.24, 0.32);
+                return { g, top: h + 0.5 };
+            }
+            case 'Wrapper': {
+                const tt = mesh(new THREE.CylinderGeometry(1, 1, 1, 32), m.dark, 0, 0.06, 0, w * 0.45, 0.12, w * 0.45); g.add(tt);
+                add(m.frame, w / 2 - 0.1, h / 2, 0, 0.15, h, 0.15); add(m.yellow, w / 2 - 0.25, h * 0.55, 0, 0.25, 0.3, 0.3);
+                add(m.carton, 0, 0.75, 0, 1.1, 1.2, 1.1); add(m.film, 0, 0.8, 0, 1.16, 1.3, 1.16);
+                return { g, top: h + 0.3 };
+            }
+            case 'Printer': add(m.white, 0, h / 2, 0, w, h, d); add(m.dark, 0, h * 0.8, d / 2 + 0.005, w * 0.7, 0.08, 0.01); return { g, top: h + 0.25 };
+            case 'Scale': add(m.dark, 0, 0.05, 0, w, 0.1, d); add(m.frame, 0, 0.11, 0, w - 0.1, 0.02, d - 0.1); add(m.frame, w / 2 - 0.1, 0.6, -d / 2 + 0.1, 0.05, 1, 0.05); add(m.dark, w / 2 - 0.1, 1.15, -d / 2 + 0.1, 0.3, 0.2, 0.08); return { g, top: 1.5 };
+            case 'Scanner': add(m.frame, 0, h / 2, 0, 0.05, h, 0.05); add(m.dark, 0, h, 0, 0.12, 0.2, 0.08); add(m.screen, 0, h + 0.02, 0.045, 0.08, 0.08, 0.005); return { g, top: h + 0.4 };
+            case 'PalletJack':
+                add(m.orange, 0, 0.35, d / 2 - 0.15, 0.5, 0.45, 0.25); add(m.dark, 0, 0.85, d / 2 - 0.05, 0.05, 0.9, 0.05); add(m.dark, 0, 1.3, d / 2, 0.35, 0.05, 0.05);
+                add(m.frame, -0.17, 0.08, -0.2, 0.16, 0.08, d - 0.4); add(m.frame, 0.17, 0.08, -0.2, 0.16, 0.08, d - 0.4); return { g, top: 1.6 };
+            case 'AMR': add(m.white, 0, h / 2, 0, w, h, d); add(m.dark, 0, h + 0.02, 0, w * 0.9, 0.04, d * 0.9); add(m.screen, 0, h * 0.6, -d / 2 - 0.005, w * 0.5, 0.05, 0.01); return { g, top: h + 0.4 };
+            case 'Tag': {   // a person wearing a tracking card
+                const body = mesh(new THREE.CylinderGeometry(0.2, 0.17, 0.9, 16), m.vest, 0, 1.1, 0, 1, 1, 1); g.add(body);
+                g.add(mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.65, 10), m.dark, -0.09, 0.33, 0, 1, 1, 1)); g.add(mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.65, 10), m.dark, 0.09, 0.33, 0, 1, 1, 1));
+                g.add(mesh(new THREE.SphereGeometry(0.13, 16, 12), m.skin, 0, 1.68, 0, 1, 1, 1)); g.add(mesh(new THREE.SphereGeometry(0.14, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), m.yellow, 0, 1.72, 0, 1, 1, 1));
+                return { g, top: 2 };
+            }
+            default: add(m.dark, 0, h / 2, 0, w, h, d); return { g, top: h + 0.25 };
+        }
+    }
     function setEquipment(list) {
         eqGroup.clear(); eqObjs = []; blink = blink.filter(m => !m.userData.eq);
         (list || []).forEach(q => {
@@ -342,21 +399,20 @@ function create(el, opts) {
                 head.add(cone); g.add(head);
                 dot.position.set(0, h + 0.3, 0); g.add(dot);
                 const s = sign('📹 ' + q.code, { bg: T.textBg, color: T.text, h: 0.5, border: col }); s.position.set(0, h + 0.85, 0); g.add(s);
-            } else if (q.type === 'TempSensor') {
+            } else if (q.type === 'TempSensor' || q.type === 'HumiditySensor') {
                 const h = z ?? 2;
                 g.add(mesh(null, mats.camBody, 0, h, 0, 0.22, 0.3, 0.1));
                 dot.position.set(0, h + 0.28, 0); g.add(dot);
                 const txt = (q.value != null ? (+q.value).toFixed(1) + (q.unit || '°C') : '—') + ' · ' + q.code;
                 const s = sign('🌡 ' + txt, { bg: T.textBg, color: q.state === 'ok' ? T.text : col, h: 0.55, border: col }); s.position.set(0, h + 0.8, 0); g.add(s);
-            } else if (q.type === 'Forklift') {
-                const f = forklift(q.color); f.rotation.y = rad(90 - (+q.rot || 0)) - Math.PI / 2; g.add(f);
+            } else if (q.type === 'Forklift' || q.type === 'ReachTruck') {
+                const f = forklift(q.color); if (q.type === 'ReachTruck') f.scale.set(1, 1.3, 0.95); f.rotation.y = rad(90 - (+q.rot || 0)) - Math.PI / 2; g.add(f);
                 dot.position.set(0, 2.1, 0); g.add(dot);
                 const s = sign(q.code + (q.operator ? ' · ' + q.operator : ''), { bg: T.textBg, color: T.text, h: 0.5, border: col }); s.position.set(0, 2.6, 0); g.add(s);
             } else {
-                const h = z ?? 1.2;
-                g.add(mesh(null, mats.camBody, 0, h / 2, 0, 0.4, h, 0.4));
-                dot.position.set(0, h + 0.25, 0); g.add(dot);
-                const s = sign(q.code, { bg: T.textBg, color: T.text, h: 0.45, border: col }); s.position.set(0, h + 0.7, 0); g.add(s);
+                const r = eqModel(q); r.g.rotation.y = -rad(+q.rot || 0); g.add(r.g);
+                dot.position.set(0, r.top + 0.15, 0); g.add(dot);
+                const s = sign(q.code + (q.name && q.type === 'PackStation' ? ' · ' + q.name : ''), { bg: T.textBg, color: T.text, h: 0.45, border: col }); s.position.set(0, r.top + 0.6, 0); g.add(s);
             }
             g.position.set(+q.x, 0, -q.y); g.userData.eq = q; eqGroup.add(g); eqObjs.push(g);
         });

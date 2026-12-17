@@ -7,6 +7,7 @@
 @section Head {
     <link rel="stylesheet" href="~/css/wms-3d.css" asp-append-version="true">
     <link rel="stylesheet" href="~/css/wms-cr.css" asp-append-version="true">
+    <script src="~/js/wms-eqtypes.js" asp-append-version="true"></script>
     <script defer src="~/js/wms-floor-levels.js" asp-append-version="true"></script>
     <script defer src="~/js/wms-floor-import.js" asp-append-version="true"></script>
     <script defer src="~/js/wms-floor.js" asp-append-version="true"></script>
@@ -64,8 +65,19 @@
                     <button type="button" @@click="add(k[0])"><i class="ti" :class="k[2]"></i><span x-text="k[1]"></span></button>
                 </template>
             </div>
-            <div class="ide-ph"><span x-text="'โซน (' + zones.filter(z => z.w != null).length + '/' + zones.length + ')'"></span><i class="ti ti-pin"></i></div>
-            <div class="ide-tree">
+            <div class="ide-ph ide-ptab">
+                <button type="button" :class="{ on: ptab === 'z' }" @@click="ptab = 'z'" x-text="'โซน ' + zones.filter(z => z.w != null).length + '/' + zones.length"></button>
+                <button type="button" :class="{ on: ptab === 'q' }" @@click="ptab = 'q'" x-text="'อุปกรณ์ ' + eqPlaced() + '/' + eqs.length"></button>
+                <i class="ti ti-pin"></i></div>
+            <div class="ide-tree ide-tool" x-show="ptab === 'q'">
+                <template x-for="q in eqs" :key="q.eqId">
+                    <button type="button" class="eqb" :class="{ on: sel === q, off: q.x == null }" @@click="placeEq(q)" :title="q.x == null ? 'คลิกเพื่อวาง ' + q.code + ' กลางผัง แล้วลากไปที่จริง' : 'เลือก ' + q.code + ' บนผัง'">
+                        <i class="ti" :class="WMS_EQ.of(q.type).icon"></i><b x-text="q.code"></b><span x-text="q.name"></span><small x-text="q.x == null ? 'ยังไม่วาง' : '✓'"></small>
+                    </button>
+                </template>
+                <a class="eqadd" href="/Master/Equipment" target="_blank"><i class="ti ti-plus"></i>เพิ่มอุปกรณ์ใหม่ในทะเบียน</a>
+            </div>
+            <div class="ide-tree" x-show="ptab === 'z'">
                 <template x-for="z in zones" :key="z.id || ('new-' + z.code)">
                     <div class="r" :class="{ on: sel === z, off: z.w == null }" @@click="placeZone(z)" :title="z.w == null ? 'คลิกเพื่อวางโซนนี้บนชั้นนี้' : ''">
                         <i :style="'background:' + z.color"></i><b x-text="z.code"></b><span x-text="z.name"></span>
@@ -140,19 +152,27 @@
                                 <template x-for="d in freeDocks()" :key="d.id"><option :value="d.id" :selected="d.id === S.dockId" x-text="d.code + ' · ' + (d.name || d.type)"></option></template>
                             </select></label>
                         </template>
-                        <template x-if="!isZone(S) && S.kind !== 'Dock'">
+                        <template x-if="S.kind === 'Equip'">
+                            <div><div class="r"><span>รหัส</span><em x-text="S.code"></em></div>
+                                <div class="r"><span>ชื่อ</span><em x-text="S.name"></em></div>
+                                <div class="r"><span>ชนิด</span><em x-text="WMS_EQ.of(S.type).name"></em></div>
+                                <div class="r"><span>ข้อมูลอุปกรณ์</span><em><a :href="'/Master/Equipment?id=' + S.eqId" target="_blank">เปิดในทะเบียน ↗</a></em></div></div>
+                        </template>
+                        <template x-if="!isZone(S) && S.kind !== 'Dock' && S.kind !== 'Equip'">
                             <label class="r"><span>ป้ายชื่อ</span><input x-model="S.label" maxlength="60"></label>
                         </template>
                         <template x-if="isZone(S)"><div class="r"><span>ชื่อโซน</span><em x-text="S.name"></em></div></template>
                         <template x-if="LINKS.indexOf(S.kind) >= 0"><div class="r"><span>ใช้ได้ที่ชั้น</span><em x-text="lvLinkText(S)"></em></div></template>
-                        <template x-if="S.kind !== 'Dock'">
+                        <template x-if="S.kind !== 'Dock' && S.kind !== 'Equip'">
                             <label class="r"><span>สี</span><input type="color" :value="S.color || (isZone(S) ? S.color : fill(S))" @@input="S.color = $event.target.value"></label>
                         </template>
                         <div class="cat">▾ ตำแหน่งและขนาด</div>
                         <label class="r"><span>X (ม.)</span><input type="number" step="0.1" x-model.number="S.x" @@change="clamp(S)"></label>
                         <label class="r"><span>Y (ม.)</span><input type="number" step="0.1" x-model.number="S.y" @@change="clamp(S)"></label>
+                        <template x-if="S.kind !== 'Equip'"><div>
                         <label class="r"><span>กว้าง (ม.)</span><input type="number" step="0.1" x-model.number="S.w" @@change="clamp(S)"></label>
-                        <label class="r"><span>ลึก (ม.)</span><input type="number" step="0.1" x-model.number="S.l" @@change="clamp(S)"></label>
+                        <label class="r"><span>ลึก (ม.)</span><input type="number" step="0.1" x-model.number="S.l" @@change="clamp(S)"></label></div></template>
+                        <template x-if="S.kind === 'Equip'"><div class="r"><span>ขนาดตามชนิด</span><em x-text="S.w + ' × ' + S.l + ' ม. · สูง ' + WMS_EQ.of(S.type).h + ' ม.'"></em></div></template>
                         <template x-if="!isZone(S)"><div class="r"><span>มุมหมุน</span><em x-text="(S.rotation || 0) + '°'"></em></div></template>
                         <template x-if="S.kind === 'Dock' && dockOf(S)">
                             <div><div class="cat">▾ สถานะสด</div>
@@ -162,7 +182,7 @@
                     </div>
                 </template>
             </div>
-            <div class="ide-desc" x-text="sel ? (isZone(sel) ? 'โซนผูกกับชั้นนี้ ลากเพื่อย้าย ลากมุมขวาล่างเพื่อปรับขนาด' : 'ลากเพื่อย้าย · ลูกศรขยับทีละ snap · Shift = 1 ม. · R หมุน · Delete ลบ') : 'ไม่ได้เลือกอะไร: แก้ขนาดชั้นนี้ได้ที่นี่ · แถวชั้นวางแก้ที่หน้าแถวชั้นวาง → โลเคชัน'"></div>
+            <div class="ide-desc" x-text="sel && sel.kind === 'Equip' ? 'ลากไปวางตำแหน่งจริง · R หมุน · Delete เอาออกจากผัง (อุปกรณ์ยังอยู่ในทะเบียน) · บันทึกแล้วจะแสดงใน 3D Control Room ด้วยโมเดลตามชนิด' : sel ? (isZone(sel) ? 'โซนผูกกับชั้นนี้ ลากเพื่อย้าย ลากมุมขวาล่างเพื่อปรับขนาด' : 'ลากเพื่อย้าย · ลูกศรขยับทีละ snap · Shift = 1 ม. · R หมุน · Delete ลบ') : 'ไม่ได้เลือกอะไร: แก้ขนาดชั้นนี้ได้ที่นี่ · แถวชั้นวางแก้ที่หน้าแถวชั้นวาง → โลเคชัน'"></div>
         </aside>
     </div>
     <!-- status bar -->

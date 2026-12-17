@@ -1,6 +1,8 @@
 // Floor plan editor (/Site/Floor): top view in metres. Drag to move, drag the corner handle to resize, arrow keys nudge
 // 0.1 m (Shift = 1 m), Delete removes (in-app confirm). Zones are edited here too (their floor rectangle). Rack runs and
 // equipment are shown read-only with links to their own pages. One Save posts building size + zones + elements.
+// Equipment from the master (any type: packing stations, conveyors, printers, cameras...) is placed here by footprint; Save posts
+// the moved ones to /Master/Equipment/Place (centre X/Y + rotation), which the 3D Control Room draws with the type's model.
 (function () {
     var P = window.wmsPage = window.wmsPage || {};
     var KINDS = [['Dock', 'ประตู Dock', 'ti-truck-loading', 2.2, 1.2], ['Staging', 'พื้นที่ Staging', 'ti-layout-grid', 6, 4], ['Office', 'ออฟฟิศ / ห้อง', 'ti-building', 8, 6],
@@ -8,11 +10,12 @@
         ['Lift', 'ลิฟต์ขนของ', 'ti-elevator', 3, 3], ['Ramp', 'ทางลาดรถขึ้นชั้น', 'ti-trending-up', 7, 24], ['Stair', 'บันได / ทางหนีไฟ', 'ti-stairs', 3, 6]];
     var BASE = ['Dock', 'Staging', 'Office', 'Wall', 'Column', 'Charger', 'Walkway', 'Label'];  // kinds the server stores today
     var COLORS = { Dock: '#35d07f', Staging: '#2bb3c0', Office: '#9fc4e8', Wall: '#6b7385', Column: '#55627c', Charger: '#f2c230', Walkway: '#35d07f', Label: '#ffffff', Lift: '#f29a2e', Ramp: '#8d6be8', Stair: '#7a8599' };
-    var NONE = { kind: '', label: '', x: 0, y: 0, w: 0, l: 0, rotation: 0, dockId: '', color: '', code: '', name: '' };
+    var NONE = { kind: '', label: '', x: 0, y: 0, w: 0, l: 0, rotation: 0, dockId: '', color: '', code: '', name: '', type: '' };
+    var EQT = function (t) { return window.WMS_EQ ? window.WMS_EQ.of(t) : { name: t, icon: 'ti-box', w: 1, d: 1, kind: 'fixed' }; };
     var r1 = function (v) { return Math.round(v * 10) / 10; };
     window.floorPage = function (cfg) {
         var page = {
-            cfg: cfg, KINDS: KINDS, w: 60, l: 40, zones: [], els: [], runs: [], docks: [], equip: [], sel: null, orig: '', loading: true, saving: false, err: '',
+            cfg: cfg, KINDS: KINDS, w: 60, l: 40, zones: [], els: [], runs: [], docks: [], equip: [], eqs: [], eqOrig: '', ptab: 'z', sel: null, orig: '', loading: true, saving: false, err: '',
             zoom: 1, panX: 0, panY: 0, drag: null, snap: 0.1, tool: 'sel', grid: true, mx: null, my: null,
             get S() { return this.sel || NONE; },   // property grid binds here so closing a selection never reads null
             init: function () {
@@ -27,12 +30,13 @@
                     if (self.lvInit) self.lvInit();
                     self.orig = self.snapshot(); self.loading = false; if (self.bgInit) self.bgInit();
                     return P.getJson('/Master/Equipment/Data');
-                }).then(function (r) { self.equip = (r.items || []).filter(function (e) { return e.x != null || e.lastX != null; }); })
+                }).then(function (r) { self.eqLoad(r.items || []); })
                   .catch(function (e) { self.err = e.message; self.loading = false; }), function () { });
                 window.addEventListener('beforeunload', function (e) { if (self.dirty()) { e.preventDefault(); e.returnValue = ''; } });
             },
             snapshot: function () { return JSON.stringify([this.w, this.l, this.zones, this.els]); },
-            dirty: function () { return !this.loading && this.snapshot() !== this.orig; },
+            eqSnap: function () { return JSON.stringify(this.eqs.map(function (q) { return [q.eqId, q.x, q.y, q.rotation]; })); },
+            dirty: function () { return !this.loading && (this.snapshot() !== this.orig || (this.eqOrig && this.eqSnap() !== this.eqOrig)); },
             base: function () { var m = 4; return [-m, -m, this.w + m * 2, this.l + m * 2 + 6]; },
             vb: function () { var b = this.base(), vw = b[2] / this.zoom, vh = b[3] / this.zoom, cx = b[0] + b[2] / 2 + this.panX, cy = b[1] + b[3] / 2 + this.panY;
                 return r1(cx - vw / 2) + ' ' + r1(cy - vh / 2) + ' ' + vw + ' ' + vh; },
@@ -48,10 +52,10 @@
                 this.panX = +o.x + o.w / 2 - (b[0] + b[2] / 2); this.panY = this.Y(+o.y, +o.l) + o.l / 2 - (b[1] + b[3] / 2); },
             wheel: function (ev) { this.zoomBy(ev.deltaY < 0 ? 1.15 : 1 / 1.15, this.pt(ev)); },
             hover: function (ev) { var p = this.pt(ev); this.mx = Math.max(0, p.x); this.my = Math.max(0, this.l - p.y); },
-            dup: function () { var s = this.sel; if (!s || this.isZone(s)) return; var e = Object.assign({}, s, { id: null, dockId: '', label: s.kind === 'Dock' ? '' : s.label }); e.x = +e.x + 1; e.y = +e.y + 1; this.clamp(e); this.els.push(e); this.sel = e; },
+            dup: function () { var s = this.sel; if (!s || this.isZone(s) || s.kind === 'Equip') return; var e = Object.assign({}, s, { id: null, dockId: '', label: s.kind === 'Dock' ? '' : s.label }); e.x = +e.x + 1; e.y = +e.y + 1; this.clamp(e); this.els.push(e); this.sel = e; },
             Y: function (y, l) { return this.l - y - (l || 0); },  // warehouse Y (into building) -> svg y (dock wall at the bottom)
-            kindText: function (k) { var x = KINDS.filter(function (o) { return o[0] === k; })[0]; return x ? x[1] : k === 'Zone' ? 'โซน' : k; },
-            kindIcon: function (k) { var x = KINDS.filter(function (o) { return o[0] === k; })[0]; return x ? x[2] : 'ti-square'; },
+            kindText: function (k) { if (k === 'Equip') return 'อุปกรณ์'; var x = KINDS.filter(function (o) { return o[0] === k; })[0]; return x ? x[1] : k === 'Zone' ? 'โซน' : k; },
+            kindIcon: function (k) { if (k === 'Equip') return this.sel ? EQT(this.sel.type).icon : 'ti-box'; var x = KINDS.filter(function (o) { return o[0] === k; })[0]; return x ? x[2] : 'ti-square'; },
             fill: function (e) { return e.kind === 'Dock' ? this.dockColor(e) : (e.color || COLORS[e.kind] || '#999'); },
             dockOf: function (e) { var self = this; return self.docks.filter(function (d) { return d.id === e.dockId; })[0]; },
             dockColor: function (e) { var d = this.dockOf(e); return d ? ({ Free: '#35d07f', Waiting: '#ffb020', Loading: '#3cc8ff', Ready: '#b48cff', Blocked: '#ff5a5f' }[d.state] || '#35d07f') : '#9aa3b2'; },
@@ -93,10 +97,15 @@
                         (e.kind === 'Column' || e.kind === 'Wall' ? '' : '<text x="' + (+e.x + e.w / 2) + '" y="' + (y + e.l / 2 + .35) + '" text-anchor="middle" font-size="' + (e.kind === 'Dock' ? Math.min(.75 * fk, e.w / (String(txt).length * .55)) : Math.max(.45, Math.min(fk, e.w / (String(txt).length * .58)))) + '" font-weight="' + (e.kind === 'Dock' ? 700 : 600) + '" fill="' + (e.kind === 'Dock' ? '#fff' : '#2b3345') + '">' + esc(txt) + '</text>') +
                         (self.sel === e ? hd('e', i, +e.x + +e.w, y + +e.l, .8) : '') + '</g>');
                 });
-                if (!self.cur || self.cur === 'G') self.equip.forEach(function (q) {  // equipment positions are on the ground floor until tags report a floor
-                    var p = self.eqXY(q), st = q.state === 'error' ? '#ff5a5f' : q.state === 'warn' ? '#ffb020' : q.state === 'offline' ? '#9aa3b2' : '#35d07f';
-                    o.push('<g pointer-events="none"><circle cx="' + p.x + '" cy="' + p.y + '" r=".55" fill="#fff" stroke="' + st + '" stroke-width=".14"/><text x="' + p.x + '" y="' + (p.y + .28) + '" text-anchor="middle" font-size=".7">' + self.eqGlyph(q) + '</text>' +
-                        '<text x="' + (p.x + .8) + '" y="' + (p.y + .25) + '" font-size=".6" fill="#4a5468" font-family="JetBrains Mono">' + esc(q.code) + '</text></g>');
+                if (!self.cur || self.cur === 'G') self.eqs.forEach(function (q, i) {  // equipment sits on the ground floor until it carries a floor
+                    if (q.x == null) return;
+                    var t = EQT(q.type), y = self.Y(+q.y, +q.l), st = q.state === 'error' ? '#ff5a5f' : q.state === 'warn' ? '#ffb020' : q.state === 'offline' ? '#9aa3b2' : '#35d07f',
+                        c = t.kind === 'fixed' ? '#534AB7' : t.kind === 'mobile' ? '#f29a2e' : '#0a7cc4', fs = Math.max(.25, Math.min(.42 * fk, q.w / (String(q.code).length * .62)));
+                    o.push('<g class="el eq' + (self.sel === q ? ' sel' : '') + '" data-k="q" data-i="' + i + '"><rect x="' + q.x + '" y="' + y + '" width="' + q.w + '" height="' + q.l + '" fill="' + c + '" fill-opacity=".16" stroke="' + c + '" stroke-width=".08"/>' +
+                        (t.kind === 'fixed' ? '' : '<circle cx="' + (+q.x + q.w / 2) + '" cy="' + (y + q.l / 2) + '" r="' + Math.min(q.w, q.l) * .32 + '" fill="none" stroke="' + c + '" stroke-width=".06"/>') +
+                        '<circle cx="' + (+q.x + q.w - .18) + '" cy="' + (y + .18) + '" r=".12" fill="' + st + '"/>' +
+                        '<text x="' + (+q.x + q.w / 2) + '" y="' + (y + q.l / 2 + fs * .35) + '" text-anchor="middle" font-size="' + fs + '" font-weight="700" fill="' + c + '">' + esc(q.code) + '</text>' +
+                        (self.sel === q ? '<rect x="' + q.x + '" y="' + y + '" width="' + q.w + '" height="' + q.l + '" fill="none" stroke="#0a7cc4" stroke-width=".14"/>' : '') + '</g>');
                 });
                 return o.join('');
             },
@@ -107,7 +116,7 @@
                 }
                 var t = ev.target.closest && ev.target.closest('[data-k]');
                 if (!t) { this.sel = null; return; }
-                var o = t.dataset.k === 'z' ? this.zones[+t.dataset.i] : this.els[+t.dataset.i];
+                var o = t.dataset.k === 'z' ? this.zones[+t.dataset.i] : t.dataset.k === 'q' ? this.eqs[+t.dataset.i] : this.els[+t.dataset.i];
                 if (o) this.down(ev, o, t.dataset.hd ? 'size' : 'move');
             },
             // ---------- edit ----------
@@ -122,11 +131,15 @@
             isZone: function (o) { return o && o.kind == null; },
             remove: function () {
                 var self = this, s = self.sel; if (!s || self.isZone(s)) return;
+                if (s.kind === 'Equip') {   // equipment stays in the master; only its position is taken off the plan
+                    oms.ask({ title: 'เอา ' + s.code + ' ออกจากผัง?', message: 'อุปกรณ์ยังอยู่ในทะเบียนอุปกรณ์ แค่ไม่มีตำแหน่งบนผังและไม่แสดงใน 3D', cancel: 'ไม่เอาออก', ok: 'เอาออกจากผัง' }).then(function (yes) { if (yes) { s.x = s.y = null; self.sel = null; } });
+                    return;
+                }
                 oms.ask({ title: 'ลบ ' + self.kindText(s.kind) + (s.label ? ' ' + s.label : '') + ' ออกจากผัง?', message: 'ลบเฉพาะบนผัง ยังไม่บันทึกจนกว่าจะกดบันทึก', cancel: 'ไม่ลบ', ok: 'ลบ', danger: true }).then(function (yes) {
                     if (!yes) return; self.els = self.els.filter(function (e) { return e !== s; }); self.sel = null;
                 });
             },
-            rotate: function () { var s = this.sel; if (!s) return; var t = s.w; s.w = s.l; s.l = t; if (!this.isZone(s)) s.rotation = ((s.rotation || 0) + 90) % 360; this.clamp(s); },
+            rotate: function () { var s = this.sel; if (!s || s.x == null) return; var t = s.w; s.w = s.l; s.l = t; if (!this.isZone(s)) s.rotation = ((s.rotation || 0) + 90) % 360; this.clamp(s); },
             clamp: function (o) { o.w = Math.max(0.1, r1(o.w)); o.l = Math.max(0.1, r1(o.l)); o.x = r1(Math.min(Math.max(0, o.x), this.w - o.w)); o.y = r1(Math.min(Math.max(0, o.y), this.l - o.l)); },
             pt: function (ev) { var svg = this.$refs.svg, p = svg.createSVGPoint(); p.x = ev.clientX; p.y = ev.clientY; return p.matrixTransform(svg.getScreenCTM().inverse()); },
             down: function (ev, o, mode) {
@@ -182,9 +195,30 @@
                 var body = { width: +self.w, length: +self.l,
                     zones: self.zones.filter(function (z) { return z.id; }).map(function (z) { return { id: z.id, x: z.x === '' ? null : z.x, y: z.y === '' ? null : z.y, w: z.w === '' ? null : z.w, l: z.l === '' ? null : z.l, color: z.color }; }),
                     elements: self.els.filter(function (e) { return BASE.indexOf(e.kind) >= 0; }).map(function (e) { return { id: e.id || '00000000-0000-0000-0000-000000000000', kind: e.kind, label: e.label, x: +e.x, y: +e.y, w: +e.w, l: +e.l, rotation: +e.rotation || 0, dockId: e.dockId || null, color: e.color || null }; }) };
-                P.postJson('/Site/Floor/Save', body).then(function () {
+                P.postJson('/Site/Floor/Save', body).then(function () { return self.eqSave(); }).then(function () {
                     self.saving = false; self.orig = self.snapshot(); oms.toast('บันทึกผังคลังแล้ว', { href: '/ControlRoom', link: 'ดูใน Control Room' });
                 }).catch(function (e) { self.saving = false; self.err = e.message; });
+            },
+            // ---------- equipment from the master ----------
+            eqLoad: function (items) {
+                this.eqs = items.filter(function (e) { return e.status !== 'Retired'; }).map(function (e) {
+                    var t = EQT(e.type), r = ((+e.rot || 0) % 360 + 360) % 360, sw = r === 90 || r === 270, w = sw ? t.d : t.w, l = sw ? t.w : t.d;
+                    return { kind: 'Equip', eqId: e.id, type: e.type, code: e.code, name: e.name, label: e.code, color: '', state: e.state, rotation: r, w: w, l: l,
+                        x: e.x == null ? null : r1(+e.x - w / 2), y: e.y == null ? null : r1(+e.y - l / 2) };
+                });
+                this.eqOrig = this.eqSnap();
+            },
+            eqPlaced: function () { return this.eqs.filter(function (q) { return q.x != null; }).length; },
+            placeEq: function (q) {
+                if (q.x == null) { if (this.cur && this.cur !== 'G') this.lvGo('G'); q.x = r1(this.w / 2 - q.w / 2); q.y = r1(this.l / 2 - q.l / 2); }
+                this.sel = q; this.ptab = 'q'; if (this.zoom > 1.5) this.zoomSel();
+            },
+            eqSave: function () {
+                var self = this, was = JSON.parse(self.eqOrig || '[]'), by = {}; was.forEach(function (r) { by[r[0]] = r; });
+                var ch = self.eqs.filter(function (q) { var o = by[q.eqId]; return !o || o[1] !== q.x || o[2] !== q.y || o[3] !== q.rotation; })
+                    .map(function (q) { return { id: q.eqId, x: q.x == null ? null : r1(+q.x + q.w / 2), y: q.y == null ? null : r1(+q.y + q.l / 2), rot: +q.rotation || 0 }; });
+                if (!ch.length) return Promise.resolve();
+                return P.postJson('/Master/Equipment/Place', { items: ch }).then(function () { self.eqOrig = self.eqSnap(); });
             },
             placeZone: function (z) { if (z.w == null) { z.x = 1; z.y = 1; z.w = 8; z.l = 6; } this.sel = z; },
         };
