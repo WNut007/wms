@@ -9,7 +9,8 @@
 
 /* list toolbar: search + filters + count + Excel / Import / Add on ONE row */
 .flts{display:flex;flex-wrap:nowrap;gap:8px;align-items:center;padding:12px 14px;border-bottom:1px solid var(--border)}
-.flts .f,.flts .bt,.flts .seg button,.flts .chip{height:32px;min-height:32px;font-size:13px}
+.flts .f,.flts .bt,.flts .chip{height:32px;min-height:32px;font-size:13px}
+.flts .seg button{height:30px;min-height:30px;font-size:13px}
 .flts .sp{flex:1}
 .flts .q{flex:1 1 220px;min-width:160px;max-width:340px}
 .flts select.f{flex:0 1 170px;min-width:122px}
@@ -388,3 +389,6 @@ fieldset.bt-crit{border:0;margin:0;padding:0 4px 0 0;min-width:0}fieldset.bt-cri
 .sflow .sf.now { background: var(--accent-bg); color: var(--accent); }
 .sflow .sf.now b { color: var(--accent); }
 .sflow .sf.bad { color: var(--error); }
+/* one row = one height (Nut007 2026-12-17): a .seg has a 1px border, so its buttons are 2px shorter than the row */
+.filters .seg button{height:30px;min-height:30px;font-size:13px}
+.dr-head .bt{height:32px;min-height:32px;font-size:13px}

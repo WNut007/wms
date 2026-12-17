@@ -62,7 +62,7 @@
                     <thead><tr><th>กลยุทธ์</th><th>วิธีหยิบ</th><th>ขนาดงาน</th><th>เส้นทาง</th><th>หยิบไม่ครบ</th><th>ผูกกับ</th><th>สถานะ</th></tr></thead>
                 }
                 <tbody>
-                    <template x-for="i in (slowList ? 6 : 0)" :key="'sk' + i"><tr><td colspan="7"><span class="skel" style="width:70%"></span></td></tr></template>
+                    <template x-for="i in (slowList ? 6 : 0)" :key="'sk' + i"><tr class="skr" x-init="omsSkelRow($el)"></tr></template>
                     <template x-for="(r, i) in rows" :key="r.id">
                         <tr :class="{ sel: i === selIdx, off: !r.active }" x-show="!slowList" @@click="openRow(i)">
                             <td style="overflow:hidden"><b class="mono" x-text="r.code"></b><div class="p2" x-text="r.name"></div></td>

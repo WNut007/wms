@@ -66,7 +66,7 @@
                     <th><button type="button" class="sh" :class="{ on: sortOn('sb') }" @@click="sortBy('sb')">ส่งภายใน<i class="ti" :class="sortIco('sb')"></i></button></th>
                 </tr></thead>
                 <tbody>
-                    <template x-for="i in (slowList ? 8 : 0)" :key="'sk' + i"><tr><td colspan="9"><span class="skel" style="width:70%"></span></td></tr></template>
+                    <template x-for="i in (slowList ? 8 : 0)" :key="'sk' + i"><tr class="skr" x-init="omsSkelRow($el)"></tr></template>
                     <template x-for="(r, i) in rows" :key="r.id">
                         <tr :class="{ sel: i === selIdx, chk: isSel(r.id) }" x-show="!slowList" @@click="openRow(i)">
                             <td class="ck" @@click.stop><input type="checkbox" :aria-label="'เลือก ' + r.so" :checked="isSel(r.id)" @@change="toggleSel(r.id, $event.target.checked)"></td>

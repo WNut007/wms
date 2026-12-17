@@ -46,7 +46,7 @@
                 <colgroup><col style="width:130px"><col><col style="width:130px"><col style="width:140px"><col style="width:90px"><col style="width:110px"><col style="width:90px"><col style="width:100px"></colgroup>
                 <thead><tr><th>SKU</th><th>ชื่อสินค้า</th><th>Storer</th><th>Pack Key</th><th>หน่วยฐาน</th><th>ติดตาม</th><th class="num">บาร์โค้ด</th><th>สถานะ</th></tr></thead>
                 <tbody>
-                    <template x-for="i in (slowList ? 8 : 0)" :key="'sk' + i"><tr><td colspan="8"><span class="skel" style="width:70%"></span></td></tr></template>
+                    <template x-for="i in (slowList ? 8 : 0)" :key="'sk' + i"><tr class="skr" x-init="omsSkelRow($el)"></tr></template>
                         <template x-for="(r, i) in rows" :key="r.id">
                             <tr :class="{ sel: i === selIdx }" x-show="!slowList" @@click="openRow(i)">
                                 <td class="mono"><b x-text="r.code"></b></td>

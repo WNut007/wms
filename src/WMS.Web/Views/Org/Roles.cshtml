@@ -24,7 +24,7 @@
                 <colgroup><col><col style="width:160px"><col style="width:130px"><col style="width:90px"><col style="width:110px"><col style="width:100px"></colgroup>
                 <thead><tr><th>บทบาท</th><th>รหัส</th><th>ประเภท</th><th class="num">ผู้ใช้</th><th class="num">เมนูที่เข้าได้</th><th>สถานะ</th></tr></thead>
                 <tbody>
-                    <template x-for="i in (slowList ? 8 : 0)" :key="'sk' + i"><tr><td colspan="6"><span class="skel" style="width:70%"></span></td></tr></template>
+                    <template x-for="i in (slowList ? 8 : 0)" :key="'sk' + i"><tr class="skr" x-init="omsSkelRow($el)"></tr></template>
                     <template x-for="(r, i) in rows" :key="r.id">
                         <tr :class="{ sel: i === selIdx }" x-show="!slowList" @@click="openRow(i)">
                             <td><span class="og-nm"><span class="og-av"><i class="ti" :class="r.isSystemRole ? 'ti-lock' : 'ti-shield-check'"></i></span><div><b x-text="r.name"></b><small x-text="r.description || ''"></small></div></span></td>

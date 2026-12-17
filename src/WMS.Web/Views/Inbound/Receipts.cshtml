@@ -54,7 +54,7 @@
                 <colgroup><col style="width:170px"><col style="width:110px"><col style="width:90px"><col style="width:140px"><col style="width:90px"><col style="width:90px"><col><col style="width:70px"><col style="width:110px"><col style="width:150px"></colgroup>
                 <thead><tr><th>เลขที่ใบรับ</th><th>สถานะ</th><th>แบบ</th><th>อ้างอิง PO / ASN</th><th>Storer</th><th>คลัง</th><th>รับเมื่อ</th><th class="num">รายการ</th><th class="num">จำนวน (ฐาน)</th><th>ผู้รับ</th></tr></thead>
                 <tbody>
-                    <template x-for="i in (slowList ? 8 : 0)" :key="'sk' + i"><tr><td colspan="10"><span class="skel" style="width:70%"></span></td></tr></template>
+                    <template x-for="i in (slowList ? 8 : 0)" :key="'sk' + i"><tr class="skr" x-init="omsSkelRow($el)"></tr></template>
                     <template x-for="(r, i) in rows" :key="r.id">
                         <tr :class="{ sel: i === selIdx }" x-show="!slowList" @@click="openRow(i)">
                             <td class="mono"><b x-text="r.receivingNumber"></b></td>
@@ -125,9 +125,9 @@
                             <section class="of-sec" data-sec="gr.head" :class="{ on: tab === 0 }">
                                 <h2><span class="n">1</span>หัวใบรับ<small class="sec-sum" x-text="sumHead()"></small><span class="sec-sp"></span>
                                     <span class="seg" role="group" aria-label="แบบการรับ">
-                                        <button type="button" style="height:32px" :aria-pressed="rec.mode === 'PO'" :disabled="!editable()" @@click="setMode('PO')">ตาม PO</button>
-                                        <button type="button" style="height:32px" :aria-pressed="rec.mode === 'Blind'" :disabled="!editable()" @@click="setMode('Blind')">ไม่มี PO (blind)</button>
-                                        <button type="button" style="height:32px" :aria-pressed="rec.mode === 'ASN'" :disabled="!editable()" @@click="setMode('ASN')">ตาม ASN</button>
+                                        <button type="button" :aria-pressed="rec.mode === 'PO'" :disabled="!editable()" @@click="setMode('PO')">ตาม PO</button>
+                                        <button type="button" :aria-pressed="rec.mode === 'Blind'" :disabled="!editable()" @@click="setMode('Blind')">ไม่มี PO (blind)</button>
+                                        <button type="button" :aria-pressed="rec.mode === 'ASN'" :disabled="!editable()" @@click="setMode('ASN')">ตาม ASN</button>
                                     </span></h2>
                                 <div class="sec-b">
                                     <template x-if="rec.mode === 'PO' && po">
@@ -203,7 +203,7 @@
                                                 <span :style="asnProg().diff ? 'color:var(--warn)' : ''">ต่าง <b :style="asnProg().diff ? 'color:var(--warn)' : ''" x-text="asnProg().diff"></b> บรรทัด</span></div>
                                         </div>
                                     </template>
-                                    <div class="dg"><div class="gs dg-s dgx"><table class="g tl-g gr-g" style="min-width:1320px">
+                                    <div class="dg"><div class="gs dg-s dgx"><table class="g tl-g gr-g" style="min-width:1240px">
                                         <colgroup><col style="width:40px"><col><col style="width:84px"><col style="width:124px"><col style="width:150px"><col style="width:120px"><col style="width:120px"><col style="width:128px"><col style="width:128px"><col style="width:120px"><col :style="editable() ? 'width:52px' : 'width:0'"></colgroup>
                                         <thead><tr><th>#</th><th x-text="rec.mode === 'PO' ? 'สินค้า · ยอดตาม PO' : 'สินค้า · Pack Key'"></th><th class="num">รับ</th><th>หน่วย</th><th class="num">= หน่วยฐาน</th><th>ตำแหน่ง</th><th>Lot</th><th>วันผลิต</th><th>วันหมดอายุ</th><th>LPN</th><th :style="editable() ? '' : 'padding:0'"></th></tr></thead>
                                         <tbody>
@@ -400,7 +400,7 @@
                         <colgroup><col style="width:140px"><col style="width:100px"><col style="width:80px"><col><col style="width:130px"><col style="width:120px"><col style="width:200px"><col style="width:60px"><col style="width:110px"></colgroup>
                         <thead><tr><th>เลขที่ ASN</th><th>สถานะ</th><th>Storer</th><th>ผู้ขาย</th><th>เลข ASN ผู้ขาย</th><th>นัดถึง</th><th>PO</th><th class="num">LPN</th><th class="num">จำนวน (ฐาน)</th></tr></thead>
                         <tbody>
-                            <template x-for="i in (ap.slow ? 6 : 0)" :key="'aps' + i"><tr><td colspan="9"><span class="skel" style="width:70%"></span></td></tr></template>
+                            <template x-for="i in (ap.slow ? 6 : 0)" :key="'aps' + i"><tr class="skr" x-init="omsSkelRow($el)"></tr></template>
                             <template x-for="(r, i) in ap.rows" :key="r.id">
                                 <tr x-show="!ap.slow" :class="{ sel: i === ap.idx }" @@click="ap.idx = i" @@dblclick="apChoose(r)">
                                     <td class="mono"><b x-text="r.asnNumber"></b></td>
@@ -454,7 +454,7 @@
                         <colgroup><col style="width:140px"><col style="width:110px"><col style="width:90px"><col><col style="width:130px"><col style="width:100px"><col style="width:90px"><col style="width:84px"><col style="width:110px"><col style="width:130px"></colgroup>
                         <thead><tr><th>เลขที่ PO</th><th>สถานะ</th><th>Storer</th><th>ผู้ขาย</th><th>เลข PO ผู้ขาย</th><th>นัดส่ง</th><th>คลัง</th><th class="num">ค้าง (รายการ)</th><th class="num">ค้างรับ (ฐาน)</th><th>รับแล้ว</th></tr></thead>
                         <tbody>
-                            <template x-for="i in (pp.slow ? 6 : 0)" :key="'pps' + i"><tr><td colspan="10"><span class="skel" style="width:70%"></span></td></tr></template>
+                            <template x-for="i in (pp.slow ? 6 : 0)" :key="'pps' + i"><tr class="skr" x-init="omsSkelRow($el)"></tr></template>
                             <template x-for="(r, i) in pp.rows" :key="r.id">
                                 <tr x-show="!pp.slow" :class="{ sel: i === pp.idx }" @@click="pp.idx = i" @@dblclick="ppChoose(r)">
                                     <td class="mono"><b x-text="r.poNumber"></b></td>

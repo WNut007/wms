@@ -100,7 +100,7 @@
                     <th>ขนส่ง</th>
                 </tr></thead>
                 <tbody>
-                    <template x-for="i in (slowList ? 8 : 0)" :key="'sk' + i"><tr><td colspan="12"><span class="skel" style="width:70%"></span></td></tr></template>
+                    <template x-for="i in (slowList ? 8 : 0)" :key="'sk' + i"><tr class="skr" x-init="omsSkelRow($el)"></tr></template>
                     <template x-for="(r, i) in rows" :key="r.id">
                         <tr :class="{ sel: i === selIdx, chk: isSel(r.id) }" x-show="!slowList" @@click="openRow(i)">
                             <td class="ck" @@click.stop><input type="checkbox" :aria-label="'เลือก ' + r.soNumber" :checked="isSel(r.id)" @@change="toggleSel(r.id, $event.target.checked)"></td>
@@ -208,8 +208,8 @@
                                 <h2><span class="n">2</span>รายการสินค้า<small class="sec-sum" x-text="rec.lines.length + ' รายการ · ' + fmt(rec.head.ordered) + ' ' + baseCodes()"></small><span class="sec-sp"></span>
                                     <input class="f sec-q" placeholder="ค้นหาในรายการนี้…" x-model="lq" aria-label="ค้นหาในรายการ"></h2>
                                 <div class="sec-b flush">
-                                    <div class="dg"><div class="gs dg-s dgx"><table class="g tl-g" :style="'min-width:' + (full ? 1000 : 680) + 'px'">
-                                        <colgroup><col style="width:40px"><col><col style="width:80px"><col style="width:96px"><col style="width:96px"><col style="width:96px"><col style="width:96px"><col style="width:96px"><col style="width:120px"></colgroup>
+                                    <div class="dg"><div class="gs dg-s dgx"><table class="g tl-g" :style="'min-width:' + (full ? 1000 : 0) + 'px'">
+                                        <colgroup><col style="width:36px"><col><col style="width:56px"><col style="width:56px"><col style="width:64px"><col style="width:64px"><col style="width:64px"><col style="width:72px"><col style="width:92px"></colgroup>
                                         <thead><tr><th>#</th><th>สินค้า · Storer</th><th class="num">สั่ง</th><th>หน่วย</th><th class="num">= ฐาน</th><th class="num">จัดสรร</th><th class="num">หยิบแล้ว</th><th class="num">ว่างในคลัง</th><th>สถานะ</th></tr></thead>
                                         <tbody>
                                             <template x-for="(l, i) in viewLines()" :key="l.id">
@@ -238,7 +238,7 @@
                             <section class="of-sec" data-sec="so.alloc" :class="{ on: tab === 2 }">
                                 <h2><span class="n">3</span>การจัดสรรสต็อก<small class="sec-sum" x-text="rec.allocations.length ? rec.allocations.length + ' ตำแหน่ง · FIFO/FEFO ตามนโยบาย Storer' : 'ยังไม่ได้จัดสรร'"></small></h2>
                                 <div class="sec-b flush"><div class="dg"><div class="gs dg-s dgx"><table class="g tl-g">
-                                    <colgroup><col style="width:40px"><col style="width:130px"><col style="width:120px"><col style="width:70px"><col style="width:130px"><col style="width:100px"><col><col style="width:90px"><col style="width:100px"></colgroup>
+                                    <colgroup><col style="width:36px"><col style="width:96px"><col style="width:96px"><col style="width:48px"><col style="width:96px"><col style="width:76px"><col><col style="width:64px"><col style="width:76px"></colgroup>
                                     <thead><tr><th>#</th><th>SKU</th><th>ตำแหน่ง</th><th>โซน</th><th>Lot</th><th>หมดอายุ</th><th>LPN</th><th class="num">จำนวน</th><th>สถานะ</th></tr></thead>
                                     <tbody>
                                         <template x-for="a in rec.allocations" :key="a.id">
@@ -364,7 +364,7 @@
                                 <colgroup><col style="width:36px"><col style="width:130px"><col><col style="width:110px"><col style="width:80px"><col style="width:124px"></colgroup>
                                 <thead><tr><th>#</th><th>เลขที่ SO</th><th>ผู้รับ · ช่องทาง</th><th>ส่งภายใน</th><th class="num">ต้องการ</th><th>ผลจัดสรร</th></tr></thead>
                                 <tbody>
-                                    <template x-for="i in (bt.slow ? 8 : 0)" :key="'bs' + i"><tr><td colspan="6"><span class="skel" style="width:70%"></span></td></tr></template>
+                                    <template x-for="i in (bt.slow ? 8 : 0)" :key="'bs' + i"><tr class="skr" x-init="omsSkelRow($el)"></tr></template>
                                     <template x-for="(r, i) in (bt.p ? bt.p.rows.slice(0, 200) : [])" :key="r.id">
                                         <tr x-show="!bt.slow" :data-id="r.id" :class="{ cur: bt.run && bt.run.cur === r.soNumber && !bt.run.finished }"><td class="mono dim" x-text="i + 1"></td><td class="mono"><b x-text="r.soNumber"></b></td>
                                             <td style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis" x-text="(r.customerName || '—') + (r.channelName ? ' · ' + r.channelName : '')"></td>

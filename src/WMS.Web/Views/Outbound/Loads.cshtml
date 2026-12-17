@@ -50,7 +50,7 @@
                     <th>เลขรอบรถ</th><th>สถานะ</th><th>ช่องโหลด</th><th>ขนส่ง · เส้นทาง</th><th>รถ · คนขับ</th><th class="num">ออเดอร์</th><th>กล่องขึ้นรถ</th><th class="num">น้ำหนัก</th><th>Cut-off</th>
                 </tr></thead>
                 <tbody>
-                    <template x-for="i in (slowList ? 8 : 0)" :key="'sk' + i"><tr><td colspan="9"><span class="skel" style="width:70%"></span></td></tr></template>
+                    <template x-for="i in (slowList ? 8 : 0)" :key="'sk' + i"><tr class="skr" x-init="omsSkelRow($el)"></tr></template>
                     <template x-for="(r, i) in rows" :key="r.id">
                         <tr :class="{ sel: i === selIdx }" x-show="!slowList" @@click="openRow(i)">
                             <td class="mono"><b x-text="r.no"></b><div class="p2 mono" x-text="hm(r.createdAt)"></div></td>
@@ -137,8 +137,8 @@
                                 <h2><span class="n">2</span>กล่องที่ต้องขึ้นรถ<small class="sec-sum" x-text="rec.head.loaded + '/' + rec.head.cartons + ' กล่อง'"></small><span class="sec-sp"></span>
                                     <span class="seg"><button type="button" :aria-pressed="cf === 'all'" @@click="cf = 'all'">ทั้งหมด</button><button type="button" :aria-pressed="cf === 'todo'" @@click="cf = 'todo'" x-text="'ยังไม่ขึ้น ' + (rec.head.cartons - rec.head.loaded)"></button><button type="button" :aria-pressed="cf === 'done'" @@click="cf = 'done'" x-text="'ขึ้นแล้ว ' + rec.head.loaded"></button></span></h2>
                                 <div class="sec-b flush">
-                                    <div class="dg"><div class="gs dg-s dgx" style="height:auto;max-height:480px"><table class="g tl-g" :style="'min-width:' + (full ? 1000 : 680) + 'px'">
-                                        <colgroup><col style="width:150px"><col style="width:130px"><col style="width:150px"><col><col style="width:70px"><col style="width:180px"></colgroup>
+                                    <div class="dg"><div class="gs dg-s dgx" style="height:auto;max-height:480px"><table class="g tl-g" :style="'min-width:' + (full ? 1000 : 0) + 'px'">
+                                        <colgroup><col style="width:146px"><col style="width:100px"><col style="width:116px"><col><col style="width:52px"><col style="width:110px"></colgroup>
                                         <thead><tr><th>เลขกล่อง</th><th>เลขที่ SO</th><th>เลขพัสดุ</th><th>ผู้รับ · จังหวัด</th><th class="num">กก.</th><th>ขึ้นรถ</th></tr></thead>
                                         <tbody>
                                             <template x-for="c in viewCartons()" :key="c.no">
@@ -156,8 +156,8 @@
                                 <h2><span class="n">3</span>ออเดอร์ในรอบ<small class="sec-sum" x-text="rec.ships.length + ' ใบ'"></small><span class="sec-sp"></span>
                                     <button type="button" class="bt" x-show="canEdit()" @@click="openAdd()"><i class="ti ti-plus"></i>เพิ่มออเดอร์</button></h2>
                                 <div class="sec-b flush">
-                                    <div class="dg"><div class="gs dg-s dgx" style="height:auto;max-height:480px"><table class="g tl-g" :style="'min-width:' + (full ? 1000 : 680) + 'px'">
-                                        <colgroup><col style="width:130px"><col style="width:120px"><col><col style="width:150px"><col style="width:110px"><col style="width:90px"><col style="width:44px"></colgroup>
+                                    <div class="dg"><div class="gs dg-s dgx" style="height:auto;max-height:480px"><table class="g tl-g" :style="'min-width:' + (full ? 1000 : 0) + 'px'">
+                                        <colgroup><col style="width:110px"><col style="width:90px"><col><col style="width:120px"><col style="width:90px"><col style="width:70px"><col style="width:40px"></colgroup>
                                         <thead><tr><th>เลขที่ SO</th><th>สถานะ</th><th>ผู้รับ · จังหวัด</th><th>เลขพัสดุ</th><th>กล่องขึ้นรถ</th><th class="num">COD</th><th></th></tr></thead>
                                         <tbody>
                                             <template x-for="s in rec.ships" :key="s.id">
@@ -235,7 +235,7 @@
                                 <colgroup><col style="width:130px"><col><col style="width:150px"><col style="width:70px"><col style="width:80px"></colgroup>
                                 <thead><tr><th>เลขที่ SO</th><th>ผู้รับ · จังหวัด</th><th>เลขพัสดุ</th><th class="num">กล่อง</th><th class="num">กก.</th></tr></thead>
                                 <tbody>
-                                    <template x-for="i in (gen.slow ? 8 : 0)" :key="'gs' + i"><tr><td colspan="5"><span class="skel" style="width:70%"></span></td></tr></template>
+                                    <template x-for="i in (gen.slow ? 8 : 0)" :key="'gs' + i"><tr class="skr" x-init="omsSkelRow($el)"></tr></template>
                                     <template x-for="r in (gen.p ? gen.p.rows : [])" :key="r.id">
                                         <tr x-show="!gen.slow"><td class="mono"><b x-text="r.so"></b></td><td style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap" x-text="r.customer + ' · ' + r.province"></td><td class="mono" x-text="r.tracking || '—'"></td><td class="num mono" x-text="r.cartons"></td><td class="num mono" x-text="r.weight.toFixed(1)"></td></tr>
                                     </template>

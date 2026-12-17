@@ -52,7 +52,7 @@
                 <colgroup><col style="width:130px"><col><col style="width:170px"><col style="width:80px"><col style="width:140px"><col style="width:180px"><col style="width:80px"><col style="width:140px"></colgroup>
                 <thead><tr><th>รหัส</th><th>ชื่อ</th><th>ชนิด</th><th>โซน</th><th>สถานะ</th><th>ค่าล่าสุด / ตำแหน่ง</th><th class="num">แบต</th><th>ส่งข้อมูลล่าสุด</th></tr></thead>
                 <tbody>
-                    <template x-for="i in (slowList ? 6 : 0)" :key="'sk' + i"><tr><td colspan="8"><span class="skel" style="width:70%"></span></td></tr></template>
+                    <template x-for="i in (slowList ? 6 : 0)" :key="'sk' + i"><tr class="skr" x-init="omsSkelRow($el)"></tr></template>
                     <template x-for="(r, i) in rows" :key="r.id">
                         <tr :class="{ sel: i === selIdx, off: r.status === 'Retired' }" x-show="!slowList" @@click="openRow(i)">
                             <td class="mono"><b x-text="r.code"></b></td>

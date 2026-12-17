@@ -57,7 +57,7 @@
                 <colgroup><col style="width:170px"><col style="width:110px"><col style="width:180px"><col style="width:90px"><col><col style="width:96px"><col style="width:96px"><col style="width:70px"><col style="width:110px"><col style="width:140px"></colgroup>
                 <thead><tr><th>เลขที่</th><th>สถานะ</th><th>เส้นทาง</th><th>Storer</th><th>เหตุผล</th><th>วันส่ง</th><th>คาดว่าถึง</th><th class="num">รายการ</th><th class="num">จำนวน (ฐาน)</th><th>สร้างโดย</th></tr></thead>
                 <tbody>
-                    <template x-for="i in (slowList ? 8 : 0)" :key="'sk' + i"><tr><td colspan="10"><span class="skel" style="width:70%"></span></td></tr></template>
+                    <template x-for="i in (slowList ? 8 : 0)" :key="'sk' + i"><tr class="skr" x-init="omsSkelRow($el)"></tr></template>
                     <template x-for="(r, i) in rows" :key="r.id">
                         <tr :class="{ sel: i === selIdx }" x-show="!slowList" @@click="openRow(i)">
                             <td class="mono"><b x-text="r.transferNumber"></b></td>
@@ -173,8 +173,8 @@
                                 <h2><span class="n">2</span>รายการโอน<small class="sec-sum" x-text="sumLines()"></small><span class="sec-sp"></span>
                                     <input class="f sec-q" placeholder="ค้นหาในรายการนี้…" x-model="lq" aria-label="ค้นหาในรายการ">
                                     <span class="seg" role="group" aria-label="เรียง">
-                                        <button type="button" style="height:32px" :aria-pressed="order === 'new'" @@click="order = 'new'">ล่าสุดก่อน</button>
-                                        <button type="button" style="height:32px" :aria-pressed="order === 'seq'" @@click="order = 'seq'">ตามลำดับ</button>
+                                        <button type="button" :aria-pressed="order === 'new'" @@click="order = 'new'">ล่าสุดก่อน</button>
+                                        <button type="button" :aria-pressed="order === 'seq'" @@click="order = 'seq'">ตามลำดับ</button>
                                     </span></h2>
                                 <div class="sec-b flush">
                                     <div class="dg"><div class="gs dg-s dgx"><table class="g tl-g" style="min-width:1000px">
@@ -289,7 +289,7 @@
                         <colgroup><col style="width:40px"><col style="width:110px"><col><col style="width:100px"><col style="width:130px"><col style="width:96px"><col style="width:110px"><col style="width:90px"><col style="width:80px"><col style="width:80px"><col style="width:110px"><col style="width:100px"></colgroup>
                         <thead><tr><th><input type="checkbox" @@change="pkAll()" :checked="pkSelCount() > 0" aria-label="เลือกทั้งหมด"></th><th>Stock ID</th><th>สินค้า</th><th>ตำแหน่ง</th><th>Lot</th><th>หมดอายุ</th><th>LPN</th><th>Pack Key</th><th class="num">คงเหลือ</th><th class="num">จอง</th><th class="num">ว่าง</th><th class="num">โอน (ฐาน)</th></tr></thead>
                         <tbody>
-                            <template x-for="i in (pk.slow ? 6 : 0)" :key="'pks' + i"><tr><td colspan="12"><span class="skel" style="width:70%"></span></td></tr></template>
+                            <template x-for="i in (pk.slow ? 6 : 0)" :key="'pks' + i"><tr class="skr" x-init="omsSkelRow($el)"></tr></template>
                             <template x-for="(r, i) in pk.rows" :key="r.stockId">
                                 <tr x-show="!pk.slow" :class="{ sel: i === pk.idx, dis: !pkCan(r), on: r.stockId in pk.sel }" @@click="pk.idx = i; if (!$event.target.closest('input')) pkToggle(r)">
                                     <td><input type="checkbox" :checked="r.stockId in pk.sel" :disabled="!pkCan(r)" tabindex="-1" @@click.stop="pk.idx = i; pkToggle(r, $event.target.checked)"></td>

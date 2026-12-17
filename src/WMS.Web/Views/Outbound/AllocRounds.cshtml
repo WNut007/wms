@@ -49,7 +49,7 @@
                 <colgroup><col style="width:128px"><col style="width:110px"><col style="width:200px"><col><col style="width:190px"><col style="width:150px"><col style="width:150px"><col style="width:120px"></colgroup>
                 <thead><tr><th>เลขรอบ</th><th>สถานะ</th><th>ที่มา</th><th>เงื่อนไข · ลำดับ</th><th>ความคืบหน้า</th><th>ครบ · บางส่วน · ไม่สำเร็จ · ข้าม</th><th>เริ่ม</th><th>ใช้เวลา</th></tr></thead>
                 <tbody>
-                    <template x-for="i in (slowList ? 8 : 0)" :key="'sk' + i"><tr><td colspan="8"><span class="skel" style="width:70%"></span></td></tr></template>
+                    <template x-for="i in (slowList ? 8 : 0)" :key="'sk' + i"><tr class="skr" x-init="omsSkelRow($el)"></tr></template>
                     <template x-for="(r, i) in rows" :key="r.id">
                         <tr :class="{ sel: i === selIdx }" x-show="!slowList" @@click="openRow(i)">
                             <td class="mono"><b x-text="r.no"></b></td>
@@ -119,10 +119,10 @@
                             <section class="of-sec" data-sec="alr.head" :class="{ on: tab === 0 }">
                                 <h2><span class="n">1</span>สรุปรอบ<small class="sec-sum" x-text="rec.head.source === 'rule' ? 'รอบอัตโนมัติ' : 'สั่งเอง'"></small></h2>
                                 <div class="sec-b"><div class="fg">
-                                    <label class="fld"><span>ที่มา</span><input class="f" disabled :value="rec.head.source === 'rule' ? 'รอบอัตโนมัติ · ' + rec.head.ruleName : 'สั่งเองจากหน้าออเดอร์'"></label>
+                                    <label class="fld w2"><span>ที่มา</span><input class="f" disabled :value="rec.head.source === 'rule' ? 'รอบอัตโนมัติ · ' + rec.head.ruleName : 'สั่งเองจากหน้าออเดอร์'"></label>
                                     <label class="fld"><span>ผู้สั่ง</span><input class="f" disabled :value="rec.head.by"></label>
                                     <label class="fld"><span>Storer</span><input class="f mono" disabled :value="rec.head.owner || 'ทุก Storer'"></label>
-                                    <label class="fld"><span>เริ่ม · จบ</span><input class="f mono" disabled :value="dd(rec.head.startedAt) + ' ' + hm(rec.head.startedAt) + (rec.head.finishedAt ? ' → ' + hm(rec.head.finishedAt) : ' → ยังไม่จบ')"></label>
+                                    <label class="fld w2"><span>เริ่ม · จบ</span><input class="f mono" disabled :value="dd(rec.head.startedAt) + ' ' + hm(rec.head.startedAt) + (rec.head.finishedAt ? ' → ' + hm(rec.head.finishedAt) : ' → ยังไม่จบ')"></label>
                                     <label class="fld w2"><span>เงื่อนไขเลือกออเดอร์</span><input class="f" disabled :value="rec.head.criteria"></label>
                                     <label class="fld"><span>ลำดับการจัดสรร</span><input class="f" disabled :value="orderText(rec.head.order)"></label>
                                     <label class="fld"><span>ถ้าสต็อกไม่พอ</span><input class="f" disabled :value="fullText(rec.head.fullMode)"></label>
@@ -132,8 +132,8 @@
                                 <h2><span class="n">2</span>ผลรายออเดอร์<small class="sec-sum" x-text="rec.lines.length + ' ใบ ตามลำดับที่จัดสรร'"></small><span class="sec-sp"></span>
                                     <span class="seg"><button type="button" :aria-pressed="rf === 'all'" @@click="rf = 'all'">ทั้งหมด</button><button type="button" :aria-pressed="rf === 'fail'" @@click="rf = 'fail'" x-text="'ไม่สำเร็จ ' + lineCnt('fail')"></button><button type="button" :aria-pressed="rf === 'part'" @@click="rf = 'part'" x-text="'บางส่วน ' + lineCnt('part')"></button><button type="button" :aria-pressed="rf === 'skip'" @@click="rf = 'skip'" x-text="'ข้าม ' + lineCnt('skip')"></button><button type="button" :aria-pressed="rf === 'todo'" @@click="rf = 'todo'">ยังไม่ได้ทำ</button></span></h2>
                                 <div class="sec-b flush">
-                                    <div class="dg"><div class="gs dg-s dgx"><table class="g tl-g" :style="'min-width:' + (full ? 1000 : 640) + 'px'">
-                                        <colgroup><col style="width:44px"><col style="width:130px"><col style="width:190px"><col style="width:110px"><col style="width:70px"><col style="width:130px"><col></colgroup>
+                                    <div class="dg"><div class="gs dg-s dgx"><table class="g tl-g" :style="'min-width:' + (full ? 1000 : 0) + 'px'">
+                                        <colgroup><col style="width:36px"><col style="width:110px"><col style="width:160px"><col style="width:90px"><col style="width:56px"><col style="width:110px"><col></colgroup>
                                         <thead><tr><th>#</th><th>เลขที่ SO</th><th>ผู้รับ · ช่องทาง</th><th>ส่งภายใน</th><th class="num">ชิ้น</th><th>ผล</th><th>รายละเอียด</th></tr></thead>
                                         <tbody>
                                             <template x-for="l in viewLines()" :key="l.seq">

@@ -38,7 +38,7 @@
                 <colgroup><col><col style="width:120px"><col style="width:170px"><col style="width:240px"><col style="width:130px"><col style="width:130px"><col style="width:100px"></colgroup>
                 <thead><tr><th>ชื่อ</th><th>รหัสพนักงาน</th><th>สังกัด</th><th>บทบาท</th><th>Storer</th><th>เข้าใช้ล่าสุด</th><th>สถานะ</th></tr></thead>
                 <tbody>
-                    <template x-for="i in (slowList ? 8 : 0)" :key="'sk' + i"><tr><td colspan="7"><span class="skel" style="width:70%"></span></td></tr></template>
+                    <template x-for="i in (slowList ? 8 : 0)" :key="'sk' + i"><tr class="skr" x-init="omsSkelRow($el)"></tr></template>
                     <template x-for="(r, i) in rows" :key="r.id">
                         <tr :class="{ sel: i === selIdx }" x-show="!slowList" @@click="openRow(i)">
                             <td><span class="og-nm"><span class="og-av" x-text="initials(r)"></span><div><b x-text="r.fullName || r.email"></b><small x-text="(r.position ? r.position + ' · ' : '') + r.email"></small></div></span></td>

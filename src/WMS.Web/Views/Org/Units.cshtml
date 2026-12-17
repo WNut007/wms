@@ -29,7 +29,7 @@
                 <colgroup><col><col style="width:150px"><col style="width:100px"><col style="width:150px"><col style="width:170px"><col style="width:80px"><col style="width:100px"></colgroup>
                 <thead><tr><th>หน่วยงาน</th><th>รหัส</th><th>ประเภท</th><th>คลังในระบบ</th><th>หัวหน้า</th><th class="num">ผู้ใช้</th><th>สถานะ</th></tr></thead>
                 <tbody>
-                    <template x-for="i in (slowList ? 8 : 0)" :key="'sk' + i"><tr><td colspan="7"><span class="skel" style="width:70%"></span></td></tr></template>
+                    <template x-for="i in (slowList ? 8 : 0)" :key="'sk' + i"><tr class="skr" x-init="omsSkelRow($el)"></tr></template>
                     <template x-for="(r, i) in rows" :key="r.id">
                         <tr :class="['d' + r.depth, { sel: i === selIdx }]" x-show="!slowList" @@click="openRow(i)">
                             <td><span class="ou-n" :style="'padding-left:' + (r.depth * 20) + 'px'">

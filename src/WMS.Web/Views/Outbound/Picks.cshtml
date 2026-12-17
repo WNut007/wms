@@ -70,7 +70,7 @@
                     <th><button type="button" class="sh" :class="{ on: sortOn('sb') }" @@click="sortBy('sb')">ส่งภายใน<i class="ti" :class="sortIco('sb')"></i></button></th>
                 </tr></thead>
                 <tbody>
-                    <template x-for="i in (slowList ? 8 : 0)" :key="'sk' + i"><tr><td colspan="11"><span class="skel" style="width:70%"></span></td></tr></template>
+                    <template x-for="i in (slowList ? 8 : 0)" :key="'sk' + i"><tr class="skr" x-init="omsSkelRow($el)"></tr></template>
                     <template x-for="(r, i) in rows" :key="r.id">
                         <tr :class="{ sel: i === selIdx, chk: isSel(r.id) }" x-show="!slowList" @@click="openRow(i)">
                             <td class="ck" @@click.stop><input type="checkbox" :aria-label="'เลือก ' + r.no" :checked="isSel(r.id)" @@change="toggleSel(r.id, $event.target.checked)"></td>
@@ -161,8 +161,8 @@
                                 <h2><span class="n">2</span>รายการหยิบตามเส้นทาง<small class="sec-sum" x-text="rec.lines.length + ' จุด · ' + fmt(rec.head.qty) + ' ชิ้น'"></small><span class="sec-sp"></span>
                                     <span class="seg"><button type="button" :aria-pressed="lf === 'all'" @@click="lf = 'all'">ทั้งหมด</button><button type="button" :aria-pressed="lf === 'todo'" @@click="lf = 'todo'" x-text="'ยังไม่หยิบ ' + lineCnt('Pending')"></button><button type="button" :aria-pressed="lf === 'short'" @@click="lf = 'short'" x-text="'ขาด ' + (lineCnt('Short') + lineCnt('Skipped'))"></button></span></h2>
                                 <div class="sec-b flush">
-                                    <div class="dg"><div class="gs dg-s dgx"><table class="g tl-g" :style="'min-width:' + (full ? 1040 : 680) + 'px'">
-                                        <colgroup><col style="width:36px"><col style="width:112px"><col><col style="width:80px"><col style="width:104px"><col :style="'width:' + (rec.head.type === 'single' ? 0 : (full ? 260 : 170)) + 'px'"><col style="width:96px"></colgroup>
+                                    <div class="dg"><div class="gs dg-s dgx"><table class="g tl-g" :style="'min-width:' + (full ? 1040 : 0) + 'px'">
+                                        <colgroup><col style="width:36px"><col style="width:100px"><col><col style="width:72px"><col style="width:80px"><col :style="'width:' + (rec.head.type === 'single' ? 0 : (full ? 260 : 120)) + 'px'"><col style="width:84px"></colgroup>
                                         <thead><tr><th>#</th><th>ตำแหน่ง</th><th>สินค้า · Lot</th><th class="num">ต้องหยิบ</th><th class="num">หยิบแล้ว</th><th x-text="rec.head.type === 'single' ? '' : 'ลงตะกร้า'"></th><th>สถานะ</th></tr></thead>
                                         <tbody>
                                             <template x-for="(l, i) in viewLines()" :key="l.seq">
@@ -185,8 +185,8 @@
                             <section class="of-sec" data-sec="pk.orders" :class="{ on: tab === 2 }">
                                 <h2><span class="n">3</span>ออเดอร์ในงาน<small class="sec-sum" x-text="rec.orders.length + ' ใบ' + (rec.head.type === 'single' ? '' : ' · 1 ตะกร้าต่อออเดอร์')"></small></h2>
                                 <div class="sec-b flush">
-                                    <div class="dg"><div class="gs dg-s dgx"><table class="g tl-g" :style="'min-width:' + (full ? 1000 : 680) + 'px'">
-                                        <colgroup><col style="width:70px"><col style="width:130px"><col><col style="width:130px"><col style="width:110px"><col style="width:76px"><col style="width:120px"></colgroup>
+                                    <div class="dg"><div class="gs dg-s dgx"><table class="g tl-g" :style="'min-width:' + (full ? 1000 : 0) + 'px'">
+                                        <colgroup><col style="width:64px"><col style="width:116px"><col><col style="width:96px"><col style="width:96px"><col style="width:56px"><col style="width:96px"></colgroup>
                                         <thead><tr><th>ตะกร้า</th><th>เลขที่ SO</th><th>ผู้รับ · ช่องทาง</th><th>ขนส่ง</th><th>ส่งภายใน</th><th class="num">ชิ้น</th><th>หยิบแล้ว</th></tr></thead>
                                         <tbody>
                                             <template x-for="o in rec.orders" :key="o.so">
@@ -272,7 +272,7 @@
                                 <colgroup><col style="width:90px"><col style="width:110px"><col style="width:80px"><col style="width:80px"><col style="width:90px"><col style="width:70px"><col></colgroup>
                                 <thead><tr><th>งาน</th><th>วิธีหยิบ</th><th class="num">ออเดอร์</th><th class="num">ชิ้น</th><th class="num">ตำแหน่ง</th><th>โซน</th><th>ขนส่ง</th></tr></thead>
                                 <tbody>
-                                    <template x-for="i in (gen.slow ? 8 : 0)" :key="'gs' + i"><tr><td colspan="7"><span class="skel" style="width:70%"></span></td></tr></template>
+                                    <template x-for="i in (gen.slow ? 8 : 0)" :key="'gs' + i"><tr class="skr" x-init="omsSkelRow($el)"></tr></template>
                                     <template x-for="(r, i) in (gen.p ? gen.p.rows : [])" :key="i">
                                         <tr x-show="!gen.slow"><td class="mono"><b x-text="r.no"></b></td><td><span x-text="typeLabel(r.type)"></span><div class="p2 mono" x-text="r.strategy"></div></td><td class="num mono" x-text="r.orders"></td><td class="num mono" x-text="r.qty"></td><td class="num mono" x-text="r.locs"></td><td class="mono" x-text="r.zones"></td><td x-html="carrierBadge(r.carrier)"></td></tr>
                                     </template>
