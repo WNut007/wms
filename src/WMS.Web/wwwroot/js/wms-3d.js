@@ -68,7 +68,7 @@ function stripeTexture(a, b) {
 
 function create(el, opts) {
     opts = opts || {};
-    let themeName = THEMES[opts.theme] ? opts.theme : 'dark', T = THEMES[themeName];
+    let themeName = THEMES[opts.theme] ? opts.theme : 'dark', T = Object.assign({}, THEMES[themeName], opts.palette || {});
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
     renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
     renderer.setClearColor(0x000000, 0);
@@ -308,7 +308,7 @@ function create(el, opts) {
             g.position.set(wallX, 0, -wallY);
             g.userData.dock = d; dockGroup.add(g); dockObjs.push(g);
         });
-        kick();
+        applyLabels(); kick();
     }
 
     // ---------- equipment: IP cameras (mount + view cone), temperature sensors (live value), forklifts ----------
@@ -416,7 +416,7 @@ function create(el, opts) {
             }
             g.position.set(+q.x, 0, -q.y); g.userData.eq = q; eqGroup.add(g); eqObjs.push(g);
         });
-        kick();
+        applyLabels(); kick();
     }
 
     function setScene(d, colorOf) {
@@ -443,7 +443,7 @@ function create(el, opts) {
         setDocks(d.docks || []); setEquipment(d.equipment || []);
         recolor(); buildLevels();
         if (!opts.keepView) reset(true);
-        kick();
+        applyLabels(); kick();
     }
 
     // ---------- multi-storey: upper floors stacked on the ground floor (ground = the saved scene) ----------
@@ -490,7 +490,7 @@ function create(el, opts) {
             const s = sign(e.label + ' · ' + levels.filter((f, i) => i >= o.lo && i <= o.hi).map(f => f.code).join('/'), { bg: T.textBg, color: '#' + new THREE.Color(col).getHexString(), h: 0.9 });
             s.position.set(x + w / 2, y1 + 1.2, -(y + l / 2)); lvGroup.add(s);
         });
-        kick();
+        applyLabels(); kick();
     }
     function setLevels(list, active) { levels = list || []; lvActive = active || 'all'; buildLevels(); }
     function viewLevel(c) {
@@ -524,7 +524,7 @@ function create(el, opts) {
                 for (let k = 0; k < src.length; k += 3) { v.set(src[k] * 1.04, src[k + 1] * 1.02, src[k + 2] * 1.08).applyMatrix4(m4); pos.push(v.x, v.y, v.z); }
             });
             const eg = new THREE.BufferGeometry(); eg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-            edges = new THREE.LineSegments(eg, new THREE.LineBasicMaterial({ color: themeName === 'dark' ? EDGE : 0x0a7cc4, depthTest: false, transparent: true }));
+            edges = new THREE.LineSegments(eg, new THREE.LineBasicMaterial({ color: T.edge || (themeName === 'dark' ? EDGE : 0x0a7cc4), depthTest: false, transparent: true }));
             edges.renderOrder = 5; world.add(edges);
         }
         recolor();
@@ -563,8 +563,15 @@ function create(el, opts) {
         moveTo(c, b.getSize(new THREE.Vector3()).length() * 0.85 + 10, 700, new THREE.Vector3(-0.25, 1.5, 1).normalize());
     }
     function spin(on) { spinning = !!on; controls.autoRotate = spinning; kick(); }
-    function setTheme(t) {
-        themeName = THEMES[t] ? t : 'dark'; T = THEMES[themeName]; applyLights(); makeMats();
+    // view control bar: left-drag mode, orbit speed multiplier, labels (sprite signs) on/off
+    let labelsOn = true;
+    function applyLabels() { world.traverse(o => { if (o.isSprite) o.visible = labelsOn; }); }
+    function setLabels(on) { labelsOn = !!on; applyLabels(); kick(); }
+    function setSpeed(x) { controls.autoRotateSpeed = 0.6 * (+x || 1); kick(); }
+    function setDragMode(m) { controls.mouseButtons.LEFT = m === 'pan' ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE; controls.mouseButtons.RIGHT = m === 'pan' ? THREE.MOUSE.ROTATE : THREE.MOUSE.PAN; }
+    // t = 'dark' | 'light' base + palette overrides read from the app theme's CSS variables (floor, yard, line, roofEdge, text, textBg, edge)
+    function setTheme(t, palette) {
+        themeName = THEMES[t] ? t : 'dark'; T = Object.assign({}, THEMES[themeName], palette || {}); applyLights(); makeMats();
         if (data) { const keep = opts.keepView; opts.keepView = true; setScene(data); opts.keepView = keep; highlight(hl ? [...hl] : null); }
     }
 
@@ -626,7 +633,7 @@ function create(el, opts) {
     const ro = new ResizeObserver(resize); ro.observe(el); resize();
 
     return {
-        setScene, setLevels, viewLevel, recolor, highlight, flyTo, flyToPoint, reset, docksView, top, spin, setTheme, setDocks, setEquipment, ghost, resize, render: kick,
+        setScene, setLevels, viewLevel, recolor, highlight, flyTo, flyToPoint, reset, docksView, top, spin, setLabels, setSpeed, setDragMode, setTheme, setDocks, setEquipment, ghost, resize, render: kick,
         get spinning() { return spinning; },
         dispose() { ro.disconnect(); controls.dispose(); renderer.dispose(); el.removeChild(renderer.domElement); },
     };

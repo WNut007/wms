@@ -2,19 +2,14 @@
    Barlow Condensed uppercase headings, left KPI column, 3D stage in the middle, right panel (zones / docks / equipment).
    Light theme via .cr.light. Scoped under .cr so the rest of the WMS shell is untouched. */
 .oms-main:has(> .cr), .oms-main:has(.cr) { padding: 0 !important; gap: 0; }
+/* colours follow the app theme the user picked (oms.css [data-theme] light / midnight / slate / purple), Nut007 2026-12-17 */
 .cr {
-    --bg: #060a13; --bg2: #0d1730; --panel: rgba(15, 23, 40, .78); --line: #1d2a45; --ink: #e7eef9; --mute: #8d9fbe;
-    --cyan: #3cc8ff; --orange: #ff8a3d; --ok: #35d07f; --warn: #ffb020; --bad: #ff5a5f; --vio: #b48cff;
+    --panel: var(--surface); --line: var(--border); --ink: var(--text); --mute: var(--text-dim);
+    --cyan: var(--accent); --orange: var(--accent); --bad: var(--error); --vio: #8d6be8;
     --display: "Barlow Condensed", Anuphan, sans-serif; --body: Barlow, Anuphan, sans-serif;
-    --stage: radial-gradient(1200px 600px at 50% 0%, #13254a 0%, #0a1224 55%, #070c18 100%);
+    --stage: linear-gradient(180deg, var(--surface-2) 0%, var(--surface-3) 100%);
     height: calc(100vh - 60px); display: flex; flex-direction: column; color: var(--ink); font-family: var(--body);
-    background: radial-gradient(1400px 700px at 20% -10%, #10203f 0%, var(--bg) 60%); overflow: hidden;
-}
-.cr.light {
-    --bg: #e9eef6; --bg2: #f6f8fc; --panel: rgba(255, 255, 255, .86); --line: #d3dcea; --ink: #0d1a2f; --mute: #52627d;
-    --cyan: #0a7cc4; --orange: #d9601a; --ok: #128a4e; --warn: #a86400; --bad: #c8323a; --vio: #7a4fd0;
-    --stage: radial-gradient(1200px 600px at 50% 0%, #ffffff 0%, #eef2f8 60%, #e3e9f2 100%);
-    background: radial-gradient(1400px 700px at 20% -10%, #ffffff 0%, var(--bg) 60%);
+    background: var(--bg); overflow: hidden;
 }
 .cr .mono { font-family: "JetBrains Mono", monospace; }
 .cr-top { display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--line); flex: none; }
@@ -24,16 +19,15 @@
 @keyframes crPulse { 0% { box-shadow: 0 0 0 0 rgba(53, 208, 127, .6); } 70% { box-shadow: 0 0 0 9px rgba(53, 208, 127, 0); } 100% { box-shadow: 0 0 0 0 rgba(53, 208, 127, 0); } }
 .cr-seg { display: flex; background: rgba(127, 140, 170, .12); border: 1px solid var(--line); border-radius: 10px; padding: 3px; gap: 2px; }
 .cr-seg button { border: 0; background: none; color: var(--mute); font: 600 13px/1 var(--display); letter-spacing: .1em; text-transform: uppercase; padding: 7px 12px; border-radius: 7px; cursor: pointer; display: flex; gap: 6px; align-items: center; white-space: nowrap; }
-.cr-seg button.on { background: var(--cyan); color: #04121f; }
-.cr.light .cr-seg button.on { color: #fff; }
+.cr-seg button.on { background: var(--cyan); color: var(--accent-fg); }
 .cr-seg button .ct { font-family: "JetBrains Mono", monospace; font-size: 11px; opacity: .8; }
 .cr-sp { flex: 1; }
 .cr-in, .cr-sel { height: 32px; background: rgba(127, 140, 170, .1); border: 1px solid var(--line); color: var(--ink); border-radius: 8px; padding: 0 10px; font: 13px var(--body); outline: none; }
 .cr-in:focus, .cr-sel:focus { border-color: var(--cyan); }
-.cr-sel option { color: #0d1a2f; }
+.cr-sel option { color: var(--text); background: var(--surface); }
 .cr-ib { height: 32px; min-width: 32px; display: inline-grid; place-items: center; border: 1px solid var(--line); background: rgba(127, 140, 170, .1); color: var(--ink); border-radius: 8px; cursor: pointer; padding: 0 8px; gap: 6px; font: 600 12px var(--display); letter-spacing: .08em; text-transform: uppercase; text-decoration: none; }
 .cr-ib:hover { border-color: var(--cyan); color: var(--cyan); }
-.cr-ib.on { background: var(--cyan); color: #04121f; border-color: var(--cyan); }
+.cr-ib.on { background: var(--cyan); color: var(--accent-fg); border-color: var(--cyan); }
 .cr-clock { font: 600 15px "JetBrains Mono", monospace; color: var(--mute); min-width: 74px; text-align: right; }
 .cr-pill { font: 600 11px var(--display); letter-spacing: .12em; text-transform: uppercase; border: 1px solid var(--line); border-radius: 99px; white-space: nowrap; padding: 3px 9px; color: var(--mute); }
 .cr-main { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: 292px minmax(0, 1fr) 348px; gap: 14px; padding: 14px; }
@@ -50,7 +44,7 @@
 .cr-bands { display: flex; flex-direction: column; gap: 4px; margin-top: 12px; }
 .cr-band { display: grid; grid-template-columns: 12px 1fr auto 44px; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 8px; cursor: pointer; border: 1px solid transparent; background: none; color: var(--ink); font: 13px var(--body); text-align: left; }
 .cr-band:hover { background: rgba(127, 140, 170, .1); }
-.cr-band.on { border-color: var(--cyan); background: rgba(60, 200, 255, .08); }
+.cr-band.on { border-color: var(--cyan); background: var(--accent-bg); }
 .cr-band .sw { width: 10px; height: 10px; border-radius: 3px; }
 .cr-band b { font: 600 14px "JetBrains Mono", monospace; }
 .cr-band small { color: var(--mute); text-align: right; font: 12px "JetBrains Mono", monospace; }
@@ -60,7 +54,7 @@
 .cr-kv small { color: var(--mute); font: 500 12px var(--body); }
 .cr-list { display: flex; flex-direction: column; gap: 6px; }
 .cr-row { display: grid; grid-template-columns: auto 1fr auto; gap: 4px 10px; align-items: center; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; background: rgba(127, 140, 170, .04); }
-.cr-row:hover, .cr-row.on { border-color: var(--cyan); background: rgba(60, 200, 255, .07); }
+.cr-row:hover, .cr-row.on { border-color: var(--cyan); background: var(--accent-bg); }
 .cr-row .t { font: 700 15px var(--display); letter-spacing: .06em; }
 .cr-row .m { color: var(--mute); font-size: 12px; grid-column: 2 / 4; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cr-row .v { font: 600 13px "JetBrains Mono", monospace; text-align: right; }
@@ -87,10 +81,9 @@
 .cr-empty { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; color: var(--mute); padding: 20px; }
 .cr-empty h3 { color: var(--ink); font: 700 18px var(--display); letter-spacing: .08em; }
 .cr-sx { position: relative; }
-.cr-sx ul { position: absolute; z-index: 30; top: 36px; left: 0; width: 460px; list-style: none; margin: 0; padding: 4px; background: #0f1830; border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 12px 30px rgba(0, 0, 0, .4); }
-.cr.light .cr-sx ul { background: #fff; box-shadow: 0 12px 30px rgba(20, 30, 50, .15); }
+.cr-sx ul { position: absolute; z-index: 30; top: 36px; left: 0; width: 460px; list-style: none; margin: 0; padding: 4px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 12px 30px rgba(0, 0, 0, .4); }
 .cr-sx li { display: grid; grid-template-columns: 90px 120px 1fr auto; gap: 8px; align-items: center; padding: 7px 8px; border-radius: 7px; cursor: pointer; font-size: 13px; }
-.cr-sx li.on, .cr-sx li:hover { background: rgba(60, 200, 255, .12); }
+.cr-sx li.on, .cr-sx li:hover { background: var(--accent-bg); }
 .cr-sx li .k { color: var(--mute); font-size: 12px; } .cr-sx li .n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--mute); } .cr-sx li .q { color: var(--mute); font-size: 12px; }
 .cr-cam { aspect-ratio: 16 / 9; border-radius: 10px; background: repeating-linear-gradient(0deg, rgba(255, 255, 255, .03) 0 2px, transparent 2px 4px), linear-gradient(160deg, #1a2742, #070c18); position: relative; display: grid; place-items: center; color: var(--mute); overflow: hidden; border: 1px solid var(--line); }
 .cr-cam .rec { position: absolute; left: 10px; top: 8px; font: 600 12px "JetBrains Mono", monospace; color: #fff; display: flex; gap: 6px; align-items: center; }
@@ -114,8 +107,8 @@
 .fp-pal button { display: flex; gap: 6px; align-items: center; justify-content: flex-start; height: 32px; }
 .fp-zoom { position: absolute; right: 10px; bottom: 10px; display: flex; gap: 4px; }
 .fp-scale { position: absolute; left: 10px; bottom: 10px; font: 12px "JetBrains Mono", monospace; color: #6b7385; background: rgba(255,255,255,.85); padding: 3px 8px; border-radius: 6px; }
-.cr-btn { display: inline-flex; align-items: center; gap: 6px; height: 32px; margin-top: 10px; padding: 0 12px; border: 1px solid var(--cyan); border-radius: 8px; background: rgba(60, 200, 255, .12); color: var(--cyan); font: 600 13px var(--body); text-decoration: none; }
-.cr-btn:hover { background: rgba(60, 200, 255, .22); color: var(--cyan); }
+.cr-btn { display: inline-flex; align-items: center; gap: 6px; height: 32px; margin-top: 10px; padding: 0 12px; border: 1px solid var(--cyan); border-radius: 8px; background: var(--accent-bg); color: var(--cyan); font: 600 13px var(--body); text-decoration: none; }
+.cr-btn:hover { background: var(--accent-bg); color: var(--cyan); }
 .cr { overflow: clip; }
 .cr-top .cr-sx { flex: 1 1 220px; min-width: 140px; }
 .cr-top .cr-sx .cr-in { width: 100%; }
@@ -186,11 +179,10 @@
 .fp-lv button.add { border-style: dashed; color: #534AB7; }
 
 /* control room: building floor switcher (lift panel) */
-.cr-lv { position: absolute; right: 14px; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; gap: 6px; padding: 8px; border: 1px solid var(--line); border-radius: 12px; background: rgba(8, 14, 26, .55); backdrop-filter: blur(6px); z-index: 3; align-items: center; }
-.cr.light .cr-lv { background: rgba(255, 255, 255, .8); }
+.cr-lv { position: absolute; right: 14px; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; gap: 6px; padding: 8px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); backdrop-filter: blur(6px); z-index: 3; align-items: center; }
 .cr-lv button { width: 40px; height: 34px; border-radius: 8px; border: 1px solid var(--line); background: rgba(127, 140, 170, .1); color: var(--ink); font: 700 13px var(--display); letter-spacing: .06em; cursor: pointer; }
 .cr-lv button:hover { border-color: var(--cyan); color: var(--cyan); }
-.cr-lv button.on { background: var(--cyan); color: #04121f; border-color: var(--cyan); }
+.cr-lv button.on { background: var(--cyan); color: var(--accent-fg); border-color: var(--cyan); }
 .cr-lv small { font: 600 10px var(--display); letter-spacing: .14em; color: var(--mute); }
 
 /* ===== Floor designer, IDE look (Nut007 2026-12-17): square corners, Visual Studio style toolbar / tool windows / status bar ===== */
@@ -317,3 +309,29 @@
 .ide-ptab i { margin-left: auto; }
 .ide-tree.ide-tool { max-height: none; flex: 1 1 auto; }
 .cr .cr-btn, .cr .cr-btn:hover { color: var(--cyan) !important; }
+/* view control bar (Nut007 2026-12-17: like the reference player bar, but compact + square) */
+.cr .cr-ctl { display: flex; align-items: center; gap: 6px; height: 44px; padding: 0 8px; bottom: 8px; }
+.cr-ctl button { border: 1px solid var(--line); background: rgba(127, 140, 170, .1); color: var(--ink); cursor: pointer; display: inline-grid; place-items: center; height: 28px; min-width: 28px; padding: 0 6px; font: 600 13px var(--display); letter-spacing: .06em; }
+.cr-ctl button:hover { border-color: var(--cyan); color: var(--cyan); }
+.cr-ctl button i { font-size: 16px; }
+.vc-seg { display: flex; border: 1px solid var(--line); padding: 2px; gap: 2px; }
+.vc-seg button { border: 0; background: none; width: 28px; height: 24px; color: var(--mute); }
+.vc-seg button.on { background: var(--ink); color: var(--bg); }
+.cr .vc-play { width: 32px; height: 32px; border-radius: 50% !important; background: var(--orange); border-color: var(--orange); color: var(--accent-fg); }
+.cr .vc-play:hover { color: var(--accent-fg); background: var(--accent-hover); }
+.cr .vc-play.on { box-shadow: 0 0 0 3px var(--accent-bg); }
+.vc-knob { display: flex; align-items: center; gap: 6px; cursor: ns-resize; user-select: none; touch-action: none; }
+.vc-knob svg { width: 34px; height: 34px; }
+.vc-knob .tr { fill: none; stroke: rgba(127, 140, 170, .25); stroke-width: 3; stroke-linecap: round; }
+.vc-knob .v { fill: none; stroke: var(--orange); stroke-width: 3; stroke-linecap: round; }
+.vc-knob .c { fill: rgba(127, 140, 170, .08); stroke: var(--line); }
+.vc-knob .n { stroke: var(--ink); stroke-width: 2; stroke-linecap: round; }
+.vc-knob div { display: flex; flex-direction: column; line-height: 1; min-width: 38px; }
+.vc-knob b { font: 700 19px var(--display); letter-spacing: .02em; }
+.vc-knob small { font: 600 9.5px var(--display); letter-spacing: .18em; text-transform: uppercase; color: var(--mute); margin-top: 2px; }
+.vc-pre { display: flex; gap: 3px; }
+.vc-pre button { min-width: 30px; padding: 0 4px; font-size: 12.5px; }
+.vc-pre button.on { background: var(--orange); border-color: var(--orange); color: var(--accent-fg); }
+.vc-sep { width: 1px; height: 22px; background: var(--line); }
+.vc-lbl { gap: 4px; display: inline-flex !important; text-transform: uppercase; }
+.vc-lbl.on { background: var(--cyan) !important; border-color: var(--cyan) !important; color: var(--accent-fg) !important; }

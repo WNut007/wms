@@ -15,7 +15,7 @@
     <script defer src="~/js/wms-floor-levels.js" asp-append-version="true"></script>
     <script defer src="~/js/wms-ctrl.js" asp-append-version="true"></script>
 }
-<div class="cr" :class="{ light: theme === 'light', noL: !showL, noR: !showR }" x-ref="root" x-data='ctrlRoom(@Html.Raw(cfg))' @@keydown.window="keys($event)">
+<div class="cr" :class="{ noL: !showL, noR: !showR }" x-ref="root" x-data='ctrlRoom(@Html.Raw(cfg))' @@keydown.window="keys($event)">
     <header class="cr-top">
         <div class="cr-brand"><span class="cr-live" aria-hidden="true"></span>Control Room<small x-text="'· ' + (cfg.wh || '')"></small></div>
         <nav class="cr-seg" role="tablist" aria-label="มุมมอง">
@@ -45,7 +45,6 @@
         <button type="button" class="cr-ib" :class="{ on: !showL && !showR }" title="โชว์ 3D เต็มพื้นที่ ซ่อนแผงซ้าย-ขวา (\)" @@click="focusView()"><i class="ti ti-layout-distribute-vertical"></i></button>
         <a class="cr-ib" href="/Site/Floor" title="ผังคลัง (Layout)"><i class="ti ti-layout-board-split"></i></a>
         <a class="cr-ib" href="/Master/Equipment" title="อุปกรณ์ (Equipment)"><i class="ti ti-forklift"></i></a>
-        <button type="button" class="cr-ib" :title="theme === 'dark' ? 'โหมดสว่าง' : 'โหมดมืด'" @@click="setTheme(theme === 'dark' ? 'light' : 'dark')"><i class="ti" :class="theme === 'dark' ? 'ti-sun' : 'ti-moon'"></i></button>
         <button type="button" class="cr-ib" title="คีย์ลัด (F1)" @@click="wmsPage.kbHelp()"><i class="ti ti-keyboard"></i></button>
         <span class="cr-clock" x-text="clock"></span>
     </header>
@@ -141,11 +140,23 @@
                 <template x-for="f in lvls.slice().reverse()" :key="f.code"><button type="button" :class="{ on: lv === f.code }" :title="f.name" @@click="goLevel(f.code)" x-text="f.code"></button></template>
                 <small>FLOOR</small>
             </div>
-            <div class="cr-ctl">
-                <button type="button" class="cr-ib" :class="{ on: spinning }" title="หมุนรอบ (O)" @@click="spin()"><i class="ti ti-rotate-360"></i>Rotate</button>
-                <button type="button" class="cr-ib" title="มุมบน (T)" @@click="view && view.top()"><i class="ti ti-layout-grid"></i>Top view</button>
-                <button type="button" class="cr-ib" title="มุมมองเริ่มต้น (R)" @@click="view && view.reset()"><i class="ti ti-zoom-reset"></i>Reset</button>
-                <button type="button" class="cr-ib" title="เต็มจอ (F)" @@click="fullscreen()"><i class="ti ti-arrows-maximize"></i></button>
+            <div class="cr-ctl" role="toolbar" aria-label="ควบคุมมุมมอง">
+                <div class="vc-seg" title="ลากเมาส์ซ้าย = หมุน หรือ เลื่อน (V / H)">
+                    <button type="button" :class="{ on: drag === 'rotate' }" @@click="setDrag('rotate')" title="ลาก = หมุน (V)"><i class="ti ti-rotate-clockwise-2"></i></button>
+                    <button type="button" :class="{ on: drag === 'pan' }" @@click="setDrag('pan')" title="ลาก = เลื่อน (H)"><i class="ti ti-hand-stop"></i></button>
+                </div>
+                <button type="button" class="vc-play" :class="{ on: spinning }" @@click="spin()" :title="spinning ? 'หยุดหมุน (O)' : 'หมุนรอบอัตโนมัติ (O)'"><i class="ti" :class="spinning ? 'ti-player-pause-filled' : 'ti-player-play-filled'"></i></button>
+                <div class="vc-knob" @@pointerdown="knobDown($event)" @@wheel.prevent="setSpeed(speed * ($event.deltaY < 0 ? 1.25 : 0.8))" title="ความเร็วหมุน · ลากขึ้นลง หรือหมุนลูกกลิ้ง (, / .)">
+                    <svg viewBox="0 0 36 36" aria-hidden="true"><path class="tr" d="M9.5 28.5 A13 13 0 1 1 26.5 28.5"/><path class="v" :d="knobArc()"/><circle class="c" cx="18" cy="18" r="8.5"/><line class="n" x1="18" y1="18" :x2="knobTip()[0]" :y2="knobTip()[1]"/></svg>
+                    <div><b x-text="speed.toFixed(1) + '×'"></b><small>Speed</small></div>
+                </div>
+                <div class="vc-pre"><template x-for="v in [1, 2, 5, 10]" :key="v"><button type="button" :class="{ on: Math.abs(speed - v) < .05 }" @@click="setSpeed(v)" x-text="v + '×'"></button></template></div>
+                <i class="vc-sep"></i>
+                <button type="button" class="vc-lbl" :class="{ on: labels }" @@click="setLabelsOn(!labels)" title="ป้ายชื่อ เปิด/ปิด (L)"><i class="ti ti-tag"></i>Labels</button>
+                <i class="vc-sep"></i>
+                <button type="button" class="vc-ic" title="มุมบน (T)" @@click="view && view.top()"><i class="ti ti-layout-grid"></i></button>
+                <button type="button" class="vc-ic" title="มุมมองเริ่มต้น (R)" @@click="view && view.reset()"><i class="ti ti-zoom-reset"></i></button>
+                <button type="button" class="vc-ic" title="เต็มจอ (F)" @@click="fullscreen()"><i class="ti ti-arrows-maximize"></i></button>
             </div>
             <div class="cr-lg" x-show="locs.length" x-cloak>
                 <h3 x-text="tab === 'docks' ? 'Dock' : 'Fill'"></h3>

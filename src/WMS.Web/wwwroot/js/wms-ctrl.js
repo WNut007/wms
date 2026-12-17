@@ -10,23 +10,27 @@
     window.ctrlRoom = function (cfg) {
         var view = null; // Three.js objects stay outside Alpine's proxy
         return {
-            cfg: cfg, tab: 'wh', theme: localStorage.getItem('wms.cr.theme') || 'dark', clock: '',
+            cfg: cfg, tab: 'wh', theme: 'dark', clock: '',
             q: '', owner: '', band: 'all', zone: '', counts: {}, locs: [], zones: [], docks: [], equip: [], mid: 50, high: 90,
             sugg: [], sel: 0, found: '', foundIds: null, tip: null, bin: null, binBusy: false, pop: null, spinning: false,
             busy: false, loaded: false, err: '', lvls: [], lv: 'all',
+            drag: 'rotate', speed: +(localStorage.getItem('wms.cr.speed') || 1), labels: localStorage.getItem('wms.cr.lbl') !== '0',
             showL: localStorage.getItem('wms.cr.l') !== '0', showR: localStorage.getItem('wms.cr.r') !== '0',
             BANDS: [['empty', 'ว่าง'], ['low', 'มีของบางส่วน'], ['mid', 'ใกล้เต็ม'], ['high', 'เต็ม / เกิน'], ['blocked', 'งดใช้ / ซ่อม']],
             get view() { return view; },
             init: function () {
                 var self = this;
+                self.theme = self.appDark() ? 'dark' : 'light';
+                // follow the app theme picker (profile menu): <html data-theme> changes -> recolour panels (CSS vars) + the 3D scene
+                new MutationObserver(function () { self.setTheme(self.appDark() ? 'dark' : 'light'); }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
                 self.$watch('tab', function (t) { if (!view || !self.loaded) return; if (t === 'docks') view.docksView(); else view.reset(); });
-                P.keys = [['Control Room', [['/', 'ไปช่องค้นหา'], ['↑ / ↓ + Enter', 'เลือกผลค้นหา'], ['1 / 2 / 3', 'คลัง 3D / Dock / อุปกรณ์'], ['R', 'มุมมองเริ่มต้น'], ['T', 'มุมบน'], ['O', 'หมุนรอบ'], ['F', 'เต็มจอ'], ['[ / ]', 'ซ่อน / เปิดแผงซ้าย / ขวา'], ['\\', 'โชว์ 3D เต็มพื้นที่'], ['Esc', 'ปิดแผง / ล้างการค้นหา']]],
+                P.keys = [['Control Room', [['/', 'ไปช่องค้นหา'], ['↑ / ↓ + Enter', 'เลือกผลค้นหา'], ['1 / 2 / 3', 'คลัง 3D / Dock / อุปกรณ์'], ['R', 'มุมมองเริ่มต้น'], ['T', 'มุมบน'], ['O', 'หมุนรอบ / หยุด'], ['V / H', 'ลาก = หมุน / เลื่อน'], [', / .', 'ช้าลง / เร็วขึ้น'], ['L', 'ป้ายชื่อ เปิด/ปิด'], ['F', 'เต็มจอ'], ['[ / ]', 'ซ่อน / เปิดแผงซ้าย / ขวา'], ['\\', 'โชว์ 3D เต็มพื้นที่'], ['Esc', 'ปิดแผง / ล้างการค้นหา']]],
                           ['เมาส์', [['ลากซ้าย', 'หมุนมุมมอง'], ['ลากขวา', 'เลื่อน'], ['ลูกกลิ้ง', 'ซูม'], ['คลิกช่อง / รถ / กล้อง', 'ดูรายละเอียด']]]];
                 var tickClock = function () { self.clock = new Date().toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit', second: '2-digit' }); };
                 tickClock(); setInterval(tickClock, 1000);
                 when3d(function () {
                     view = window.wms3d.create(self.$refs.view, {
-                        theme: self.theme,
+                        theme: self.theme, palette: self.palette(),
                         onPick: function (L) { if (L) { self.pop = null; view.flyTo([L.id], self.cover()); self.openBin(L); } },
                         onHover: function (L, x, y, d, e) {
                             self.tip = L ? { x: x, y: y, t: L.c, s: self.tipText(L) } : d ? { x: x, y: y, t: d.code, s: self.dockText(d) } : e ? { x: x, y: y, t: e.code, s: self.eqText(e) } : null;
@@ -34,6 +38,7 @@
                         onDock: function (d) { self.tab = 'docks'; self.pop = { kind: 'dock', d: self.docks.filter(function (x) { return x.id === d.id; })[0] || d }; },
                         onEquip: function (e) { self.showEquip(e); },
                     });
+                    view.setSpeed(self.speed); view.setLabels(self.labels);
                     self.loadScene(false);
                 });
                 setInterval(function () { self.live(); }, 30000);
@@ -111,7 +116,16 @@
                     if (self.pop && self.pop.kind === 'dock') self.pop.d = d.docks.filter(function (x) { return x.id === self.pop.d.id; })[0] || self.pop.d;
                 }).catch(function () { });
             },
-            setTheme: function (t) { this.theme = t; localStorage.setItem('wms.cr.theme', t); if (view) view.setTheme(t); },
+            appDark: function () { return getComputedStyle(document.documentElement).colorScheme === 'dark'; },
+            palette: function () {   // 3D colours derived from the app theme's CSS variables
+                var cs = getComputedStyle(document.documentElement), v = function (n) { return cs.getPropertyValue(n).trim(); }, dark = this.appDark();
+                var mix = function (a, b, t) { var A = parseInt(a.slice(1), 16), B = parseInt(b.slice(1), 16), c = function (sh) { return Math.round(((A >> sh) & 255) * (1 - t) + ((B >> sh) & 255) * t); };
+                    return (c(16) << 16) | (c(8) << 8) | c(0); };
+                var surf = v('--surface-3') || '#e9edf2', bg = v('--bg') || '#eef1f4', acc = v('--accent') || '#0a7cc4', tx = v('--text') || '#1c2530';
+                return { floor: mix(surf, tx, dark ? 0.06 : 0.08), yard: mix(bg, tx, dark ? 0.02 : 0.2), line: mix(surf, tx, 0.18), dim: mix(surf, tx, 0.1),
+                    roofEdge: parseInt(acc.slice(1), 16), edge: parseInt(acc.slice(1), 16), text: tx, textBg: dark ? 'rgba(14,17,22,.88)' : 'rgba(255,255,255,.92)' };
+            },
+            setTheme: function (t) { this.theme = t; if (view) view.setTheme(t, this.palette()); },
             setBand: function (k) { this.band = this.band === k ? 'all' : k; this.zone = ''; this.found = ''; this.foundIds = null; this.applyHighlight(true); },
             setZone: function (id) { this.zone = this.zone === id ? '' : id; this.band = 'all'; this.found = ''; this.foundIds = null; this.applyHighlight(true); },
             applyHighlight: function (fly) {
@@ -159,6 +173,20 @@
             toggleR: function () { this.showR = !this.showR; localStorage.setItem('wms.cr.r', this.showR ? '1' : '0'); this.refit(); },
             focusView: function () { var on = !(this.showL || this.showR); this.showL = this.showR = on; localStorage.setItem('wms.cr.l', on ? '1' : '0'); localStorage.setItem('wms.cr.r', on ? '1' : '0'); this.refit(); },
             refit: function () { var self = this; if (!view || self.pop || self.bin || self.found) return; setTimeout(function () { if (self.tab === 'docks') view.docksView(); else view.reset(); }, 230); },
+            // ---------- view control bar: drag mode, orbit play/pause + speed knob, labels ----------
+            setDrag: function (m) { this.drag = m; if (view) view.setDragMode(m); },
+            setSpeed: function (v) { this.speed = Math.round(Math.min(10, Math.max(0.5, v)) * 10) / 10; localStorage.setItem('wms.cr.speed', this.speed); if (view) view.setSpeed(this.speed); },
+            setLabelsOn: function (on) { this.labels = on; localStorage.setItem('wms.cr.lbl', on ? '1' : '0'); if (view) view.setLabels(on); },
+            knobT: function () { return Math.log(this.speed / 0.5) / Math.log(20); },          // 0.5x..10x on a log dial
+            knobPt: function (t, r) { var a = (225 - t * 270) * Math.PI / 180; return [18 + Math.cos(a) * r, 18 - Math.sin(a) * r]; },
+            knobArc: function () { var t = this.knobT(), p = this.knobPt(t, 13); return 'M9.5 28.5 A13 13 0 ' + (t > 2 / 3 ? 1 : 0) + ' 1 ' + p[0].toFixed(2) + ' ' + p[1].toFixed(2); },
+            knobTip: function () { return this.knobPt(this.knobT(), 6.5); },
+            knobDown: function (ev) {
+                var self = this, y0 = ev.clientY, s0 = self.speed; ev.preventDefault();
+                var mv = function (e) { self.setSpeed(s0 * Math.pow(20, (y0 - e.clientY) / 160)); };
+                var up = function () { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); };
+                window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
+            },
             spin: function () { this.spinning = !this.spinning; view.spin(this.spinning); },
             fullscreen: function () { var el = this.$refs.root; if (document.fullscreenElement) document.exitFullscreen(); else if (el.requestFullscreen) el.requestFullscreen(); },
             keys: function (e) {
@@ -169,6 +197,9 @@
                 else if (e.key === 'r' || e.key === 'R') view.reset();
                 else if (e.key === 't' || e.key === 'T') view.top();
                 else if (e.key === 'o' || e.key === 'O') this.spin();
+                else if (e.key === 'v' || e.key === 'V') this.setDrag('rotate'); else if (e.key === 'h' || e.key === 'H') this.setDrag('pan');
+                else if (e.key === 'l' || e.key === 'L') this.setLabelsOn(!this.labels);
+                else if (e.key === ',') this.setSpeed(this.speed * 0.8); else if (e.key === '.') this.setSpeed(this.speed * 1.25);
                 else if (e.key === 'f' || e.key === 'F') this.fullscreen();
                 else if (e.key === '[') this.toggleL(); else if (e.key === ']') this.toggleR(); else if (e.key === '\\') this.focusView();
                 else if (e.key === '1') this.tab = 'wh'; else if (e.key === '2') this.tab = 'docks'; else if (e.key === '3') this.tab = 'equip';
