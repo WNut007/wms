@@ -107,3 +107,15 @@ a.kc{text-decoration:none!important;color:inherit}
 .db-mv small{display:block;font-size:11px;color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .db-mv .q{text-align:right}.db-mv .q b{font-size:13px}.db-mv .pos{color:var(--ok)}.db-mv .neg{color:var(--error)}
 .empty.sm{padding:28px 16px}
+
+/* bottom cards: header on one line (title truncates, notes hide when the card is narrow); content lines up with the 16px header */
+.db-row>.of-sec{container-type:inline-size}
+.db-row>.of-sec>h2{white-space:nowrap;min-width:0}
+.db-row>.of-sec>h2 .db-ttl{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.db-row>.of-sec>h2>:not(.db-ttl):not(.sec-sp){flex:none}
+.db-row.r3{margin-bottom:16px}
+@container (max-width:460px){.db-h-note{display:none}}
+.db-t th:first-child,.db-t td:first-child{padding-left:16px}
+.db-t th:last-child,.db-t td:last-child{padding-right:16px}
+.db-legend{padding:8px 16px;border-top:1px solid var(--border);background:var(--surface-2)}
+.db-legend .db-fl i:first-of-type{margin-left:4px}

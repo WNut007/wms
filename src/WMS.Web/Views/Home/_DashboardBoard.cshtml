@@ -128,8 +128,7 @@ else
 
 <div class="db-row r3">
     <section class="of-sec" data-sec="dash-zones">
-        <h2>พื้นที่จัดเก็บตามโซน<span class="sec-sum">@Model.Zones.Sum(z => z.Used)/@Model.Zones.Sum(z => z.Total) ช่องมีของ</span><span class="sec-sp"></span>
-            <span class="db-fl"><i class="f2"></i>&lt;50%<i class="f3"></i>50–89%<i class="f4"></i>90%+</span></h2>
+        <h2><span class="db-ttl">พื้นที่จัดเก็บตามโซน</span><span class="sec-sum">@Model.Zones.Sum(z => z.Used)/@Model.Zones.Sum(z => z.Total) ช่องมีของ</span><span class="sec-sp"></span></h2>
         <div class="sec-b flush">
             @if (Model.Zones.Count == 0)
             {
@@ -152,11 +151,12 @@ else
                     }
                     </tbody>
                 </table>
+                <div class="db-legend"><span class="db-fl">ใช้พื้นที่ <i class="f2"></i>&lt;50% <i class="f3"></i>50–89% <i class="f4"></i>90%+</span></div>
             }
         </div>
     </section>
     <section class="of-sec" data-sec="dash-owners">
-        <h2>เจ้าของสินค้า (Storer)<span class="sec-sum">@Model.Owners.Count ราย</span><span class="sec-sp"></span><small class="db-h-note">สต็อกมากสุด 5 ราย</small></h2>
+        <h2><span class="db-ttl">เจ้าของสินค้า (Storer)</span><span class="sec-sum">@Model.Owners.Count ราย</span><span class="sec-sp"></span><small class="db-h-note">สต็อกมากสุด 5 ราย</small></h2>
         <div class="sec-b flush">
             @if (Model.Owners.Count == 0)
             {
@@ -180,7 +180,7 @@ else
         </div>
     </section>
     <section class="of-sec" data-sec="dash-recent">
-        <h2>ความเคลื่อนไหวล่าสุด<span class="sec-sum">@Model.Recent.Count รายการ</span><span class="sec-sp"></span></h2>
+        <h2><span class="db-ttl">ความเคลื่อนไหวล่าสุด</span><span class="sec-sum">@Model.Recent.Count รายการ</span><span class="sec-sp"></span></h2>
         <div class="sec-b flush">
             @if (Model.Recent.Count == 0)
             {
