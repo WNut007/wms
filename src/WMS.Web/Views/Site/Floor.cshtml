@@ -110,7 +110,7 @@
                 <rect x="0" :y="0" :width="w" :height="l" fill="url(#fpg)" x-show="grid"/>
                 <rect x="0" :y="0" :width="w" :height="l" fill="url(#fpg5)" x-show="grid"/>
                 <g x-html="bgSvg()" pointer-events="none"></g>
-                <rect x="0" :y="0" :width="w" :height="l" fill="none" stroke="#2b3345" stroke-width=".35"/>
+                <rect class="fp-out" x="0" :y="0" :width="w" :height="l" fill="none" stroke="#8a93a6" stroke-width="1" vector-effect="non-scaling-stroke"/>
                 <!-- yard below the dock wall -->
                 <rect x="0" :y="l + .6" :width="w" height="4" fill="#e9ecf2"/>
                 <text :x="w / 2" :y="l + 3" text-anchor="middle" font-size="1.1" fill="#6b7385" x-text="lvYard ? lvYard() : 'ลานจอดรถบรรทุก · ด้าน Dock (Y = 0)'"></text>

@@ -335,3 +335,9 @@
 .vc-sep { width: 1px; height: 22px; background: var(--line); }
 .vc-lbl { gap: 4px; display: inline-flex !important; text-transform: uppercase; }
 .vc-lbl.on { background: var(--cyan) !important; border-color: var(--cyan) !important; color: var(--accent-fg) !important; }
+
+/* Nut007 2026-12-17: no heavy outlines on the floor plan; every outline is a 1px screen line at any zoom */
+.fp-stage .el > rect, .fp-stage .el > polygon, .fp-stage .el > circle, .fp-stage .el > path { vector-effect: non-scaling-stroke; stroke-width: 1px; }
+.fp-stage .el > [stroke-dasharray] { stroke-dasharray: 5 3; }
+.fp-stage .el.sel > rect:first-child, .fp-stage .el.eq.sel > rect:last-of-type { stroke: #0a7cc4; stroke-width: 1px; stroke-dasharray: none; }
+.fp-stage .hd { vector-effect: non-scaling-stroke; stroke-width: 1px; }
