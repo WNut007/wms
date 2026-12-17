@@ -3,9 +3,8 @@
 (function () {
     var P = window.wmsPage = window.wmsPage || {};
     var nf = new Intl.NumberFormat('th-TH', { maximumFractionDigits: 2 });
-    var TYPES = [['Forklift', 'โฟล์คลิฟท์', 'ti-forklift'], ['ReachTruck', 'รถรีชทรัค', 'ti-forklift'], ['PalletJack', 'แฮนด์ลิฟท์ / Pallet jack', 'ti-shopping-cart'],
-        ['Camera', 'กล้อง IP', 'ti-device-cctv'], ['TempSensor', 'เซนเซอร์อุณหภูมิ', 'ti-temperature'], ['HumiditySensor', 'เซนเซอร์ความชื้น', 'ti-droplet'],
-        ['Scanner', 'เครื่องสแกน', 'ti-scan'], ['Printer', 'เครื่องพิมพ์ฉลาก', 'ti-printer'], ['Scale', 'ตาชั่ง', 'ti-scale'], ['Tag', 'การ์ด / แท็กติดตาม (คน)', 'ti-id-badge-2'], ['Other', 'อื่น ๆ', 'ti-box']];
+    // types + footprint + 3D model come from the shared catalogue (wms-eqtypes.js): stations, machines, vehicles, sensors, cameras
+    var TYPES = window.WMS_EQ.list.map(function (t) { return [t[0], t[1], t[2]]; });
     var STS = [['Active', 'ใช้งาน'], ['Maintenance', 'ซ่อมบำรุง'], ['Retired', 'เลิกใช้']];
     var STATE = { ok: ['ปกติ', 'ok'], warn: ['เฝ้าระวัง', 'warn'], error: ['เกินเกณฑ์', 'error'], offline: ['ขาดการติดต่อ', 'mute'], maint: ['ซ่อมบำรุง', 'warn'] };
     var pick = function (a, v, k) { var x = a.filter(function (o) { return o[0] === v; })[0]; return x ? x[k || 1] : v; };

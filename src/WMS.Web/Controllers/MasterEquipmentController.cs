@@ -84,6 +84,21 @@ public sealed class MasterEquipmentController : Controller
         string? Brand, string? Model, string? Serial, string? Ip, string? Stream, string? Nvr, string? Tag, string? Unit,
         decimal? Min, decimal? Max, decimal? Warn, string? Status, DateTime? MaintDue, string? Notes);
 
+    public sealed record PlaceItem(Guid Id, decimal? X, decimal? Y, int Rot);
+    public sealed record PlaceBody(List<PlaceItem>? Items);
+
+    // Floor designer places any equipment from the master on the plan (centre X/Y in metres + rotation); null X/Y = off the plan.
+    [HttpPost("Master/Equipment/Place")]
+    [RequirePermission("MASTER.WAREHOUSES", PermissionAction.Edit)]
+    public async Task<IActionResult> Place([FromBody] PlaceBody b, CancellationToken ct)
+    {
+        if (Wh == Guid.Empty) return Bad("เลือกคลังก่อน");
+        var items = (b.Items ?? new()).Where(i => i.Id != Guid.Empty).Take(500)
+            .Select(i => (i.Id, X: i.X is decimal x ? Math.Round(Math.Max(0, x), 2) : (decimal?)null, Y: i.Y is decimal y ? Math.Round(Math.Max(0, y), 2) : (decimal?)null, Rot: ((i.Rot % 360) + 360) % 360)).ToList();
+        if (items.Any(i => (i.X is null) != (i.Y is null))) return Bad("ตำแหน่งต้องมีทั้ง X และ Y");
+        return Json(new { updated = await Repo.PlaceAsync(Wh, items, _user.UserId, ct) });
+    }
+
     [HttpPost("Master/Equipment/Save")]
     [RequirePermission("MASTER.WAREHOUSES", PermissionAction.Edit)]
     public async Task<IActionResult> Save([FromBody] EquipBody b, CancellationToken ct)
