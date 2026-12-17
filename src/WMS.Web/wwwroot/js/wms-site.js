@@ -36,6 +36,8 @@
         }, ext);
     };
 
+    P.mockPage = page; P.mockKeys = keys;
+
     // ---------------- Warehouses ----------------
     window.whPage = function () {
         return page({ fullKey: 'wms.wh.full', dataUrl: '/Master/Warehouses/Data', getUrl: '/Master/Warehouses/Get/' }, {

@@ -1,0 +1,144 @@
+@{
+    Layout = "_WmsShellLayout";
+    ViewData["Title"] = "ย้ายสต็อก";
+    ViewData["WmsNav"] = "move";
+    var cards = new[]
+    {
+        (Key: "all", Label: "ใบย้ายทั้งหมด", Pill: "รวม", Tone: "acc", Caption: "ย้ายในคลังเดียวกัน", Art: "all", Unit: "ใบ"),
+        (Key: "open", Label: "รอย้าย", Pill: "ในคิว", Tone: "warn", Caption: "ส่งเข้ามือถือแล้ว ยังไม่มีคนรับ", Art: "new", Unit: "ใบ"),
+        (Key: "doing", Label: "กำลังย้าย", Pill: "สแกนอยู่", Tone: "info", Caption: "ของอยู่บนรถยก / ในมือ", Art: "run", Unit: "ใบ"),
+        (Key: "replen", Label: "เติมหน้าหยิบ", Pill: "ด่วน", Tone: "bad", Caption: "หน้าหยิบต่ำกว่าจุดเติม", Art: "chk", Unit: "ใบ"),
+        (Key: "done", Label: "ย้ายเสร็จวันนี้", Pill: "วันนี้", Tone: "ok", Caption: "ยอดสต็อกอัปเดตแล้ว", Art: "ship", Unit: "ใบ"),
+    };
+}
+@section Head {
+    <script defer src="~/js/wms-master.js" asp-append-version="true"></script>
+    <script defer src="~/js/wms-site.js" asp-append-version="true"></script>
+    <script defer src="~/js/wms-flow.js" asp-append-version="true"></script>
+}
+<div class="pg" x-data="movePage()" @@keydown.window="listKey($event)">
+    <partial name="~/Views/Inventory/_StockKpis.cshtml" model="cards" />
+
+    <section class="card" aria-label="ย้ายสต็อก" style="flex: 1 1 auto">
+        <div class="flts">
+            <input class="f q" x-ref="q" placeholder="เลขใบย้าย / ผู้ย้าย / โซน" x-model="q" @@keydown.enter.prevent="search()" aria-label="ค้นหา">
+            <select class="f" style="width:170px" x-model="type" @@change="search()" aria-label="ชนิดการย้าย"><option value="">ชนิด: ทั้งหมด</option><option value="item">ทีละรายการ</option><option value="lpn">ทั้ง LPN</option><option value="replen">เติมหน้าหยิบ</option><option value="consol">รวมช่อง</option></select>
+            <button type="button" class="bt" @@click="search()"><i class="ti ti-search"></i>ค้นหา</button>
+            <span class="sp"></span>
+            <span class="hint" x-text="total + ' ใบ'"></span>
+            <button type="button" class="bt" @@click="mock('สร้างใบเติมหน้าหยิบจากกฎ Min / Max')"><i class="ti ti-arrow-big-up-lines"></i>คำนวณเติมหน้าหยิบ</button>
+            <button type="button" class="bt" @@click="mock('ดาวน์โหลด Excel')"><i class="ti ti-file-spreadsheet"></i>Excel</button>
+            <button type="button" class="bt pri" @@click="add()"><i class="ti ti-plus"></i>สร้างใบย้าย<kbd>N</kbd></button>
+        </div>
+        <div role="toolbar" aria-label="คำสั่งกับแถวที่เลือก" class="rbbar" x-show="sel.length" x-cloak>
+            <span class="selc"><b x-text="sel.length"></b> ใบที่เลือก</span>
+            <span class="div" aria-hidden="true"></span>
+            <button type="button" class="rb" @@click="bulk('assign')"><i class="ti ti-user-check"></i>มอบงาน</button>
+            <button type="button" class="rb" @@click="bulk('print')"><i class="ti ti-printer"></i>พิมพ์ใบย้าย</button>
+            <span class="div" aria-hidden="true"></span>
+            <button type="button" class="rb dan" @@click="bulk('cancel')"><i class="ti ti-x"></i>ยกเลิก</button>
+            <span class="sp"></span>
+            <button type="button" class="rb" @@click="clearSel()"><i class="ti ti-x"></i>ล้างที่เลือก</button>
+        </div>
+        <div class="gw gfix gfull">
+            <table class="g">
+                <colgroup><col style="width:38px"><col style="width:150px"><col style="width:150px"><col style="width:110px"><col style="width:70px"><col style="width:100px"><col style="width:130px"><col style="width:200px"><col style="width:140px"><col style="width:110px"><col></colgroup>
+                <thead><tr>
+                    <th class="ck"><input type="checkbox" aria-label="เลือกทั้งหน้า" :checked="pageSel()" :indeterminate.prop="pageSome()" @@change="selectPage($event.target.checked)"></th>
+                    <th>เลขใบย้าย</th><th>ชนิด</th><th>สถานะ</th><th class="num">รายการ</th><th class="num">จำนวน</th><th>จากโซน → ไปโซน</th><th>เหตุผล</th><th>ผู้ย้าย</th><th>สร้าง</th><th>เสร็จ</th></tr></thead>
+                <tbody>
+                    <template x-for="i in (slowList ? 6 : 0)" :key="'sk' + i"><tr class="skr" x-init="omsSkelRow($el)"></tr></template>
+                    <template x-for="(r, i) in rows" :key="r.id">
+                        <tr :class="{ sel: i === selIdx }" x-show="!slowList" @@click="openRow(i)">
+                            <td class="ck" @@click.stop><input type="checkbox" :aria-label="'เลือก ' + r.no" :checked="isSel(r.id)" @@change="toggleSel(r.id, $event.target.checked)"></td>
+                            <td class="mono"><b x-text="r.no"></b><span class="chip error" style="margin-left:6px" x-show="r.prio === 1 && r.status !== 'Done' && r.status !== 'Cancelled'">ด่วน</span></td>
+                            <td><i class="ti" :class="mtIcon(r.type)" style="margin-right:6px"></i><span x-text="mtText(r.type)"></span></td>
+                            <td><span class="chip" :class="fstChip(r.status)" x-text="fstText(r.status)"></span></td>
+                            <td class="num mono" x-text="r.lines"></td>
+                            <td class="num mono" x-text="n(r.qty)"></td>
+                            <td class="mono" x-text="r.from + ' → ' + r.to"></td>
+                            <td class="dim" x-text="r.reason"></td>
+                            <td :class="{ dim: !r.who }" x-text="r.who || 'ยังไม่มีคนรับ'"></td>
+                            <td class="mono dim" x-text="dtm(r.created)"></td>
+                            <td class="mono dim" x-text="dtm(r.done)"></td>
+                        </tr>
+                    </template>
+                    <tr class="emp" x-show="!loading && rows.length === 0" x-cloak><td colspan="11"><div class="empty"><i class="ti ti-box-off" aria-hidden="true"></i><h3 x-text="emptyTitle('ใบย้าย')"></h3><p>ลองเปลี่ยนการ์ดหรือคำค้นหา</p><button type="button" class="bt" x-show="filtered()" @@click="clearFilters()">ล้างตัวกรอง</button></div></td></tr>
+                <tr class="gfill" aria-hidden="true"><td colspan="11"></td></tr></tbody>
+                <tfoot x-show="rows.length"><tr><td></td><td class="dim" colspan="3" x-text="'รวม ' + rows.length + ' ใบ'"></td><td class="num mono" x-text="n(sum('lines'))"></td><td class="num mono" x-text="n(sum('qty'))"></td><td colspan="5"></td></tr></tfoot>
+            </table>
+        </div>
+        <nav class="pager" aria-label="เปลี่ยนหน้า"><span class="info mono" x-html="rangeHtml()"></span></nav>
+    </section>
+
+    <template x-if="open">
+        <div>
+            <aside class="dr" :class="{ full, loading: recLoading && slowRec && !stale }" role="complementary" aria-labelledby="drT" :aria-busy="recLoading">
+                @{ ViewData["Chip"] = "isNew ? 'ใหม่ ยังไม่บันทึก' : fstText(rec.head.status)"; ViewData["ChipCls"] = "isNew ? 'warn' : fstChip(rec.head.status)"; ViewData["Sub"] = "mtText(rec.head.type) + ' · ' + (rec.head.who || 'ยังไม่มอบงาน') + (rec.head.reason ? ' · ' + rec.head.reason : '')"; }
+                <partial name="~/Views/Inventory/_StockPaneHead.cshtml" model="@("isNew ? 'ใบย้ายใหม่' : rec.head.code")" view-data="ViewData" />
+                <div class="dr-body" x-ref="body" @@keydown.f2.prevent="rec && canEdit() && pickStock(rec.lines[rec.lines.length - 1])">
+                    <template x-if="stale && slowRec"><div class="dr-sk" aria-busy="true"><span class="skel" style="width:45%"></span><span class="skel" style="width:90%"></span></div></template>
+                    <template x-if="rec && !stale">
+                        <div style="display:contents">
+                            <div class="bkpis" x-show="!isNew">
+                                <div class="bkpi"><div class="eb">รายการ</div><div class="val"><span x-text="rec.lines.length"></span><small>บรรทัด</small></div><div class="sub" x-text="n(totQty()) + ' ชิ้น'"></div></div>
+                                <div class="bkpi"><div class="eb">ย้ายแล้ว</div><div class="val"><span x-text="Math.round(doneQty() * 100 / Math.max(1, totQty()))"></span><small>%</small></div><div class="sub" x-text="n(doneQty()) + ' / ' + n(totQty())"></div></div>
+                                <div class="bkpi"><div class="eb">ผู้ย้าย</div><div class="val" style="font-size:18px"><span x-text="rec.head.who || '—'"></span></div><div class="sub" x-text="rec.head.scan ? 'ต้องสแกนต้นทาง + ปลายทาง' : 'ยืนยันด้วยมือ'"></div></div>
+                                <div class="bkpi"><div class="eb">สร้างเมื่อ</div><div class="val" style="font-size:18px"><span class="mono" x-text="dtm(rec.head.created)"></span></div><div class="sub" x-text="'โดย ' + rec.head.by"></div></div>
+                            </div>
+                            <section class="of-sec" data-sec="mv.head" :class="{ on: tab === 0 }">
+                                <h2><span class="n">1</span>หัวใบย้าย</h2>
+                                <div class="sec-b"><div class="fg">
+                                    <label class="fld"><span>เลขใบย้าย</span><input class="f mono" :value="rec.head.code || 'ออกเลขตอนบันทึก'" readonly></label>
+                                    <label class="fld"><span>ชนิดการย้าย</span><select class="f" x-model="rec.head.type" :disabled="!canEdit()"><option value="item">ทีละรายการ</option><option value="lpn">ทั้ง LPN</option><option value="replen">เติมหน้าหยิบ</option><option value="consol">รวมช่อง</option></select></label>
+                                    <label class="fld"><span>เหตุผล</span><select class="f" x-model="rec.head.reason" :disabled="!canEdit()"><option>ของวางผิดช่อง</option><option>จัดโซนใหม่</option><option>หน้าหยิบต่ำกว่าจุดเติม</option><option>รวมช่องเศษ เพิ่มช่องว่าง</option><option>ช่องชำรุด ต้องย้ายออก</option><option>อื่นๆ</option></select></label>
+                                    <label class="fld"><span>ความด่วน</span><select class="f" x-model.number="rec.head.prio" :disabled="!canEdit()"><option value="1">ด่วน (ขึ้นคิวแรก)</option><option value="2">ปกติ</option><option value="3">ทำเมื่อว่าง</option></select></label>
+                                    <label class="fld"><span>มอบให้</span><select class="f" x-model="rec.head.who" :disabled="!canEdit()"><option value="">ทุกคนในกะ (ใครรับก่อนทำ)</option><option>สมชาย ใจดี</option><option>วิไล ศรีสุข</option><option>ธนา รุ่งเรือง</option><option>อรทัย แก้วมณี</option></select></label>
+                                    <label class="fld"><span>&nbsp;</span><span class="ck"><input type="checkbox" x-model="rec.head.scan" :disabled="!canEdit()">บังคับสแกนต้นทาง + ปลายทาง</span></label>
+                                    <label class="fld w2"><span>หมายเหตุ</span><input class="f" x-model="rec.head.note" :readonly="!canEdit()"></label>
+                                </div></div>
+                            </section>
+                            <section class="of-sec" data-sec="mv.lines" :class="{ on: tab === 1 }">
+                                <h2><span class="n">2</span>รายการย้าย<small class="sec-sum" x-text="canEdit() ? 'F2 เลือกสต็อก · ปลายทางแนะนำตามกลยุทธ์จัดเก็บ แก้ได้' : rec.lines.length + ' บรรทัด'"></small></h2>
+                                <div class="sec-b flush"><div class="dg"><div class="gs dg-s dgx" style="height:auto"><table class="g tl-g">
+                                    <colgroup><col style="width:40px"><col style="width:180px"><col><col style="width:110px"><col style="width:110px"><col style="width:100px"><col style="width:90px"><col style="width:150px"><col style="width:100px"></colgroup>
+                                    <thead><tr><th>#</th><th>จากตำแหน่ง</th><th>สินค้า</th><th>ล็อต</th><th>LPN</th><th class="num">จำนวน</th><th class="num">มีในช่อง</th><th>ไปตำแหน่ง</th><th>สถานะ</th></tr></thead>
+                                    <tbody><template x-for="(l, k) in rec.lines" :key="k"><tr>
+                                        <td class="mono dim" x-text="l.no"></td>
+                                        <td><template x-if="canEdit()"><span style="display:flex;gap:4px"><input class="f mono" x-model="l.from" placeholder="สแกน / F2"><button type="button" class="ib" title="เลือกสต็อก (F2)" @@click="pickStock(l)"><i class="ti ti-list-search"></i></button></span></template><template x-if="!canEdit()"><b class="mono" x-text="l.from"></b></template></td>
+                                        <td><span class="pc" x-show="l.sku"><b class="mono" x-text="l.sku"></b><span class="pn" x-text="l.name"></span></span><span class="dim" x-show="!l.sku">เลือกตำแหน่งต้นทางก่อน</span></td>
+                                        <td class="mono" x-text="l.lot || '—'"></td>
+                                        <td class="mono" x-text="l.lpn || '—'"></td>
+                                        <td><template x-if="canEdit()"><input class="f mono" style="text-align:right" inputmode="decimal" :class="{ bad: lineBad(l) }" x-model="l.qty"></template><template x-if="!canEdit()"><span class="mono" style="display:block;text-align:right" x-text="n(l.qty)"></span></template></td>
+                                        <td class="num mono dim" x-text="l.avail ? n(l.avail) : '—'"></td>
+                                        <td><template x-if="canEdit()"><input class="f mono" x-model="l.to" :placeholder="l.suggest || 'ปลายทาง'"></template><template x-if="!canEdit()"><b class="mono" x-text="l.to"></b></template></td>
+                                        <td><span class="chip" :class="fstChip(l.status)" x-text="fstText(l.status)"></span></td>
+                                    </tr></template></tbody>
+                                    <tfoot><tr><td colspan="5" class="dim" x-text="rec.lines.length + ' บรรทัด'"></td><td class="num mono" x-text="n(totQty())"></td><td colspan="3"></td></tr></tfoot>
+                                </table></div></div>
+                                <div style="padding:8px 14px 12px;display:flex;gap:6px" x-show="canEdit()"><button type="button" class="bt" @@click="addLine()"><i class="ti ti-plus"></i>เพิ่มบรรทัด</button><button type="button" class="bt" @@click="mock('เพิ่มทั้ง LPN · สแกน LPN')"><i class="ti ti-box-multiple"></i>เพิ่มทั้ง LPN</button></div></div>
+                            </section>
+                            <section class="of-sec" data-sec="mv.hist" :class="{ on: tab === 2 }">
+                                <h2><span class="n">3</span>ประวัติ</h2>
+                                <div class="sec-b flush"><div class="dg"><div class="gs dg-s dgx" style="height:auto"><table class="g tl-g">
+                                    <colgroup><col style="width:130px"><col style="width:140px"><col></colgroup>
+                                    <thead><tr><th>เวลา</th><th>โดย</th><th>เหตุการณ์</th></tr></thead>
+                                    <tbody><template x-for="(h, k) in rec.hist" :key="k"><tr><td class="mono" x-text="dtm(h.at)"></td><td x-text="h.by"></td><td x-text="h.what"></td></tr></template>
+                                        <tr class="emp" x-show="!rec.hist.length"><td colspan="3"><div class="empty"><i class="ti ti-box-off"></i><h3>ยังไม่มีประวัติ</h3><p>บันทึกครั้งแรกแล้วจะเริ่มเก็บ</p></div></td></tr></tbody>
+                                </table></div></div></div>
+                            </section>
+                        </div>
+                    </template>
+                </div>
+                <div class="sbar">
+                    <small>ตัวอย่างหน้าจอ · ยังไม่บันทึกจริง</small>
+                    <span class="sp"></span>
+                    <button type="button" class="bt" x-show="!isNew" @@click="mock('พิมพ์ใบย้าย ' + rec.head.code)"><i class="ti ti-printer"></i>พิมพ์</button>
+                    <button type="button" class="bt" @@click="close()">ยกเลิก<kbd>Esc</kbd></button>
+                    <button type="button" class="bt" x-show="canEdit()" @@click="saveMock()"><i class="ti ti-device-floppy"></i>บันทึก<kbd>Ctrl+S</kbd></button>
+                    <button type="button" class="bt pri" x-show="canEdit()" @@click="release()"><i class="ti ti-send"></i>ส่งเข้ามือถือ</button>
+                </div>
+            </aside>
+        </div>
+    </template>
+</div>
