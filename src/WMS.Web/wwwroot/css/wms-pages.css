@@ -401,3 +401,12 @@ fieldset.bt-crit{border:0;margin:0;padding:0 4px 0 0;min-width:0}fieldset.bt-cri
 .dr-body .fg .fgh{grid-column:1/-1;display:flex;align-items:center;gap:6px;font-size:12.5px;font-weight:600;color:var(--text-muted);border-bottom:1px solid var(--border);padding:6px 0 5px;margin-top:4px}
 .dr-body .fg .fgh:first-child{margin-top:0;padding-top:0}
 .dr-body .fg .fgh .ti{font-size:15px}
+/* mockups batch 2-4 (site / stock / system): fill bar, warn/bad text, link, caption outside a form grid */
+.fillw{display:inline-flex;align-items:center;gap:6px;width:100%}
+.fillb{flex:1;height:6px;background:var(--surface-2);border:1px solid var(--border);overflow:hidden;min-width:40px}
+.fillb>i{display:block;height:100%}
+.fillw .mono{min-width:36px;text-align:right;font-size:12px}
+.g td.bad,.g .bad:not(.f):not(.in){color:var(--error);font-weight:600}.g td.warn,.g .warn:not(.chip):not(.f){color:var(--warn);font-weight:600}
+a.lnk{color:var(--accent);text-decoration:none}a.lnk:hover{text-decoration:underline}
+.dr-body .sec-b>.fgh,.dr-body .fgh.out{display:flex;align-items:center;gap:6px;font-size:12.5px;font-weight:600;color:var(--text-muted);border-bottom:1px solid var(--border);padding:6px 0 5px}
+.chip.acc{background:var(--accent-bg, rgba(83,74,183,.1));color:var(--accent)}
