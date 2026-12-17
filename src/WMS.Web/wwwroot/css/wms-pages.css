@@ -9,7 +9,8 @@
 
 /* list toolbar: search + filters + count + Excel / Import / Add on ONE row */
 .flts{display:flex;flex-wrap:nowrap;gap:8px;align-items:center;padding:12px 14px;border-bottom:1px solid var(--border)}
-.flts .f,.flts .bt,.flts .seg button,.flts .chip{height:32px;min-height:32px;font-size:13px}
+.flts .f,.flts .bt,.flts .chip{height:32px;min-height:32px;font-size:13px}
+.flts .seg button{height:30px;min-height:30px;font-size:13px}
 .flts .sp{flex:1}
 .flts .q{flex:1 1 220px;min-width:160px;max-width:340px}
 .flts select.f{flex:0 1 170px;min-width:122px}
@@ -393,3 +394,6 @@ fieldset.bt-crit{border:0;margin:0;padding:0 4px 0 0;min-width:0}fieldset.bt-cri
 .gw .g .pc{display:flex;align-items:baseline;gap:8px;white-space:nowrap;min-width:0}.gw .g .pc>b.mono{font-weight:600}.gw .g .pc .pn{overflow:hidden;text-overflow:ellipsis}
 .f.lnkf{display:flex;align-items:center;gap:4px;white-space:nowrap;overflow:hidden;background:var(--bg-soft,#f8f8fa)}
 .seg button>i.ti{margin-right:5px}
+/* one row = one height (Nut007 2026-12-17): a .seg has a 1px border, so its buttons are 2px shorter than the row */
+.filters .seg button{height:30px;min-height:30px;font-size:13px}
+.dr-head .bt{height:32px;min-height:32px;font-size:13px}

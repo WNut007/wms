@@ -54,7 +54,7 @@
                 <colgroup><col style="width:140px"><col style="width:116px"><col style="width:90px"><col><col style="width:90px"><col style="width:100px"><col style="width:80px"><col style="width:70px"><col style="width:110px"><col style="width:110px"><col style="width:140px"></colgroup>
                 <thead><tr><th>เลขที่ PO</th><th>สถานะ</th><th>Storer</th><th>ผู้ขาย (Supplier)</th><th>คลังรับ</th><th>นัดส่ง</th><th>ที่มา</th><th class="num">รายการ</th><th class="num">สั่ง (ฐาน)</th><th class="num">ค้างรับ (ฐาน)</th><th>รับแล้ว</th></tr></thead>
                 <tbody>
-                    <template x-for="i in (slowList ? 8 : 0)" :key="'sk' + i"><tr><td colspan="11"><span class="skel" style="width:70%"></span></td></tr></template>
+                    <template x-for="i in (slowList ? 8 : 0)" :key="'sk' + i"><tr class="skr" x-init="omsSkelRow($el)"></tr></template>
                     <template x-for="(r, i) in rows" :key="r.id">
                         <tr :class="{ sel: i === selIdx }" x-show="!slowList" @@click="openRow(i)">
                             <td class="mono"><b x-text="r.poNumber"></b></td>
@@ -175,8 +175,8 @@
                                 <h2><span class="n">2</span>รายการสั่งซื้อ<small class="sec-sum" x-text="sumLines()"></small><span class="sec-sp"></span>
                                     <input class="f sec-q" placeholder="ค้นหาในรายการนี้…" x-model="lq" aria-label="ค้นหาในรายการ">
                                     <template x-if="!isNew"><span class="seg" role="group" aria-label="แสดง">
-                                        <button type="button" style="height:32px" :aria-pressed="!onlyOpen" @@click="onlyOpen = false">ทั้งหมด</button>
-                                        <button type="button" style="height:32px" :aria-pressed="onlyOpen" @@click="onlyOpen = true">เฉพาะค้างรับ</button>
+                                        <button type="button" :aria-pressed="!onlyOpen" @@click="onlyOpen = false">ทั้งหมด</button>
+                                        <button type="button" :aria-pressed="onlyOpen" @@click="onlyOpen = true">เฉพาะค้างรับ</button>
                                     </span></template></h2>
                                 <div class="sec-b flush">
                                     <div class="dg"><div class="gs dg-s dgx"><table class="g tl-g" :style="'min-width:' + (full ? 1000 : 640) + 'px'">
@@ -292,7 +292,7 @@
                         <colgroup><col style="width:150px"><col><col style="width:160px"><col style="width:120px"></colgroup>
                         <thead><tr><th>SKU</th><th>ชื่อสินค้า</th><th>Pack Key</th><th>หน่วยฐาน</th></tr></thead>
                         <tbody>
-                            <template x-for="i in (pk.slow ? 6 : 0)" :key="'pks' + i"><tr><td colspan="4"><span class="skel" style="width:70%"></span></td></tr></template>
+                            <template x-for="i in (pk.slow ? 6 : 0)" :key="'pks' + i"><tr class="skr" x-init="omsSkelRow($el)"></tr></template>
                             <template x-for="(r, i) in pk.rows" :key="r.productId">
                                 <tr x-show="!pk.slow" :class="{ sel: i === pk.idx }" @@click="pk.idx = i" @@dblclick="pkChoose(r)">
                                     <td class="mono"><b x-text="r.code"></b></td><td x-text="r.name"></td><td class="mono dim" x-text="r.packKeyCode || '—'"></td><td class="mono" x-text="r.baseUomCode"></td>

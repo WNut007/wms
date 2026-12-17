@@ -34,7 +34,7 @@
                 <colgroup><col style="width:140px"><col style="width:110px"><col style="width:150px"><col style="width:90px"><col style="width:70px"><col style="width:80px"><col style="width:80px"><col style="width:110px"><col style="width:150px"><col style="width:120px"><col></colgroup>
                 <thead><tr><th>เลขที่</th><th>สถานะ</th><th>เหตุผล</th><th>Storer</th><th class="num">รายการ</th><th class="num">เพิ่ม</th><th class="num">ลด</th><th class="num">มูลค่า (บาท)</th><th>ผู้ขอ</th><th>ขอเมื่อ</th><th>ผู้อนุมัติ</th></tr></thead>
                 <tbody>
-                    <template x-for="i in (slowList ? 6 : 0)" :key="'sk' + i"><tr><td colspan="11"><span class="skel" style="width:70%"></span></td></tr></template>
+                    <template x-for="i in (slowList ? 6 : 0)" :key="'sk' + i"><tr class="skr" x-init="omsSkelRow($el)"></tr></template>
                     <template x-for="(r, i) in rows" :key="r.id">
                         <tr :class="{ sel: i === selIdx }" x-show="!slowList" @@click="openRow(i)">
                             <td class="mono"><b x-text="r.no"></b><div class="dim" style="font-size:11px" x-show="r.fromCount" x-text="'จากรอบนับ ' + r.fromCount"></div></td>

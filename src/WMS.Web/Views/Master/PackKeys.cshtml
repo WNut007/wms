@@ -9,12 +9,15 @@
 @section Head {
     <script defer src="~/js/wms-master.js" asp-append-version="true"></script>
     <style>
-        .lv td { height: 40px; }
-        .lv td .in { width: 100%; }
+        /* entry row and saved rows: same row height, same 34px controls, vertically centred (Nut007 2026-12-17) */
+        .lv td, .dg .lv tr.ent td { height: 48px; padding: 0 6px; vertical-align: middle; line-height: normal; }
+        .lv td .in, .dg .lv tr.ent .in { width: 100%; height: 34px; border: 1px solid var(--border-bright); border-radius: 2px; background: var(--surface); padding: 0 8px; }
+        .lv td .in:focus { border-color: var(--accent); box-shadow: none; }
+        .lv select.in { appearance: none; -webkit-appearance: none; padding-right: 22px; background-image: linear-gradient(45deg,transparent 50%,var(--text-muted) 50%),linear-gradient(135deg,var(--text-muted) 50%,transparent 50%); background-position: calc(100% - 13px) 50%, calc(100% - 8px) 50%; background-size: 5px 5px; background-repeat: no-repeat; }
         .lv td .in.num { text-align: right; }
+        .lv td.go .bt, .dg .lv tr.ent td.go .bt { height: 34px; min-height: 34px; width: 34px; padding: 0; justify-content: center; vertical-align: middle; }
         .lv .uz { display: flex; gap: 6px; font-size: 12px; }
-        .lv td { padding: 0 6px; }
-        .lv .uz label { display: flex; align-items: center; gap: 3px; }
+        .lv .uz label { display: flex; align-items: center; gap: 3px; white-space: nowrap; }
         .lv tr.base td { background: var(--surface-2); }
     </style>
 }
@@ -41,7 +44,7 @@
                 <colgroup><col style="width:150px"><col style="width:200px"><col style="width:130px"><col><col style="width:80px"><col style="width:100px"><col style="width:90px"></colgroup>
                 <thead><tr><th>รหัส</th><th>ชื่อ</th><th>ใช้กับ</th><th>ระดับหน่วย</th><th class="num">ระดับ</th><th class="num">SKU ที่ใช้</th><th>สถานะ</th></tr></thead>
                 <tbody>
-                    <template x-for="i in (slowList ? 8 : 0)" :key="'sk' + i"><tr><td colspan="7"><span class="skel" style="width:70%"></span></td></tr></template>
+                    <template x-for="i in (slowList ? 8 : 0)" :key="'sk' + i"><tr class="skr" x-init="omsSkelRow($el)"></tr></template>
                     <template x-for="(r, i) in rows" :key="r.id">
                         <tr :class="{ sel: i === selIdx }" x-show="!slowList" @@click="openRow(i)">
                             <td class="mono"><b x-text="r.code"></b></td>
@@ -118,7 +121,7 @@
                             <section class="of-sec" data-sec="pk.levels" :class="{ on: tab === 1 }">
                                 <h2><span class="n">2</span>ระดับหน่วย<small class="sec-sum" x-text="sumLevels()"></small></h2>
                                 <div class="sec-b"><div class="dg" style="margin:0"><div class="gs dg-s" style="height:auto">
-                                    <table class="g lv"><colgroup><col style="width:30px"><col style="width:88px"><col style="width:84px"><col style="width:64px"><col style="width:98px"><col style="width:58px"><col style="width:60px"><col style="width:142px"><col style="width:40px"></colgroup>
+                                    <table class="g lv"><colgroup><col style="width:28px"><col style="width:84px"><col style="width:80px"><col style="width:58px"><col style="width:96px"><col style="width:66px"><col style="width:62px"><col style="width:132px"><col style="width:46px"></colgroup>
                                         <thead><tr><th>#</th><th>ระดับ</th><th>หน่วย</th><th class="num" x-text="'= ' + baseCode()"></th><th class="num">ก×ย×ส ซม.</th><th class="num">กก.</th><th class="num">TI×HI</th><th>ใช้ รับ / หยิบ / แพ็ก</th><th></th></tr></thead>
                                         <tbody>
                                             <tr class="ent"><td class="mono plus"><i class="ti ti-plus"></i></td>
@@ -129,12 +132,12 @@
                                                 <td><input class="in mono num" inputmode="decimal" x-model="ent.weightKg" @@keydown.enter.prevent="addLevel()"></td>
                                                 <td><input class="in mono num" placeholder="6×10" x-model="ent.tihi" @@keydown.enter.prevent="addLevel()"></td>
                                                 <td><span class="uz"><label><input type="checkbox" x-model="ent.useReceive">รับ</label><label><input type="checkbox" x-model="ent.usePick">หยิบ</label><label><input type="checkbox" x-model="ent.usePack">แพ็ก</label></span></td>
-                                                <td class="go" style="padding:0 4px"><button type="button" class="bt pri sm" style="padding:0 8px" title="เพิ่ม (Enter)" @@click="addLevel()"><i class="ti ti-plus"></i></button></td></tr>
+                                                <td class="go"><button type="button" class="bt pri" title="เพิ่ม (Enter)" @@click="addLevel()"><i class="ti ti-plus"></i></button></td></tr>
                                             <template x-for="(l, i) in rec.levels" :key="i + ':' + l.uomId">
                                                 <tr :class="{ base: i === 0 }"><td class="mono dim" x-text="i + 1"></td>
                                                     <td><select class="in" x-model="l.levelType"><template x-for="t in levelTypes" :key="t[0]"><option :value="t[0]" x-text="t[1]" :selected="t[0] === l.levelType"></option></template></select></td>
                                                     <td><select class="in" x-model="l.uomId" :class="{ bad: bad('u' + i) }"><option value="">หน่วย…</option><template x-for="u in cfg.uoms" :key="u.id"><option :value="u.id" x-text="u.code" :selected="u.id === l.uomId"></option></template></select></td>
-                                                    <td><template x-if="i === 0"><span class="mono" style="display:block;text-align:right;padding-right:8px" title="หน่วยฐาน = 1 เสมอ">1</span></template>
+                                                    <td><template x-if="i === 0"><span class="mono" style="display:block;text-align:right;padding-right:9px" title="หน่วยฐาน = 1 เสมอ">1</span></template>
                                                         <template x-if="i > 0"><input class="in mono num" inputmode="decimal" x-model="l.qtyPerBase" :class="{ bad: bad('q' + i) }"></template></td>
                                                     <td><input class="in mono num" x-model="l.dims"></td>
                                                     <td><input class="in mono num" inputmode="decimal" x-model="l.weightKg" :class="{ bad: bad('w' + i) }"></td>
@@ -153,7 +156,7 @@
                                         <div class="gw" style="border:1px solid var(--border)"><table class="g"><colgroup><col style="width:130px"><col><col style="width:110px"><col style="width:90px"></colgroup>
                                             <thead><tr><th>SKU</th><th>ชื่อสินค้า</th><th>Storer</th><th>สถานะ</th></tr></thead>
                                             <tbody>
-                                                <template x-for="i in (skusLoading ? 3 : 0)" :key="'s' + i"><tr><td colspan="4"><span class="skel" style="width:60%"></span></td></tr></template>
+                                                <template x-for="i in (skusLoading ? 3 : 0)" :key="'s' + i"><tr class="skr" x-init="omsSkelRow($el)"></tr></template>
                                                 <template x-for="s in skus" :key="s.id"><tr @@click="window.open('/Master/Skus?id=' + s.id, '_blank')">
                                                     <td class="mono"><b x-text="s.code"></b></td><td x-text="s.name"></td><td x-text="s.ownerCode"></td><td><span class="chip" :class="s.status === 'Active' ? 'ok' : 'mute'" x-text="({Active:'ใช้งาน',Draft:'ร่าง',Inactive:'ระงับ',Discontinued:'เลิกขาย'})[s.status] || s.status"></span></td></tr></template>
                                                 <tr x-show="!skusLoading && skus.length === 0"><td colspan="4" class="hint">ยังไม่มี SKU ใช้ Pack Key นี้</td></tr>

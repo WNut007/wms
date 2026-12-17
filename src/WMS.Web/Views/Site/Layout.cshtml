@@ -53,7 +53,7 @@
                 <colgroup><col style="width:80px"><col><col style="width:150px"><col style="width:130px"><col style="width:110px"><col style="width:150px"><col style="width:120px"><col style="width:80px"><col style="width:130px"><col style="width:90px"></colgroup>
                 <thead><tr><th>แถว</th><th>ชื่อ</th><th>โซน</th><th>ตู้ (Rack)</th><th>ชั้น × ช่อง</th><th>จุดเริ่ม · ทิศ</th><th class="num">โลเคชัน</th><th class="num">มีของ</th><th>สร้างล่าสุด</th><th>ใช้งาน</th></tr></thead>
                 <tbody>
-                    <template x-for="i in (slowList ? 6 : 0)" :key="'sk' + i"><tr><td colspan="10"><span class="skel" style="width:70%"></span></td></tr></template>
+                    <template x-for="i in (slowList ? 6 : 0)" :key="'sk' + i"><tr class="skr" x-init="omsSkelRow($el)"></tr></template>
                     <template x-for="(r, i) in rows" :key="r.id">
                         <tr :class="{ sel: i === selIdx, off: !r.active }" x-show="!slowList" @@click="openRow(i)">
                             <td class="mono"><b x-text="r.aisle"></b></td>

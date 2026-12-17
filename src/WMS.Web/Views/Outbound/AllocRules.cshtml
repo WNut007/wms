@@ -47,7 +47,7 @@
                 <colgroup><col style="width:210px"><col style="width:96px"><col style="width:164px"><col style="width:170px"><col><col style="width:170px"><col style="width:200px"><col style="width:80px"></colgroup>
                 <thead><tr><th>ชื่อรอบ</th><th>Storer</th><th>โหมด</th><th>ตารางเวลา</th><th>เงื่อนไข · ลำดับ</th><th>รอบถัดไป</th><th>รอบล่าสุด</th><th>ใช้งาน</th></tr></thead>
                 <tbody>
-                    <template x-for="i in (slowList ? 8 : 0)" :key="'sk' + i"><tr><td colspan="8"><span class="skel" style="width:70%"></span></td></tr></template>
+                    <template x-for="i in (slowList ? 8 : 0)" :key="'sk' + i"><tr class="skr" x-init="omsSkelRow($el)"></tr></template>
                     <template x-for="(r, i) in rows" :key="r.id">
                         <tr :class="{ sel: i === selIdx, off: !r.enabled }" x-show="!slowList" @@click="openRow(i)">
                             <td style="overflow:hidden;text-overflow:ellipsis"><span class="chb-row"><span x-html="r.channel ? badge(r.channel, r.channel) : ''"></span><b x-text="r.name"></b></span></td>

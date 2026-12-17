@@ -36,7 +36,7 @@
                 <colgroup><col style="width:300px"><col style="width:110px"><col style="width:110px"><col style="width:100px"><col style="width:110px"><col style="width:90px"><col style="width:90px"><col style="width:80px"><col></colgroup>
                 <thead><tr><th>สินค้า</th><th>Storer</th><th class="num">คงเหลือ</th><th class="num">จอง</th><th class="num">พร้อมขาย</th><th class="num">กัก</th><th class="num">ตำแหน่ง</th><th class="num">ล็อต</th><th>หมดอายุใกล้สุด</th></tr></thead>
                 <tbody>
-                    <template x-for="i in (slowList ? 6 : 0)" :key="'sk' + i"><tr><td colspan="9"><span class="skel" style="width:70%"></span></td></tr></template>
+                    <template x-for="i in (slowList ? 6 : 0)" :key="'sk' + i"><tr class="skr" x-init="omsSkelRow($el)"></tr></template>
                     <template x-for="(r, i) in rows" :key="r.rowId || r.id">
                         <tr :class="{ sel: i === selIdx }" x-show="!slowList" @@click="openRow(i)">
                             <td><span class="pc"><b class="mono" x-text="r.sku"></b><span class="pn" x-text="r.name"></span></span></td>

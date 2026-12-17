@@ -48,7 +48,7 @@
                 <colgroup><col style="width:140px"><col style="width:110px"><col style="width:90px"><col><col style="width:130px"><col style="width:90px"><col style="width:130px"><col style="width:200px"><col style="width:60px"><col style="width:110px"><col style="width:140px"></colgroup>
                 <thead><tr><th>เลขที่ ASN</th><th>สถานะ</th><th>Storer</th><th>ผู้ขาย (Supplier)</th><th>เลข ASN ผู้ขาย</th><th>คลังรับ</th><th>นัดถึง</th><th>PO</th><th class="num">LPN</th><th class="num">จำนวน (ฐาน)</th><th>รับแล้ว</th></tr></thead>
                 <tbody>
-                    <template x-for="i in (slowList ? 8 : 0)" :key="'sk' + i"><tr><td colspan="11"><span class="skel" style="width:70%"></span></td></tr></template>
+                    <template x-for="i in (slowList ? 8 : 0)" :key="'sk' + i"><tr class="skr" x-init="omsSkelRow($el)"></tr></template>
                     <template x-for="(r, i) in rows" :key="r.id">
                         <tr :class="{ sel: i === selIdx }" x-show="!slowList" @@click="openRow(i)">
                             <td class="mono"><b x-text="r.asnNumber"></b></td>
@@ -245,7 +245,7 @@
                         <colgroup><col style="width:40px"><col style="width:140px"><col style="width:60px"><col><col style="width:110px"><col style="width:110px"><col style="width:110px"><col style="width:110px"><col style="width:120px"></colgroup>
                         <thead><tr><th></th><th>PO</th><th class="num">บรรทัด</th><th>สินค้า</th><th class="num">สั่ง</th><th class="num">รับแล้ว</th><th class="num">ใน ASN อื่น</th><th class="num">แจ้งได้อีก</th><th>นัดส่ง</th></tr></thead>
                         <tbody>
-                            <template x-for="i in (pp.slow ? 6 : 0)" :key="'pps' + i"><tr><td colspan="9"><span class="skel" style="width:70%"></span></td></tr></template>
+                            <template x-for="i in (pp.slow ? 6 : 0)" :key="'pps' + i"><tr class="skr" x-init="omsSkelRow($el)"></tr></template>
                             <template x-for="(r, i) in pp.rows" :key="r.purchaseOrderLineId">
                                 <tr x-show="!pp.slow" :class="{ sel: i === pp.idx }" :style="ppFree(r) > 0 ? '' : 'opacity:.5'" @@click="pp.idx = i; ppToggle(r)" @@dblclick="pp.sel = {}; pp.idx = i; ppAdd()">
                                     <td style="text-align:center"><span class="tk" :class="{ on: pp.sel[r.purchaseOrderLineId] }" x-text="pp.sel[r.purchaseOrderLineId] ? '✓' : ''"></span></td>

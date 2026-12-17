@@ -34,7 +34,7 @@
                 <colgroup><col style="width:130px"><col style="width:120px"><col style="width:120px"><col><col style="width:170px"><col style="width:90px"><col style="width:90px"><col style="width:110px"><col style="width:120px"><col style="width:90px"></colgroup>
                 <thead><tr><th>เลขที่</th><th>สถานะ</th><th>แบบ</th><th>ขอบเขต</th><th>ความคืบหน้า</th><th class="num">ผลต่าง</th><th class="num">สุทธิ</th><th class="num">มูลค่า (บาท)</th><th>คนนับ</th><th>กำหนด</th></tr></thead>
                 <tbody>
-                    <template x-for="i in (slowList ? 6 : 0)" :key="'sk' + i"><tr><td colspan="10"><span class="skel" style="width:70%"></span></td></tr></template>
+                    <template x-for="i in (slowList ? 6 : 0)" :key="'sk' + i"><tr class="skr" x-init="omsSkelRow($el)"></tr></template>
                     <template x-for="(r, i) in rows" :key="r.id">
                         <tr :class="{ sel: i === selIdx }" x-show="!slowList" @@click="openRow(i)">
                             <td class="mono"><b x-text="r.no"></b></td>

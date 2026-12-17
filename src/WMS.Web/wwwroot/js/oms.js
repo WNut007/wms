@@ -68,6 +68,21 @@
             });
     }, true);
 
+    // Table loading skeleton split per column (Nut007 2026-12-17): fills a <tr class="skr"> with one cell per
+    // header column, bar width varies per row, numeric columns right-aligned, checkbox column a small square.
+    window.omsSkelRow = function (tr) {
+        var table = tr.closest('table'), ths = table ? table.querySelectorAll('thead tr:last-child th') : [];
+        var n = ths.length || 1, row = [].indexOf.call(tr.parentNode.children, tr), html = '';
+        for (var c = 0; c < n; c++) {
+            var th = ths[c], cls = th ? th.className : '', w;
+            if (th && (th.querySelector('input[type=checkbox]') || /\bck\b|\bsel\b/.test(cls))) w = '14px';
+            else if (th && !th.textContent.trim()) w = '0';
+            else w = (45 + ((row * 7 + c * 13) % 45)) + '%';
+            var num = /\bnum\b|\bn\b/.test(cls);
+            html += '<td' + (num ? ' class="num"' : '') + '>' + (w === '0' ? '' : '<span class="skel" style="width:' + w + (num ? ';margin-left:auto' : '') + '"></span>') + '</td>';
+        }
+        tr.innerHTML = html;
+    };
     var oms = window.oms = {
         ask: ask,
         confirm: function (message, o) { o = o || {}; o.message = message; return ask(o); },
