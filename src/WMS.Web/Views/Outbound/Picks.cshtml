@@ -16,7 +16,15 @@
     <script defer src="~/js/kpi-stacks.js" asp-append-version="true"></script>
     <script defer src="~/js/ship-badges.js" asp-append-version="true"></script>
     <script defer src="~/js/wms-master.js" asp-append-version="true"></script>
+    <script defer src="~/js/wms-serial.js" asp-append-version="true"></script>
     <script defer src="~/js/wms-pick.js" asp-append-version="true"></script>
+    <style>
+        .snl { display: flex; flex-wrap: wrap; gap: 4px; }
+        .snb { height: 26px; padding: 0 7px; border: 1px solid var(--border); background: var(--surface); font: 500 12px var(--mono, ui-monospace, monospace); display: inline-flex; align-items: center; gap: 4px; cursor: pointer; white-space: nowrap; }
+        .snb:focus-visible { outline: 1px solid var(--accent); }
+        .snb.amb { color: #92400e; background: #fffbeb; border-color: #fcd34d; }
+        .snb.grn { color: #166534; background: #f0fdf4; border-color: #86efac; }
+    </style>
 }
 <div class="pg" x-data='pickPage(@Html.Raw(cfg))' @@keydown.window="listKey($event)">
     <div role="tablist" aria-label="สถานะงานหยิบ" class="kstrip" style="--kn: @cards.Length">
@@ -87,7 +95,7 @@
                             <td class="mono" :class="dueCls(r.shipBy)" x-text="dueText(r.shipBy)"></td>
                         </tr>
                     </template>
-                    <tr class="emp" x-show="!loading && rows.length === 0" x-cloak><td colspan="11"><div class="empty"><i class="ti ti-box-off" aria-hidden="true"></i><h3 x-text="emptyTitle('งานหยิบ')"></h3><p x-text="filtered() ? 'ลองเปลี่ยนการ์ด ตัวกรอง หรือคำค้นหา' : 'กดสร้างงานหยิบจากออเดอร์ที่จัดสรรครบแล้ว'"></p><button type="button" class="bt" x-show="filtered()" @@click="clearFilters()">ล้างตัวกรอง</button></div></td></tr>
+                    <tr class="emp" x-show="!loading && rows.length === 0" x-cloak><td colspan="11"><div class="empty">@EmptyTray.Icon<h3 x-text="emptyTitle('งานหยิบ')"></h3><p x-text="filtered() ? 'ลองเปลี่ยนการ์ด ตัวกรอง หรือคำค้นหา' : 'กดสร้างงานหยิบจากออเดอร์ที่จัดสรรครบแล้ว'"></p><button type="button" class="bt" x-show="filtered()" @@click="clearFilters()">ล้างตัวกรอง</button></div></td></tr>
                 <tr class="gfill" aria-hidden="true"><td colspan="11"></td></tr></tbody>
                 <tfoot x-show="rows.length"><tr>
                     <td></td><td colspan="6" class="dim" x-text="'รวมหน้านี้ ' + rows.length + ' งาน · ' + sum('orders') + ' ออเดอร์' + (sel.length ? ' · เลือกไว้ ' + sel.length : '')"></td>
@@ -162,8 +170,8 @@
                                     <span class="seg"><button type="button" :aria-pressed="lf === 'all'" @@click="lf = 'all'">ทั้งหมด</button><button type="button" :aria-pressed="lf === 'todo'" @@click="lf = 'todo'" x-text="'ยังไม่หยิบ ' + lineCnt('Pending')"></button><button type="button" :aria-pressed="lf === 'short'" @@click="lf = 'short'" x-text="'ขาด ' + (lineCnt('Short') + lineCnt('Skipped'))"></button></span></h2>
                                 <div class="sec-b flush">
                                     <div class="dg"><div class="gs dg-s dgx"><table class="g tl-g" :style="'min-width:' + (full ? 1040 : 0) + 'px'">
-                                        <colgroup><col style="width:36px"><col style="width:100px"><col><col style="width:72px"><col style="width:80px"><col :style="'width:' + (rec.head.type === 'single' ? 0 : (full ? 260 : 120)) + 'px'"><col style="width:84px"></colgroup>
-                                        <thead><tr><th>#</th><th>ตำแหน่ง</th><th>สินค้า · Lot</th><th class="num">ต้องหยิบ</th><th class="num">หยิบแล้ว</th><th x-text="rec.head.type === 'single' ? '' : 'ลงตะกร้า'"></th><th>สถานะ</th></tr></thead>
+                                        <colgroup><col style="width:36px"><col style="width:100px"><col><col style="width:72px"><col style="width:80px"><col :style="'width:' + (rec.head.type === 'single' ? 0 : (full ? 260 : 120)) + 'px'"><col :style="'width:' + (snCol() ? (full ? 220 : 130) : 0) + 'px'"><col style="width:84px"></colgroup>
+                                        <thead><tr><th>#</th><th>ตำแหน่ง</th><th>สินค้า · Lot</th><th class="num">ต้องหยิบ</th><th class="num">หยิบแล้ว</th><th x-text="rec.head.type === 'single' ? '' : 'ลงตะกร้า'"></th><th x-html="snCol() ? 'Serial <kbd>Alt+S</kbd>' : ''"></th><th>สถานะ</th></tr></thead>
                                         <tbody>
                                             <template x-for="(l, i) in viewLines()" :key="l.seq">
                                                 <tr :data-id="l.seq" :class="{ lsel: lineIdx === l.seq }" @@click="lineIdx = l.seq">
@@ -173,12 +181,13 @@
                                                     <td class="num mono"><b x-text="fmt(l.qty)"></b> <small class="dim" x-text="l.unit"></small></td>
                                                     <td class="num mono" :class="{ done: l.status === 'Picked' }"><b x-text="l.status === 'Pending' ? '—' : fmt(l.picked)"></b><span class="warn-s" style="white-space:normal" x-show="l.reason" x-text="l.reason"></span></td>
                                                     <td style="overflow:hidden"><span class="totes" x-show="rec.head.type !== 'single'"><template x-for="s in l.splits" :key="s.so"><span class="tote" :class="{ ok: s.picked >= s.qty, warn: l.status !== 'Pending' && s.picked < s.qty }" :title="s.so"><b x-text="s.tote"></b><span x-text="'×' + fmt(s.qty)"></span></span></template></span></td>
+                                                    <td style="overflow:hidden"><span class="snl"><template x-for="s in l.splits.filter(function (x) { return x.sn; })" :key="s.lineId"><button type="button" class="snb" :class="snCls(s)" @@click.stop="openSn(l, s)" :title="'Serial ของ ' + s.so"><i class="ti ti-barcode"></i><span x-show="rec.head.type !== 'single'" x-text="s.tote + ' '"></span><span x-text="s.sn.have + '/' + fmt(s.sn.need)"></span></button></template></span></td>
                                                     <td><span class="chip" :class="lnChip(l.status)" x-text="lnLabel(l.status)"></span></td>
                                                 </tr>
                                             </template>
-                                            <tr class="emp" x-show="!viewLines().length"><td colspan="7"><div class="empty"><i class="ti ti-box-off" aria-hidden="true"></i><h3>ไม่มีรายการในกลุ่มนี้</h3></div></td></tr>
+                                            <tr class="emp" x-show="!viewLines().length"><td colspan="8"><div class="empty">@EmptyTray.Icon<h3>ไม่มีรายการในกลุ่มนี้</h3></div></td></tr>
                                         </tbody>
-                                        <tfoot><tr><td></td><td colspan="2" class="dim" x-text="rec.lines.length + ' จุดหยิบ · เรียงตามช่องเก็บ (ทางเดิน → ห้อง → ชั้น)'"></td><td class="num mono" x-text="fmt(rec.head.qty)"></td><td class="num mono" x-text="fmt(rec.head.picked)"></td><td colspan="2"></td></tr></tfoot>
+                                        <tfoot><tr><td></td><td colspan="2" class="dim" x-text="rec.lines.length + ' จุดหยิบ · เรียงตามช่องเก็บ (ทางเดิน → ห้อง → ชั้น)'"></td><td class="num mono" x-text="fmt(rec.head.qty)"></td><td class="num mono" x-text="fmt(rec.head.picked)"></td><td colspan="3" class="dim" x-text="snSum()"></td></tr></tfoot>
                                     </table></div></div>
                                 </div>
                             </section>
@@ -276,7 +285,7 @@
                                     <template x-for="(r, i) in (gen.p ? gen.p.rows : [])" :key="i">
                                         <tr x-show="!gen.slow"><td class="mono"><b x-text="r.no"></b></td><td><span x-text="typeLabel(r.type)"></span><div class="p2 mono" x-text="r.strategy"></div></td><td class="num mono" x-text="r.orders"></td><td class="num mono" x-text="r.qty"></td><td class="num mono" x-text="r.locs"></td><td class="mono" x-text="r.zones"></td><td x-html="carrierBadge(r.carrier)"></td></tr>
                                     </template>
-                                    <tr class="emp" x-show="gen.p && !gen.p.orders && !gen.slow"><td colspan="7"><div class="empty"><i class="ti ti-box-off" aria-hidden="true"></i><h3>ไม่มีออเดอร์รอหยิบ</h3><p>ออเดอร์ต้องจัดสรรครบแล้วและยังไม่มีงานหยิบ</p></div></td></tr>
+                                    <tr class="emp" x-show="gen.p && !gen.p.orders && !gen.slow"><td colspan="7"><div class="empty">@EmptyTray.Icon<h3>ไม่มีออเดอร์รอหยิบ</h3><p>ออเดอร์ต้องจัดสรรครบแล้วและยังไม่มีงานหยิบ</p></div></td></tr>
                                     <tr x-show="gen.p && gen.p.jobs > gen.p.rows.length"><td colspan="7" class="dim" x-text="'… และอีก ' + (gen.p ? gen.p.jobs - gen.p.rows.length : 0) + ' งาน'"></td></tr>
                                 </tbody>
                             </table>
@@ -306,3 +315,4 @@
         </div>
     </template>
 </div>
+@await Html.PartialAsync("_SerialPanel")

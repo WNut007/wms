@@ -9,7 +9,7 @@
     var fmt = function (n) { return n == null ? '' : Number(n).toLocaleString('en-US', { maximumFractionDigits: 4 }); };
     var when = function (d) { if (!d) return ''; var x = new Date(/Z$|[+-]\d\d:\d\d$/.test(d) ? d : d + 'Z'); return x.toLocaleString('th-TH', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }); };
     var typing = function (e) { var t = e.target; return t && (t.isContentEditable || /^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName)); };
-    var blocked = function () { return document.querySelector('.mdl, .kb, .pkm'); };
+    var blocked = function () { return document.querySelector('.mdl, .kb, .pkm, .snp'); };
 
     var FIELD = {
         Code: 'รหัส', Name: 'ชื่อ', OwnerId: 'เจ้าของสินค้า', CategoryId: 'หมวด', Brand: 'แบรนด์', SellPrice: 'ราคาขาย', CostPrice: 'ต้นทุน',
@@ -75,11 +75,66 @@
     }
 
     // Base for both pages: list paging + pane open / close / dirty guard / keyboard.
+        // ---------- error navigator helpers (shared by every list -> pane form) ----------
+    function errText(n) { return n ? String(n.textContent || '').replace(/\s+/g, ' ').replace(/\*/g, '').trim() : ''; }
+    function errCollect(root) {
+        if (!root) return [];
+        var out = [];
+        Array.prototype.forEach.call(root.querySelectorAll('.of-sec'), function (sec) {
+            Array.prototype.forEach.call(sec.querySelectorAll('input.bad, select.bad, textarea.bad, .bad[tabindex]'), function (el) {
+                if (el.disabled) return;
+                var label = '', where = '', td = el.closest('td'), fld = el.closest('.fld');
+                if (td && td.closest('table')) {
+                    var tr = td.parentElement, table = td.closest('table');
+                    var ths = table.querySelectorAll('thead tr:first-child th'), col = 0;
+                    for (var k = 0; k < tr.children.length && tr.children[k] !== td; k++) if (tr.children[k].tagName === 'TD' || tr.children[k].tagName === 'TH') col += tr.children[k].colSpan || 1;
+                    var th = ths[col]; label = th ? errText(th.querySelector('.lbl') || th.firstChild) || errText(th) : '';
+                    where = tr.getAttribute('data-errrow') || ('บรรทัด ' + (Array.prototype.indexOf.call(tr.parentElement.children, tr) + 1));
+                } else if (fld) {
+                    var sp = fld.querySelector(':scope > span'); label = errText(sp);
+                }
+                var secTitle = errText(sec.querySelector('h2 .n')) + ' ' + errText((sec.querySelector('h2') || {}).childNodes ? Array.prototype.find.call(sec.querySelector('h2').childNodes, function (n) { return n.nodeType === 3 && n.textContent.trim(); }) : null);
+                var cell = td || fld;
+                var ovr = cell && cell.querySelector('.ovr, .fe');
+                var msg = el.getAttribute('data-msg') || (ovr && errText(ovr)) || (el.value === '' || el.value == null ? 'ต้องกรอก' : 'ค่าไม่ถูกต้อง');
+                if (!where) where = secTitle.trim();
+                out.push({ el: el, label: label || el.getAttribute('aria-label') || el.placeholder || 'ช่องนี้', where: where, msg: msg, sec: secTitle.trim() });
+            });
+        });
+        return out;
+    }
+    function errShow(it, i, n) {
+        var el = it.el, sec = el.closest('.of-sec');
+        if (sec) sec.classList.remove('col');
+        el.scrollIntoView({ block: 'center', inline: 'nearest' });
+        // a grid with frozen (sticky) left columns: keep the cell right of them
+        var gs = el.closest('.gs'), td = el.closest('td');
+        if (gs && td) {
+            var fz = 0; Array.prototype.forEach.call(td.parentElement.children, function (c) { if (getComputedStyle(c).position === 'sticky' && c !== td && c.offsetLeft < td.offsetLeft) fz = Math.max(fz, c.getBoundingClientRect().right); });
+            var r = el.getBoundingClientRect(), gr = gs.getBoundingClientRect();
+            if (fz && r.left < fz + 8) gs.scrollLeft -= (fz + 8 - r.left);
+            else if (r.right > gr.right - 8) gs.scrollLeft += (r.right - gr.right + 8);
+        }
+        document.querySelectorAll('tr.ejrow').forEach(function (t) { t.classList.remove('ejrow'); });
+        if (td) td.parentElement.classList.add('ejrow');
+        try { el.focus({ preventScroll: true }); } catch (e) { el.focus(); }
+        if (el.tagName === 'INPUT' && el.select && el.type !== 'date') try { el.select(); } catch (e) { }
+        var tip = document.getElementById('ejtip');
+        if (!tip) { tip = document.createElement('div'); tip.id = 'ejtip'; tip.className = 'ejtip'; document.body.appendChild(tip); }
+        tip.textContent = it.msg + (n > 1 ? ' · จุดที่ ' + (i + 1) + ' จาก ' + n : '');
+        var b = el.getBoundingClientRect();
+        tip.style.display = 'block'; tip.style.left = Math.max(4, Math.min(b.left, window.innerWidth - tip.offsetWidth - 8)) + 'px';
+        tip.style.top = (b.bottom + 6 + tip.offsetHeight > window.innerHeight - 70 ? b.top - tip.offsetHeight - 6 : b.bottom + 6) + 'px';
+        var hide = function () { tip.style.display = 'none'; el.removeEventListener('input', hide); el.removeEventListener('change', hide); el.removeEventListener('blur', hide); };
+        el.addEventListener('input', hide); el.addEventListener('change', hide); el.addEventListener('blur', hide);
+    }
+
     function listPane(o) {
         return {
             q: '', status: '', sort: '', sel: [], page: 1, size: 50, rows: [], total: 0, pages: 1, loading: false, slowList: false, selIdx: -1,
             open: false, full: localStorage.getItem(o.fullKey) === '1', tab: 0, rec: null, orig: '', isNew: false,
             recLoading: false, slowRec: false, stale: true, saving: false, err: '', errs: {}, history: [], histLoading: false,
+            errList: [], errI: 0, errOpen: false,
             rangeText: function () {
                 if (!this.total) return 'ไม่มีรายการ';
                 var a = (this.page - 1) * this.size + 1, b = Math.min(this.total, this.page * this.size);
@@ -179,6 +234,39 @@
                     .then(function (y) { if (y && arr.indexOf(r) >= 0) arr.splice(arr.indexOf(r), 1); });
             },
             gridKey: function (ev, arr, i, label) { if ((ev.ctrlKey || ev.metaKey) && ev.key === 'Delete') { ev.preventDefault(); this.gridDel(arr, i, label); } },
+            // ---------- save -> jump to the first field that must be fixed (rule for every form) ----------
+            // Order = DOM order inside the pane: section 1 (header) first, then later sections; inside a grid row by row,
+            // left to right. Each item switches to its section/tab, expands it, scrolls the grid both ways and focuses.
+            errStart: function () {
+                var self = this;
+                self.errOpen = false;
+                self.$nextTick(function () {
+                    self.errList = errCollect(self.$refs.body);
+                    self.errI = 0;
+                    if (self.errList.length) self.errGo(0);
+                });
+            },
+            errGo: function (i) {
+                var self = this, list = self.errList;
+                if (!list.length) return;
+                i = (i + list.length) % list.length; self.errI = i; self.errOpen = false;
+                var it = list[i];
+                if (!it.el.isConnected) { self.errStart(); return; }
+                var secs = self.$refs.body ? Array.prototype.slice.call(self.$refs.body.querySelectorAll('.of-sec')) : [];
+                var si = secs.indexOf(it.el.closest('.of-sec'));
+                if (si >= 0 && si !== self.tab && si < self.tabs().length) self.goTab(si);
+                self.$nextTick(function () { setTimeout(function () { errShow(it, i, list.length); }, self.full ? 260 : 0); });
+            },
+            errNext: function (d) {
+                if (!this.errList.length) return;
+                // fields fixed since the last save drop out of the list; keep the place
+                var cur = this.errList[this.errI], fresh = errCollect(this.$refs.body);
+                if (!fresh.length) { this.errList = []; this.err = ''; return; }
+                var at = cur ? fresh.findIndex(function (x) { return x.el === cur.el; }) : -1;
+                this.errList = fresh;
+                this.errGo(at >= 0 ? at + (d || 1) : (d < 0 ? Math.min(this.errI, fresh.length) - 1 : Math.min(this.errI, fresh.length - 1)));
+            },
+            errLabel: function (it) { return it ? (it.where ? it.where + ' · ' : '') + it.label + ': ' + it.msg : ''; },
             goTab: function (i) {
                 this.tab = i;
                 var self = this;
@@ -241,22 +329,30 @@
                 if (!self.validate()) {
                     self.err = 'กรอกช่องที่มีกรอบแดงให้ครบ';
                     var t = self.firstBadTab(); if (t >= 0) self.goTab(t);
+                    self.errStart();
                     return;
                 }
-                self.saving = true; self.err = '';
+                self.saving = true; self.err = ''; self.errList = [];
                 P.postJson(o.saveUrl, self.payload()).then(function (j) {
                     oms.toast(self.rec.code ? 'บันทึก ' + self.rec.code + ' แล้ว' : 'บันทึกแล้ว');
                     if (andNew) { self.orig = JSON.stringify(self.payload()); self.load(); self.add(self.carry()); }
                     else { self.load(j.id); self.fetchRec(j.id); }
-                }).catch(function (e) { self.err = e.message; }).finally(function () { self.saving = false; });
+                }).catch(function (e) {
+                    if (e.data && e.data.confirm === 'serialLegacy' && self.applyConfirm) {
+                        self.saving = false;
+                        return P.askSerialLegacy(e.data.qty).then(function (v) { if (v) { self.applyConfirm('serialLegacy', v); setTimeout(function () { self.save(andNew); }); } });
+                    }
+                    self.err = e.message;
+                }).finally(function () { self.saving = false; });
             },
             listKey: function (e) {
                 if (blocked()) return;
                 var self = this;
                 if ((e.ctrlKey || e.metaKey) && (e.key === 's' || e.key === 'S')) { if (self.open) { e.preventDefault(); self.save(e.shiftKey); } return; }
                 if (self.open) {
-                    if (e.key === 'Escape') { e.preventDefault(); self.close(); return; }
+                    if (e.key === 'Escape') { e.preventDefault(); if (self.errOpen) { self.errOpen = false; return; } self.close(); return; }
                     if (e.key === 'F11') { e.preventDefault(); self.toggleFull(); return; }
+                    if (e.key === 'F8' && self.errList.length) { e.preventDefault(); self.errNext(e.shiftKey ? -1 : 1); return; }
                     if (e.altKey && e.key === 'ArrowLeft' && self.full) { e.preventDefault(); self.back(); return; }
                     if (e.altKey && e.key === 'ArrowUp') { e.preventDefault(); if (!self.isNew) self.step(-1); return; }
                     if (e.altKey && e.key === 'ArrowDown') { e.preventDefault(); if (!self.isNew) self.step(1); return; }
@@ -416,7 +512,7 @@
             },
             params: function () { var p = { page: this.page, size: this.size }; if (this.q) p.q = this.q; if (this.owner) p.owner = this.owner; if (this.packKey) p.packKey = this.packKey; if (this.status) p.status = this.status; return p; },
             exportUrl: function () { var p = this.params(); delete p.page; delete p.size; return '/Master/Skus/Export?' + new URLSearchParams(p).toString(); },
-            tabs: function () { var t = ['ข้อมูลสินค้า', 'การจัดเก็บ / Lot', 'Pack Key', 'บาร์โค้ด']; if (!this.isNew) t.push('ประวัติ'); return t; },
+            tabs: function () { var t = ['ข้อมูลสินค้า', 'การจัดเก็บ / Lot / Serial', 'Pack Key', 'บาร์โค้ด']; if (!this.isNew) t.push('ประวัติ'); return t; },
             ownerOf: function (id) { return this.cfg.owners.find(function (o) { return o.id === id; }); },
             keyOf: function (id) { return this.cfg.packKeys.find(function (k) { return k.id === id; }); },
             statusLabel: function (s) { return ({ Active: 'ใช้งาน', Draft: 'ร่าง', Inactive: 'ระงับ', Discontinued: 'เลิกขาย' })[s] || s; },
@@ -431,6 +527,9 @@
                     trackingMethod: j.trackingMethod || 'None', useCatchWeight: !!j.useCatchWeight, shelfLifeDays: str(j.shelfLifeDays),
                     lotTemplateId: str(j.lotTemplateId), minRemainingShelfLifeDays: str(j.minRemainingShelfLifeDays), packKeyId: str(j.packKeyId),
                     updatedAt: j.updatedAt, updatedByName: j.updatedByName, hasStock: !!j.hasStock,
+                    serialInbound: str(j.serialInbound), serialOutbound: str(j.serialOutbound), serialCheck: str(j.serialCheck), serialPerLevel: str(j.serialPerLevel),
+                    serialPattern: str(j.serialPattern), serialMinLen: str(j.serialMinLen), serialMaxLen: str(j.serialMaxLen), serialLegacy: j.serialLegacy || '',
+                    serialInherit: j.serialInherit || null,
                     barcodes: (j.barcodes || []).map(function (b) { return { id: b.id, barcode: b.barcode, barcodeType: b.barcodeType, isPrimary: !!b.isPrimary, isActive: b.isActive !== false, note: b.note || '' }; })
                 };
             },
@@ -442,6 +541,8 @@
                     trackingMethod: r.trackingMethod, useCatchWeight: r.useCatchWeight, shelfLifeDays: num(r.shelfLifeDays),
                     lotTemplateId: r.trackingMethod === 'None' ? null : nul(r.lotTemplateId), minRemainingShelfLifeDays: num(r.minRemainingShelfLifeDays),
                     packKeyId: nul(r.packKeyId) || EMPTY,
+                    serialInbound: nul(r.serialInbound), serialOutbound: nul(r.serialOutbound), serialCheck: nul(r.serialCheck), serialPerLevel: nul(r.serialPerLevel),
+                    serialPattern: nul(r.serialPattern), serialMinLen: num(r.serialMinLen), serialMaxLen: num(r.serialMaxLen), serialLegacy: nul(r.serialLegacy),
                     barcodes: r.barcodes.map(function (b) { return { id: b.id || EMPTY, productId: r.id || EMPTY, barcode: b.barcode, barcodeType: b.barcodeType, isPrimary: b.isPrimary, isActive: b.isActive, note: nul(b.note) }; })
                 };
             },
@@ -455,20 +556,33 @@
                         id: null, code: '', name: '', nameEn: '', ownerId: c.ownerId || self.owner || (self.cfg.owners.length === 1 ? self.cfg.owners[0].id : ''),
                         categoryId: c.categoryId || (self.cfg.categories.length === 1 ? self.cfg.categories[0].id : ''), brand: '', sellPrice: '', costPrice: '',
                         velocityClass: '', status: 'Active', trackingMethod: c.trackingMethod || 'None', useCatchWeight: false, shelfLifeDays: '', lotTemplateId: '',
-                        minRemainingShelfLifeDays: '', packKeyId: c.packKeyId || (shared ? shared.id : ''), hasStock: false, barcodes: []
+                        minRemainingShelfLifeDays: '', packKeyId: c.packKeyId || (shared ? shared.id : ''), hasStock: false, barcodes: [],
+                        serialInbound: '', serialOutbound: '', serialCheck: '', serialPerLevel: '', serialPattern: '', serialMinLen: '', serialMaxLen: '', serialLegacy: '', serialInherit: null
                     });
                 };
                 if (carry) return go();
                 self.guard().then(function (y) { if (y) go(); });
             },
-            afterOpen: function () { this.bc = { barcode: '', barcodeType: 'EAN-13', isPrimary: false, note: '' }; this.loadPk(); },
+            afterOpen: function () { this.bc = { barcode: '', barcodeType: 'EAN-13', isPrimary: false, note: '' }; this.loadPk(); if (this.rec && !this.rec.serialInherit) this.loadInherit(); },
             loadPk: function () {
                 var self = this, id = self.rec && self.rec.packKeyId;
                 if (!id) { self.pk = null; return; }
                 P.getJson('/Master/PackKeys/Get/' + id).then(function (d) { if (self.rec && self.rec.packKeyId === id) self.pk = d; }).catch(function () { self.pk = null; });
             },
             keysFor: function () { var r = this.rec; return this.cfg.packKeys.filter(function (k) { return (!k.ownerId || k.ownerId === r.ownerId) && (k.status === 'Active' || k.id === r.packKeyId); }); },
-            ownerChanged: function () { var k = this.keyOf(this.rec.packKeyId); if (k && k.ownerId && k.ownerId !== this.rec.ownerId) { this.rec.packKeyId = ''; this.pk = null; } },
+            // Serial: label of what the Storer gives (fetched again when the owner changes).
+            inh: function (f) { var i = this.rec && this.rec.serialInherit; return i ? i[f] : null; },
+            snL: function (kind, v) {
+                var m = { in: { None: 'ไม่เก็บ', Optional: 'ไม่บังคับ', Required: 'บังคับ' }, out: { None: 'ไม่ยิง', Pick: 'ตอนหยิบ', Pack: 'ตอนแพ็ก', PickPack: 'หยิบ + แพ็ก' },
+                    chk: { None: 'ไม่ตรวจ', Warn: 'เตือน', Strict: 'เข้ม' }, lvl: { Base: 'ทุกชิ้น', Case: 'ตามหน่วยที่รับ' } }[kind];
+                return v == null ? '…' : (m[v] || v);
+            },
+            loadInherit: function () {
+                var self = this, o = self.rec && self.rec.ownerId; if (!o) return;
+                P.getJson('/Master/Skus/SerialInherit/' + o).then(function (j) { if (self.rec && self.rec.ownerId === o) self.rec.serialInherit = j; }).catch(function () { });
+            },
+            applyConfirm: function (k, v) { if (k === 'serialLegacy') this.rec.serialLegacy = v; },
+            ownerChanged: function () { this.loadInherit(); var k = this.keyOf(this.rec.packKeyId); if (k && k.ownerId && k.ownerId !== this.rec.ownerId) { this.rec.packKeyId = ''; this.pk = null; } },
             pkBase: function () { if (!this.pk) return ''; var b = this.pk.levels.find(function (l) { return l.levelNo === 1; }); return b ? b.uomCode : ''; },
             subText: function () {
                 var r = this.rec; if (!r) return '';
@@ -477,7 +591,12 @@
                 return this.isNew ? s + ' · ร่างใหม่' : s + (r.updatedAt ? ' · แก้ล่าสุด ' + (r.updatedByName ? r.updatedByName + ' ' : '') + when(r.updatedAt) : '');
             },
             sumInfo: function () { var r = this.rec; if (!r) return ''; var o = this.ownerOf(r.ownerId); return [o && o.code, r.code, r.name, this.statusLabel(r.status)].filter(Boolean).join(' · '); },
-            sumLot: function () { var r = this.rec; if (!r) return ''; return [this.trackLabel(r.trackingMethod), r.shelfLifeDays && 'อายุ ' + r.shelfLifeDays + ' วัน', r.minRemainingShelfLifeDays && 'ส่งได้เมื่อเหลือ ≥ ' + r.minRemainingShelfLifeDays + ' วัน'].filter(Boolean).join(' · '); },
+            sumLot: function () { var r = this.rec; if (!r) return ''; return [this.trackLabel(r.trackingMethod), r.shelfLifeDays && 'อายุ ' + r.shelfLifeDays + ' วัน', r.minRemainingShelfLifeDays && 'ส่งได้เมื่อเหลือ ≥ ' + r.minRemainingShelfLifeDays + ' วัน', this.sumSn()].filter(Boolean).join(' · '); },
+            sumSn: function () {
+                var r = this.rec, i = r.serialInbound || this.inh('inbound'), o = r.serialOutbound || this.inh('outbound');
+                if ((!i || i === 'None') && (!o || o === 'None')) return '';
+                return 'Serial: ' + [i && i !== 'None' && 'รับ' + (i === 'Required' ? 'บังคับ' : ''), o && o !== 'None' && 'ออก ' + this.snL('out', o)].filter(Boolean).join(', ');
+            },
             sumPk: function () { var k = this.rec && this.keyOf(this.rec.packKeyId); return k ? k.code + ' · ' + (k.levelSummary || '') : 'ยังไม่เลือก'; },
             sumBc: function () { var b = this.rec ? this.rec.barcodes : []; var p = b.find(function (x) { return x.isPrimary; }); return b.length + ' บาร์โค้ด' + (p ? ' · หลัก ' + p.barcode : ''); },
             validate: function () {
@@ -485,9 +604,12 @@
                 if (!r.ownerId) e.ownerId = 1; if (!r.code.trim()) e.code = 1; if (!r.name.trim()) e.name = 1;
                 if (!r.categoryId) e.categoryId = 1; if (!r.packKeyId) e.packKeyId = 1;
                 ['sellPrice', 'costPrice', 'shelfLifeDays', 'minRemainingShelfLifeDays'].forEach(function (f) { var n = num(r[f]); if (n !== null && (isNaN(n) || n < 0)) e[f] = 1; });
+                ['serialMinLen', 'serialMaxLen'].forEach(function (f) { var n = num(r[f]); if (n !== null && (isNaN(n) || n < 1 || n > 100 || n % 1)) e[f] = 1; });
+                if (!e.serialMinLen && !e.serialMaxLen && num(r.serialMinLen) && num(r.serialMaxLen) && num(r.serialMinLen) > num(r.serialMaxLen)) e.serialMaxLen = 1;
+                if (r.serialPattern) { try { new RegExp(r.serialPattern); } catch (x) { e.serialPattern = 1; } }
                 this.errs = e; return Object.keys(e).length === 0;
             },
-            TABF: [['ownerId', 'code', 'name', 'categoryId', 'sellPrice', 'costPrice'], ['shelfLifeDays', 'minRemainingShelfLifeDays'], ['packKeyId'], [], []],
+            TABF: [['ownerId', 'code', 'name', 'categoryId', 'sellPrice', 'costPrice'], ['shelfLifeDays', 'minRemainingShelfLifeDays', 'serialPattern', 'serialMinLen', 'serialMaxLen'], ['packKeyId'], [], []],
             firstBadTab: function () { var self = this; return self.TABF.findIndex(function (fs) { return fs.some(function (f) { return self.errs[f]; }); }); },
             tabIcon: function (i) {
                 var self = this, r = self.rec; if (!r) return '';

@@ -59,7 +59,7 @@
                                 <td><span class="chip" :class="statusChip(r.status)" x-text="statusLabel(r.status)"></span></td>
                             </tr>
                         </template>
-                    <tr class="emp" x-show="!loading && rows.length === 0" x-cloak><td colspan="8"><div class="empty"><i class="ti ti-box-off" aria-hidden="true"></i><h3 x-text="emptyTitle('สินค้า')"></h3><p x-text="emptyHint()"></p><button type="button" class="bt" x-show="filtered()" @@click="clearFilters()">ล้างตัวกรอง</button></div></td></tr>
+                    <tr class="emp" x-show="!loading && rows.length === 0" x-cloak><td colspan="8"><div class="empty">@EmptyTray.Icon<h3 x-text="emptyTitle('สินค้า')"></h3><p x-text="emptyHint()"></p><button type="button" class="bt" x-show="filtered()" @@click="clearFilters()">ล้างตัวกรอง</button></div></td></tr>
                 </tbody>
             </table>
         </div>
@@ -133,7 +133,7 @@
                                 </div></div>
                             </section>
                             <section class="of-sec" data-sec="sku.lot" :class="{ on: tab === 1 }">
-                                <h2><span class="n">2</span>การจัดเก็บ / Lot<small class="sec-sum" x-text="sumLot()"></small></h2>
+                                <h2><span class="n">2</span>การจัดเก็บ / Lot / Serial<small class="sec-sum" x-text="sumLot()"></small></h2>
                                 <div class="sec-b"><div class="fg">
                                     <label class="fld"><span>การติดตาม</span><select class="f" x-model="rec.trackingMethod"><option value="None">ไม่ติดตาม</option><option value="Lot">Lot</option><option value="LotAndSerial">Lot + Serial</option></select></label>
                                     <label class="fld"><span>แม่แบบข้อมูล Lot</span><select class="f" x-model="rec.lotTemplateId" :disabled="rec.trackingMethod === 'None'">
@@ -143,6 +143,14 @@
                                     <label class="fld"><span>อายุสินค้า (วัน)</span><input class="f mono" style="text-align:right" inputmode="numeric" x-model="rec.shelfLifeDays"></label>
                                     <label class="fld"><span>อายุคงเหลือขั้นต่ำตอนส่ง (วัน)</span><input class="f mono" style="text-align:right" inputmode="numeric" x-model="rec.minRemainingShelfLifeDays"></label>
                                     <label class="fld w2"><span>&nbsp;</span><span class="ck"><input type="checkbox" x-model="rec.useCatchWeight">ชั่งน้ำหนักตอนหยิบ (catch weight)</span></label>
+                                    <div class="fgh"><i class="ti ti-barcode"></i>Serial <small class="mut" style="font-weight:400">ว่างไว้ = ตามค่าของ Storer</small></div>
+                                    <label class="fld"><span>เก็บ Serial ตอนรับ</span><select class="f" x-model="rec.serialInbound"><option value="" x-text="'ตาม Storer (' + snL('in', inh('inbound')) + ')'"></option><option value="None">ไม่เก็บ</option><option value="Optional">ยิงได้ ไม่บังคับ</option><option value="Required">บังคับครบทุกชิ้น</option></select></label>
+                                    <label class="fld"><span>ยิง Serial ขาออก</span><select class="f" x-model="rec.serialOutbound"><option value="" x-text="'ตาม Storer (' + snL('out', inh('outbound')) + ')'"></option><option value="None">ไม่ยิง</option><option value="Pick">ตอนหยิบ</option><option value="Pack">ตอนแพ็ก</option><option value="PickPack">ตอนหยิบ + ยืนยันตอนแพ็ก</option></select></label>
+                                    <label class="fld"><span>ตรวจกับ Serial ที่รับเข้า</span><select class="f" x-model="rec.serialCheck"><option value="" x-text="'ตาม Storer (' + snL('chk', inh('check')) + ')'"></option><option value="None">ไม่ตรวจ</option><option value="Warn">เตือน แต่ให้ผ่าน</option><option value="Strict">ต้องเป็น Serial ที่รับเข้าและยังอยู่ในคลัง</option></select></label>
+                                    <label class="fld"><span>1 Serial ต่อ</span><select class="f" x-model="rec.serialPerLevel"><option value="" x-text="'ตาม Storer (' + snL('lvl', inh('perLevel')) + ')'"></option><option value="Base">หน่วยฐาน (ทุกชิ้น)</option><option value="Case">หน่วยที่รับ (เช่น 1 ลัง = 1 Serial)</option></select></label>
+                                    <label class="fld"><span>รูปแบบ Serial (regex)</span><input class="f mono" maxlength="200" placeholder="เช่น SN[0-9]{8}" x-model="rec.serialPattern" :class="{ bad: bad('serialPattern') }"></label>
+                                    <label class="fld"><span>ความยาว ต่ำสุด – สูงสุด</span><span style="display:flex;gap:6px"><input class="f mono" style="text-align:right" inputmode="numeric" placeholder="—" x-model="rec.serialMinLen" :class="{ bad: bad('serialMinLen') }"><input class="f mono" style="text-align:right" inputmode="numeric" placeholder="—" x-model="rec.serialMaxLen" :class="{ bad: bad('serialMaxLen') }"></span></label>
+                                    <template x-if="rec.serialLegacy"><div class="fld w2"><span>สต็อกเดิมก่อนเปิด Serial</span><span class="chip warn" style="align-self:flex-start" x-text="rec.serialLegacy === 'Exempt' ? 'ยกเว้นของเดิม (เตือนแล้วลงทะเบียน)' : 'ต้องยิง Serial ของเดิมให้ครบ'"></span></div></template>
                                 </div></div>
                             </section>
                             <section class="of-sec" data-sec="sku.pk" :class="{ on: tab === 2 }">
@@ -184,7 +192,7 @@
                                                     <td class="dim" x-text="b.note || ''"></td>
                                                     <td class="act"><span class="hbar"><button type="button" class="ib del" title="ลบ (Delete)" @@click="delBc(i)"><i class="ti ti-trash"></i></button></span></td></tr>
                                             </template>
-                                            <tr x-show="rec.barcodes.length === 0" class="emp"><td colspan="6"><div class="empty"><i class="ti ti-box-off" aria-hidden="true"></i><h3>ยังไม่มีบาร์โค้ด</h3><p>สแกนหรือพิมพ์ที่แถวบนสุด แล้วกด Enter · 1 สินค้ามีได้หลายบาร์โค้ด</p></div></td></tr>
+                                            <tr x-show="rec.barcodes.length === 0" class="emp"><td colspan="6"><div class="empty">@EmptyTray.Icon<h3>ยังไม่มีบาร์โค้ด</h3><p>สแกนหรือพิมพ์ที่แถวบนสุด แล้วกด Enter · 1 สินค้ามีได้หลายบาร์โค้ด</p></div></td></tr>
                                         </tbody></table>
                                 </div></div></div>
                             </section>
@@ -198,7 +206,7 @@
                     </template>
                 </div>
                 <div class="sbar">
-                    <template x-if="err"><span class="err"><i class="ti ti-alert-circle"></i> <span x-text="err"></span></span></template>
+                    <partial name="_ErrNav" />
                     <template x-if="!err && dirty()"><span style="display:contents"><i class="ti ti-pencil" style="color:var(--warn)"></i><small>มีการแก้ไข · ยังไม่บันทึก</small></span></template>
                     <template x-if="!err && !dirty()"><small>ยังไม่มีการแก้ไข</small></template>
                     <span class="sp"></span>

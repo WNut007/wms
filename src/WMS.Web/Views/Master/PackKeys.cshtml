@@ -56,7 +56,7 @@
                             <td><span class="chip" :class="r.status === 'Active' ? 'ok' : 'warn'" x-text="statusLabel(r.status)"></span></td>
                         </tr>
                     </template>
-                    <tr class="emp" x-show="!loading && rows.length === 0" x-cloak><td colspan="7"><div class="empty"><i class="ti ti-box-off" aria-hidden="true"></i><h3 x-text="emptyTitle(' Pack Key ')"></h3><p x-text="emptyHint()"></p><button type="button" class="bt" x-show="filtered()" @@click="clearFilters()">ล้างตัวกรอง</button></div></td></tr>
+                    <tr class="emp" x-show="!loading && rows.length === 0" x-cloak><td colspan="7"><div class="empty">@EmptyTray.Icon<h3 x-text="emptyTitle(' Pack Key ')"></h3><p x-text="emptyHint()"></p><button type="button" class="bt" x-show="filtered()" @@click="clearFilters()">ล้างตัวกรอง</button></div></td></tr>
                 </tbody>
             </table>
         </div>
@@ -174,7 +174,7 @@
                     </template>
                 </div>
                 <div class="sbar">
-                    <template x-if="err"><span class="err"><i class="ti ti-alert-circle"></i> <span x-text="err"></span></span></template>
+                    <partial name="_ErrNav" />
                     <template x-if="!err && dirty()"><span style="display:contents"><i class="ti ti-pencil" style="color:var(--warn)"></i><small>มีการแก้ไข · ยังไม่บันทึก</small></span></template>
                     <template x-if="!err && !dirty()"><small>ยังไม่มีการแก้ไข</small></template>
                     <span class="sp"></span>

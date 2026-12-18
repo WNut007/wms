@@ -1,0 +1,53 @@
+/* Shared filter row (OMS .filters + WMS .flts) — one row, never wraps. Behaviour: js/filter-bar.js.
+   Loaded by _OmsLayout + _WmsShellLayout after oms.css / wms-pages.css. */
+.filters.fb,.flts.fb{flex-wrap:nowrap;min-width:0}
+.fb>*{flex-shrink:0}
+.fb>.q,.fb>input[type=search]{flex:1 1 200px;min-width:160px}
+.fb>.sp{flex:1 1 0;min-width:0}
+.flts.fb select.f{flex:0 0 170px;min-width:0}
+.filters.fb select.f{max-width:200px}
+/* step a: hide result count */
+.fb.fb-nohint>.hint{display:none}
+/* step b: text buttons become icon-only (tooltip carries the text); primary (Add) keeps its label */
+.fb.fb-ico>.bt:not(.pri),.fb.fb-ico>a.bt:not(.pri){font-size:0;gap:0;padding:0 9px}
+.fb.fb-ico>.bt:not(.pri) i,.fb.fb-ico>a.bt:not(.pri) i{font-size:16px}
+.fb.fb-ico>.bt:not(.pri) kbd{display:none}
+
+/* ---- date range: one control ---- */
+.drp{position:relative;flex:none;display:inline-flex}
+.drp>input[type=hidden]{display:none}
+.drp-b{display:inline-flex!important;align-items:center;gap:6px;width:auto!important;height:32px;padding:0 28px 0 10px!important;font-size:13px;cursor:pointer;white-space:nowrap;text-align:left;position:relative;color:var(--text)}
+.drp-b::after{content:"";position:absolute;right:11px;top:50%;width:5px;height:5px;border-right:1.5px solid var(--text-muted);border-bottom:1.5px solid var(--text-muted);transform:translateY(-70%) rotate(45deg)}
+.drp-b>.ti{font-size:15px;color:var(--text-muted)}
+.drp-l{color:var(--text-dim)}
+.drp-v{font-weight:600}
+.drp-b.on{border-color:var(--accent);background:var(--accent-bg)}
+.drp-b.on>.ti,.drp-b.on .drp-v{color:var(--accent)}
+.drp-p,.fmore-p{display:none;position:absolute;top:calc(100% + 4px);left:0;z-index:60;background:var(--surface);border:1px solid var(--border-bright);border-radius:2px;box-shadow:0 8px 24px rgba(15,20,25,.14)}
+.drp.open>.drp-p{display:flex}
+.drp-ps{display:flex;flex-direction:column;padding:6px;min-width:138px;border-right:1px solid var(--border)}
+.drp-p>.drp-ps:last-child{border-right:0}
+.drp-o{all:unset;box-sizing:border-box;height:30px;padding:0 10px;display:flex;align-items:center;font-size:13px;border-radius:2px;cursor:pointer;color:var(--text);white-space:nowrap}
+.drp-o:hover,.drp-o:focus-visible{background:var(--surface-3)}
+.drp-o.sel{background:var(--accent-bg);color:var(--accent);font-weight:600}
+.drp-c{padding:10px 12px;display:flex;flex-direction:column;gap:8px}
+.drp-h{font-size:12px;color:var(--text-dim);font-weight:600}
+.drp-r{display:flex;align-items:center;gap:6px}
+.drp-r .f{width:142px;height:32px;font-size:13px;padding:0 8px}
+.drp-to{font-size:12px;color:var(--text-dim)}
+.drp-a{display:flex;justify-content:flex-end;gap:6px;margin-top:auto}
+.drp-a .bt{height:30px;min-height:30px;font-size:13px}
+
+/* ---- "ตัวกรอง +N" overflow ---- */
+.fmore{position:relative;flex:none;display:inline-flex}
+.fmore-b{display:inline-flex!important;align-items:center;gap:6px;width:auto!important;height:32px;padding:0 10px!important;font-size:13px;cursor:pointer;white-space:nowrap;color:var(--text)}
+.fmore-b>.ti{font-size:15px;color:var(--text-muted)}
+.fmore-n{font-size:11px;font-weight:700;min-width:20px;height:18px;padding:0 5px;border-radius:9px;background:var(--surface-3);color:var(--text-dim);display:inline-flex;align-items:center;justify-content:center}
+.fmore-b.on{border-color:var(--accent);background:var(--accent-bg)}
+.fmore-b.on .fmore-n{background:var(--accent);color:var(--accent-fg)}
+.fmore.open>.fmore-p{display:flex}
+.fmore-p{flex-direction:column;gap:8px;padding:10px;min-width:240px}
+.fmore-p>*{width:100%!important;max-width:none!important;flex:none!important}
+.fmore-p>select.f,.fmore-p>.f{height:32px;font-size:13px}
+.fmore-p .drp-b{width:100%!important}
+.fmore-p .drp-p{left:auto;right:calc(100% + 6px);top:-11px}

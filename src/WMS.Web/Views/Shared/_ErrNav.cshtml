@@ -1,0 +1,26 @@
+@* Save-bar error navigator (rule for every form): after a failed save, "ยังบันทึกไม่ได้ N จุด" + ‹ n / N › +
+   the current error (click = jump there) + a list grouped header -> lines. F8 / Shift+F8 step through.
+   Falls back to the plain error text when the page has no field errors (e.g. a server error). *@
+<template x-if="err">
+    <span class="enav" @@click.outside="errOpen = false">
+        <template x-if="($data.errList || []).length">
+            <span class="enav-in">
+                <button type="button" class="bt ebtn" @@click="errOpen = !errOpen" title="ดูทุกจุด"><i class="ti ti-alert-circle"></i>ยังบันทึกไม่ได้ <b x-text="errList.length"></b> จุด<i class="ti ti-chevron-down"></i></button>
+                <button type="button" class="bt ic" @@click="errNext(-1)" title="จุดก่อนหน้า (Shift+F8)"><i class="ti ti-chevron-left"></i></button>
+                <small class="mono" x-text="(errI + 1) + ' / ' + errList.length"></small>
+                <button type="button" class="bt ic" @@click="errNext(1)" title="จุดถัดไป (F8)"><i class="ti ti-chevron-right"></i></button>
+                <a class="err elink" href="#" @@click.prevent="errGo(errI)" x-text="errLabel(errList[errI])"></a>
+                <div class="elist" x-show="errOpen" x-cloak>
+                    <template x-for="(it, i) in errList" :key="i">
+                        <div>
+                            <template x-if="i === 0 || it.sec !== errList[i - 1].sec"><div class="eg" x-text="it.sec"></div></template>
+                            <a href="#" class="ei" :class="i === errI && 'on'" @@click.prevent="errGo(i)"><span class="n mono" x-text="i + 1"></span><span><b x-text="(it.where && it.where !== it.sec ? it.where + ' · ' : '') + it.label"></b><small x-text="it.msg"></small></span></a>
+                        </div>
+                    </template>
+                    <div class="ef">F8 จุดถัดไป · Shift+F8 จุดก่อนหน้า</div>
+                </div>
+            </span>
+        </template>
+        <template x-if="!($data.errList || []).length"><span class="err"><i class="ti ti-alert-circle"></i> <span x-text="err"></span></span></template>
+    </span>
+</template>

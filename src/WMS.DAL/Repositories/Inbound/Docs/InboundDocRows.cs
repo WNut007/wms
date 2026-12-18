@@ -152,6 +152,8 @@ public sealed class ReceiptEdit
 public sealed class ReceiptLine
 {
     public Guid? Id { get; set; }
+    // Stable key the screen keeps for the line across draft saves; serial scans hang off (receipt id, LineKey).
+    public Guid? LineKey { get; set; }
     public int LineNumber { get; set; }
     public Guid? PurchaseOrderLineId { get; set; }
     public int? PoLineNumber { get; set; }
@@ -171,6 +173,19 @@ public sealed class ReceiptLine
     public DateTime? ExpiryDate { get; set; }
     public string? PalletNumber { get; set; }
     public string TrackingMethod { get; set; } = "None";
+    // Supplier lot + Lot 1-10 by FieldKey (SupplierLotNumber, Attr01..Attr10). Stored as JSON in ReceivingLines.LotAttrs.
+    public Dictionary<string, string?> Attrs { get; set; } = new();
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? LotAttrs
+    {
+        get
+        {
+            var keep = Attrs.Where(kv => !string.IsNullOrWhiteSpace(kv.Value)).ToDictionary(kv => kv.Key, kv => kv.Value!.Trim());
+            return keep.Count == 0 ? null : System.Text.Json.JsonSerializer.Serialize(keep);
+        }
+        set => Attrs = string.IsNullOrEmpty(value) ? new()
+            : System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string?>>(value) ?? new();
+    }
     // PO context (Receive-by-PO), base units
     public decimal? Ordered { get; set; }
     public decimal? ReceivedBefore { get; set; }

@@ -76,7 +76,7 @@
                             <td class="num mono" x-text="r.lpns"></td>
                         </tr>
                     </template>
-                    <tr class="emp" x-show="!loading && rows.length === 0" x-cloak><td colspan="13"><div class="empty"><i class="ti ti-box-off" aria-hidden="true"></i><h3 x-text="emptyTitle('ล็อต')"></h3><p>ลองเปลี่ยนการ์ดหรือคำค้นหา</p><button type="button" class="bt" x-show="filtered()" @@click="clearFilters()">ล้างตัวกรอง</button></div></td></tr>
+                    <tr class="emp" x-show="!loading && rows.length === 0" x-cloak><td colspan="13"><div class="empty">@EmptyTray.Icon<h3 x-text="emptyTitle('ล็อต')"></h3><p>ลองเปลี่ยนการ์ดหรือคำค้นหา</p><button type="button" class="bt" x-show="filtered()" @@click="clearFilters()">ล้างตัวกรอง</button></div></td></tr>
                 <tr class="gfill" aria-hidden="true"><td colspan="13"></td></tr></tbody>
                 <tfoot x-show="rows.length"><tr><td></td><td class="dim" colspan="7" x-text="'รวมหน้านี้ ' + rows.length + ' ล็อต'"></td><td class="num mono" x-text="n(sum('qty'))"></td><td class="num mono" x-text="n(sum('alloc'))"></td><td class="num mono" x-text="n(sum('free'))"></td><td colspan="2"></td></tr></tfoot>
             </table>
@@ -105,7 +105,7 @@
                             <td class="mono dim" x-text="dtm(r.created)"></td>
                         </tr>
                     </template>
-                    <tr class="emp" x-show="!loading && rows.length === 0" x-cloak><td colspan="12"><div class="empty"><i class="ti ti-box-off" aria-hidden="true"></i><h3 x-text="emptyTitle('LPN')"></h3><p>ลองเปลี่ยนการ์ดหรือคำค้นหา</p><button type="button" class="bt" x-show="filtered()" @@click="clearFilters()">ล้างตัวกรอง</button></div></td></tr>
+                    <tr class="emp" x-show="!loading && rows.length === 0" x-cloak><td colspan="12"><div class="empty">@EmptyTray.Icon<h3 x-text="emptyTitle('LPN')"></h3><p>ลองเปลี่ยนการ์ดหรือคำค้นหา</p><button type="button" class="bt" x-show="filtered()" @@click="clearFilters()">ล้างตัวกรอง</button></div></td></tr>
                 <tr class="gfill" aria-hidden="true"><td colspan="12"></td></tr></tbody>
                 <tfoot x-show="rows.length"><tr><td></td><td class="dim" colspan="8" x-text="'รวมหน้านี้ ' + rows.length + ' LPN'"></td><td class="num mono" x-text="n(sum('qty'))"></td><td class="num mono" x-text="n(sum('kg')) + ' กก.'"></td><td></td></tr></tfoot>
             </table>
@@ -171,7 +171,7 @@
                                     <thead><tr><th>ตำแหน่ง</th><th>โซน</th><th>LPN</th><th class="num">จำนวน</th><th class="num">จองแล้ว</th><th>สถานะ</th><th></th></tr></thead>
                                     <tbody><template x-for="s in (rec.stock || [])" :key="s.stockId"><tr><td class="mono"><b x-text="s.loc"></b></td><td class="mono dim" x-text="s.zone || '—'"></td><td class="mono" x-text="s.lpn || '—'"></td><td class="num mono" x-text="n(s.qty)"></td><td class="num mono dim" x-text="s.alloc ? n(s.alloc) : '—'"></td><td><span class="chip" :class="fstChip(s.status)" x-text="fstText(s.status)"></span></td>
                                         <td class="go"><button type="button" class="bt sm" :disabled="s.qty - s.alloc <= 0" title="แยกบางส่วนเป็นล็อตลูก เช่น ของชำรุดไปกัก" @@click="lsplitOpen(s)"><i class="ti ti-arrows-split-2"></i>แยกล็อต</button></td></tr></template>
-                                        <tr class="emp" x-show="!(rec.stock || []).length"><td colspan="7"><div class="empty"><i class="ti ti-box-off"></i><h3>ล็อตนี้ไม่มีของในคลังนี้แล้ว</h3><p>ของอาจถูกส่งออกหรือย้ายไปคลังอื่น</p></div></td></tr></tbody>
+                                        <tr class="emp" x-show="!(rec.stock || []).length"><td colspan="7"><div class="empty">@EmptyTray.Icon<h3>ล็อตนี้ไม่มีของในคลังนี้แล้ว</h3><p>ของอาจถูกส่งออกหรือย้ายไปคลังอื่น</p></div></td></tr></tbody>
                                 </table></div></div></div>
                             </section>
                             <section class="of-sec" data-sec="lot.so" :class="{ on: tab === 2 }">
@@ -180,7 +180,7 @@
                                     <colgroup><col style="width:160px"><col><col style="width:110px"><col style="width:130px"></colgroup>
                                     <thead><tr><th>ออเดอร์</th><th>ร้าน</th><th class="num">จำนวน</th><th>ขั้น</th></tr></thead>
                                     <tbody><template x-for="(o, k) in (rec.orders || [])" :key="k"><tr><td class="mono"><a class="lnk" :href="'/Outbound/Orders?q=' + encodeURIComponent(o.so)" x-text="o.so"></a></td><td x-text="o.shop || '—'"></td><td class="num mono" x-text="n(o.qty)"></td><td x-text="o.stage"></td></tr></template>
-                                        <tr class="emp" x-show="!(rec.orders || []).length"><td colspan="4"><div class="empty"><i class="ti ti-box-off"></i><h3>ยังไม่มีออเดอร์จองล็อตนี้</h3><p>ล็อตที่ใช้ได้จะถูกจัดสรรตามกลยุทธ์ (เช่น FEFO)</p></div></td></tr></tbody>
+                                        <tr class="emp" x-show="!(rec.orders || []).length"><td colspan="4"><div class="empty">@EmptyTray.Icon<h3>ยังไม่มีออเดอร์จองล็อตนี้</h3><p>ล็อตที่ใช้ได้จะถูกจัดสรรตามกลยุทธ์ (เช่น FEFO)</p></div></td></tr></tbody>
                                 </table></div></div></div>
                             </section>
                             <section class="of-sec" data-sec="lot.hist" :class="{ on: tab === 3 }">
@@ -231,7 +231,7 @@
                                     <thead><tr><th>เวลา</th><th>งาน</th><th>จาก</th><th>ไป</th><th class="num">จำนวน</th><th>เอกสาร</th><th>โดย</th></tr></thead>
                                     <tbody><template x-for="m in (rec.moves || [])" :key="m.id"><tr><td class="mono" x-text="dtm(m.at)"></td><td x-text="({ Receive: 'รับเข้า', Putaway: 'จัดเก็บ', Move: 'ย้าย', Replen: 'เติมหน้าหยิบ', Pick: 'หยิบ', Adjust: 'ปรับสต็อก', Count: 'ผลนับ', Split: 'แยกล็อต', Transfer: 'โอน', Return: 'รับคืน' })[m.type] || m.type"></td>
                                         <td class="mono" x-text="m.from || '—'"></td><td class="mono" x-text="m.to || '—'"></td><td class="num mono" x-text="n(m.qty)"></td><td class="mono" x-text="m.doc || '—'"></td><td x-text="m.by || 'ระบบ'"></td></tr></template>
-                                        <tr class="emp" x-show="!(rec.moves || []).length"><td colspan="7"><div class="empty"><i class="ti ti-box-off"></i><h3>ยังไม่มีความเคลื่อนไหว</h3><p>LPN นี้ยังไม่เคยถูกย้าย</p></div></td></tr></tbody>
+                                        <tr class="emp" x-show="!(rec.moves || []).length"><td colspan="7"><div class="empty">@EmptyTray.Icon<h3>ยังไม่มีความเคลื่อนไหว</h3><p>LPN นี้ยังไม่เคยถูกย้าย</p></div></td></tr></tbody>
                                 </table></div></div></div>
                             </section>
                             <section class="of-sec" data-sec="lpn.hist" :class="{ on: tab === 3 }">

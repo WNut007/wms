@@ -122,7 +122,7 @@
     @if (Model.Accounts.Count == 0)
     {
         <div class="empty" style="padding: 24px 16px">
-            <i class="ti ti-box-off" aria-hidden="true"></i>
+            @EmptyTray.Icon
             <h3>ยังไม่มีบัญชีรับเงิน</h3>
             <p>เพิ่มอย่างน้อย 1 บัญชี ไม่อย่างนั้นทุกสลิปจะขึ้นว่าควรตรวจ</p>
         </div>

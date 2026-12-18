@@ -18,7 +18,8 @@ public sealed record OrderDraftSummary(Guid Id, int LineCount, string? Recipient
 // LineNo = the line number (#) the user sees: rank of Position among lines not deleted.
 public sealed record OrderDraftLineRow(
     long Id, int LineNo, int Seq, Guid? ProductId, string ProductCode, string ItemName, Guid? UomId, string? UomCode,
-    decimal Quantity, decimal? UnitPrice, decimal LineDiscount, decimal? WeightKg, Guid? DeliveryPointId);
+    decimal Quantity, decimal? UnitPrice, decimal LineDiscount, decimal? WeightKg, Guid? DeliveryPointId,
+    string? LotCriteria = null);
 
 public sealed record OrderDraftTotals(int Lines, decimal Quantity, decimal WeightKg, int NoWeight, decimal Amount);
 
@@ -26,11 +27,11 @@ public sealed record OrderDraftLinePage(IReadOnlyList<OrderDraftLineRow> Rows, i
 
 public sealed record NewOrderDraftLine(
     Guid? ProductId, string ProductCode, string ItemName, Guid? UomId, string? UomCode, decimal Quantity,
-    decimal? UnitPrice, decimal LineDiscount, decimal? WeightKg, Guid? DeliveryPointId);
+    decimal? UnitPrice, decimal LineDiscount, decimal? WeightKg, Guid? DeliveryPointId, string? LotCriteria = null);
 
 // Full values of one line after an edit; also what an undo writes back.
 public sealed record OrderDraftLineValues(
     long Id, Guid? UomId, string? UomCode, decimal Quantity, decimal? UnitPrice, decimal LineDiscount,
-    decimal? WeightKg, Guid? DeliveryPointId);
+    decimal? WeightKg, Guid? DeliveryPointId, string? LotCriteria = null);
 
 public sealed record ProductCodeName(string Code, string Name);

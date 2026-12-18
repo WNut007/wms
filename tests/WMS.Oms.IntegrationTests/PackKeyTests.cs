@@ -137,6 +137,35 @@ INSERT master.Locations (Id, WarehouseId, ZoneId, Code) VALUES (@Loc, @Wh, @z, '
     }
 
     [SqlFact]
+    public async Task OmsLotFreeStock_CountsOnlyMatchingAllocatableLots()
+    {
+        var w = NewWorld();
+        Guid a = Guid.NewGuid(), b = Guid.NewGuid(), held = Guid.NewGuid();
+        using (var c = _db.Open())
+            c.Execute(@"INSERT inventory.Lots (Id, ProductId, LotNumber, ReceivedDate, Attr01, Attr02, Status) VALUES
+                (@a, @Product, 'LA', CAST(SYSUTCDATETIME() AS date), 'BT-1', 'F1', 'Active'),
+                (@b, @Product, 'LB', CAST(SYSUTCDATETIME() AS date), 'BT-2', 'F1', 'Active'),
+                (@held, @Product, 'LH', CAST(SYSUTCDATETIME() AS date), 'BT-2', 'F1', 'Hold')",
+                new { a, b, held, w.Product });
+        var ctx = new StockMovementContext(StockMovementType.Receive, null);
+        await _stock.For(T).UpsertOnHandAsync(new StockKey(w.Loc, w.Product, a, null, w.Owner, w.Ea), 30, ctx);
+        await _stock.For(T).UpsertOnHandAsync(new StockKey(w.Loc, w.Product, b, null, w.Owner, w.Ea), 24, ctx);
+        await _stock.For(T).UpsertOnHandAsync(new StockKey(w.Loc, w.Product, held, null, w.Owner, w.Ea), 50, ctx);
+        var repo = _db.Repos.Fulfillment(T);
+
+        var bt2 = LotCriteria.ToJson(new Dictionary<string, string> { ["Attr01"] = "BT-2" })!;
+        var rows = await repo.GetLotFreeStockAsync(w.Owner, new[] { w.Wh }, w.Product, bt2);
+        Assert.Equal(24m, rows.Single(r => r.UomId == w.Ea).Quantity);     // held lot not counted
+        Assert.Equal(2m, rows.Single(r => r.UomId == w.Box).Quantity);
+
+        var both = LotCriteria.ToJson(new Dictionary<string, string> { ["Attr01"] = "BT-1", ["Attr02"] = "F1" })!;
+        Assert.Equal(30m, (await repo.GetLotFreeStockAsync(w.Owner, new[] { w.Wh }, w.Product, both)).Single(r => r.UomId == w.Ea).Quantity);
+
+        var none = LotCriteria.ToJson(new Dictionary<string, string> { ["Attr01"] = "BT-9" })!;
+        Assert.Empty(await repo.GetLotFreeStockAsync(w.Owner, new[] { w.Wh }, w.Product, none));
+    }
+
+    [SqlFact]
     public async Task EditingUnitUsedByOpenDocument_IsRefused_BaseUnitLocked()
     {
         var w = NewWorld();

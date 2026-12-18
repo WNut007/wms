@@ -156,7 +156,7 @@
                 if (self.saving || !self.rec) return;
                 if (!self.validate()) {
                     self.err = self.errs.ownerId ? 'โหมด "ทันที" / "คลังกดเอง" ต้องเลือก Storer' : self.errs.times ? 'เพิ่มเวลาอย่างน้อย 1 เวลา' : self.errs.to ? 'เวลาเริ่มต้องก่อนเวลาสิ้นสุด' : 'กรอกช่องที่มีกรอบแดงให้ครบ';
-                    var t = self.firstBadTab(); if (t >= 0) self.goTab(t);
+                    var t = self.firstBadTab(); if (t >= 0) self.goTab(t); if (self.errStart) self.errStart();
                     return;
                 }
                 self.saving = true; self.err = '';

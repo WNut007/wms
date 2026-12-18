@@ -415,7 +415,7 @@
             saveDraft: function () {
                 var self = this;
                 if (!self.editable()) return;
-                if (!self.validate()) { self.err = 'กรอกช่องที่มีกรอบแดงให้ครบ'; var t = self.firstBadTab(); if (t >= 0) self.goTab(t); return; }
+                if (!self.validate()) { self.err = 'กรอกช่องที่มีกรอบแดงให้ครบ'; var t = self.firstBadTab(); if (t >= 0) self.goTab(t); if (self.errStart) self.errStart(); return; }
                 self.act('Save', self.payload(), 'บันทึกร่างแล้ว');
             },
             save: function () { this.saveDraft(); },
@@ -423,7 +423,7 @@
                 var self = this, r = self.rec;
                 if (!r) return;
                 if (r.status === 'Draft') {
-                    if (!self.validate()) { self.err = 'กรอกช่องที่มีกรอบแดงให้ครบ'; var t = self.firstBadTab(); if (t >= 0) self.goTab(t); return; }
+                    if (!self.validate()) { self.err = 'กรอกช่องที่มีกรอบแดงให้ครบ'; var t = self.firstBadTab(); if (t >= 0) self.goTab(t); if (self.errStart) self.errStart(); return; }
                     oms.ask({ title: 'ส่งขออนุมัติ?', message: r.lines.length + ' รายการ · ยังไม่ตัดสต็อกจนกว่าจะกด “ส่งออก” หลังอนุมัติ', ok: 'ส่งขออนุมัติ' })
                         .then(function (y) { if (y) self.act('Submit', self.payload(), 'ส่งขออนุมัติแล้ว'); });
                 } else if (r.status === 'Submitted') {

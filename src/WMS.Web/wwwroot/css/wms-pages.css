@@ -131,8 +131,8 @@ tr.sel>td:first-child{box-shadow:inset 2px 0 0 var(--accent)}
 .tl .ch em{font-style:normal;font-family:'Roboto Mono',monospace;word-break:break-all}
 .tl .ch .o{color:var(--error);text-decoration:line-through;text-decoration-thickness:1px}
 .tl .ch .n{color:var(--ok);font-weight:600}
-.act{display:inline-grid;place-items:center;width:22px;height:22px;font:700 11px 'Roboto Mono',monospace}
-.act.I{background:var(--ok-bg);color:var(--ok)}.act.U{background:var(--info-bg);color:var(--info)}.act.D{background:var(--error-bg);color:var(--error)}.act.B{background:var(--warn-bg);color:var(--warn)}
+span.act{display:inline-grid;place-items:center;width:22px;height:22px;font:700 11px 'Roboto Mono',monospace}
+span.act.I{background:var(--ok-bg);color:var(--ok)}span.act.U{background:var(--info-bg);color:var(--info)}span.act.D{background:var(--error-bg);color:var(--error)}span.act.B{background:var(--warn-bg);color:var(--warn)}
 /* compact pane: status text shrinks first, buttons never clip */
 .sbar small{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .sbar .bt{flex:none}
@@ -461,3 +461,56 @@ a.lnk{color:var(--accent);text-decoration:none}a.lnk:hover{text-decoration:under
 .g td.go,.g td.act{overflow:visible;text-overflow:clip;white-space:nowrap}
 /* product cell written as span.pc>(b.mono + span.pn) inside an OMS-style .dg grid: show like OMS (code line, name below), not side by side */
 .dg .g .pc:has(>.pn){flex-direction:column;align-items:stretch;gap:0;min-width:0}.dg .g .pc>.pn{white-space:normal}
+
+/* ---- save -> jump to first bad field (every form): tooltip, row mark, sbar navigator ---- */
+.ejtip{position:fixed;z-index:9999;display:none;max-width:320px;padding:5px 9px;border-radius:6px;background:var(--error);color:#fff;font-size:12px;line-height:1.35;pointer-events:none;box-shadow:0 4px 12px rgba(0,0,0,.18)}
+.ejtip::before{content:"";position:absolute;left:12px;top:-5px;border:5px solid transparent;border-top:0;border-bottom-color:var(--error)}
+tr.ejrow>td{background:color-mix(in srgb,var(--error) 6%,var(--surface))!important}
+.of-sec .bad:focus,.gs .bad:focus{outline:1px solid var(--error)!important;outline-offset:0;background:color-mix(in srgb,var(--error) 7%,var(--surface))}
+.sbar .enav{position:relative;display:flex;align-items:center;gap:6px;flex:1 1 auto;min-width:0}
+.sbar .enav-in{display:flex;align-items:center;gap:6px;min-width:0;flex:1 1 auto}
+.sbar .ebtn{color:var(--error)!important;border-color:color-mix(in srgb,var(--error) 45%,var(--border));flex:none}
+.sbar .ebtn .ti-chevron-down{margin:0 0 0 2px}
+.sbar .enav .bt.ic{width:36px;padding:0;justify-content:center;flex:none}
+.sbar .enav .elink{cursor:pointer;text-decoration:none}
+.sbar .enav .elink:hover{text-decoration:none;filter:brightness(.85)}
+.sbar .elist{position:absolute;left:0;bottom:calc(100% + 8px);z-index:30;width:380px;max-height:340px;overflow:auto;background:var(--surface);border:1px solid var(--border);border-radius:8px;box-shadow:0 10px 28px rgba(0,0,0,.18);padding:6px 0}
+.sbar .elist .eg{padding:6px 12px 3px;font-size:11.5px;font-weight:600;color:var(--text-muted);text-transform:none}
+.sbar .elist .ei{display:flex;gap:8px;align-items:flex-start;padding:6px 12px;color:var(--text);text-decoration:none;font-size:12.5px}
+.sbar .elist .ei:hover,.sbar .elist .ei.on{background:color-mix(in srgb,var(--error) 7%,var(--surface))}
+.sbar .elist .ei .n{flex:none;width:18px;height:18px;border-radius:9px;background:var(--error);color:#fff;font-size:11px;display:inline-flex;align-items:center;justify-content:center}
+.sbar .elist .ei b{display:block;font-weight:600}
+.sbar .elist .ei small{display:block;color:var(--error);white-space:normal}
+.sbar .elist .ef{border-top:1px solid var(--border);margin-top:4px;padding:6px 12px 2px;font-size:11.5px;color:var(--text-muted)}
+
+/* ---- receive grid with Lot attribute columns: one row, equal 150px lot columns, left part frozen ---- */
+.gr-h th,.gr-h td{white-space:nowrap}
+.gr-h tbody td{padding:7px 8px!important;vertical-align:top!important}
+.gr-h thead th{padding-left:8px!important;padding-right:8px!important}
+.gr-h td.la,.gr-h th.la{white-space:normal}
+.gr-h .in{width:100%}
+.gr-h .fz{position:sticky;z-index:2;background:var(--surface)}
+.gr-h thead .fz{z-index:8!important;background:var(--surface-2)}
+.gr-h tr.lsel td.fz{background:linear-gradient(var(--accent-bg),var(--accent-bg)),var(--surface)!important}
+.gr-h tr.ejrow td.fz{background:linear-gradient(color-mix(in srgb,var(--error) 6%,transparent),color-mix(in srgb,var(--error) 6%,transparent)),var(--surface)!important}
+.gr-h .fzl{box-shadow:inset -1px 0 0 var(--border-bright),6px 0 6px -4px rgba(0,0,0,.12)}
+.gr-h .pn,.gr-h .p2{white-space:normal}
+.gr-g th small{display:block;font:500 10.5px 'Roboto Mono',monospace;color:var(--text-muted);letter-spacing:.02em}
+.gr-g th .req{color:var(--error)}
+/* compact pane is too narrow to freeze 5 columns: freeze only in the full form */
+.dr:not(.full) .gr-h .fz{position:static}
+.dr:not(.full) .gr-h .fzl{box-shadow:none}
+.sbar .enav small{flex:none;overflow:visible}
+.ejtip{white-space:nowrap}
+.dg .gs.dg-s .gr-h tr.ent td.fz{z-index:6}
+/* Order line lot match (criteria columns + matching lots panel) */
+.g th.lot-h{line-height:1.2}.g th.lot-h small{display:block;font:500 10.5px 'Roboto Mono',monospace;color:var(--text-muted);letter-spacing:.02em;margin-top:2px}
+.g td.lot-on{color:var(--text);font-weight:500}
+.lotm{display:inline-flex;align-items:baseline;gap:6px;height:24px;padding:0 6px;border:1px solid var(--border);border-radius:2px;background:var(--surface);font:inherit;color:inherit;cursor:pointer}
+.lotm small{font-size:11px;color:var(--accent);font-weight:600}.lotm:hover,.lotm.on{border-color:var(--accent)}
+.lotm.bad{border-color:color-mix(in srgb,var(--error) 45%,var(--border));background:var(--error-bg)}.lotm.bad small{color:var(--error)}
+.lotpop{position:fixed;z-index:60;max-height:60vh;overflow:auto;border:1px solid var(--border-bright);border-radius:2px;background:var(--surface);box-shadow:0 6px 18px rgba(0,0,0,.08)}
+.lotpop .lp-h{display:flex;align-items:center;gap:8px;padding:8px 10px;border-bottom:1px solid var(--border);font-size:13px}
+.lotpop .lp-h .dim{color:var(--text-muted);font-size:12px}
+.lotpop tr.off td{color:var(--text-muted);text-decoration:line-through}
+.lotpop .lp-f{margin:0;padding:8px 10px;border-top:1px solid var(--border);font-size:12px;color:var(--text-muted)}

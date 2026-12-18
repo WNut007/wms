@@ -75,7 +75,7 @@
             @if (p.Items.Count == 0)
             {
                 <div class="empty">
-                    <i class="ti ti-box-off" aria-hidden="true"></i>
+                    @EmptyTray.Icon
                     <h3>@(q.Tab == "Unmapped" && string.IsNullOrEmpty(q.Q) ? "ไม่มีสินค้ารอจับคู่" : "ไม่มีรายการตามตัวกรองนี้")</h3>
                     <p>สินค้าจากออเดอร์ที่คีย์เองหรือนำเข้า Excel จับคู่ให้อัตโนมัติ · สร้าง SKU แพ็กหรือชุดเพื่อใช้ขายเป็นชุด</p>
                 </div>

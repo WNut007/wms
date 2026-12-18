@@ -83,7 +83,7 @@ public sealed partial class OmsOrdersController
         });
 
     public sealed record DraftAddBody(Guid? ProductId, string? ProductCode, Guid? UomId, decimal Quantity, decimal? UnitPrice,
-        decimal LineDiscount, Guid? DeliveryPointId, long? BeforeLineId);
+        decimal LineDiscount, Guid? DeliveryPointId, long? BeforeLineId, Dictionary<string, string?>? Lot = null);
 
     [HttpPost("Drafts/{id:guid}/Lines")]
     [ValidateAntiForgeryToken]
@@ -91,12 +91,12 @@ public sealed partial class OmsOrdersController
     public Task<IActionResult> DraftAdd([FromServices] IOrderDraftService drafts, Guid id, [FromBody] DraftAddBody body, CancellationToken ct) =>
         DraftCall(async owner =>
         {
-            var input = new DraftLineInput(body.ProductId, body.ProductCode, body.UomId, body.Quantity, body.UnitPrice, body.LineDiscount, body.DeliveryPointId);
+            var input = new DraftLineInput(body.ProductId, body.ProductCode, body.UomId, body.Quantity, body.UnitPrice, body.LineDiscount, body.DeliveryPointId, body.Lot);
             return ChangeJson(await drafts.AddLineAsync(_tenant.RequireTenantId(), owner, id, input, body.BeforeLineId, _user.UserId, ct));
         });
 
     public sealed record DraftEditBody(long[] Ids, decimal? Quantity, Guid? UomId, string? UomCode, decimal? UnitPrice,
-        decimal? LineDiscount, Guid? DeliveryPointId, bool ClearDeliveryPoint);
+        decimal? LineDiscount, Guid? DeliveryPointId, bool ClearDeliveryPoint, Dictionary<string, string?>? Lot = null);
 
     [HttpPost("Drafts/{id:guid}/Edit")]
     [ValidateAntiForgeryToken]
@@ -104,7 +104,7 @@ public sealed partial class OmsOrdersController
     public Task<IActionResult> DraftEdit([FromServices] IOrderDraftService drafts, Guid id, [FromBody] DraftEditBody body, CancellationToken ct) =>
         DraftCall(async owner =>
         {
-            var patch = new DraftLinePatch(body.Quantity, body.UomId, body.UomCode, body.UnitPrice, body.LineDiscount, body.DeliveryPointId, body.ClearDeliveryPoint);
+            var patch = new DraftLinePatch(body.Quantity, body.UomId, body.UomCode, body.UnitPrice, body.LineDiscount, body.DeliveryPointId, body.ClearDeliveryPoint, body.Lot);
             var r = await drafts.EditAsync(_tenant.RequireTenantId(), owner, id, body.Ids ?? Array.Empty<long>(), patch, _user.UserId, ct);
             return Json(new { rows = r.Change.Rows.Select(RowJson), totals = TotalsJson(r.Change.Totals), before = r.Before, skipped = r.Skipped });
         });
@@ -159,6 +159,21 @@ public sealed partial class OmsOrdersController
             });
         });
 
+    // Lot columns of the order grid: the Storer's default lot template, fields open for order lines
+    // (OutboundMode Optional / Required). A product with its own template is checked against that one on save.
+    [HttpGet("LotColumns")]
+    public Task<IActionResult> LotColumns([FromServices] WMS.BLL.Services.Inventory.ILotAttributeRulesService lots, CancellationToken ct) =>
+        DraftCall(async owner =>
+        {
+            var fields = await lots.GetFieldsAsync(_tenant.RequireTenantId(), owner, Guid.Empty, ct);
+            return Json(fields.Where(f => f.OutboundMode is "Optional" or "Required").Select(f => new
+            {
+                key = f.FieldKey, label = f.Label, type = WMS.Common.Inventory.LotCriteria.IsDateKey(f.FieldKey) ? "Date" : f.DataType,
+                list = string.IsNullOrEmpty(f.ListValues) ? Array.Empty<string>() : f.ListValues.Split('|', StringSplitOptions.TrimEntries),
+                pattern = f.Pattern, max = f.MaxLength, required = f.OutboundMode == "Required",
+            }));
+        });
+
     [HttpGet("DeliveryPoints")]
     public Task<IActionResult> DeliveryPointsJson(CancellationToken ct) =>
         DraftCall(async owner =>
@@ -187,6 +202,7 @@ public sealed partial class OmsOrdersController
     {
         id = r.Id, no = r.LineNo, seq = r.Seq, productId = r.ProductId, code = r.ProductCode, name = r.ItemName,
         uomId = r.UomId, uom = r.UomCode, qty = r.Quantity, price = r.UnitPrice, disc = r.LineDiscount, kg = r.WeightKg, point = r.DeliveryPointId,
+        lot = WMS.Common.Inventory.LotCriteria.Parse(r.LotCriteria),
     };
 
     private static object TotalsJson(OrderDraftTotals t) => new { lines = t.Lines, qty = t.Quantity, kg = t.WeightKg, noKg = t.NoWeight, amount = t.Amount };

@@ -73,7 +73,7 @@
         }, ext);
     };
 
-    var STORER_SPEC = { num: [], int0: ['minShelf', 'tolPct'], bool: ['blind', 'overRecv', 'qcHold', 'lpn', 'mixLot', 'video'], date: ['since', 'contractEnd'] };
+    var STORER_SPEC = { num: [], int0: ['minShelf', 'tolPct'], bool: ['blind', 'overRecv', 'qcHold', 'lpn', 'mixLot', 'video', 'serialCheckLoc', 'serialCheckLot'], date: ['since', 'contractEnd'] };
     window.storerPage = function () {
         return page({ fullKey: 'wms.storer.full', base: '/Master/Storers', histTab: 4 }, {
             tabs: function () { return ['บริษัท', 'ผู้ติดต่อ', 'กฎการทำงาน', 'ค่าบริการ', 'ประวัติ']; },
@@ -81,23 +81,36 @@
             entNew: function () { return { name: '', role: '', phone: '', email: '', portal: false, notify: '' }; },
             ROT: [['FIFO', 'FIFO · เข้าก่อนออกก่อน'], ['FEFO', 'FEFO · หมดอายุก่อนออกก่อน'], ['LIFO', 'LIFO · เข้าหลังออกก่อน']],
             ALLOC: { instant: 'ทันทีที่ออเดอร์เข้า', schedule: 'ตามรอบ', manual: 'กดเอง' },
+            // Lot attribute template = Storer default (Owner-level InventoryPolicies row). Shared + this Storer's own templates.
+            lotTpls: [],
+            afterOpen: function () {
+                var self = this;
+                if (self.lotTpls.length) return;
+                fetch('/Master/Storers/LotTpls', { headers: { Accept: 'application/json' } }).then(function (r) { return r.ok ? r.json() : []; })
+                    .then(function (l) { self.lotTpls = l || []; });
+            },
+            applyConfirm: function (k, v) { if (k === 'serialLegacy') this.rec.head.serialLegacy = v; },
+            lotTplOpts: function () { var id = this.rec && this.rec.id; return this.lotTpls.filter(function (t) { return !t.ownerId || t.ownerId === id; }); },
             contractCls: function (d) { return d == null ? '' : d < 0 ? 'bad' : d <= 60 ? 'warn' : ''; },
             contractText: function (r) { return r.contractEnd ? dt(r.contractEnd) + (r.daysLeft != null && r.daysLeft <= 60 ? (r.daysLeft < 0 ? ' · หมดแล้ว' : ' · อีก ' + r.daysLeft + ' วัน') : '') : 'ไม่มีกำหนด'; },
             fromServer: function (j) {
                 j.code = j.head.code; j.head.since = toDate(j.head.since) || ''; j.head.contractEnd = toDate(j.head.contractEnd) || '';
+                j.head.lotTpl = j.head.lotTpl || '';
+                j.head.serialIn = j.head.serialIn || ''; j.head.serialOut = j.head.serialOut || ''; j.head.serialCheck = j.head.serialCheck || ''; j.head.serialSkus = j.head.serialSkus || [];
                 j.people = j.people || []; j.rates = j.rates || []; return j;
             },
             payload: function () {
                 if (!this.rec) return {};
                 this.rec.code = this.rec.head.code;
-                return { id: this.rec.id, head: coerce(this.rec.head, STORER_SPEC), people: this.rec.people.map(function (p) { return { name: p.name, role: p.role, phone: p.phone, email: p.email, portal: toBool(p.portal), notify: p.notify }; }) };
+                var head = coerce(this.rec.head, STORER_SPEC); head.lotTpl = head.lotTpl || null; head.serialIn = head.serialIn || null; head.serialOut = head.serialOut || null; head.serialCheck = head.serialCheck || null; delete head.serialSkus;
+                return { id: this.rec.id, head: head, people: this.rec.people.map(function (p) { return { name: p.name, role: p.role, phone: p.phone, email: p.email, portal: toBool(p.portal), notify: p.notify }; }) };
             },
             add: function () {
                 this.startNew({ id: null, code: '', head: { code: '', name: '', nameEn: '', kind: '3pl', status: 'Onboarding', taxId: '', branch: 'สำนักงานใหญ่', business: '', since: '', contractEnd: '',
-                    zip: '', sub: '', district: '', province: '', line: '', rotation: 'FIFO', minShelf: 0, lot: 'none', serial: 'none', tolPct: 0,
+                    zip: '', sub: '', district: '', province: '', line: '', rotation: 'FIFO', minShelf: 0, lot: 'none', lotTpl: '', serial: 'none', serialIn: '', serialOut: '', serialCheck: '', serialCheckLoc: false, serialCheckLot: false, serialSkus: [], tolPct: 0,
                     blind: false, overRecv: false, qcHold: false, alloc: 'manual', allocMode: 'full', video: false, docLang: 'th', carrier: '', cutoff: '15:00', lpn: false, mixLot: true,
                     skus: 0, qty: 0, pallets: 0, openSo: 0, openIn: 0, shops: 0, users: 0 }, rates: [], people: [] });
-                this.goTab(0);
+                this.afterOpen(); this.goTab(0);
             },
         });
     };

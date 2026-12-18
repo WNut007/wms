@@ -1,3 +1,5 @@
+using WMS.Common.Inventory;
+
 namespace WMS.BLL.Services.Oms;
 
 // Decides which warehouse(s) ship a channel order. Pure: the caller loads the
@@ -44,7 +46,7 @@ public static class OrderRoutingPlanner
         if (shortfall.Count > 0)
         {
             var detail = string.Join(", ", shortfall.Select(s =>
-                $"{LineFor(lines, s.Key).ProductCode} ขาด {Fmt(s.Value - total[s.Key])}"));
+                $"{LineLabel(lines, s.Key)} ขาด {Fmt(s.Value - total[s.Key])}"));
             return RoutingPlan.Hold("InsufficientStock", Cut(detail));
         }
 
@@ -67,9 +69,13 @@ public static class OrderRoutingPlanner
                 if (remaining <= 0) continue;
                 var key = new WarehouseStockKey(wh, line.ProductId, line.UomId);
                 var free = left.GetValueOrDefault(key);
+                // a line with Lot criteria also draws on the stock whose lot matches
+                var lotKey = line.LotCriteria is null ? (WarehouseStockKey?)null : key with { Lot = line.LotCriteria };
+                if (lotKey is { } lk) free = Math.Min(free, left.GetValueOrDefault(lk));
                 var qty = Math.Min(free, remaining);
                 if (qty <= 0) continue;
-                left[key] = free - qty;
+                left[key] = left.GetValueOrDefault(key) - qty;
+                if (lotKey is { } lk2) left[lk2] = left.GetValueOrDefault(lk2) - qty;
                 taken.Add(line with { Quantity = qty });
             }
             if (taken.Count > 0) parts.Add(new RoutingPart(wh, taken));
@@ -77,20 +83,38 @@ public static class OrderRoutingPlanner
         return RoutingPlan.Route(parts, "AutoSplit");
     }
 
-    private static Dictionary<(Guid ProductId, Guid UomId), decimal> Demand(IReadOnlyList<RoutingLine> lines) =>
-        lines.GroupBy(l => (l.ProductId, l.UomId)).ToDictionary(g => g.Key, g => g.Sum(l => l.Quantity));
+    // Every line counts against its product (Lot = null); a line with Lot criteria also
+    // counts against the pool of stock whose lot matches those criteria.
+    private static Dictionary<(Guid ProductId, Guid UomId, string? Lot), decimal> Demand(IReadOnlyList<RoutingLine> lines)
+    {
+        var need = new Dictionary<(Guid ProductId, Guid UomId, string? Lot), decimal>();
+        foreach (var l in lines)
+        {
+            var k = (l.ProductId, l.UomId, (string?)null);
+            need[k] = need.GetValueOrDefault(k) + l.Quantity;
+            if (l.LotCriteria is null) continue;
+            var lk = (l.ProductId, l.UomId, (string?)l.LotCriteria);
+            need[lk] = need.GetValueOrDefault(lk) + l.Quantity;
+        }
+        return need;
+    }
 
-    private static decimal Free(IReadOnlyDictionary<WarehouseStockKey, decimal> available, Guid wh, (Guid ProductId, Guid UomId) k) =>
-        Math.Max(0, available.GetValueOrDefault(new WarehouseStockKey(wh, k.ProductId, k.UomId)));
+    private static decimal Free(IReadOnlyDictionary<WarehouseStockKey, decimal> available, Guid wh, (Guid ProductId, Guid UomId, string? Lot) k) =>
+        Math.Max(0, available.GetValueOrDefault(new WarehouseStockKey(wh, k.ProductId, k.UomId, k.Lot)));
 
-    private static RoutingLine LineFor(IReadOnlyList<RoutingLine> lines, (Guid ProductId, Guid UomId) k) =>
-        lines.First(l => l.ProductId == k.ProductId && l.UomId == k.UomId);
+    private static string LineLabel(IReadOnlyList<RoutingLine> lines, (Guid ProductId, Guid UomId, string? Lot) k)
+    {
+        var code = lines.First(l => l.ProductId == k.ProductId && l.UomId == k.UomId).ProductCode;
+        return k.Lot is null ? code : $"{code} (Lot {LotCriteria.Describe(LotCriteria.Parse(k.Lot))})";
+    }
 
     private static string Fmt(decimal d) => d.ToString("0.####");
     private static string Cut(string s) => s.Length > 500 ? s[..500] : s;
 }
 
-public readonly record struct WarehouseStockKey(Guid WarehouseId, Guid ProductId, Guid UomId);
+// Lot = normalized Lot criteria JSON (LotCriteria.ToJson) for the pool of stock whose lot
+// matches; null = all stock of the product.
+public readonly record struct WarehouseStockKey(Guid WarehouseId, Guid ProductId, Guid UomId, string? Lot = null);
 
 // One warehouse-level line: a channel order line resolved through its SKU mapping
 // (bundles already exploded). SourceKey identifies the line across split parts.
@@ -100,7 +124,8 @@ public sealed record RoutingLine(
     Guid UomId,
     string ProductCode,
     decimal Quantity,
-    Guid? FromBundleSkuMappingId)
+    Guid? FromBundleSkuMappingId,
+    string? LotCriteria = null)
 {
     public (Guid, Guid, Guid) SourceKey => (ChannelOrderLineId, ProductId, UomId);
 }

@@ -49,7 +49,7 @@
                             <td class="mono" :class="idle(r) ? 'bad' : ''" x-text="dt(r.last)"></td>
                         </tr>
                     </template>
-                    <tr class="emp" x-show="!loading && rows.length === 0" x-cloak><td colspan="10"><div class="empty"><i class="ti ti-box-off" aria-hidden="true"></i><h3 x-text="emptyTitle('ผู้รับ')"></h3><p>ลองเปลี่ยนการ์ด Storer หรือคำค้นหา</p><button type="button" class="bt" x-show="filtered()" @@click="clearFilters()">ล้างตัวกรอง</button></div></td></tr>
+                    <tr class="emp" x-show="!loading && rows.length === 0" x-cloak><td colspan="10"><div class="empty">@EmptyTray.Icon<h3 x-text="emptyTitle('ผู้รับ')"></h3><p>ลองเปลี่ยนการ์ด Storer หรือคำค้นหา</p><button type="button" class="bt" x-show="filtered()" @@click="clearFilters()">ล้างตัวกรอง</button></div></td></tr>
                 <tr class="gfill" aria-hidden="true"><td colspan="10"></td></tr></tbody>
                 <tfoot x-show="rows.length"><tr><td class="dim" colspan="4" x-text="'รวมหน้านี้ ' + rows.length + ' ราย'"></td><td class="num mono" x-text="n(rows.reduce((a, r) => a + r.shipTos, 0))"></td><td colspan="3"></td><td class="num mono" x-text="n(rows.reduce((a, r) => a + r.orders30, 0))"></td><td></td></tr></tfoot>
             </table>
@@ -103,7 +103,7 @@
                                             <td class="mono"><b x-text="t.code"></b></td><td x-text="t.name || '—'"></td><td class="dim" x-text="t.line ? t.line + ' ' + t.sub + ' ' + t.district + ' ' + t.zip : '—'"></td>
                                             <td x-text="t.province || '—'"></td><td class="mono dim" x-text="t.window"></td>
                                             <td class="act" @@click.stop><span class="hbar"><button type="button" class="ib" :disabled="t.isDefault" title="ตั้งเป็นสาขาหลัก" @@click="setDefault(t)"><i class="ti ti-star"></i></button><button type="button" class="ib del" title="เอาออก (Ctrl+Delete)" @@click="delTo(k)"><i class="ti ti-trash"></i></button></span></td></tr></template>
-                                        <tr class="emp" x-show="!rec.tos.length"><td colspan="7"><div class="empty"><i class="ti ti-box-off"></i><h3>ยังไม่มีสาขาปลายทาง</h3><p>คีย์ที่แถวบนสุด แล้วกด Enter · ต้องมีอย่างน้อย 1 แห่งเพื่อใช้ในออเดอร์</p></div></td></tr>
+                                        <tr class="emp" x-show="!rec.tos.length"><td colspan="7"><div class="empty">@EmptyTray.Icon<h3>ยังไม่มีสาขาปลายทาง</h3><p>คีย์ที่แถวบนสุด แล้วกด Enter · ต้องมีอย่างน้อย 1 แห่งเพื่อใช้ในออเดอร์</p></div></td></tr>
                                     </tbody>
                                 </table></div></div>
                                 
@@ -153,7 +153,7 @@
                     </template>
                 </div>
                 <div class="sbar">
-                    <template x-if="err"><span class="err"><i class="ti ti-alert-circle"></i> <span x-text="err"></span></span></template>
+                    <partial name="_ErrNav" />
                     <template x-if="!err && dirty()"><span style="display:contents"><i class="ti ti-pencil" style="color:var(--warn)"></i><small>มีการแก้ไข · ยังไม่บันทึก</small></span></template>
                     <template x-if="!err && !dirty()"><small>ยังไม่มีการแก้ไข</small></template>
                     <span class="sp"></span>

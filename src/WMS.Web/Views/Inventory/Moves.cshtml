@@ -60,7 +60,7 @@
                             <td class="mono dim" x-text="dtm(r.done)"></td>
                         </tr>
                     </template>
-                    <tr class="emp" x-show="!loading && rows.length === 0" x-cloak><td colspan="11"><div class="empty"><i class="ti ti-box-off" aria-hidden="true"></i><h3 x-text="emptyTitle('ใบย้าย')"></h3><p>ลองเปลี่ยนการ์ดหรือคำค้นหา</p><button type="button" class="bt" x-show="filtered()" @@click="clearFilters()">ล้างตัวกรอง</button></div></td></tr>
+                    <tr class="emp" x-show="!loading && rows.length === 0" x-cloak><td colspan="11"><div class="empty">@EmptyTray.Icon<h3 x-text="emptyTitle('ใบย้าย')"></h3><p>ลองเปลี่ยนการ์ดหรือคำค้นหา</p><button type="button" class="bt" x-show="filtered()" @@click="clearFilters()">ล้างตัวกรอง</button></div></td></tr>
                 <tr class="gfill" aria-hidden="true"><td colspan="11"></td></tr></tbody>
                 <tfoot x-show="rows.length"><tr><td></td><td class="dim" colspan="3" x-text="'รวม ' + rows.length + ' ใบ'"></td><td class="num mono" x-text="n(sum('lines'))"></td><td class="num mono" x-text="n(sum('qty'))"></td><td colspan="5"></td></tr></tfoot>
             </table>
@@ -132,7 +132,7 @@
                                             <td class="cmp-x"><span class="chip" :class="fstChip(l.status)" x-text="fstText(l.status)"></span></td>
                                             <td class="act"><span class="hbar" x-show="canEdit()"><button type="button" class="ib del" title="ลบ (Ctrl+Delete)" @@click="gridDel(rec.lines, k, l.sku)"><i class="ti ti-trash"></i></button></span></td>
                                         </tr></template>
-                                        <tr class="emp" x-show="!rec.lines.length"><td colspan="10"><div class="empty"><i class="ti ti-box-off"></i><h3>ยังไม่มีรายการย้าย</h3><p>กด F2 ที่แถวบนสุดเพื่อเลือกสต็อกหรือ LPN</p></div></td></tr>
+                                        <tr class="emp" x-show="!rec.lines.length"><td colspan="10"><div class="empty">@EmptyTray.Icon<h3>ยังไม่มีรายการย้าย</h3><p>กด F2 ที่แถวบนสุดเพื่อเลือกสต็อกหรือ LPN</p></div></td></tr>
                                     </tbody>
                                     <tfoot><tr><td colspan="3" class="dim" x-text="rec.lines.length + ' บรรทัด'"></td><td class="cmp-x"></td><td></td><td class="num mono" x-text="n(totQty())"></td><td class="cmp-x"></td><td></td><td class="cmp-x"></td><td></td></tr></tfoot>
                                 </table></div></div></div>
@@ -177,7 +177,7 @@
                                 <td><span class="pc"><b class="mono" x-text="x.sku || (x.skus + ' SKU')"></b><span class="pn" x-text="x.name || (x.skus > 1 ? 'หลาย SKU' : '')"></span></span></td>
                                 <td class="mono" x-text="x.lot || '—'"></td><td class="mono" x-text="dt(x.exp)"></td><td class="mono" x-text="x.lpn || '—'"></td>
                                 <td class="num mono" x-text="n(x.avail)"></td><td><span class="chip warn" x-show="x.blocked" x-text="BLOCK[x.blocked] || x.blocked"></span></td></tr></template>
-                            <tr class="emp" x-show="!pick.busy && !pick.rows.length"><td colspan="8"><div class="empty"><i class="ti ti-box-off"></i><h3>ไม่พบสต็อก</h3><p>ลองคำค้นอื่น หรือสลับ ทีละรายการ / ทั้ง LPN</p></div></td></tr>
+                            <tr class="emp" x-show="!pick.busy && !pick.rows.length"><td colspan="8"><div class="empty">@EmptyTray.Icon<h3>ไม่พบสต็อก</h3><p>ลองคำค้นอื่น หรือสลับ ทีละรายการ / ทั้ง LPN</p></div></td></tr>
                         </tbody>
                     </table></div></div>
                 </div>

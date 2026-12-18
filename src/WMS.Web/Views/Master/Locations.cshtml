@@ -80,7 +80,7 @@
                             <td class="mono dim" x-text="r.lastMove ? dt(r.lastMove) : '—'"></td>
                         </tr>
                     </template>
-                    <tr class="emp" x-show="!loading && rows.length === 0" x-cloak><td colspan="12"><div class="empty"><i class="ti ti-box-off" aria-hidden="true"></i><h3 x-text="emptyTitle('ตำแหน่ง')"></h3><p>ลองเปลี่ยนการ์ด โซน หรือคำค้นหา</p><button type="button" class="bt" x-show="filtered()" @@click="clearFilters()">ล้างตัวกรอง</button></div></td></tr>
+                    <tr class="emp" x-show="!loading && rows.length === 0" x-cloak><td colspan="12"><div class="empty">@EmptyTray.Icon<h3 x-text="emptyTitle('ตำแหน่ง')"></h3><p>ลองเปลี่ยนการ์ด โซน หรือคำค้นหา</p><button type="button" class="bt" x-show="filtered()" @@click="clearFilters()">ล้างตัวกรอง</button></div></td></tr>
                 <tr class="gfill" aria-hidden="true"><td colspan="12"></td></tr></tbody>
                 <tfoot x-show="rows.length"><tr><td></td><td class="dim" colspan="6" x-text="'รวมหน้านี้ ' + rows.length + ' ช่อง · มีของ ' + rows.filter(r => r.sku).length"></td><td class="num mono" x-text="n(sum('qty'))"></td><td class="num mono" x-text="n(sum('lpn'))"></td><td colspan="3"></td></tr></tfoot>
             </table>
@@ -105,7 +105,7 @@
                             <td class="mono dim" x-text="r.storers"></td>
                         </tr>
                     </template>
-                    <tr class="emp" x-show="!loading && rows.length === 0" x-cloak><td colspan="10"><div class="empty"><i class="ti ti-box-off" aria-hidden="true"></i><h3 x-text="emptyTitle('โซน')"></h3><p>ลองเปลี่ยนการ์ดหรือคำค้นหา</p><button type="button" class="bt" x-show="filtered()" @@click="clearFilters()">ล้างตัวกรอง</button></div></td></tr>
+                    <tr class="emp" x-show="!loading && rows.length === 0" x-cloak><td colspan="10"><div class="empty">@EmptyTray.Icon<h3 x-text="emptyTitle('โซน')"></h3><p>ลองเปลี่ยนการ์ดหรือคำค้นหา</p><button type="button" class="bt" x-show="filtered()" @@click="clearFilters()">ล้างตัวกรอง</button></div></td></tr>
                 <tr class="gfill" aria-hidden="true"><td colspan="10"></td></tr></tbody>
                 <tfoot x-show="rows.length"><tr><td class="dim" colspan="5" x-text="'รวม ' + rows.length + ' โซน'"></td><td class="num mono" x-text="n(sum('locs'))"></td><td></td><td class="num mono" x-text="n(sum('blocked'))"></td><td colspan="2"></td></tr></tfoot>
             </table>
@@ -170,7 +170,7 @@
                                     <colgroup><col style="width:80px"><col style="width:100px"><col style="width:100px"><col style="width:140px"><col></colgroup>
                                     <thead><tr><th>ชั้น</th><th class="num">ตำแหน่ง</th><th class="num">มีของ</th><th class="num">น้ำหนักต่อช่อง (กก.)</th><th class="num">ความสูง (ม.)</th></tr></thead>
                                     <tbody><template x-for="l in rec.levels" :key="l.level"><tr><td class="mono"><b x-text="l.level"></b></td><td class="num mono" x-text="l.locs"></td><td class="num mono" x-text="l.used"></td><td class="e"><input class="in mono num" x-model="l.maxKg"></td><td class="e"><input class="in mono num" x-model="l.height"></td></tr></template>
-                                        <tr class="emp" x-show="!rec.levels.length"><td colspan="5"><div class="empty"><i class="ti ti-box-off"></i><h3>ยังไม่มีตำแหน่ง</h3><p>บันทึกโซนแล้วกด "สร้างอัตโนมัติ"</p></div></td></tr></tbody>
+                                        <tr class="emp" x-show="!rec.levels.length"><td colspan="5"><div class="empty">@EmptyTray.Icon<h3>ยังไม่มีตำแหน่ง</h3><p>บันทึกโซนแล้วกด "สร้างอัตโนมัติ"</p></div></td></tr></tbody>
                                 </table></div></div></div>
                             </section>
                             <section class="of-sec" data-sec="zn.hist" :class="{ on: tab === 3 }" x-show="!isNew">
@@ -226,7 +226,7 @@
                                     <colgroup><col><col style="width:80px"><col style="width:90px"><col style="width:90px"><col style="width:110px"><col style="width:90px"><col style="width:80px"></colgroup>
                                     <thead><tr><th>สินค้า</th><th>Storer</th><th>ล็อต</th><th>หมดอายุ</th><th>LPN</th><th class="num">คงเหลือ</th><th class="num">จอง</th></tr></thead>
                                     <tbody><template x-for="(s, k) in rec.stock" :key="k"><tr><td><span class="pc"><b class="mono" x-text="s.sku"></b><span class="pn" x-text="s.name"></span></span></td><td class="mono" x-text="s.owner"></td><td class="mono" x-text="s.lot"></td><td class="mono" x-text="dt(s.exp)"></td><td class="mono dim" x-text="s.lpn || '—'"></td><td class="num mono" x-text="n(s.qty)"></td><td class="num mono" x-text="n(s.alloc)"></td></tr></template>
-                                        <tr class="emp" x-show="!rec.stock.length"><td colspan="7"><div class="empty"><i class="ti ti-box-off"></i><h3>ช่องว่าง</h3><p>ยังไม่มีของในตำแหน่งนี้</p></div></td></tr></tbody>
+                                        <tr class="emp" x-show="!rec.stock.length"><td colspan="7"><div class="empty">@EmptyTray.Icon<h3>ช่องว่าง</h3><p>ยังไม่มีของในตำแหน่งนี้</p></div></td></tr></tbody>
                                 </table></div></div></div>
                             </section>
                             <section class="of-sec" data-sec="lc.mv" :class="{ on: tab === 3 }">
@@ -235,7 +235,7 @@
                                     <colgroup><col style="width:110px"><col style="width:100px"><col style="width:100px"><col style="width:140px"><col></colgroup>
                                     <thead><tr><th>เวลา</th><th>ประเภท</th><th class="num">จำนวน</th><th>เอกสาร</th><th>โดย</th></tr></thead>
                                     <tbody><template x-for="(m, k) in rec.moves" :key="k"><tr><td class="mono" x-text="dt(m.at)"></td><td x-text="{ Pick: 'หยิบ', Putaway: 'จัดเก็บ', Receive: 'รับเข้า', Adjust: 'ปรับยอด', Transfer: 'โอนย้าย', Cycle: 'นับสต็อก', Return: 'รับคืน' }[m.type] || m.type"></td><td class="num mono" :class="m.qty < 0 ? 'bad' : ''" x-text="(m.qty > 0 ? '+' : '') + n(m.qty)"></td><td class="mono" x-text="m.doc"></td><td x-text="m.by"></td></tr></template>
-                                        <tr class="emp" x-show="!rec.moves.length"><td colspan="5"><div class="empty"><i class="ti ti-box-off"></i><h3>ยังไม่มีความเคลื่อนไหว</h3><p>จะขึ้นเมื่อมีการรับ เก็บ หยิบ หรือย้าย</p></div></td></tr></tbody>
+                                        <tr class="emp" x-show="!rec.moves.length"><td colspan="5"><div class="empty">@EmptyTray.Icon<h3>ยังไม่มีความเคลื่อนไหว</h3><p>จะขึ้นเมื่อมีการรับ เก็บ หยิบ หรือย้าย</p></div></td></tr></tbody>
                                 </table></div></div></div>
                             </section>
                             <section class="of-sec" data-sec="lc.hist" :class="{ on: tab === 4 }" x-show="!isNew">

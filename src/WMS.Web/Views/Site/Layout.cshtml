@@ -68,7 +68,7 @@
                             <td><span class="chip" :class="r.active ? 'ok' : 'mute'" x-text="r.active ? 'ใช้งาน' : 'ปิด'"></span></td>
                         </tr>
                     </template>
-                    <tr class="emp" x-show="!loading && rows.length === 0" x-cloak><td colspan="10"><div class="empty"><i class="ti ti-box-off" aria-hidden="true"></i><h3 x-text="emptyTitle('แถวชั้นวาง')"></h3><p x-text="filtered() || stage !== 'all' ? 'ลองเปลี่ยนการ์ดหรือคำค้นหา' : 'เพิ่มแถวชั้นวาง (Aisle) แล้วระบบจะสร้างโลเคชัน + พิกัด 3D ให้ทุกช่อง'"></p><button type="button" class="bt" x-show="filtered()" @@click="clearFilters()">ล้างตัวกรอง</button></div></td></tr>
+                    <tr class="emp" x-show="!loading && rows.length === 0" x-cloak><td colspan="10"><div class="empty">@EmptyTray.Icon<h3 x-text="emptyTitle('แถวชั้นวาง')"></h3><p x-text="filtered() || stage !== 'all' ? 'ลองเปลี่ยนการ์ดหรือคำค้นหา' : 'เพิ่มแถวชั้นวาง (Aisle) แล้วระบบจะสร้างโลเคชัน + พิกัด 3D ให้ทุกช่อง'"></p><button type="button" class="bt" x-show="filtered()" @@click="clearFilters()">ล้างตัวกรอง</button></div></td></tr>
                 </tbody>
             </table>
         </div>
@@ -157,7 +157,7 @@
                                                         <td class="num mono" x-text="l.seq == null ? '—' : l.seq"></td>
                                                         <td class="num mono"><span x-text="l.qty ? fmt(l.qty) : '—'"></span><span class="dim" x-show="l.skus" x-text="' · ' + l.skus + ' SKU'"></span></td></tr>
                                                 </template>
-                                                <tr class="emp" x-show="!rec.locs.length"><td colspan="7"><div class="empty"><i class="ti ti-box-off" aria-hidden="true"></i><h3>ยังไม่ได้สร้างโลเคชัน</h3><p>กด "สร้างโลเคชัน" ด้านล่าง ระบบจะแสดงตัวอย่างก่อนสร้างจริง</p></div></td></tr>
+                                                <tr class="emp" x-show="!rec.locs.length"><td colspan="7"><div class="empty">@EmptyTray.Icon<h3>ยังไม่ได้สร้างโลเคชัน</h3><p>กด "สร้างโลเคชัน" ด้านล่าง ระบบจะแสดงตัวอย่างก่อนสร้างจริง</p></div></td></tr>
                                             </tbody>
                                         </table></div></div>
                                     </div>
@@ -168,7 +168,7 @@
                 </div>
                 <div class="sbar">
                     <template x-if="rec"><small x-text="sbarText()"></small></template>
-                    <span class="err" x-show="err" x-text="err"></span>
+                    <partial name="_ErrNav" />
                     <span class="sp"></span>
                     <button type="button" class="bt" :disabled="isNew || dirty() || !rec || !rec.head.active || genBusy" :title="isNew || dirty() ? 'บันทึกก่อนจึงจะสร้างโลเคชันได้' : ''" @@click="askGenerate()"><i class="ti ti-grid-3x3"></i>สร้างโลเคชัน</button>
                     <button type="button" class="bt pri" :disabled="(!dirty() && !isNew) || saving" @@click="save()"><i class="ti ti-device-floppy"></i>บันทึก<kbd>Ctrl+S</kbd></button>

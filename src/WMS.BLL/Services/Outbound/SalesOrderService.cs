@@ -75,6 +75,7 @@ public sealed class SalesOrderService : ISalesOrderService
                 OrderedQuantity = l.OrderedQuantity,
                 UnitPrice = l.UnitPrice,
                 Notes = l.Notes,
+                LotCriteria = WMS.Common.Inventory.LotCriteria.ToJson(WMS.Common.Inventory.LotCriteria.Parse(l.LotCriteria)),
             })
             .ToList();
 

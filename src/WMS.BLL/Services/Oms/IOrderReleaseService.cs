@@ -51,7 +51,8 @@ public sealed record RoutingPreview(
     RoutingPlan? SplitPlan,
     IReadOnlyList<string> UnmappedItems);
 
-public sealed record RoutingPreviewLine(Guid ProductId, Guid UomId, string ProductCode, string ItemName, decimal Quantity);
+// Lot = normalized Lot criteria JSON when the line asks for matching lots (free stock then = that lot pool).
+public sealed record RoutingPreviewLine(Guid ProductId, Guid UomId, string ProductCode, string ItemName, decimal Quantity, string? Lot = null);
 
 public sealed record ReleaseResult(
     Guid OrderId,

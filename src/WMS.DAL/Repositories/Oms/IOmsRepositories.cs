@@ -129,6 +129,10 @@ public interface IFulfillmentRepository
     // Free quantity per (warehouse, product, UOM) for this Owner.
     Task<IReadOnlyList<WarehouseQtyRow>> GetFreeStockAsync(
         Guid ownerId, IReadOnlyCollection<Guid> warehouseIds, IReadOnlyCollection<Guid> productIds, CancellationToken ct = default);
+    // Free quantity per (warehouse, UOM) of one product counting only stock whose lot matches the
+    // order line Lot criteria (normalized JSON); allocatable lots only, minus open demand with the same criteria.
+    Task<IReadOnlyList<WarehouseQtyRow>> GetLotFreeStockAsync(
+        Guid ownerId, IReadOnlyCollection<Guid> warehouseIds, Guid productId, string lotCriteria, CancellationToken ct = default);
     Task AcquireRoutingLockAsync(Guid ownerId, CancellationToken ct = default);
     Task<(Guid Id, string Number)> CreateAsync(
         Guid ownerId, Guid channelOrderId, Guid warehouseId, string deliveryMethod, decimal codAmount,

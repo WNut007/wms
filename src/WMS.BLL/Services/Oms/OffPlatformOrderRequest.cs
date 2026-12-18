@@ -31,6 +31,8 @@ public sealed class OffPlatformOrderLineRequest
     public decimal Quantity { get; set; }
     public decimal? UnitPrice { get; set; }         // blank = Owner price list
     public decimal LineDiscount { get; set; }
+    // Lot match criteria (JSON {"Attr01":"x"}): allocation only takes lots with these values. Blank = any lot.
+    public string? LotCriteria { get; set; }
 }
 
 public sealed record OrderProblem(string Field, string Message, bool IsWarning = false, int? LineIndex = null);

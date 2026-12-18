@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Mvc;
 using WMS.Common.Auth;
 using WMS.Common.Multitenancy;
 using WMS.DAL.Repositories.Audit;
+using WMS.DAL.Repositories.Master;
 using WMS.DAL.Repositories.Master.Parties;
 using WMS.Web.Filters;
 
@@ -22,9 +23,14 @@ public sealed class MasterPartiesController : Controller
     private readonly IChangeLogRepositoryFactory _audit;
     private readonly ITenantContext _tenant;
     private readonly ICurrentUser _user;
+    private readonly ILotAttributeRepositoryFactory _lots;
+    private readonly IInventoryPolicyRepositoryFactory _policies;
 
-    public MasterPartiesController(IPartyRepositoryFactory parties, IChangeLogRepositoryFactory audit, ITenantContext tenant, ICurrentUser user)
+    public MasterPartiesController(IPartyRepositoryFactory parties, IChangeLogRepositoryFactory audit, ITenantContext tenant, ICurrentUser user,
+        ILotAttributeRepositoryFactory lots, IInventoryPolicyRepositoryFactory policies)
     {
+        _lots = lots;
+        _policies = policies;
         _parties = parties;
         _audit = audit;
         _tenant = tenant;
@@ -47,6 +53,7 @@ public sealed class MasterPartiesController : Controller
     private async Task<IActionResult> SaveAs(Func<Task<Guid>> save)
     {
         try { return Json(new { id = await save() }); }
+        catch (SerialLegacyConfirmException ex) { return Conflict(new { confirm = "serialLegacy", qty = ex.Qty }); }
         catch (Exception ex) when (ex is InvalidOperationException or ArgumentException) { return BadRequest(new { error = ex.Message }); }
         catch (Microsoft.Data.SqlClient.SqlException ex) when (ex.Number is 2627 or 2601) { return BadRequest(new { error = "รหัสนี้มีอยู่แล้ว" }); }
     }
@@ -79,15 +86,76 @@ public sealed class MasterPartiesController : Controller
         Json(await Repo.GetStorersAsync(new PartyFilter(tab, q, null, page, size), ct));
 
     [HttpGet("Storers/Get/{id:guid}"), RequirePermission("MASTER.OWNERS", PermissionAction.View)]
-    public async Task<IActionResult> StorersGet(Guid id, CancellationToken ct) =>
-        await Repo.GetStorerAsync(id, ct) is { } d ? Json(d) : NotFound(new { error = "ไม่พบเจ้าของสินค้า" });
+    public async Task<IActionResult> StorersGet(Guid id, CancellationToken ct)
+    {
+        if (await Repo.GetStorerAsync(id, ct) is not { } d) return NotFound(new { error = "ไม่พบเจ้าของสินค้า" });
+        d.Head.LotTpl = await _lots.For(TenantId).GetOwnerDefaultAsync(id, ct);
+        var pol = _policies.For(TenantId);
+        var sr = await pol.GetScopeAsync(id, null, ct);
+        d.Head.SerialIn = sr?.SerialInbound ?? "";
+        d.Head.SerialOut = sr?.SerialOutbound ?? "";
+        d.Head.SerialCheck = sr?.SerialCheck ?? "";
+        d.Head.SerialCheckLoc = sr?.SerialCheckLocation ?? false;
+        d.Head.SerialCheckLot = sr?.SerialCheckLot ?? false;
+        d.Head.SerialSkus = await pol.ListSerialSkusAsync(id, ct);
+        return Json(d);
+    }
+
+    // Active lot attribute templates for the Storer pane select (shared ones + each Storer's own; the page filters by owner).
+    [HttpGet("Storers/LotTpls"), RequirePermission("MASTER.OWNERS", PermissionAction.View)]
+    public async Task<IActionResult> StorersLotTpls(CancellationToken ct) =>
+        Json((await _lots.For(TenantId).ListTemplatesAsync(ct)).Where(t => t.IsActive)
+            .Select(t => new { t.Id, t.Code, t.Name, t.OwnerId, Required = t.Fields.Count(f => f.Mode == "Required") }));
 
     [HttpGet("Storers/History/{id:guid}"), RequirePermission("MASTER.OWNERS", PermissionAction.View)]
     public async Task<IActionResult> StorersHistory(Guid id, CancellationToken ct) =>
         Json(await _audit.For(TenantId).SearchAsync(new ChangeLogFilter(EntityType: "master.Owners", EntityId: id.ToString().ToUpperInvariant(), IncludeChildren: true, PageSize: 100), ct));
 
     [HttpPost("Storers/Save"), RequirePermission("MASTER.OWNERS", PermissionAction.Edit)]
-    public Task<IActionResult> StorersSave([FromBody] StorerDetail body, CancellationToken ct) => SaveAs(() => Repo.SaveStorerAsync(body, _user.UserId, ct));
+    public Task<IActionResult> StorersSave([FromBody] StorerDetail body, CancellationToken ct) => SaveAs(async () =>
+    {
+        var lots = _lots.For(TenantId);
+        if (body.Head.LotTpl is { } tpl && (await lots.GetTemplateAsync(tpl, ct) is not { } t || (t.OwnerId is { } o && o != body.Id)))
+            throw new InvalidOperationException("แม่แบบข้อมูล Lot นี้เป็นของ Storer อื่น หรือไม่มีแล้ว");
+        var h = body.Head;
+        string? Pick(string? v, params string[] ok) => string.IsNullOrEmpty(v) ? null : ok.Contains(v) ? v : throw new ArgumentException("ค่า Serial ไม่ถูกต้อง");
+        var sIn = Pick(h.SerialIn, "None", "Optional", "Required");
+        var sOut = Pick(h.SerialOut, "None", "Pick", "Pack", "PickPack");
+        var sChk = Pick(h.SerialCheck, "None", "Warn", "Strict");
+        bool inOn = sIn is "Optional" or "Required", outOn = sOut is not (null or "None");
+        h.Serial = inOn && outOn ? "both" : inOn ? "in" : outOn ? "out" : "none";
+        var sLeg = Pick(h.SerialLegacy, "Scan", "Exempt");
+        var pol = _policies.For(TenantId);
+        var cur = body.Id is { } oid ? await pol.GetScopeAsync(oid, null, ct) : null;
+        var dflt = await pol.GetScopeAsync(null, null, ct);
+        string Eff(string? own, string? def) => own ?? def ?? "None";
+        var tightened = (Eff(sIn, dflt?.SerialInbound) == "Required" && Eff(cur?.SerialInbound, dflt?.SerialInbound) != "Required")
+                     || (Eff(sChk, dflt?.SerialCheck) == "Strict" && Eff(cur?.SerialCheck, dflt?.SerialCheck) != "Strict");
+        if (tightened && sLeg is null && body.Id is { } sid && await pol.OwnerStockQtyAsync(sid, ct) is > 0 and var q)
+            throw new SerialLegacyConfirmException(q);
+        sLeg ??= cur?.SerialLegacy;
+        var strictOn = Eff(sIn, dflt?.SerialInbound) == "Required" || Eff(sChk, dflt?.SerialCheck) == "Strict";
+        var id = await Repo.SaveStorerAsync(body, _user.UserId, ct);
+        if (await lots.GetOwnerDefaultAsync(id, ct) != body.Head.LotTpl)
+            await lots.SetOwnerDefaultAsync(id, body.Head.LotTpl, _user.UserId, ct);
+        var want = new InventoryPolicyRow
+        {
+            SerialInbound = sIn, SerialOutbound = sOut, SerialCheck = sChk,
+            SerialCheckLocation = sChk == "Strict" || sChk == "Warn" ? h.SerialCheckLoc : null,
+            SerialCheckLot = sChk == "Strict" || sChk == "Warn" ? h.SerialCheckLot : null,
+            SerialLegacy = strictOn ? sLeg : null,
+        };
+        if (cur is null ? (sIn ?? sOut ?? sChk ?? want.SerialLegacy) is not null
+            : cur.SerialInbound != want.SerialInbound || cur.SerialOutbound != want.SerialOutbound || cur.SerialCheck != want.SerialCheck
+              || cur.SerialCheckLocation != want.SerialCheckLocation || cur.SerialCheckLot != want.SerialCheckLot
+              || cur.SerialLegacy != want.SerialLegacy)
+        {
+            want.SerialPerLevel = cur?.SerialPerLevel; want.SerialPattern = cur?.SerialPattern; want.SerialMinLen = cur?.SerialMinLen;
+            want.SerialMaxLen = cur?.SerialMaxLen; want.SerialNormalize = cur?.SerialNormalize; want.SerialAllowPaste = cur?.SerialAllowPaste;
+            await pol.SaveSerialAsync(id, null, want, _user.UserId, ct);
+        }
+        return id;
+    });
 
     [HttpGet("Storers/Export"), RequirePermission("MASTER.OWNERS", PermissionAction.Export)]
     public async Task<IActionResult> StorersExport(string? tab, string? q, CancellationToken ct) =>

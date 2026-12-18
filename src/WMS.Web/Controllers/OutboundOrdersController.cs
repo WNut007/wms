@@ -64,11 +64,24 @@ public sealed partial class OutboundOrdersController : Controller
     }
 
     [HttpGet("Get/{id:guid}")]
-    public async Task<IActionResult> Get(Guid id, CancellationToken ct)
+    public async Task<IActionResult> Get(Guid id, [FromServices] WMS.BLL.Services.Inventory.ILotAttributeRulesService lotRules, CancellationToken ct)
     {
         var d = await _docs.For(TenantId).GetAsync(id, ct);
-        return d is null ? NotFound(new { error = "ไม่พบออเดอร์นี้" }) : Json(d);
+        if (d is null) return NotFound(new { error = "ไม่พบออเดอร์นี้" });
+        // Column labels for the lot keys used on this order, from each product's lot template.
+        foreach (var g in d.Lines.Where(l => l.Lot.Count > 0).GroupBy(l => (l.OwnerId, l.ProductId)))
+        {
+            var fields = await lotRules.GetFieldsAsync(TenantId, g.Key.OwnerId, g.Key.ProductId, ct);
+            foreach (var key in g.SelectMany(l => l.Lot.Keys).Distinct())
+                d.LotLabels.TryAdd(key, fields.FirstOrDefault(f => f.FieldKey == key)?.Label ?? WMS.Common.Inventory.LotCriteria.DefaultLabel(key));
+        }
+        return Json(d);
     }
+
+    // Popover on a line's "free" figure: the lots that match its lot criteria (struck = cannot be allocated, with why).
+    [HttpGet("LotMatches/{lineId:guid}")]
+    public async Task<IActionResult> LotMatches(Guid lineId, CancellationToken ct) =>
+        Json(await _docs.For(TenantId).GetLotMatchesAsync(lineId, ct));
 
     public sealed record BatchBody(Guid? OwnerId, string? Channel, string? Carrier, DateTime? ShipByUntil, bool OverdueOnly,
         string? OrderType, string? Sku, int? MinPriority, string? Order, bool FullOnly, Guid? ShopId = null, string? Province = null, string? FullMode = null);
