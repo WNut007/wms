@@ -54,33 +54,51 @@ internal sealed class PoDocRepository : IPoDocRepository
     public PoDocRepository(IDbConnection db) => _db = db;
 
     private const string ListWhere = @"
-        WHERE (@status IS NULL OR (@status = 'Pending' AND po.Status IN ('Draft','Open','Receiving')) OR po.Status = @status)
+        WHERE {STATUS}
           AND (@ownerId IS NULL OR po.OwnerId = @ownerId)
           AND (@supplierId IS NULL OR po.SupplierId = @supplierId)
           AND (@warehouseId IS NULL OR po.WarehouseId = @warehouseId)
           AND (@source IS NULL OR po.Source = @source)
-          AND (@search IS NULL OR po.PoNumber LIKE @like OR po.ExternalRef LIKE @like OR sp.Name LIKE @like OR sp.Code LIKE @like
-               OR EXISTS (SELECT 1 FROM inbound.PurchaseOrderLines l JOIN master.Products p ON p.Id = l.ProductId
-                          WHERE l.PurchaseOrderId = po.Id AND p.Code LIKE @like))";
+          AND (@search IS NULL OR po.PoNumber LIKE @likeA OR po.ExternalRef LIKE @like OR sp.Name LIKE @like OR sp.Code LIKE @likeA
+               OR po.Id IN (SELECT Id FROM #hit))";
+
+    // Line-level search matches collected first: an OR of correlated EXISTS made SQL walk every PO's lines
+    // (30k POs: 1.3 s per search).
+    private const string HitSql = @"CREATE TABLE #hit (Id UNIQUEIDENTIFIER PRIMARY KEY);
+INSERT #hit SELECT DISTINCT l.PurchaseOrderId FROM master.Products p JOIN inbound.PurchaseOrderLines l ON l.ProductId = p.Id WHERE p.Code LIKE @likeA;
+";
+
+    private static string Pre(object args) => args.GetType().GetProperty("search")!.GetValue(args) is null ? "" : HitSql;
+
 
     private static object ListArgs(PoDocFilter f, int skip = 0, int take = 50)
     {
         var search = string.IsNullOrWhiteSpace(f.Search) ? null : f.Search.Trim();
         return new
         {
-            status = string.IsNullOrWhiteSpace(f.Status) ? null : f.Status,
+            status = SqlParam.Ansi(string.IsNullOrWhiteSpace(f.Status) ? null : f.Status, 20),
             ownerId = f.OwnerId, supplierId = f.SupplierId, warehouseId = f.WarehouseId,
-            source = string.IsNullOrWhiteSpace(f.Source) ? null : f.Source,
-            search, like = $"%{search}%", skip, take,
+            source = SqlParam.Ansi(string.IsNullOrWhiteSpace(f.Source) ? null : f.Source, 20),
+            search, like = $"%{search}%", likeA = SqlParam.Ansi(search is null ? null : $"%{search}%", 200), skip, take,
         };
+    }
+
+    // Only the filters in use reach SQL (see CatchAll); "Pending" is the open-PO tab.
+    private static string Where(PoDocFilter f, object args, bool withStatus = true)
+    {
+        var status = !withStatus || string.IsNullOrWhiteSpace(f.Status) ? "1 = 1"
+            : f.Status == "Pending" ? "po.Status IN ('Draft','Open','Receiving')" : "po.Status = @status";
+        return CatchAll.Prune(ListWhere.Replace("{STATUS}", status), args);
     }
 
     public async Task<PagedResult<PoDocListRow>> GetPagedAsync(PoDocFilter f, CancellationToken ct = default)
     {
         var page = Math.Max(1, f.Page);
         var size = Math.Clamp(f.PageSize, 1, 500);
-        using var multi = await _db.QueryMultipleAsync(new CommandDefinition($@"
-            SELECT COUNT(*) FROM inbound.PurchaseOrders po LEFT JOIN master.Owners sp ON sp.Id = po.SupplierId {ListWhere};
+        var args = ListArgs(f, (page - 1) * size, size);
+        var where = Where(f, args);
+        using var multi = await _db.QueryMultipleAsync(new CommandDefinition($@"{Pre(args)}
+            SELECT COUNT(*) FROM inbound.PurchaseOrders po LEFT JOIN master.Owners sp ON sp.Id = po.SupplierId {where};
             SELECT po.Id, po.PoNumber, po.Status, o.Code AS OwnerCode, sp.Code AS SupplierCode, sp.Name AS SupplierName,
                    w.Code AS WarehouseCode, po.OrderDate, po.ExpectedDate, po.Source, po.ExternalRef, po.CreatedAt,
                    ISNULL(a.LineCount, 0) AS LineCount, ISNULL(a.Ordered, 0) AS OrderedBase, ISNULL(a.Received, 0) AS ReceivedBase
@@ -90,9 +108,9 @@ internal sealed class PoDocRepository : IPoDocRepository
             LEFT JOIN master.Owners sp ON sp.Id = po.SupplierId
             OUTER APPLY (SELECT COUNT(*) AS LineCount, SUM(l.ExpectedQuantity) AS Ordered, SUM(l.ReceivedQuantity) AS Received
                          FROM inbound.PurchaseOrderLines l WHERE l.PurchaseOrderId = po.Id) a
-            {ListWhere}
+            {where}
             ORDER BY po.CreatedAt DESC
-            OFFSET @skip ROWS FETCH NEXT @take ROWS ONLY;", ListArgs(f, (page - 1) * size, size), cancellationToken: ct));
+            OFFSET @skip ROWS FETCH NEXT @take ROWS ONLY;", args, cancellationToken: ct));
         var total = await multi.ReadSingleAsync<int>();
         var items = (await multi.ReadAsync<PoDocListRow>()).AsList();
         return new PagedResult<PoDocListRow>
@@ -104,10 +122,11 @@ internal sealed class PoDocRepository : IPoDocRepository
 
     public async Task<IReadOnlyList<InboundStatusCount>> GetStatusCountsAsync(PoDocFilter f, CancellationToken ct = default)
     {
-        var where = ListWhere.Replace("(@status IS NULL OR (@status = 'Pending' AND po.Status IN ('Draft','Open','Receiving')) OR po.Status = @status)", "1 = 1");
+        var args = ListArgs(f);
+        var where = Where(f, args, withStatus: false);
         var rows = await _db.QueryAsync<InboundStatusCount>(new CommandDefinition(
-            $"SELECT po.Status, COUNT(*) AS Count FROM inbound.PurchaseOrders po LEFT JOIN master.Owners sp ON sp.Id = po.SupplierId {where} GROUP BY po.Status",
-            ListArgs(f), cancellationToken: ct));
+            $"{Pre(args)} SELECT po.Status, COUNT(*) AS Count FROM inbound.PurchaseOrders po LEFT JOIN master.Owners sp ON sp.Id = po.SupplierId {where} GROUP BY po.Status",
+            args, cancellationToken: ct));
         return rows.AsList();
     }
 

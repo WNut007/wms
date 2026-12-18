@@ -64,22 +64,29 @@ internal sealed class ReceiptDocRepository : IReceiptDocRepository
           AND (@mode IS NULL OR h.Mode = @mode)
           AND (@ownerId IS NULL OR h.OwnerId = @ownerId)
           AND (@warehouseId IS NULL OR h.WarehouseId = @warehouseId)
-          AND (@search IS NULL OR h.ReceivingNumber LIKE @like OR po.PoNumber LIKE @like OR h.VehicleRef LIKE @like
-               OR EXISTS (SELECT 1 FROM inbound.Asns a WHERE a.Id = h.AsnId AND (a.AsnNumber LIKE @like OR a.SupplierRef LIKE @like))
-               OR EXISTS (SELECT 1 FROM inbound.ReceivingLines rl JOIN master.Products p ON p.Id = rl.ProductId
-                          LEFT JOIN inbound.PurchaseOrderLines pl ON pl.Id = rl.PurchaseOrderLineId
-                          LEFT JOIN inbound.PurchaseOrders lpo ON lpo.Id = pl.PurchaseOrderId
-                          WHERE rl.ReceivingHeaderId = h.Id AND (p.Code LIKE @like OR rl.LotNumber = @search OR rl.PalletNumber = @search
-                                OR lpo.PoNumber LIKE @like OR lpo.ExternalRef LIKE @like)))";
+          AND (@search IS NULL OR h.ReceivingNumber LIKE @likeA OR po.PoNumber LIKE @likeA OR h.VehicleRef LIKE @like
+               OR h.Id IN (SELECT Id FROM #hit))";
+
+    // Line-level search matches collected first (see SoDocRepository): an OR of correlated EXISTS made SQL walk
+    // every document's lines (30k POs: 1.3 s per search).
+    private const string HitSql = @"CREATE TABLE #hit (Id UNIQUEIDENTIFIER PRIMARY KEY);
+INSERT #hit SELECT rl.ReceivingHeaderId FROM master.Products p JOIN inbound.ReceivingLines rl ON rl.ProductId = p.Id WHERE p.Code LIKE @likeA
+UNION SELECT rl.ReceivingHeaderId FROM inbound.ReceivingLines rl WHERE rl.LotNumber = @searchA OR rl.PalletNumber = @searchA
+UNION SELECT rl.ReceivingHeaderId FROM inbound.PurchaseOrders lpo JOIN inbound.PurchaseOrderLines pl ON pl.PurchaseOrderId = lpo.Id
+      JOIN inbound.ReceivingLines rl ON rl.PurchaseOrderLineId = pl.Id WHERE lpo.PoNumber LIKE @likeA OR lpo.ExternalRef LIKE @like
+UNION SELECT h.Id FROM inbound.Asns a JOIN inbound.ReceivingHeaders h ON h.AsnId = a.Id WHERE a.AsnNumber LIKE @likeA OR a.SupplierRef LIKE @like;";
+
+    private static string Pre(object args) => args.GetType().GetProperty("search")!.GetValue(args) is null ? "" : HitSql;
+
 
     private static object ListArgs(ReceiptFilter f, int skip = 0, int take = 50)
     {
         var search = string.IsNullOrWhiteSpace(f.Search) ? null : f.Search.Trim();
         return new
         {
-            status = string.IsNullOrWhiteSpace(f.Status) ? null : f.Status,
-            mode = string.IsNullOrWhiteSpace(f.Mode) ? null : f.Mode,
-            ownerId = f.OwnerId, warehouseId = f.WarehouseId, search, like = $"%{search}%", skip, take,
+            status = SqlParam.Ansi(string.IsNullOrWhiteSpace(f.Status) ? null : f.Status, 20),
+            mode = SqlParam.Ansi(string.IsNullOrWhiteSpace(f.Mode) ? null : f.Mode, 20),
+            ownerId = f.OwnerId, warehouseId = f.WarehouseId, search, like = $"%{search}%", searchA = SqlParam.Ansi(search, 100), likeA = SqlParam.Ansi(search is null ? null : $"%{search}%", 200), skip, take,
         };
     }
 
@@ -87,8 +94,10 @@ internal sealed class ReceiptDocRepository : IReceiptDocRepository
     {
         var page = Math.Max(1, f.Page);
         var size = Math.Clamp(f.PageSize, 1, 500);
-        using var multi = await _db.QueryMultipleAsync(new CommandDefinition($@"
-            SELECT COUNT(*) FROM inbound.ReceivingHeaders h LEFT JOIN inbound.PurchaseOrders po ON po.Id = h.PurchaseOrderId {ListWhere};
+        var args = ListArgs(f, (page - 1) * size, size);
+        var where = CatchAll.Prune(ListWhere, args); // only the filters in use reach SQL
+        using var multi = await _db.QueryMultipleAsync(new CommandDefinition($@"{Pre(args)}
+            SELECT COUNT(*) FROM inbound.ReceivingHeaders h LEFT JOIN inbound.PurchaseOrders po ON po.Id = h.PurchaseOrderId {where};
             SELECT h.Id, h.ReceivingNumber, h.Status, h.Mode, COALESCE(po.PoNumber, pp.FirstPo) AS PoNumber, ISNULL(pp.PoCount, 0) AS PoCount,
                    asn.AsnNumber, ISNULL(a.Unlinked, 0) AS UnlinkedLines,
                    o.Code AS OwnerCode, w.Code AS WarehouseCode, h.ReceivedAt,
@@ -105,9 +114,9 @@ internal sealed class ReceiptDocRepository : IReceiptDocRepository
             OUTER APPLY (SELECT COUNT(*) AS LineCount, SUM(rl.ReceivedQuantity) AS Total,
                                 SUM(CASE WHEN rl.PurchaseOrderLineId IS NULL THEN 1 ELSE 0 END) AS Unlinked
                          FROM inbound.ReceivingLines rl WHERE rl.ReceivingHeaderId = h.Id) a
-            {ListWhere}
+            {where}
             ORDER BY h.ReceivedAt DESC, h.ReceivingNumber DESC
-            OFFSET @skip ROWS FETCH NEXT @take ROWS ONLY;", ListArgs(f, (page - 1) * size, size), cancellationToken: ct));
+            OFFSET @skip ROWS FETCH NEXT @take ROWS ONLY;", args, cancellationToken: ct));
         var total = await multi.ReadSingleAsync<int>();
         var items = (await multi.ReadAsync<ReceiptListRow>()).AsList();
         return new PagedResult<ReceiptListRow>
@@ -119,9 +128,9 @@ internal sealed class ReceiptDocRepository : IReceiptDocRepository
 
     public async Task<IReadOnlyList<InboundStatusCount>> GetStatusCountsAsync(ReceiptFilter f, CancellationToken ct = default)
     {
-        var where = ListWhere.Replace("(@status IS NULL OR h.Status = @status)", "1 = 1");
+        var where = CatchAll.Prune(ListWhere.Replace("(@status IS NULL OR h.Status = @status)", "1 = 1"), ListArgs(f));
         var rows = await _db.QueryAsync<InboundStatusCount>(new CommandDefinition(
-            $"SELECT h.Status, COUNT(*) AS Count FROM inbound.ReceivingHeaders h LEFT JOIN inbound.PurchaseOrders po ON po.Id = h.PurchaseOrderId {where} GROUP BY h.Status",
+            $"{Pre(ListArgs(f))} SELECT h.Status, COUNT(*) AS Count FROM inbound.ReceivingHeaders h LEFT JOIN inbound.PurchaseOrders po ON po.Id = h.PurchaseOrderId {where} GROUP BY h.Status",
             ListArgs(f), cancellationToken: ct));
         return rows.AsList();
     }

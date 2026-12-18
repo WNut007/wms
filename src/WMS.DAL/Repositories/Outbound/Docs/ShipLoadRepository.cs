@@ -1,5 +1,6 @@
 using System.Data;
 using Dapper;
+using WMS.DAL.Common;
 using WMS.Common.Multitenancy;
 
 namespace WMS.DAL.Repositories.Outbound.Docs;
@@ -273,8 +274,8 @@ BEGIN
     DECLARE @p VARCHAR(9) = 'SHP-' + FORMAT(SYSUTCDATETIME(), 'yyMM') + '-';
     DECLARE @n INT = ISNULL((SELECT MAX(TRY_CAST(RIGHT(ShipmentNumber, 4) AS INT)) FROM outbound.Shipments WITH (UPDLOCK, HOLDLOCK)
                              WHERE ShipmentNumber LIKE @p + '%'), 0);
-    INSERT INTO outbound.Shipments (Id, ShipmentNumber, SalesOrderId, Status, CarrierName, TrackingNumber, GeneratedAt, ReadyAt, CreatedAt)
-    SELECT NEWID(), @p + RIGHT('0000' + CAST(@n + ROW_NUMBER() OVER (ORDER BY so.SoNumber) AS VARCHAR(10)), 4), so.Id,
+    INSERT INTO outbound.Shipments (Id, ShipmentNumber, SalesOrderId, WarehouseId, Status, CarrierName, TrackingNumber, GeneratedAt, ReadyAt, CreatedAt)
+    SELECT NEWID(), @p + RIGHT('0000' + CAST(@n + ROW_NUMBER() OVER (ORDER BY so.SoNumber) AS VARCHAR(10)), 4), so.Id, so.WarehouseId,
            CASE WHEN x.Trk IS NOT NULL OR x.Carrier = @own THEN 'Ready' ELSE 'Pending' END, x.Carrier, x.Trk,
            ISNULL(pk.PackedAt, SYSUTCDATETIME()), CASE WHEN x.Trk IS NOT NULL OR x.Carrier = @own THEN SYSUTCDATETIME() END, SYSUTCDATETIME()
     FROM outbound.SalesOrders so
@@ -295,30 +296,48 @@ WHERE c.ShipmentId IS NULL AND c.Status = 'Closed' AND so.WarehouseId = @wh;", n
 
     public async Task<(IReadOnlyList<ShipRowDto> Rows, int Total, IReadOnlyList<StatusCount> Counts)> ListShipAsync(ShipFilter f, CancellationToken ct = default)
     {
-        var order = f.Sort switch
+        // Only active filters go into the WHERE (catch-all "@x IS NULL OR" predicates defeat the indexes), code
+        // params are VARCHAR (SqlParam), and the page's 50 ids are picked before the per-row APPLYs run.
+        var args = new DynamicParameters(new { wh = f.Wh, skip = (f.Page - 1) * f.Size, take = f.Size });
+        var conds = new List<string> { "s.WarehouseId = @wh" };
+        var pre = "";
+        if (f.Statuses is { Length: > 0 }) { conds.Add("s.Status IN @stl"); args.Add("stl", SqlParam.AnsiList(f.Statuses, 20)); }
+        if (Nz(f.Search) is { } q)
         {
-            "no" => "so.SoNumber", "-no" => "so.SoNumber DESC", "-sb" => "ShipBy DESC", _ => "CASE WHEN COALESCE(so.ShipByDeadline, CAST(so.RequestedShipDate AS DATETIME2)) IS NULL THEN 1 ELSE 0 END, ShipBy, so.SoNumber",
-        };
-        var where = @"
-        WHERE so.WarehouseId = @wh
-          AND (@sts IS NULL OR s.Status IN @stl)
-          AND (@q IS NULL OR so.SoNumber LIKE @ql OR s.ShipmentNumber LIKE @ql OR s.TrackingNumber LIKE @ql
-               OR EXISTS (SELECT 1 FROM outbound.Cartons c WHERE c.ShipmentId = s.Id AND c.CartonNumber LIKE @ql))
-          AND (@carrier IS NULL OR s.CarrierName = @carrier)
-          AND (@inLoad IS NULL OR (@inLoad = 'none' AND s.LoadId IS NULL) OR (@inLoad = 'any' AND s.LoadId IS NOT NULL))";
-        var stl = f.Statuses ?? Array.Empty<string>();
-        var p = new
+            // #hit (not a table variable): inserts into a table variable force a serial plan for the LIKE scans.
+            // A scanned / typed full number (shipment, tracking, SO, carton) seeks its index first; the contains-search
+            // (a scan of every number column) only runs when nothing matched exactly.
+            pre = @"CREATE TABLE #hit (Id UNIQUEIDENTIFIER PRIMARY KEY);
+INSERT #hit SELECT s.Id FROM outbound.Shipments s WHERE s.WarehouseId = @wh AND s.ShipmentNumber = @qa
+UNION SELECT s.Id FROM outbound.Shipments s WHERE s.WarehouseId = @wh AND s.TrackingNumber = @qa
+UNION SELECT s.Id FROM outbound.SalesOrders so JOIN outbound.Shipments s ON s.SalesOrderId = so.Id WHERE so.SoNumber = @qa AND s.WarehouseId = @wh
+UNION SELECT c.ShipmentId FROM outbound.Cartons c WHERE c.CartonNumber = @qa AND c.ShipmentId IS NOT NULL;
+IF NOT EXISTS (SELECT 1 FROM #hit)
+INSERT #hit SELECT s.Id FROM outbound.Shipments s WHERE s.WarehouseId = @wh AND (s.ShipmentNumber LIKE @ql OR s.TrackingNumber LIKE @ql)
+UNION SELECT s.Id FROM outbound.SalesOrders so JOIN outbound.Shipments s ON s.SalesOrderId = so.Id WHERE so.WarehouseId = @wh AND so.SoNumber LIKE @ql
+UNION SELECT c.ShipmentId FROM outbound.Cartons c WHERE c.CartonNumber LIKE @ql AND c.ShipmentId IS NOT NULL;
+";
+            args.Add("qa", SqlParam.Ansi(q.Trim(), 100));
+            conds.Add("s.Id IN (SELECT Id FROM #hit)");
+            args.Add("ql", SqlParam.AnsiLike(q));
+        }
+        if (Nz(f.Carrier) is { } carrier) { conds.Add("s.CarrierName = @carrier"); args.Add("carrier", carrier); } // NVARCHAR (Thai names)
+        if (Nz(f.InLoad) == "none") conds.Add("s.LoadId IS NULL");
+        else if (Nz(f.InLoad) == "any") conds.Add("s.LoadId IS NOT NULL");
+        var where = "WHERE " + string.Join(" AND ", conds);
+        const string sb = "COALESCE(so.ShipByDeadline, CAST(so.RequestedShipDate AS DATETIME2))";
+        var pageOrder = f.Sort switch
         {
-            wh = f.Wh, sts = f.Statuses is null ? null : "x", stl = stl.Length == 0 ? new[] { "-" } : stl,
-            q = Nz(f.Search), ql = "%" + (Nz(f.Search) ?? "") + "%", carrier = Nz(f.Carrier), inLoad = Nz(f.InLoad),
-            skip = (f.Page - 1) * f.Size, take = f.Size,
+            "no" => "so.SoNumber", "-no" => "so.SoNumber DESC", "-sb" => sb + " DESC", "-shipped" => "s.ShippedAt DESC, s.Id", _ => $"CASE WHEN {sb} IS NULL THEN 1 ELSE 0 END, {sb}, so.SoNumber",
         };
-        using var m = await _db.QueryMultipleAsync(Cmd($@"
-SELECT {ShipCols} {ShipFrom} {where}
-ORDER BY {order} OFFSET @skip ROWS FETCH NEXT @take ROWS ONLY;
-SELECT COUNT(*) FROM outbound.Shipments s JOIN outbound.SalesOrders so ON so.Id = s.SalesOrderId {where};
+        using var m = await _db.QueryMultipleAsync(Cmd($@"{pre}
+WITH pg AS (SELECT s.Id, ROW_NUMBER() OVER (ORDER BY {pageOrder}) AS rn
+            FROM outbound.Shipments s JOIN outbound.SalesOrders so ON so.Id = s.SalesOrderId {where}
+            ORDER BY {pageOrder} OFFSET @skip ROWS FETCH NEXT @take ROWS ONLY)
+SELECT {ShipCols} {ShipFrom} JOIN pg ON pg.Id = s.Id ORDER BY pg.rn;
+SELECT COUNT(*) FROM outbound.Shipments s {where};
 SELECT CASE s.Status WHEN 'Pending' THEN 'Packed' ELSE s.Status END AS Status, COUNT(*) AS Count
-FROM outbound.Shipments s JOIN outbound.SalesOrders so ON so.Id = s.SalesOrderId WHERE so.WarehouseId = @wh GROUP BY s.Status;", p, ct));
+FROM outbound.Shipments s WHERE s.WarehouseId = @wh GROUP BY s.Status;", args, ct));
         var rows = (await m.ReadAsync<ShipRowDto>()).ToList();
         var total = await m.ReadSingleAsync<int>();
         var counts = (await m.ReadAsync<StatusCount>()).ToList();

@@ -90,9 +90,9 @@ public sealed class BillingTests
         _db.Open().Execute(
             @"UPDATE l SET PickedQuantity = l.OrderedQuantity FROM outbound.SalesOrderLines l
               JOIN oms.FulfillmentOrders fo ON fo.SalesOrderId = l.SalesOrderId WHERE fo.ChannelOrderId = @id;
-              INSERT outbound.Shipments (ShipmentNumber, SalesOrderId, Status, ShippedAt)
-              SELECT 'SH-' + LEFT(CONVERT(VARCHAR(36), NEWID()), 8), fo.SalesOrderId, 'Shipped', SYSUTCDATETIME()
-              FROM oms.FulfillmentOrders fo WHERE fo.ChannelOrderId = @id;
+              INSERT outbound.Shipments (ShipmentNumber, SalesOrderId, WarehouseId, Status, ShippedAt)
+              SELECT 'SH-' + LEFT(CONVERT(VARCHAR(36), NEWID()), 8), fo.SalesOrderId, so.WarehouseId, 'Shipped', SYSUTCDATETIME()
+              FROM oms.FulfillmentOrders fo JOIN outbound.SalesOrders so ON so.Id = fo.SalesOrderId WHERE fo.ChannelOrderId = @id;
               UPDATE oms.FulfillmentOrders SET Status = 'Shipped', ShippedAt = SYSUTCDATETIME() WHERE ChannelOrderId = @id;
               UPDATE oms.ChannelOrders SET Status = 'Shipped' WHERE Id = @id;", new { id = r.OrderId });
         return r.OrderId!.Value;

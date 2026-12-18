@@ -1,5 +1,6 @@
 using System.Data;
 using Dapper;
+using WMS.DAL.Common;
 
 namespace WMS.DAL.Repositories.Outbound.Docs;
 
@@ -30,26 +31,39 @@ public sealed partial class ShipLoadRepository
 
     public async Task<(IReadOnlyList<LoadRowDto> Rows, int Total, IReadOnlyList<StatusCount> Counts)> ListLoadAsync(LoadFilter f, CancellationToken ct = default)
     {
-        const string where = @"
-        WHERE l.WarehouseId = @wh AND (@sts IS NULL OR l.Status IN @stl)
-          AND (@q IS NULL OR l.LoadNumber LIKE @ql OR l.Plate LIKE @ql OR l.Driver LIKE @ql
-               OR EXISTS (SELECT 1 FROM outbound.Shipments s JOIN outbound.SalesOrders so ON so.Id = s.SalesOrderId
-                          WHERE s.LoadId = l.Id AND (so.SoNumber LIKE @ql OR s.TrackingNumber LIKE @ql)))
-          AND (@carrier IS NULL OR l.CarrierName = @carrier) AND (@dock IS NULL OR l.DockId = @dock)";
-        var stl = f.Statuses ?? Array.Empty<string>();
-        var p = new
+        // Active filters only, VARCHAR params, and the page's ids picked before the per-load shipment totals run.
+        var args = new DynamicParameters(new { wh = f.Wh, skip = (f.Page - 1) * f.Size, take = f.Size });
+        var conds = new List<string> { "l.WarehouseId = @wh" };
+        var pre = "";
+        if (f.Statuses is { Length: > 0 }) { conds.Add("l.Status IN @stl"); args.Add("stl", SqlParam.AnsiList(f.Statuses, 20)); }
+        if (Nz(f.Search) is { } q)
         {
-            wh = f.Wh, sts = f.Statuses is null ? null : "x", stl = stl.Length == 0 ? new[] { "-" } : stl,
-            q = Nz(f.Search), ql = "%" + (Nz(f.Search) ?? "") + "%", carrier = Nz(f.Carrier), dock = f.DockId,
-            skip = (f.Page - 1) * f.Size, take = f.Size,
-        };
-        using var m = await _db.QueryMultipleAsync(Cmd($@"
-SELECT {LoadCols} {LoadFrom} {where}
-ORDER BY CASE l.Status WHEN 'Loading' THEN 0 WHEN 'Closed' THEN 1 WHEN 'Planned' THEN 2 ELSE 3 END,
-         CASE WHEN l.Status IN ('Departed','Cancelled') THEN l.CreatedAt END DESC, l.CutOffAt, l.LoadNumber
-OFFSET @skip ROWS FETCH NEXT @take ROWS ONLY;
+            // Shipment-level matches first (exact number seeks its index, contains-search only when nothing matched).
+            pre = @"CREATE TABLE #hit (Id UNIQUEIDENTIFIER PRIMARY KEY);
+INSERT #hit SELECT DISTINCT s.LoadId FROM outbound.Shipments s WHERE s.WarehouseId = @wh AND s.LoadId IS NOT NULL AND s.TrackingNumber = @qA
+UNION SELECT s.LoadId FROM outbound.SalesOrders so JOIN outbound.Shipments s ON s.SalesOrderId = so.Id
+      WHERE so.SoNumber = @qA AND s.WarehouseId = @wh AND s.LoadId IS NOT NULL;
+IF NOT EXISTS (SELECT 1 FROM #hit)
+INSERT #hit SELECT DISTINCT s.LoadId FROM outbound.Shipments s WHERE s.WarehouseId = @wh AND s.LoadId IS NOT NULL AND s.TrackingNumber LIKE @qlA
+UNION SELECT s.LoadId FROM outbound.SalesOrders so JOIN outbound.Shipments s ON s.SalesOrderId = so.Id
+      WHERE so.WarehouseId = @wh AND so.SoNumber LIKE @qlA AND s.WarehouseId = @wh AND s.LoadId IS NOT NULL;
+";
+            conds.Add("(l.LoadNumber LIKE @qlA OR l.Plate LIKE @ql OR l.Driver LIKE @ql OR l.Id IN (SELECT Id FROM #hit))");
+            args.Add("qA", SqlParam.Ansi(q.Trim(), 100));
+            args.Add("ql", "%" + q + "%");
+            args.Add("qlA", SqlParam.AnsiLike(q));
+        }
+        if (Nz(f.Carrier) is { } carrier) { conds.Add("l.CarrierName = @carrier"); args.Add("carrier", carrier); } // NVARCHAR (Thai names)
+        if (f.DockId is { } dock) { conds.Add("l.DockId = @dock"); args.Add("dock", dock); }
+        var where = "WHERE " + string.Join(" AND ", conds);
+        const string order = @"CASE l.Status WHEN 'Loading' THEN 0 WHEN 'Closed' THEN 1 WHEN 'Planned' THEN 2 ELSE 3 END,
+         CASE WHEN l.Status IN ('Departed','Cancelled') THEN l.CreatedAt END DESC, l.CutOffAt, l.LoadNumber";
+        using var m = await _db.QueryMultipleAsync(Cmd($@"{pre}
+WITH pg AS (SELECT l.Id, ROW_NUMBER() OVER (ORDER BY {order}) AS rn FROM outbound.Loads l {where}
+            ORDER BY {order} OFFSET @skip ROWS FETCH NEXT @take ROWS ONLY)
+SELECT {LoadCols} {LoadFrom} JOIN pg ON pg.Id = l.Id ORDER BY pg.rn;
 SELECT COUNT(*) FROM outbound.Loads l {where};
-SELECT l.Status, COUNT(*) AS Count FROM outbound.Loads l WHERE l.WarehouseId = @wh GROUP BY l.Status;", p, ct));
+SELECT l.Status, COUNT(*) AS Count FROM outbound.Loads l WHERE l.WarehouseId = @wh GROUP BY l.Status;", args, ct));
         return ((await m.ReadAsync<LoadRowDto>()).ToList(), await m.ReadSingleAsync<int>(), (await m.ReadAsync<StatusCount>()).ToList());
     }
 
@@ -62,7 +76,7 @@ SELECT l.Status, COUNT(*) AS Count FROM outbound.Loads l WHERE l.WarehouseId = @
     public async Task<IReadOnlyList<ShipRowDto>> ReadyForAsync(Guid wh, string carrier, DateTime? cutOff, CancellationToken ct = default) =>
         (await _db.QueryAsync<ShipRowDto>(Cmd($@"
 SELECT {ShipCols} {ShipFrom}
-WHERE so.WarehouseId = @wh AND s.Status = 'Ready' AND s.LoadId IS NULL AND s.CarrierName = @carrier
+WHERE s.WarehouseId = @wh AND s.Status = 'Ready' AND s.LoadId IS NULL AND s.CarrierName = @carrier
   AND (@cut IS NULL OR COALESCE(so.ShipByDeadline, CAST(so.RequestedShipDate AS DATETIME2)) <= @cut)
 ORDER BY ShipBy, so.SoNumber;", new { wh, carrier, cut = cutOff }, ct))).ToList();
 
