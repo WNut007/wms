@@ -39,23 +39,37 @@
     P.histField = FIELD; P.histEnt = ENT; P.histSkip = SKIP; // other page scripts add their labels
     var ACT = { I: 'เพิ่ม', U: 'แก้ไข', D: 'ลบ', B: 'หลายแถว' };
 
+    // History = one compact row per change (who · what · short summary · when); the full field list
+    // opens in a popover on hover / keyboard focus (Nut007 2026-12-18: rows take less space).
     function historyHtml(rows, loading) {
         if (loading) return '<span class="skel" style="width:70%;margin:10px 0"></span><span class="skel" style="width:50%"></span>';
         if (!rows.length) return '<p class="hint" style="margin:0">ยังไม่มีประวัติ</p>';
+        var plain = { 'master.Products': 1, 'master.PackKeys': 1, 'inventory.TransferOrders': 1, 'inbound.PurchaseOrders': 1, 'inbound.ReceivingHeaders': 1, 'security.OrgUnits': 1, 'security.Users': 1, 'security.Roles': 1 };
         return '<div class="tl">' + rows.map(function (r) {
             var a = r.action === 'B' ? 'B' : r.action;
             var ch = [];
             try { ch = JSON.parse(r.changes || '[]'); } catch (e) { }
-            var lines = ch.filter(function (c) { return !SKIP[c.f] && !(P.histSkip && P.histSkip[c.f]); }).map(function (c) {
-                var rv = function (v) { return (P.histResolve && P.histResolve(c.f, v)) || v; };
-                var o = c.o == null ? '' : '<em class="o">' + P.esc(rv(c.o)) + '</em> → ';
-                return '<span>' + P.esc(FIELD[c.f] || c.f) + '</span><span>' + o + '<em class="n">' + P.esc(c.n == null ? '—' : rv(c.n)) + '</em></span>';
+            var shown = ch.filter(function (c) { return !SKIP[c.f] && !(P.histSkip && P.histSkip[c.f]); });
+            if (a === 'U' && !shown.length && ch.length) return '';   // only hidden / technical fields changed
+            var rv = function (c, v) { return (P.histResolve && P.histResolve(c.f, v)) || v; };
+            var name = function (c) { return FIELD[c.f] || c.f; };
+            var lines = shown.map(function (c) {
+                var o = c.o == null ? '' : '<em class="o">' + P.esc(rv(c, c.o)) + '</em> → ';
+                return '<span>' + P.esc(name(c)) + '</span><span>' + o + '<em class="n">' + P.esc(c.n == null ? '—' : rv(c, c.n)) + '</em></span>';
             }).join('');
-            if (a === 'U' && !lines && ch.length) return '';   // only hidden / technical fields changed
-            return '<div class="it"><span class="act ' + a + '">' + a + '</span><div><div class="w"><b>' + P.esc(r.userName || 'ระบบ') + '</b> · ' +
-                P.esc(ACT[a] || a) + ' ' + P.esc(ENT[r.entityType] || r.entityType) + (r.entityType !== 'master.Products' && r.entityType !== 'master.PackKeys' && r.entityType !== 'inventory.TransferOrders' && r.entityType !== 'inbound.PurchaseOrders' && r.entityType !== 'inbound.ReceivingHeaders' && r.entityType !== 'security.OrgUnits' && r.entityType !== 'security.Users' && r.entityType !== 'security.Roles' && r.label ? ' <b class="mono">' + P.esc(r.label) + '</b>' : '') +
-                ' · ' + when(r.occurredAt) + (r.reason ? ' · ' + P.esc(r.reason) : '') + '</div>' +
-                (lines ? '<div class="ch">' + lines + '</div>' : '') + '</div></div>';
+            var sum = '';
+            if (shown.length === 1 && a === 'U') {
+                var c1 = shown[0];
+                sum = P.esc(name(c1)) + ' <em class="o">' + P.esc(c1.o == null ? '—' : rv(c1, c1.o)) + '</em> → <em class="n">' + P.esc(c1.n == null ? '—' : rv(c1, c1.n)) + '</em>';
+            } else if (shown.length) {
+                sum = P.esc(shown.slice(0, 3).map(name).join(', ')) + (shown.length > 3 ? ' <span class="more">+' + (shown.length - 3) + '</span>' : '');
+            }
+            var what = P.esc(ACT[a] || a) + ' ' + P.esc(ENT[r.entityType] || r.entityType) +
+                (!plain[r.entityType] && r.label ? ' <b class="mono">' + P.esc(r.label) + '</b>' : '');
+            return '<div class="it"' + (lines ? ' tabindex="0"' : '') + '><span class="act ' + a + '">' + a + '</span>' +
+                '<div class="w"><b>' + P.esc(r.userName || 'ระบบ') + '</b> · ' + what + (r.reason ? ' · ' + P.esc(r.reason) : '') +
+                (sum ? '<span class="sm"> · ' + sum + '</span>' : '') + '</div><time>' + when(r.occurredAt) + '</time>' +
+                (lines ? '<div class="ch"><div class="ch-h">' + what + ' · ' + shown.length + ' ช่อง</div>' + lines + '</div>' : '') + '</div>';
         }).join('') + '</div>';
     }
 

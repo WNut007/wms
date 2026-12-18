@@ -124,15 +124,15 @@
                             </section>
                             <section class="of-sec" data-sec="sp.sku" :class="{ on: tab === 2 }">
                                 <h2><span class="n">3</span>รหัสสินค้าของผู้ขาย<small class="sec-sum" x-text="rec.skus.length + ' รายการ · ใช้ใน PO และสแกนตอนรับ'"></small></h2>
-                                <div class="sec-b flush"><div class="dg"><div class="gs dg-s dgx" style="height:auto;max-height:360px"><table class="g tl-g" :style="'min-width:' + (full ? 0 : 760) + 'px'">
-                                    <colgroup><col style="width:120px"><col><col style="width:110px"><col style="width:140px"><col style="width:70px"><col style="width:80px"><col style="width:40px"></colgroup>
+                                <div class="sec-b flush"><div class="dg"><div class="gs dg-s dgx" style="height:auto;max-height:360px"><table class="g tl-g" >
+                                    <colgroup><col style="width:110px"><col><col style="width:96px"><col style="width:128px"><col style="width:66px"><col style="width:76px"><col style="width:40px"></colgroup>
                                     <thead><tr><th>รหัสผู้ขาย</th><th>สินค้าของเรา</th><th>หน่วยสั่ง</th><th>บาร์โค้ดผู้ขาย</th><th class="num">MOQ</th><th class="num">Lead (วัน)</th><th></th></tr></thead>
                                     <tbody>
                                         <template x-for="(x, k) in rec.skus" :key="k"><tr>
-                                            <td><input class="f mono" x-model="x.supSku"></td>
-                                            <td><span class="pc"><input class="f mono" style="width:110px;flex:none" placeholder="SKU" x-model.trim="x.sku" @@change="skuName(x)"><span class="pn" x-text="x.name"></span></span></td>
-                                            <td><input class="f" placeholder="ลัง (12)" x-model="x.uom"></td><td><input class="f mono" x-model="x.barcode"></td>
-                                            <td class="num"><input class="f mono" style="text-align:right" x-model="x.moq"></td><td class="num"><input class="f mono" style="text-align:right" x-model="x.lead"></td>
+                                            <td class="e"><input class="in mono" x-model="x.supSku" aria-label="รหัสผู้ขาย"></td>
+                                            <td class="e"><div class="sp-sku"><input class="in mono" placeholder="SKU" x-model.trim="x.sku" @@change="skuName(x)" aria-label="สินค้าของเรา" :title="x.name || ''"><span class="nm" x-text="x.name" :title="x.name"></span></div></td>
+                                            <td class="e"><input class="in" placeholder="ลัง (12)" x-model="x.uom" aria-label="หน่วยสั่ง"></td><td class="e"><input class="in mono" x-model="x.barcode" aria-label="บาร์โค้ดผู้ขาย"></td>
+                                            <td class="e num"><input class="in mono num" inputmode="decimal" x-model="x.moq" aria-label="MOQ"></td><td class="e num"><input class="in mono num" inputmode="numeric" x-model="x.lead" aria-label="Lead (วัน)"></td>
                                             <td><button type="button" class="ib" title="ลบ" @@click="rec.skus.splice(k, 1)"><i class="ti ti-trash"></i></button></td></tr></template>
                                         <tr class="emp" x-show="!rec.skus.length"><td colspan="7"><div class="empty"><i class="ti ti-box-off"></i><h3>ยังไม่ผูกรหัสสินค้า</h3><p>ผูกแล้วคีย์ PO ด้วยรหัสผู้ขายได้</p></div></td></tr>
                                     </tbody>
