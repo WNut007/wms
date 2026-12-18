@@ -48,7 +48,7 @@
                             <td class="dim" x-text="r.approver || (r.status === 'Pending' ? (r.needLevel === 'manager' ? 'รอผู้จัดการ (เกิน 2,000 บาท)' : 'รอหัวหน้าคลัง') : '—')"></td>
                         </tr>
                     </template>
-                    <tr class="emp" x-show="!loading && rows.length === 0" x-cloak><td colspan="11"><div class="empty"><i class="ti ti-box-off" aria-hidden="true"></i><h3 x-text="emptyTitle('ใบปรับยอด')"></h3><p>ลองเปลี่ยนการ์ดหรือคำค้นหา</p><button type="button" class="bt" x-show="filtered()" @@click="clearFilters()">ล้างตัวกรอง</button></div></td></tr>
+                    <tr class="emp" x-show="!loading && rows.length === 0" x-cloak><td colspan="11"><div class="empty">@EmptyTray.Icon<h3 x-text="emptyTitle('ใบปรับยอด')"></h3><p>ลองเปลี่ยนการ์ดหรือคำค้นหา</p><button type="button" class="bt" x-show="filtered()" @@click="clearFilters()">ล้างตัวกรอง</button></div></td></tr>
                 </tbody>
             </table>
         </div>
@@ -91,7 +91,7 @@
                                             <td><template x-if="editable()"><input class="f" style="height:30px" x-model="l.note"></template><template x-if="!editable()"><span class="dim" x-text="l.note || '—'"></span></template></td>
                                             <td><template x-if="editable()"><button type="button" class="ib" title="ลบ" @@click="rec.lines.splice(k, 1)"><i class="ti ti-trash"></i></button></template></td>
                                         </tr></template>
-                                        <tr class="emp" x-show="!rec.lines.length"><td colspan="9"><div class="empty"><i class="ti ti-box-off"></i><h3>ยังไม่มีรายการ</h3><p>กด F2 เลือกสต็อกที่จะปรับ (ตำแหน่ง + ล็อต)</p></div></td></tr>
+                                        <tr class="emp" x-show="!rec.lines.length"><td colspan="9"><div class="empty">@EmptyTray.Icon<h3>ยังไม่มีรายการ</h3><p>กด F2 เลือกสต็อกที่จะปรับ (ตำแหน่ง + ล็อต)</p></div></td></tr>
                                     </tbody>
                                 </table></div></div></div>
                             </section>

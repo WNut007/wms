@@ -77,7 +77,7 @@
     <p style="margin: 0; color: var(--text-dim); font-size: 13px">เปิด "ร้านรับการแยกส่ง" เฉพาะร้านที่แพลตฟอร์มยอมให้ออเดอร์เดียวมีหลายพัสดุ ออเดอร์ที่สร้างเองหรือนำเข้าจาก Excel แยกส่งได้เสมอ</p>
     @if (s.Shops.Count == 0)
     {
-        <div class="empty gfix gfull"><i class="ti ti-box-off" aria-hidden="true"></i><h3>ยังไม่มีร้าน</h3><p>เชื่อมร้านได้ที่หน้าร้านค้า</p></div>
+        <div class="empty gfix gfull">@EmptyTray.Icon<h3>ยังไม่มีร้าน</h3><p>เชื่อมร้านได้ที่หน้าร้านค้า</p></div>
     }
     else
     {

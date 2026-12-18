@@ -29,7 +29,7 @@
                 </tbody>
             </table>
         </div>
-        <div class="ac-empty" x-show="!ac.hits.length && !ac.busy"><i class="ti ti-box-off" aria-hidden="true"></i><span>@empty “<span x-text="ent.scan"></span>”</span></div>
+        <div class="ac-empty" x-show="!ac.hits.length && !ac.busy">@EmptyTray.Icon<span>@empty “<span x-text="ent.scan"></span>”</span></div>
         <div class="foot"><span><kbd>↑</kbd><kbd>↓</kbd> เลือก</span><span><kbd>Enter</kbd> ใช้รายการนี้</span><span><kbd>Esc</kbd> ปิด</span><span><kbd>F2</kbd> ค้นหาแบบเต็ม</span>
             <span style="margin-left:auto" x-text="ac.hits.length + ' รายการ'"></span> <span x-show="ac.busy" class="spn" style="vertical-align:middle"></span></div>
     </div>

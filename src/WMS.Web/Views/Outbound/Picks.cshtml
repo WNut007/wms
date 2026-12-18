@@ -87,7 +87,7 @@
                             <td class="mono" :class="dueCls(r.shipBy)" x-text="dueText(r.shipBy)"></td>
                         </tr>
                     </template>
-                    <tr class="emp" x-show="!loading && rows.length === 0" x-cloak><td colspan="11"><div class="empty"><i class="ti ti-box-off" aria-hidden="true"></i><h3 x-text="emptyTitle('งานหยิบ')"></h3><p x-text="filtered() ? 'ลองเปลี่ยนการ์ด ตัวกรอง หรือคำค้นหา' : 'กดสร้างงานหยิบจากออเดอร์ที่จัดสรรครบแล้ว'"></p><button type="button" class="bt" x-show="filtered()" @@click="clearFilters()">ล้างตัวกรอง</button></div></td></tr>
+                    <tr class="emp" x-show="!loading && rows.length === 0" x-cloak><td colspan="11"><div class="empty">@EmptyTray.Icon<h3 x-text="emptyTitle('งานหยิบ')"></h3><p x-text="filtered() ? 'ลองเปลี่ยนการ์ด ตัวกรอง หรือคำค้นหา' : 'กดสร้างงานหยิบจากออเดอร์ที่จัดสรรครบแล้ว'"></p><button type="button" class="bt" x-show="filtered()" @@click="clearFilters()">ล้างตัวกรอง</button></div></td></tr>
                 <tr class="gfill" aria-hidden="true"><td colspan="11"></td></tr></tbody>
                 <tfoot x-show="rows.length"><tr>
                     <td></td><td colspan="6" class="dim" x-text="'รวมหน้านี้ ' + rows.length + ' งาน · ' + sum('orders') + ' ออเดอร์' + (sel.length ? ' · เลือกไว้ ' + sel.length : '')"></td>
@@ -176,7 +176,7 @@
                                                     <td><span class="chip" :class="lnChip(l.status)" x-text="lnLabel(l.status)"></span></td>
                                                 </tr>
                                             </template>
-                                            <tr class="emp" x-show="!viewLines().length"><td colspan="7"><div class="empty"><i class="ti ti-box-off" aria-hidden="true"></i><h3>ไม่มีรายการในกลุ่มนี้</h3></div></td></tr>
+                                            <tr class="emp" x-show="!viewLines().length"><td colspan="7"><div class="empty">@EmptyTray.Icon<h3>ไม่มีรายการในกลุ่มนี้</h3></div></td></tr>
                                         </tbody>
                                         <tfoot><tr><td></td><td colspan="2" class="dim" x-text="rec.lines.length + ' จุดหยิบ · เรียงตามช่องเก็บ (ทางเดิน → ห้อง → ชั้น)'"></td><td class="num mono" x-text="fmt(rec.head.qty)"></td><td class="num mono" x-text="fmt(rec.head.picked)"></td><td colspan="2"></td></tr></tfoot>
                                     </table></div></div>
@@ -276,7 +276,7 @@
                                     <template x-for="(r, i) in (gen.p ? gen.p.rows : [])" :key="i">
                                         <tr x-show="!gen.slow"><td class="mono"><b x-text="r.no"></b></td><td><span x-text="typeLabel(r.type)"></span><div class="p2 mono" x-text="r.strategy"></div></td><td class="num mono" x-text="r.orders"></td><td class="num mono" x-text="r.qty"></td><td class="num mono" x-text="r.locs"></td><td class="mono" x-text="r.zones"></td><td x-html="carrierBadge(r.carrier)"></td></tr>
                                     </template>
-                                    <tr class="emp" x-show="gen.p && !gen.p.orders && !gen.slow"><td colspan="7"><div class="empty"><i class="ti ti-box-off" aria-hidden="true"></i><h3>ไม่มีออเดอร์รอหยิบ</h3><p>ออเดอร์ต้องจัดสรรครบแล้วและยังไม่มีงานหยิบ</p></div></td></tr>
+                                    <tr class="emp" x-show="gen.p && !gen.p.orders && !gen.slow"><td colspan="7"><div class="empty">@EmptyTray.Icon<h3>ไม่มีออเดอร์รอหยิบ</h3><p>ออเดอร์ต้องจัดสรรครบแล้วและยังไม่มีงานหยิบ</p></div></td></tr>
                                     <tr x-show="gen.p && gen.p.jobs > gen.p.rows.length"><td colspan="7" class="dim" x-text="'… และอีก ' + (gen.p ? gen.p.jobs - gen.p.rows.length : 0) + ' งาน'"></td></tr>
                                 </tbody>
                             </table>

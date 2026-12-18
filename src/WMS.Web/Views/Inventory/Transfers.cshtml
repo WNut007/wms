@@ -72,7 +72,7 @@
                             <td x-text="r.requestedByName || '—'"></td>
                         </tr>
                     </template>
-                    <tr class="emp" x-show="!loading && rows.length === 0" x-cloak><td colspan="10"><div class="empty"><i class="ti ti-box-off" aria-hidden="true"></i><h3 x-text="emptyTitle('ใบโอน')"></h3><p x-text="emptyHint()"></p><button type="button" class="bt" x-show="filtered()" @@click="clearFilters()">ล้างตัวกรอง</button></div></td></tr>
+                    <tr class="emp" x-show="!loading && rows.length === 0" x-cloak><td colspan="10"><div class="empty">@EmptyTray.Icon<h3 x-text="emptyTitle('ใบโอน')"></h3><p x-text="emptyHint()"></p><button type="button" class="bt" x-show="filtered()" @@click="clearFilters()">ล้างตัวกรอง</button></div></td></tr>
                 </tbody>
             </table>
         </div>
@@ -235,7 +235,7 @@
                                                     <td class="act"><template x-if="editable()"><button type="button" class="ib del" title="ลบรายการ (Delete)" @@click.stop="delLine(x.i)"><i class="ti ti-trash"></i></button></template></td>
                                                 </tr>
                                             </template>
-                                            <tr class="emp" x-show="rec.lines.length === 0"><td colspan="9"><div class="empty"><i class="ti ti-box-off" aria-hidden="true"></i><h3>ยังไม่มีรายการ</h3><p>สแกน Stock ID / LPN หรือพิมพ์รหัสที่แถวบนสุด ใส่จำนวน แล้วกด Enter · F2 เลือกจากสต็อก</p></div></td></tr>
+                                            <tr class="emp" x-show="rec.lines.length === 0"><td colspan="9"><div class="empty">@EmptyTray.Icon<h3>ยังไม่มีรายการ</h3><p>สแกน Stock ID / LPN หรือพิมพ์รหัสที่แถวบนสุด ใส่จำนวน แล้วกด Enter · F2 เลือกจากสต็อก</p></div></td></tr>
                                         </tbody>
                                     </table></div></div>
                                 </div>
@@ -307,7 +307,7 @@
                                         <template x-if="!pkCan(r)"><span class="chip warn" x-text="r.blocked ? 'กัก' : 'หมด'"></span></template></td>
                                 </tr>
                             </template>
-                            <tr class="emp" x-show="!pk.loading && !pk.rows.length"><td colspan="12"><div class="empty"><i class="ti ti-box-off" aria-hidden="true"></i><h3>ไม่พบสต็อกของเจ้าของนี้ในคลังต้นทาง</h3></div></td></tr>
+                            <tr class="emp" x-show="!pk.loading && !pk.rows.length"><td colspan="12"><div class="empty">@EmptyTray.Icon<h3>ไม่พบสต็อกของเจ้าของนี้ในคลังต้นทาง</h3></div></td></tr>
                         </tbody>
                     </table>
                 </div>

@@ -132,7 +132,7 @@ else
         <div class="sec-b flush">
             @if (Model.Zones.Count == 0)
             {
-                <div class="empty sm"><i class="ti ti-box-off"></i><h3>ยังไม่มีโซนในคลังนี้</h3></div>
+                <div class="empty sm">@EmptyTray.Icon<h3>ยังไม่มีโซนในคลังนี้</h3></div>
             }
             else
             {
@@ -160,7 +160,7 @@ else
         <div class="sec-b flush">
             @if (Model.Owners.Count == 0)
             {
-                <div class="empty sm"><i class="ti ti-box-off"></i><h3>ยังไม่มีสต็อกในคลังนี้</h3></div>
+                <div class="empty sm">@EmptyTray.Icon<h3>ยังไม่มีสต็อกในคลังนี้</h3></div>
             }
             else
             {
@@ -184,7 +184,7 @@ else
         <div class="sec-b flush">
             @if (Model.Recent.Count == 0)
             {
-                <div class="empty sm"><i class="ti ti-box-off"></i><h3>ยังไม่มีความเคลื่อนไหวใน 30 วัน</h3></div>
+                <div class="empty sm">@EmptyTray.Icon<h3>ยังไม่มีความเคลื่อนไหวใน 30 วัน</h3></div>
             }
             else
             {

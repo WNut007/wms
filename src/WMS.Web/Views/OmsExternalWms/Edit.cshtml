@@ -55,7 +55,7 @@
         <legend style="font-size: 13px; font-weight: 600; margin-bottom: 6px">คลังที่ระบบนี้ดูแล และรหัสคลังในระบบของลูกค้า</legend>
         @if (Model.Warehouses.Count == 0)
         {
-            <div class="empty"><i class="ti ti-box-off" aria-hidden="true"></i><h3>ยังไม่มีคลัง</h3><p>เพิ่มคลังได้ที่ข้อมูลหลัก &gt; คลังสินค้า</p></div>
+            <div class="empty">@EmptyTray.Icon<h3>ยังไม่มีคลัง</h3><p>เพิ่มคลังได้ที่ข้อมูลหลัก &gt; คลังสินค้า</p></div>
         }
         else
         {
@@ -103,7 +103,7 @@
         <h2 id="pushHead" style="margin: 0; font-size: 15px">Webhook ที่ส่งล่าสุด</h2>
         @if (Model.Outbox.Count == 0)
         {
-            <div class="empty"><i class="ti ti-box-off" aria-hidden="true"></i><h3>ยังไม่มี</h3><p>@(c!.WebhookUrl is null ? "การเชื่อมต่อนี้ดึงออเดอร์เอง ไม่ใช้ webhook" : "จะมีเมื่อส่งออเดอร์เข้าคลังที่ผูกไว้")</p></div>
+            <div class="empty">@EmptyTray.Icon<h3>ยังไม่มี</h3><p>@(c!.WebhookUrl is null ? "การเชื่อมต่อนี้ดึงออเดอร์เอง ไม่ใช้ webhook" : "จะมีเมื่อส่งออเดอร์เข้าคลังที่ผูกไว้")</p></div>
         }
         else
         {
@@ -135,7 +135,7 @@
         <h2 id="callHead" style="margin: 0; font-size: 15px">การเรียก API ล่าสุด</h2>
         @if (Model.Calls.Count == 0)
         {
-            <div class="empty"><i class="ti ti-box-off" aria-hidden="true"></i><h3>ยังไม่มีการเรียก</h3><p>ที่อยู่ API: <span class="mono">@Model.ApiBaseUrl</span></p></div>
+            <div class="empty">@EmptyTray.Icon<h3>ยังไม่มีการเรียก</h3><p>ที่อยู่ API: <span class="mono">@Model.ApiBaseUrl</span></p></div>
         }
         else
         {
