@@ -36,6 +36,7 @@
     };
     var SKIP = { CreatedAt: 1, UpdatedAt: 1, CreatedBy: 1, UpdatedBy: 1, Id: 1, ProductId: 1, PackKeyId_parent: 1, Version: 1, NodePath: 1, Depth: 1, AssignedBy: 1, PasswordHash: 1, PinHash: 1, BadgeCode: 1, PinSetAt: 1, IsSystemRole: 1 };
     var ENT = { 'inventory.TransferOrders': 'ใบโอน', 'inventory.TransferOrderLines': 'รายการ', 'master.Products': 'สินค้า', 'master.ProductBarcodes': 'บาร์โค้ด', 'master.PackKeys': 'Pack Key', 'master.PackKeyLevels': 'ระดับหน่วย', 'master.InventoryPolicies': 'นโยบาย Lot', 'inbound.PurchaseOrders': 'PO', 'inbound.PurchaseOrderLines': 'รายการ', 'inbound.ReceivingHeaders': 'ใบรับ', 'inbound.ReceivingLines': 'รายการ', 'security.Users': 'ผู้ใช้', 'security.UserRoles': 'บทบาทของผู้ใช้', 'security.Roles': 'บทบาท', 'security.RoleFunctionPermissions': 'สิทธิ์', 'security.OrgUnits': 'หน่วยงาน' };
+    P.histField = FIELD; P.histEnt = ENT; P.histSkip = SKIP; // other page scripts add their labels
     var ACT = { I: 'เพิ่ม', U: 'แก้ไข', D: 'ลบ', B: 'หลายแถว' };
 
     function historyHtml(rows, loading) {

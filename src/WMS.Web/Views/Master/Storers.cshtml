@@ -12,6 +12,7 @@
     };
 }
 @section Head {
+    <script>window.WMS_OWNERS = @Html.Raw(ViewBag.OwnersJson ?? "[]");</script>
     <script defer src="~/js/wms-master.js" asp-append-version="true"></script>
     <script defer src="~/js/wms-party.js" asp-append-version="true"></script>
 }
@@ -24,7 +25,7 @@
             <button type="button" class="bt" @@click="search()"><i class="ti ti-search"></i>ค้นหา</button>
             <span class="sp"></span>
             <span class="hint" x-text="total + ' ราย'"></span>
-            <button type="button" class="bt" @@click="mock('ดาวน์โหลด Excel')"><i class="ti ti-file-spreadsheet"></i>Excel</button>
+            <button type="button" class="bt" @@click="excel()"><i class="ti ti-file-spreadsheet"></i>Excel</button>
             <button type="button" class="bt pri" @@click="add()"><i class="ti ti-plus"></i>เพิ่มเจ้าของสินค้า<kbd>N</kbd></button>
         </div>
         <div class="gw gfix gfull">
@@ -53,7 +54,15 @@
                 <tfoot x-show="rows.length"><tr><td class="dim" colspan="3" x-text="'รวมหน้านี้ ' + rows.length + ' ราย'"></td><td class="num mono" x-text="n(rows.reduce((a, r) => a + r.skus, 0))"></td><td class="num mono" x-text="n(rows.reduce((a, r) => a + r.qty, 0))"></td><td class="num mono" x-text="n(rows.reduce((a, r) => a + r.pallets, 0))"></td><td class="num mono" x-text="n(rows.reduce((a, r) => a + r.openSo, 0))"></td><td class="num mono" x-text="n(rows.reduce((a, r) => a + r.openIn, 0))"></td><td colspan="3"></td></tr></tfoot>
             </table>
         </div>
-        <nav class="pager" aria-label="เปลี่ยนหน้า"><span class="info mono" x-html="rangeHtml()"></span></nav>
+        <nav class="pager" aria-label="เปลี่ยนหน้า">
+            <span class="info mono" x-html="rangeHtml()"></span>
+            <span class="pg-b">
+                <label class="mono pg-sz">แถวต่อหน้า <select class="pb" x-model.number="size" @@change="search()"><option value="25">25</option><option value="50">50</option><option value="100">100</option></select></label>
+                <button type="button" class="pb" :disabled="page <= 1" @@click="go(1)">« หน้าแรก</button>
+                <button type="button" class="pb" :disabled="page <= 1" @@click="go(page - 1)">‹ ก่อนหน้า</button>
+                <button type="button" class="pb" :disabled="page >= pages" @@click="go(page + 1)">ถัดไป ›</button>
+            </span>
+        </nav>
     </section>
 
     <template x-if="open">
@@ -74,16 +83,16 @@
                             <section class="of-sec" data-sec="sto.co" :class="{ on: tab === 0 }">
                                 <h2><span class="n">1</span>บริษัท</h2>
                                 <div class="sec-b"><div class="fg">
-                                    <label class="fld"><span>รหัส <span class="rq">*</span></span><input class="f mono" maxlength="20" x-model.trim="rec.head.code" :readonly="!isNew"></label>
-                                    <label class="fld"><span>สถานะ</span><select class="f" x-model="rec.head.status"><option value="Onboarding">กำลังเริ่มใช้</option><option value="Active">ใช้งาน</option><option value="Suspended">ระงับ</option></select></label>
-                                    <label class="fld w2"><span>ชื่อบริษัท (ไทย) <span class="rq">*</span></span><input class="f" maxlength="200" x-model="rec.head.name"></label>
+                                    <label class="fld"><span>รหัส <span class="rq">*</span></span><input class="f mono" maxlength="20" x-model.trim="rec.head.code" :readonly="!isNew" :class="{ bad: errs.code }"></label>
+                                    <label class="fld"><span>สถานะ</span><select class="f" x-model="rec.head.status"><option value="Onboarding">กำลังเริ่มใช้</option><option value="Active">ใช้งาน</option><option value="Suspended">ระงับ</option><option value="Inactive">ไม่ใช้งาน</option></select></label>
+                                    <label class="fld w2"><span>ชื่อบริษัท (ไทย) <span class="rq">*</span></span><input class="f" maxlength="200" x-model="rec.head.name" :class="{ bad: errs.name }"></label>
                                     <label class="fld w2"><span>ชื่อบริษัท (อังกฤษ)</span><input class="f" maxlength="200" lang="en" x-model="rec.head.nameEn"></label>
                                     <label class="fld"><span>เลขประจำตัวผู้เสียภาษี</span><input class="f mono" maxlength="13" inputmode="numeric" x-model="rec.head.taxId"></label>
                                     <label class="fld"><span>สาขา</span><input class="f" maxlength="60" x-model="rec.head.branch"></label>
                                     <label class="fld"><span>ประเภท</span><select class="f" x-model="rec.head.kind"><option value="3pl">ลูกค้า 3PL (ฝากเก็บ)</option><option value="vmi">VMI (ผู้ขายเป็นเจ้าของ)</option><option value="own">ของคลังเอง</option></select></label>
                                     <label class="fld"><span>ธุรกิจ</span><input class="f" maxlength="120" x-model="rec.head.business"></label>
-                                    <label class="fld"><span>เริ่มใช้บริการ</span><input class="f mono" type="date" :value="rec.head.since ? rec.head.since.slice(0, 10) : ''"></label>
-                                    <label class="fld"><span>สัญญาถึง</span><input class="f mono" type="date" :value="rec.head.contractEnd ? rec.head.contractEnd.slice(0, 10) : ''"></label>
+                                    <label class="fld"><span>เริ่มใช้บริการ</span><input class="f mono" type="date" x-model="rec.head.since"></label>
+                                    <label class="fld"><span>สัญญาถึง</span><input class="f mono" type="date" x-model="rec.head.contractEnd"></label>
                                 </div></div>
                             </section>
                             <section class="of-sec" data-sec="sto.ppl" :class="{ on: tab === 1 }">
@@ -124,7 +133,7 @@
                                     <label class="fld"><span>Serial</span><select class="f" x-model="rec.head.serial"><option value="none">ไม่เก็บ</option><option value="out">เก็บตอนแพ็ก</option><option value="both">เก็บตอนรับและแพ็ก</option></select></label>
                                     <label class="fld w2"><span>&nbsp;</span><span class="ck"><input type="checkbox" x-model="rec.head.mixLot">วางหลายล็อตในช่องเดียวกันได้</span></label>
                                     <div class="fgh"><i class="ti ti-package-export"></i>ส่งออก</div>
-                                    <label class="fld"><span>จัดสรรออเดอร์</span><select class="f" x-model="rec.head.alloc"><template x-for="o in ALLOC" :key="o[0]"><option :value="o[0]" x-text="o[1]" :selected="o[0] === rec.head.alloc"></option></template></select></label>
+                                    <label class="fld"><span>จัดสรรออเดอร์ <a class="lnk" href="/Outbound/Orders/Rules" title="ตั้งที่หน้ากฎจัดสรร">ตั้งค่า</a></span><input class="f" readonly :value="ALLOC[rec.head.alloc] || rec.head.alloc"></label>
                                     <label class="fld"><span>ของไม่พอ</span><select class="f" x-model="rec.head.allocMode"><option value="full">รอจนครบทั้งออเดอร์</option><option value="partial">จัดสรรเท่าที่มี</option></select></label>
                                     <label class="fld"><span>ตัดรอบส่ง</span><input class="f mono" maxlength="5" placeholder="15:00" x-model="rec.head.cutoff"></label>
                                     <label class="fld"><span>ขนส่งหลัก</span><input class="f" x-model="rec.head.carrier"></label>
@@ -133,35 +142,33 @@
                                 </div></div>
                             </section>
                             <section class="of-sec" data-sec="sto.rate" :class="{ on: tab === 3 }">
-                                <h2><span class="n">4</span>ค่าบริการ<small class="sec-sum">ใช้คิดใบแจ้งหนี้ในโมดูล Billing</small></h2>
+                                <h2><span class="n">4</span>ค่าบริการ<small class="sec-sum" x-text="rec.rateCardCode ? 'จากอัตราค่าบริการ ' + rec.rateCardCode + ' · แก้ที่ Billing' : 'ใช้คิดใบแจ้งหนี้ในโมดูล Billing'"></small><template x-if="rec.rateCardId"><a class="bt sm" style="margin-left:auto" :href="'/Oms/Billing/RateCards/' + rec.rateCardId"><i class="ti ti-external-link"></i>แก้อัตรา</a></template></h2>
                                 <div class="sec-b flush"><div class="dg"><div class="gs dg-s dgx" style="height:auto"><table class="g tl-g">
                                     <colgroup><col style="width:110px"><col><col style="width:110px"><col style="width:110px"><col style="width:200px"></colgroup>
                                     <thead><tr><th>รหัส</th><th>รายการ</th><th>หน่วย</th><th class="num">ราคา (บาท)</th><th>นับจาก</th></tr></thead>
                                     <tbody>
-                                        <template x-for="(x, k) in rec.rates" :key="k"><tr><td class="mono" x-text="x.code"></td><td x-text="x.name"></td><td x-text="x.unit"></td><td class="num"><input class="f mono" style="text-align:right" x-model="x.rate"></td><td class="dim" x-text="x.basis"></td></tr></template>
-                                        <tr class="emp" x-show="!rec.rates.length"><td colspan="5"><div class="empty"><i class="ti ti-box-off"></i><h3>ยังไม่ผูกอัตราค่าบริการ</h3><p>เลือกแพ็กเกจค่าบริการหลังบันทึก</p></div></td></tr>
+                                        <template x-for="(x, k) in rec.rates" :key="k"><tr><td class="mono" x-text="x.code"></td><td x-text="x.name"></td><td x-text="x.unit"></td><td class="num mono" x-text="n(x.rate)"></td><td class="dim" x-text="x.basis"></td></tr></template>
+                                        <tr class="emp" x-show="!rec.rates.length"><td colspan="5"><div class="empty"><i class="ti ti-box-off"></i><h3>ยังไม่ผูกอัตราค่าบริการ</h3><p>สร้างอัตราค่าบริการของเจ้าของสินค้านี้ที่ OMS › Billing › อัตราค่าบริการ</p><a class="bt" href="/Oms/Billing/RateCards"><i class="ti ti-external-link"></i>ไปหน้าอัตราค่าบริการ</a></div></td></tr>
                                     </tbody>
                                 </table></div></div></div>
                             </section>
-                            <section class="of-sec" data-sec="sto.hist" :class="{ on: tab === 4 }">
-                                <h2><span class="n">5</span>ประวัติ</h2>
-                                <div class="sec-b flush"><div class="dg"><div class="gs dg-s dgx" style="height:auto"><table class="g tl-g">
-                                    <colgroup><col style="width:130px"><col style="width:120px"><col></colgroup>
-                                    <thead><tr><th>เวลา</th><th>โดย</th><th>แก้ไข</th></tr></thead>
-                                    <tbody>
-                                        <template x-for="(h, k) in rec.hist" :key="k"><tr><td class="mono" x-text="dt(h.at)"></td><td x-text="h.by"></td><td x-text="h.what"></td></tr></template>
-                                        <tr class="emp" x-show="!rec.hist.length"><td colspan="3"><div class="empty"><i class="ti ti-box-off"></i><h3>ยังไม่มีประวัติ</h3><p>บันทึกครั้งแรกแล้วจะเริ่มเก็บ</p></div></td></tr>
-                                    </tbody>
-                                </table></div></div></div>
-                            </section>
+                            <template x-if="!isNew">
+                                <section class="of-sec" data-sec="sto.hist" :class="{ on: tab === 4 }">
+                                    <h2><span class="n">5</span>ประวัติ<small class="sec-sum" x-text="history.length + ' รายการ'"></small></h2>
+                                    <div class="sec-b"><div x-html="historyHtml()"></div></div>
+                                </section>
+                            </template>
                         </div>
                     </template>
                 </div>
                 <div class="sbar">
-                    <small>ตัวอย่างหน้าจอ · ยังไม่บันทึกจริง</small>
+                    <template x-if="err"><span class="err"><i class="ti ti-alert-circle"></i> <span x-text="err"></span></span></template>
+                    <template x-if="!err && dirty()"><span style="display:contents"><i class="ti ti-pencil" style="color:var(--warn)"></i><small>มีการแก้ไข · ยังไม่บันทึก</small></span></template>
+                    <template x-if="!err && !dirty()"><small>ยังไม่มีการแก้ไข</small></template>
                     <span class="sp"></span>
                     <button type="button" class="bt" @@click="close()">ยกเลิก<kbd>Esc</kbd></button>
-                    <button type="button" class="bt pri" @@click="saveMock()"><i class="ti ti-device-floppy"></i>บันทึก<kbd>Ctrl+S</kbd></button>
+                    <template x-if="isNew"><button type="button" class="bt" :disabled="saving" @@click="save(true)">บันทึกแล้วเพิ่มต่อ<kbd>Ctrl+Shift+S</kbd></button></template>
+                    <button type="button" class="bt pri" :disabled="saving" @@click="save(false)"><i class="ti" :class="saving ? 'ti-loader-2' : 'ti-device-floppy'"></i><span x-text="saving ? 'กำลังบันทึก…' : 'บันทึก'"></span><kbd>Ctrl+S</kbd></button>
                 </div>
             </aside>
         </div>
