@@ -22,7 +22,7 @@
 
     <section class="card" aria-label="ประวัติการแก้ไข" style="flex: 1 1 auto">
         <div class="flts">
-            <select class="f" style="width:140px" x-model="range" @@change="search()" aria-label="ช่วงเวลา"><option value="0">วันนี้</option><option value="7">7 วันล่าสุด</option><option value="30">30 วันล่าสุด</option></select>
+            <div class="drp" data-label="ช่วงเวลา" data-days="1" data-presets="0,7,30"><input type="hidden" data-role="days" x-model="range" @@change="search()" /></div>
             <input class="f q" x-ref="q" placeholder="ผู้ใช้ / หน้าจอ / เลขเอกสาร / ตาราง" x-model="q" @@keydown.enter.prevent="search()" aria-label="ค้นหา">
             <select class="f" style="width:200px" x-model="user" @@change="search()" aria-label="ผู้ใช้"><option value="">ผู้ใช้: ทั้งหมด</option><template x-for="u in USERS" :key="u"><option :value="u" x-text="u"></option></template></select>
             <button type="button" class="bt" @@click="search()"><i class="ti ti-search"></i>ค้นหา</button>
