@@ -23,18 +23,23 @@ namespace WMS.Web.Controllers;
 //   GET /M/Api/Recv/Lot?product=&lot=   an existing lot (its fields are reused, not typed again)
 [Authorize]
 [Route("M")]
-public sealed class MobileController : Controller
+public sealed partial class MobileController : Controller
 {
     private readonly IMobileScanRepositoryFactory _repo;
     private readonly IStockMoveService _moves;
     private readonly IPutawayService _put;
     private readonly IReceiptDocRepositoryFactory _rcv;
+    private readonly WMS.DAL.Repositories.Outbound.Docs.IPickWaveRepositoryFactory _waves;
+    private readonly WMS.BLL.Services.Outbound.IPickTaskService _picks;
+    private readonly ISerialScanService _serials;
     private readonly ITenantContext _tenant;
     private readonly ICurrentUser _user;
 
     public MobileController(IMobileScanRepositoryFactory repo, IStockMoveService moves, IPutawayService put, IReceiptDocRepositoryFactory rcv,
+        WMS.DAL.Repositories.Outbound.Docs.IPickWaveRepositoryFactory waves, WMS.BLL.Services.Outbound.IPickTaskService picks, ISerialScanService serials,
         ITenantContext tenant, ICurrentUser user)
-    { _repo = repo; _moves = moves; _put = put; _rcv = rcv; _tenant = tenant; _user = user; }
+    { _repo = repo; _moves = moves; _put = put; _rcv = rcv; _waves = waves; _picks = picks; _serials = serials; _tenant = tenant; _user = user; }
+    private Guid UserId => _user.UserId ?? throw new ArgumentException("ไม่พบผู้ใช้");
 
     private Guid TenantId => _tenant.CurrentTenantId ?? throw new InvalidOperationException("No tenant");
     private Guid Wh => _user.WarehouseId ?? throw new ArgumentException("ยังไม่ได้เลือกคลัง");

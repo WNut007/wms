@@ -398,4 +398,151 @@
             dateHint: function () { var v = parseD(this.vals[this.C.key]); return v ? '= ' + fmtD(v) : ''; },
         };
     };
+
+    // Pick job: walk pick points in route order. What was picked is kept per line on this device
+    // (localStorage wms.m.pick.<job>) and each order's pick task is submitted as soon as all its lines are done.
+    var SHORT = ['ไม่พบของที่ช่อง', 'ของไม่พอ', 'ของเสีย / แตก', 'ล็อตไม่ตรง'];
+    window.mPick = function () {
+        return {
+            view: 'list', jobs: [], job: null, code: '', loading: false, busy: false, err: '', note: '',
+            local: {}, skip: [], cnt: 0, locOk: false, sh: null, reasons: SHORT, sent: 0,
+            init: function () {
+                var self = this;
+                window.addEventListener('keydown', function (e) { self.key(e); });
+                var h = decodeURIComponent(location.hash.replace(/^#/, ''));
+                self.list().then(function () { if (h) { var j = self.jobs.filter(function (x) { return x.no === h; })[0]; if (j) self.open(j.id); } });
+            },
+            key: function (e) {
+                if (this.sh) {
+                    if (e.key === 'Escape') { e.preventDefault(); this.sh = null; M.focus(); }
+                    else if (e.key === 'Enter') { e.preventDefault(); this.short(); }
+                    else if (/^[1-4]$/.test(e.key) && document.activeElement.tagName !== 'INPUT') { e.preventDefault(); this.sh.reason = SHORT[+e.key - 1]; }
+                    return;
+                }
+                if (this.view !== 'job') return;
+                if (e.key === 'Escape') { e.preventDefault(); this.back(); }
+                else if (e.key === 'F3' && this.cur()) { e.preventDefault(); this.askShort(); }
+                else if (e.key === 'F4' && this.cur()) { e.preventDefault(); this.skipIt(); }
+            },
+            list: function () {
+                var self = this; self.loading = true; self.err = '';
+                return M.get('/M/Api/Pick').then(function (j) { self.jobs = j.rows || []; })
+                    .catch(function (e) { self.err = e.message; }).finally(function () { self.loading = false; M.focus(); });
+            },
+            back: function () { this.view = 'list'; this.job = null; this.err = ''; this.note = ''; history.replaceState(null, '', location.pathname); this.list(); },
+            store: function () { return 'wms.m.pick.' + (this.job ? this.job.id : ''); },
+            save: function () { try { localStorage.setItem(this.store(), JSON.stringify({ l: this.local, s: this.skip })); } catch (e) { } },
+            open: function (id) {
+                var self = this; self.loading = true; self.err = '';
+                return M.get('/M/Api/Pick/' + id).then(function (j) {
+                    self.job = j; self.view = 'job';
+                    var st = {}; try { st = JSON.parse(localStorage.getItem(self.store()) || '{}'); } catch (e) { }
+                    self.local = st.l || {}; self.skip = st.s || [];
+                    // lines the server already closed no longer need a local entry
+                    j.points.forEach(function (p) { p.rows.forEach(function (r) { if (!r.open || r.status !== 'Pending') delete self.local[r.line]; }); });
+                    self.save(); self.cnt = 0; self.locOk = false;
+                    history.replaceState(null, '', '#' + encodeURIComponent(j.no)); M.beep(true);
+                    return self.flush();
+                }).catch(function (e) { self.err = e.message; M.beep(false); }).finally(function () { self.loading = false; M.focus(); });
+            },
+            todo: function (r) { return r.open && r.status === 'Pending' && !this.local[r.line]; },
+            need: function (p) { var self = this; return p.rows.filter(function (r) { return self.todo(r); }); },
+            left: function () {
+                var self = this, ps = self.job ? self.job.points.filter(function (p) { return self.need(p).length; }) : [];
+                return ps.filter(function (p) { return self.skip.indexOf(p.seq) < 0; }).concat(ps.filter(function (p) { return self.skip.indexOf(p.seq) >= 0; }));
+            },
+            cur: function () { return this.left()[0] || null; },
+            nxt: function () { return this.left()[1] || null; },
+            get P() { return this.cur() || { rows: [] }; },
+            qty: function (p) { return this.need(p || this.P).reduce(function (a, r) { return a + r.qty; }, 0); },
+            total: function () { return this.job ? this.job.points.reduce(function (a, p) { return a + p.rows.reduce(function (b, r) { return b + r.qty; }, 0); }, 0) : 0; },
+            got: function () {
+                var self = this; if (!self.job) return 0;
+                return self.job.points.reduce(function (a, p) { return a + p.rows.reduce(function (b, r) { var l = self.local[r.line]; return b + (l ? l.q : r.status !== 'Pending' ? (+r.picked || 0) : 0); }, 0); }, 0);
+            },
+            pointsDone: function () { return this.job ? this.job.points.length - this.left().length : 0; },
+            pending: function () { return Object.keys(this.local).length; },
+            scan: function () {
+                var self = this, c = self.code.trim(); self.code = ''; self.err = '';
+                if (!c) { if (self.view === 'job' && self.cur()) self.confirm(); return; }   // Enter on an empty box = "ครบ"
+                var u = c.toUpperCase();
+                if (self.view === 'list') {
+                    var j = self.jobs.filter(function (x) { return x.no.toUpperCase() === u; })[0];
+                    if (j) return self.open(j.id);
+                    return M.get('/M/Api/Pick?q=' + encodeURIComponent(c)).then(function (r) {
+                        if (r.rows.length === 1) return self.open(r.rows[0].id);
+                        throw new Error(r.rows.length ? 'พบหลายงาน เลือกจากรายการ' : 'ไม่พบงานหยิบ ' + c + ' ที่ยังเปิดในคลังนี้');
+                    }).catch(function (e) { self.err = e.message; M.beep(false); M.focus(); });
+                }
+                var p = self.cur(); if (!p) return;
+                if (u === p.loc.toUpperCase()) { self.locOk = true; M.beep(true); return M.focus(); }
+                if (u === p.code.toUpperCase()) return self.hit();
+                M.get('/M/Api/Scan?code=' + encodeURIComponent(c)).then(function (j) {
+                    if (j.hits.some(function (h) { return h.kind === 'sku' && h.id === p.productId; })) return self.hit();
+                    if (j.hits.some(function (h) { return h.kind === 'loc'; })) throw new Error('สแกน ' + c + ' · ไม่ใช่ช่อง ' + p.loc);
+                    throw new Error('สแกน ' + c + ' · ไม่ใช่ ' + p.code);
+                }).catch(function (e) { self.err = e.message; M.beep(false); M.focus(); });
+            },
+            hit: function () {
+                this.locOk = true; this.cnt++; M.beep(true);
+                if (this.cnt >= this.qty()) return this.full();
+                M.focus();
+            },
+            // record the current point: found qty spread over its orders in tote order, the rest short with the reason
+            put: function (found, reason) {
+                var self = this, p = self.cur(); if (!p) return;
+                var left = found, tot = self.qty(p);
+                self.need(p).forEach(function (r) {
+                    var q = Math.min(r.qty, Math.max(0, left)); left -= q;
+                    self.local[r.line] = { q: q, st: q === 0 && found === 0 ? 'Skipped' : 'Picked', r: q < r.qty ? reason : null, t: r.task };
+                });
+                M.log(found < tot ? 'ti-alert-triangle' : 'ti-hand-grab', 'หยิบ ' + p.code + ' ' + M.n(found) + '/' + M.n(tot) + ' ' + (p.unit || ''), self.job.no + ' · ' + p.loc);
+                self.skip = self.skip.filter(function (s) { return s !== p.seq; });
+                self.cnt = 0; self.locOk = false; self.save(); self.flush(); M.focus();
+            },
+            full: function () { if (this.cur()) this.put(this.qty(), null); },
+            confirm: function () {
+                var q = +this.cnt || 0, need = this.qty();
+                if (q >= need || q === 0) return this.full();
+                this.sh = { found: q, reason: '' };
+            },
+            askShort: function () { this.sh = { found: +this.cnt || 0, reason: '' }; },
+            short: function () {
+                var s = this.sh; if (!s) return;
+                if (!s.reason) { this.err = 'เลือกเหตุผลที่หยิบไม่ครบ'; return M.beep(false); }
+                var f = Math.min(this.qty(), Math.max(0, +s.found || 0));
+                this.sh = null; this.put(f, s.reason);
+            },
+            skipIt: function () {
+                var p = this.cur(); if (!p || this.left().length < 2) return;
+                this.skip = this.skip.filter(function (s) { return s !== p.seq; }).concat([p.seq]);
+                this.cnt = 0; this.locOk = false; this.save(); M.toast('ข้าม ' + p.loc + ' ไว้ทำท้ายสุด'); M.focus();
+            },
+            // submit every order whose lines are all done on this device
+            flush: function () {
+                var self = this; if (!self.job || self.busy) return Promise.resolve();
+                var byTask = {};
+                self.job.points.forEach(function (p) { p.rows.forEach(function (r) { if (r.open && r.status === 'Pending') (byTask[r.task] = byTask[r.task] || []).push(r); }); });
+                var ready = Object.keys(byTask).filter(function (t) { return byTask[t].every(function (r) { return self.local[r.line]; }); });
+                if (!ready.length) return Promise.resolve();
+                self.busy = true;
+                return ready.reduce(function (pr, t) {
+                    return pr.then(function () {
+                        var lines = byTask[t].map(function (r) { var l = self.local[r.line]; return { line: r.line, qty: l.q, status: l.st, reason: l.r }; });
+                        return M.post('/M/Api/Pick/Submit', { wave: self.job.id, task: t, lines: lines }).then(function (j) {
+                            self.sent++; M.toast('ส่ง ' + j.so + (j.status === 'Picked' ? ' หยิบครบ' : ' หยิบไม่ครบ ' + j.shortLines + ' รายการ'));
+                        }).catch(function (e) { self.err = e.message; M.beep(false); });
+                    });
+                }, Promise.resolve()).then(function () {
+                    return M.get('/M/Api/Pick/' + self.job.id).then(function (j) {
+                        self.job = j;
+                        j.points.forEach(function (p) { p.rows.forEach(function (r) { if (!r.open || r.status !== 'Pending') delete self.local[r.line]; }); });
+                        self.save();
+                    });
+                }).finally(function () { self.busy = false; M.focus(); });
+            },
+            totes: function (p) { var self = this; return (p || self.P).rows.filter(function (r) { return self.todo(r); }); },
+            jobType: function (t) { return { single: 'ใบเดียว', zone: 'แยกโซน', batch: 'รวมหลายออเดอร์' }[t] || t; },
+        };
+    };
 })();
