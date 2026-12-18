@@ -7,7 +7,7 @@ namespace WMS.DAL.Repositories.Mobile;
 // Read side of the scan app /M (home counts, "what did I scan", locate, putaway queue + suggestions).
 // Everything is scoped to the signed-in warehouse. Writes go through the same BLL services the desktop uses.
 // Indexes used: UQ Locations (WarehouseId, Code), Pallets PalletNumber, Products Code, ProductBarcodes Barcode,
-// IX_Stock_Location / IX_Stock_Product, IX_Stock_Pallet.
+// IX_Stock_Location / IX_Stock_Product, IX_Stock_Pallet, IX_PurchaseOrders_Warehouse, UX_Lots_Product_Number.
 public sealed record MScanHit(string Kind, Guid Id, string Code, string? Name);
 
 public sealed class MStockRow
@@ -22,6 +22,15 @@ public sealed class MStockRow
 }
 
 public sealed record MSuggest(Guid LocationId, string Code, string? ZoneName, int SameSku, int Items, bool Empty);
+// An existing lot of the SKU (receive wizard: a known lot fills the other lot fields, they stay as they are).
+public sealed class MLot
+{
+    public Guid Id { get; init; } public string LotNumber { get; init; } = ""; public DateTime ReceivedDate { get; init; } public string Status { get; init; } = "";
+    public DateTime? ExpiryDate { get; init; } public DateTime? ManufactureDate { get; init; } public string? SupplierLotNumber { get; init; }
+    public string? Attr01 { get; init; } public string? Attr02 { get; init; } public string? Attr03 { get; init; } public string? Attr04 { get; init; } public string? Attr05 { get; init; }
+    public string? Attr06 { get; init; } public string? Attr07 { get; init; } public string? Attr08 { get; init; } public string? Attr09 { get; init; } public string? Attr10 { get; init; }
+}
+
 public sealed record MHomeCounts(int Receipts, int Putaway, int Picks, int Packs, int Counts);
 
 public interface IMobileScanRepository
@@ -31,6 +40,7 @@ public interface IMobileScanRepository
     Task<IReadOnlyList<MStockRow>> PutQueueAsync(Guid warehouseId, CancellationToken ct = default);
     Task<IReadOnlyList<MSuggest>> SuggestAsync(Guid warehouseId, Guid productId, Guid? excludeLocationId, bool lpn, int take, CancellationToken ct = default);
     Task<MHomeCounts> HomeAsync(Guid warehouseId, CancellationToken ct = default);
+    Task<MLot?> LotAsync(Guid productId, string lotNumber, CancellationToken ct = default);
 }
 
 public interface IMobileScanRepositoryFactory { IMobileScanRepository For(Guid tenantId); }
@@ -100,11 +110,19 @@ ORDER BY CASE WHEN ISNULL(x.Same, 0) > 0 THEN 0 WHEN ISNULL(x.Items, 0) = 0 THEN
     public async Task<MHomeCounts> HomeAsync(Guid warehouseId, CancellationToken ct = default) =>
         await _c.QuerySingleAsync<MHomeCounts>(new CommandDefinition(@"
 SELECT
- (SELECT COUNT(*) FROM inbound.ReceivingHeaders WHERE WarehouseId = @wh AND Status = 'Draft') Receipts,
+ (SELECT COUNT(*) FROM inbound.PurchaseOrders WHERE WarehouseId = @wh AND Status IN ('Open', 'Receiving')) Receipts,
  (SELECT COUNT(DISTINCT COALESCE(CAST(s.PalletId AS varchar(36)), CAST(s.Id AS varchar(36)))) FROM inventory.Stock s JOIN master.Locations l ON l.Id = s.LocationId
     JOIN master.Zones z ON z.Id = l.ZoneId WHERE l.WarehouseId = @wh AND s.QuantityOnHand > 0 AND z.Type IN ('Receiving', 'Staging')) Putaway,
  (SELECT COUNT(*) FROM outbound.PickTasks t JOIN outbound.SalesOrders so ON so.Id = t.SalesOrderId WHERE so.WarehouseId = @wh AND t.Status IN ('Pending', 'InProgress')) Picks,
  (SELECT COUNT(*) FROM outbound.PackTasks t JOIN outbound.SalesOrders so ON so.Id = t.SalesOrderId WHERE so.WarehouseId = @wh AND t.Status = 'Pending') Packs,
  (SELECT COUNT(*) FROM counts.CycleCounts WHERE WarehouseId = @wh AND Status = 'Counting') Counts;",
             new { wh = warehouseId }, cancellationToken: ct));
+
+    // UX_Lots_Product_Number seek.
+    public async Task<MLot?> LotAsync(Guid productId, string lotNumber, CancellationToken ct = default) =>
+        await _c.QuerySingleOrDefaultAsync<MLot>(new CommandDefinition(@"
+SELECT Id, LotNumber, ReceivedDate, Status, ExpiryDate, ManufactureDate, SupplierLotNumber,
+       Attr01, Attr02, Attr03, Attr04, Attr05, Attr06, Attr07, Attr08, Attr09, Attr10
+FROM inventory.Lots WHERE ProductId = @productId AND LotNumber = @lotNumber",
+            new { productId, lotNumber }, cancellationToken: ct));
 }

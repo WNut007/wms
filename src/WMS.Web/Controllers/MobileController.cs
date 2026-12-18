@@ -5,6 +5,7 @@ using WMS.BLL.Services.Inventory;
 using WMS.Common.Auth;
 using WMS.Common.Inventory;
 using WMS.Common.Multitenancy;
+using WMS.DAL.Repositories.Inbound.Docs;
 using WMS.DAL.Repositories.Mobile;
 
 namespace WMS.Web.Controllers;
@@ -15,6 +16,11 @@ namespace WMS.Web.Controllers;
 //   GET /M  /M/Locate  /M/Put                       pages
 //   GET /M/Api/Home  /M/Api/Scan?code=  /M/Api/Locate?code=  /M/Api/Put  /M/Api/Put/Item?code=
 //   POST /M/Api/Put/Do { lpn | stock, qty, to }
+// Receive (/M/Recv) works on the same receipt drafts as /Inbound/Receipts: the page reads PO lines / units / lot
+// rules from /Inbound/Receipts/PoLines, saves each scanned line into the PO's draft (/Inbound/Receipts/Save) and
+// posts it with /Inbound/Receipts/Post, so lot-template + serial checks are the desktop ones. Here only:
+//   GET /M/Api/Recv/Pos?q=   open POs of this warehouse     GET /M/Api/Recv/Locs   receiving-zone locations
+//   GET /M/Api/Recv/Lot?product=&lot=   an existing lot (its fields are reused, not typed again)
 [Authorize]
 [Route("M")]
 public sealed class MobileController : Controller
@@ -22,11 +28,13 @@ public sealed class MobileController : Controller
     private readonly IMobileScanRepositoryFactory _repo;
     private readonly IStockMoveService _moves;
     private readonly IPutawayService _put;
+    private readonly IReceiptDocRepositoryFactory _rcv;
     private readonly ITenantContext _tenant;
     private readonly ICurrentUser _user;
 
-    public MobileController(IMobileScanRepositoryFactory repo, IStockMoveService moves, IPutawayService put, ITenantContext tenant, ICurrentUser user)
-    { _repo = repo; _moves = moves; _put = put; _tenant = tenant; _user = user; }
+    public MobileController(IMobileScanRepositoryFactory repo, IStockMoveService moves, IPutawayService put, IReceiptDocRepositoryFactory rcv,
+        ITenantContext tenant, ICurrentUser user)
+    { _repo = repo; _moves = moves; _put = put; _rcv = rcv; _tenant = tenant; _user = user; }
 
     private Guid TenantId => _tenant.CurrentTenantId ?? throw new InvalidOperationException("No tenant");
     private Guid Wh => _user.WarehouseId ?? throw new ArgumentException("ยังไม่ได้เลือกคลัง");
@@ -36,6 +44,32 @@ public sealed class MobileController : Controller
     [HttpGet("")] public IActionResult Index() => View("~/Views/M/Index.cshtml");
     [HttpGet("Locate")] public IActionResult Locate() => View("~/Views/M/Locate.cshtml");
     [HttpGet("Put")] public IActionResult Put() => View("~/Views/M/Put.cshtml");
+    [HttpGet("Recv")] public IActionResult Recv() => View("~/Views/M/Recv.cshtml");
+    // the lot wizard mockup now lives inside Recv
+    [HttpGet("RecvLot")] public IActionResult RecvLot() => RedirectPermanent("/M/Recv");
+
+    [HttpGet("Api/Recv/Pos")]
+    public Task<IActionResult> RecvPos(string? q, CancellationToken ct) => Run(async () =>
+        new { wh = Wh, rows = await _rcv.For(TenantId).OpenPosAsync(null, Wh, string.IsNullOrWhiteSpace(q) ? null : q.Trim(), 100, ct) });
+
+    [HttpGet("Api/Recv/Locs")]
+    public Task<IActionResult> RecvLocs(CancellationToken ct) => Run(async () =>
+        (await _rcv.For(TenantId).GetLocationsAsync(Wh, ct)).Where(l => l.ZoneType is "Receiving" or "Staging").Select(l => new { id = l.Id, code = l.Code }));
+
+    [HttpGet("Api/Recv/Lot")]
+    public Task<IActionResult> RecvLot(Guid product, string? lot, CancellationToken ct) => Run(async () =>
+    {
+        var l = string.IsNullOrWhiteSpace(lot) ? null : await Repo.LotAsync(product, lot.Trim(), ct);
+        if (l is null) return new { found = false };
+        var attrs = new Dictionary<string, string?>
+        {
+            ["SupplierLotNumber"] = l.SupplierLotNumber, ["Attr01"] = l.Attr01, ["Attr02"] = l.Attr02, ["Attr03"] = l.Attr03, ["Attr04"] = l.Attr04,
+            ["Attr05"] = l.Attr05, ["Attr06"] = l.Attr06, ["Attr07"] = l.Attr07, ["Attr08"] = l.Attr08, ["Attr09"] = l.Attr09, ["Attr10"] = l.Attr10,
+        };
+        return new { found = true, lot = l.LotNumber, status = l.Status, received = l.ReceivedDate.ToString("dd/MM/yy"),
+            exp = l.ExpiryDate?.ToString("yyyy-MM-dd"), mfg = l.ManufactureDate?.ToString("yyyy-MM-dd"),
+            attrs = attrs.Where(kv => !string.IsNullOrEmpty(kv.Value)).ToDictionary(kv => kv.Key, kv => kv.Value) };
+    });
 
     private async Task<IActionResult> Run(Func<Task<object>> f)
     {

@@ -27,14 +27,14 @@
             } catch (e) { }
         },
         recent: function () { try { return JSON.parse(localStorage.getItem('wms.m.recent') || '[]'); } catch (e) { return []; } },
-        focus: function () { setTimeout(function () { var i = document.querySelector('.scan input:not([readonly])'); if (i && document.activeElement !== i && !document.querySelector('.msheet')) i.focus(); }, 30); },
+        focus: function () { setTimeout(function () { var i = document.querySelector('.scan input:not([readonly]), .wz-in input, .qty input'); var sh = [].some.call(document.querySelectorAll('.msheet'), function (x) { return getComputedStyle(x).display !== 'none'; }); if (i && document.activeElement !== i && !sh) i.focus(); }, 30); },
     };
 
     window.mHome = function () {
         return {
             c: null, code: '', recent: M.recent(), err: '',
             tiles: [
-                { href: '/M/Recv', icon: 'ti-package-import', t: 'รับสินค้า', k: 'receipts', s: 'ใบรับที่ยังไม่โพสต์', key: 'F1' },
+                { href: '/M/Recv', icon: 'ti-package-import', t: 'รับสินค้า', k: 'receipts', s: 'PO ที่รอรับเข้าคลังนี้', key: 'F1' },
                 { href: '/M/Put', icon: 'ti-arrow-bar-to-down', t: 'จัดเก็บ', k: 'putaway', s: 'LPN / ของรอเก็บที่โซนรับ', key: 'F2', warn: true },
                 { href: '/M/Pick', icon: 'ti-hand-grab', t: 'หยิบ', k: 'picks', s: 'งานหยิบที่ยังเปิด', key: 'F3' },
                 { href: '/M/Pack', icon: 'ti-package', t: 'แพ็ก', k: 'packs', s: 'ออเดอร์รอแพ็ก', key: 'F4' },
@@ -125,6 +125,277 @@
             },
             confirm: function () { if (this.to) this.done(this.to.code); },
             total: function () { return this.it ? this.it.rows.reduce(function (a, r) { return a + r.qty; }, 0) : 0; },
+        };
+    };
+
+    // Pattern mask of a lot template field: Y M D N = digit, A = letter, # = letter or digit, else literal
+    // (same rule as LotAttributeRulesService.MatchesPattern / patOk() in wms-receipt.js).
+    function patOk(v, p) {
+        if (!p) return true; if (v.length !== p.length) return false;
+        for (var i = 0; i < p.length; i++) {
+            var c = v[i], k = p[i];
+            var ok = 'YMDN'.indexOf(k) >= 0 ? /[0-9]/.test(c) : k === 'A' ? /[A-Za-z]/.test(c) : k === '#' ? /[A-Za-z0-9]/.test(c) : c === k;
+            if (!ok) return false;
+        }
+        return true;
+    }
+    var LOT_SUB = { LotNumber: 'LOT NO.', ExpiryDate: 'EXPIRY', ManufactureDate: 'MFG', SupplierLotNumber: 'SUPPLIER LOT' };
+    // default receive unit = biggest Pack Key level allowed for receiving, not pallet / layer (= wmsPage.defUnit)
+    function defUnit(us) {
+        us = (us || []).slice().sort(function (a, b) { return b.qtyPerBase - a.qtyPerBase; });
+        return us.filter(function (u) { return u.levelType !== 'Pallet' && u.levelType !== 'Layer'; })[0] || us[0] || null;
+    }
+    // dates on a handheld are typed / scanned as text: 15/03/2027, 15-03-27, 150327, 15032027 or 2027-03-15
+    function parseD(v) {
+        v = (v || '').trim(); var m, d, mo, y;
+        if ((m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(v))) { y = +m[1]; mo = +m[2]; d = +m[3]; }
+        else if ((m = /^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2}|\d{4})$/.exec(v))) { d = +m[1]; mo = +m[2]; y = +m[3]; }
+        else if ((m = /^(\d{2})(\d{2})(\d{2}|\d{4})$/.exec(v))) { d = +m[1]; mo = +m[2]; y = +m[3]; }
+        else return '';
+        if (y < 100) y += 2000; if (y > 2400) y -= 543;   // Buddhist year on Thai labels
+        var dt = new Date(Date.UTC(y, mo - 1, d));
+        if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== d) return '';
+        return y + '-' + ('0' + mo).slice(-2) + '-' + ('0' + d).slice(-2);
+    }
+    function fmtD(v) { var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(v || ''); return m ? m[3] + '/' + m[2] + '/' + m[1] : v; }
+
+    // Receive by PO on the same receipt drafts as /Inbound/Receipts: scan SKU -> Required lot fields one per step
+    // (a lot that already exists fills the rest) -> qty / LPN / receiving location -> line saved into the PO's draft.
+    // F5 posts the draft (lot template + serial + over-receive checks are the desktop ones).
+    window.mRecv = function () {
+        return {
+            view: 'list', pos: [], wh: null, code: '', loading: false, busy: false, err: '', note: '',
+            po: null, lines: [], units: [], rules: [], locs: [], draft: null, del: null, ask: null,
+            ln: null, steps: [], opts: [], st: 0, vals: {}, lock: {}, found: null, bad: '', qty: null, uom: null, loc: null, lpn: '', serialHint: false,
+            init: function () {
+                var self = this;
+                window.addEventListener('keydown', function (e) { self.key(e); });
+                M.get('/M/Api/Recv/Locs').then(function (j) { self.locs = j; });
+                var h = decodeURIComponent(location.hash.replace(/^#/, ''));
+                self.list().then(function () { if (h) { self.code = h; self.scan(); } });
+            },
+            key: function (e) {
+                if (this.ask || this.del) { if (e.key === 'Escape') { e.preventDefault(); this.ask = null; this.del = null; M.focus(); } else if (e.key === 'Enter') { e.preventDefault(); this.ask ? this.post() : this.doDel(); } return; }
+                if (e.key === 'Escape' && this.view === 'line') { e.preventDefault(); this.prev(); }
+                else if (e.key === 'Escape' && this.view === 'po') { e.preventDefault(); this.back(); }
+                else if (e.key === 'F5' && this.view === 'po') { e.preventDefault(); this.askPost(); }
+                else if (e.key === 'F2' && this.view === 'line') { e.preventDefault(); this.toOpt(); }
+                else if (this.view === 'line' && this.cur() && this.cur().list && /^[1-9]$/.test(e.key) && document.activeElement.tagName !== 'INPUT') {
+                    var v = this.cur().list[+e.key - 1]; if (v) { e.preventDefault(); this.pick(v); }
+                }
+            },
+            list: function () {
+                var self = this; self.loading = true; self.err = '';
+                return M.get('/M/Api/Recv/Pos').then(function (j) { self.pos = j.rows || []; self.wh = j.wh; })
+                    .catch(function (e) { self.err = e.message; }).finally(function () { self.loading = false; M.focus(); });
+            },
+            back: function () {
+                this.err = ''; this.bad = '';
+                if (this.view === 'line') { this.view = 'po'; this.ln = null; M.focus(); return; }
+                this.view = 'list'; this.po = null; this.draft = null; history.replaceState(null, '', location.pathname); this.list();
+            },
+            // ---- PO ----
+            openPo: function (p) {
+                var self = this; self.loading = true; self.err = '';
+                return Promise.all([
+                    M.get('/Inbound/Receipts/PoLines/' + p.id),
+                    M.get('/Inbound/Receipts/Data?status=Draft&q=' + encodeURIComponent(p.poNumber) + '&wh=' + (self.wh || '') + '&size=20'),
+                ]).then(function (r) {
+                    var j = r[0]; self.po = j.po; self.lines = j.lines; self.units = j.units; self.rules = j.rules;
+                    var d = (r[1].items || []).filter(function (x) { return x.poNumber === p.poNumber; })[0];
+                    return d ? M.get('/Inbound/Receipts/Get/' + d.id).then(function (g) { self.draft = g.doc; }) : (self.draft = null);
+                }).then(function () { self.view = 'po'; history.replaceState(null, '', '#' + encodeURIComponent(self.po.poNumber)); M.beep(true); })
+                    .catch(function (e) { self.err = e.message; M.beep(false); }).finally(function () { self.loading = false; M.focus(); });
+            },
+            reloadPo: function () { return this.openPo({ id: this.po.id, poNumber: this.po.poNumber }); },
+            inDraft: function (l) { return (this.draft ? this.draft.lines : []).filter(function (x) { return x.purchaseOrderLineId === l.purchaseOrderLineId; }).reduce(function (a, x) { return a + (+x.receivedQuantity || 0); }, 0); },
+            left: function (l) { return Math.max(0, l.ordered - l.received - this.inDraft(l)); },
+            got: function () { var self = this; return self.lines.reduce(function (a, l) { return a + l.received + self.inDraft(l); }, 0); },
+            ordered: function () { return this.lines.reduce(function (a, l) { return a + l.ordered; }, 0); },
+            pct: function () { var o = this.ordered(); return o ? Math.min(100, Math.round(this.got() / o * 100)) : 0; },
+            draftLines: function () { return this.draft ? this.draft.lines : []; },
+            unitsOf: function (pid) { return this.units.filter(function (u) { return u.productId === pid; }); },
+            ruleOf: function (pid) { return this.rules.filter(function (r) { return r.productId === pid; })[0] || { lot: false, fields: [] }; },
+            scan: function () {
+                var self = this, c = self.code.trim(); self.code = ''; self.err = ''; if (!c) return;
+                if (self.view === 'list') {
+                    var hit = self.pos.filter(function (p) { return p.poNumber.toUpperCase() === c.toUpperCase() || (p.externalRef || '').toUpperCase() === c.toUpperCase(); })[0];
+                    if (hit) return self.openPo({ id: hit.id, poNumber: hit.poNumber });
+                    return M.get('/M/Api/Recv/Pos?q=' + encodeURIComponent(c)).then(function (j) {
+                        if (j.rows.length === 1) return self.openPo({ id: j.rows[0].id, poNumber: j.rows[0].poNumber });
+                        if (!j.rows.length) throw new Error('ไม่พบ PO ที่รอรับ ' + c + ' ในคลังนี้');
+                        self.pos = j.rows; M.beep(true);
+                    }).catch(function (e) { self.err = e.message; M.beep(false); M.focus(); });
+                }
+                if (self.view === 'po') return self.scanSku(c);
+                if (self.view === 'line' && self.cur()) { self.vals[self.cur().key] = c; return self.next(); }
+            },
+            scanSku: function (c) {
+                var self = this, u = c.toUpperCase();
+                var direct = self.lines.filter(function (l) { return l.productCode.toUpperCase() === u; });
+                var go = function (ls) {
+                    if (!ls.length) throw new Error(c + ' ไม่อยู่ใน ' + self.po.poNumber);
+                    var open = ls.filter(function (l) { return self.left(l) > 0; });
+                    self.openLine((open.length ? open : ls)[0]);
+                };
+                if (direct.length) return go(direct);
+                M.get('/M/Api/Scan?code=' + encodeURIComponent(c)).then(function (j) {
+                    var ids = j.hits.filter(function (h) { return h.kind === 'sku'; }).map(function (h) { return h.id; });
+                    go(self.lines.filter(function (l) { return ids.indexOf(l.productId) >= 0; }));
+                }).catch(function (e) { self.err = e.message; M.beep(false); M.focus(); });
+            },
+            // ---- one line: lot wizard -> qty ----
+            openLine: function (l) {
+                var self = this, rule = self.ruleOf(l.productId);
+                self.ln = l; self.vals = {}; self.lock = {}; self.found = null; self.bad = ''; self.err = ''; self.serialHint = !!rule.serial;
+                var st = [];
+                if (rule.lot) st.push({ key: 'LotNumber', label: 'Lot', sub: 'LOT NO.', type: 'Text', req: true, max: 50 });
+                (rule.fields || []).filter(function (f) { return f.mode === 'Required'; }).sort(function (a, b) { return a.sort - b.sort; })
+                    .forEach(function (f) { st.push({ key: f.key, label: f.label, sub: LOT_SUB[f.key] || f.key.replace('Attr', 'LOT ').replace(/LOT 0/, 'LOT '), type: f.type, list: f.list, pattern: f.pattern, max: f.max, req: true }); });
+                self.steps = st; self.opts = (rule.fields || []).filter(function (f) { return f.mode !== 'Required'; }).sort(function (a, b) { return a.sort - b.sort; })
+                    .map(function (f) { return { key: f.key, label: f.label, sub: LOT_SUB[f.key] || f.key.replace('Attr', 'LOT ').replace(/LOT 0/, 'LOT '), type: f.type, list: f.list, pattern: f.pattern, max: f.max }; });
+                if (!rule.lot) self.opts.unshift({ key: 'LotNumber', label: 'Lot', sub: 'LOT NO.', type: 'Text', max: 50 });
+                if (l.expectedLot && rule.lot) self.vals.LotNumber = '';
+                var units = self.unitsOf(l.productId).filter(function (u) { return u.useReceive !== false; });
+                var d = defUnit(units);
+                var left = self.left(l), f = d ? d.qtyPerBase : 1;
+                self.uom = d && left > 0 && left % f === 0 ? d.uomId : l.uomId;
+                self.qty = left > 0 ? (self.uom === l.uomId ? left : left / f) : null;
+                self.loc = self.loc || localStorage.getItem('wms.m.rcvloc') || (self.locs[0] && self.locs[0].id);
+                if (self.locs.length && !self.locs.some(function (x) { return x.id === self.loc; })) self.loc = self.locs[0].id;
+                self.lpn = ''; self.st = st.length ? 0 : 'qty'; self.view = 'line'; M.beep(true); M.focus();
+            },
+            cur: function () { return typeof this.st === 'number' ? this.steps[this.st] || null : null; },
+            // null-safe views for the templates (Alpine re-evaluates bindings once more while an x-if tears down)
+            get C() { return this.cur() || {}; },
+            get L() { return this.ln || {}; },
+            check: function (s, v) {
+                v = (v == null ? '' : String(v)).trim();
+                if (!v) return s.req ? 'ต้องกรอก ' + s.label : '';
+                if (s.max && v.length > s.max) return s.label + ' ยาวเกิน ' + s.max + ' ตัวอักษร';
+                if (s.pattern && !patOk(v, s.pattern)) return 'ต้องตามรูปแบบ ' + s.pattern;
+                if (s.type === 'Number' && isNaN(+v)) return s.label + ' ต้องเป็นตัวเลข';
+                if (s.type === 'Date' && !parseD(v)) return s.label + ' ต้องเป็นวันที่ เช่น 15/03/2027 หรือ 150327';
+                if (s.list && s.list.length && s.list.map(function (x) { return x.toUpperCase(); }).indexOf(v.toUpperCase()) < 0) return s.label + ' ต้องเป็น ' + s.list.join(', ');
+                return '';
+            },
+            mask: function (s) {
+                var v = this.vals[s.key] || '', out = [];
+                for (var i = 0; i < s.pattern.length; i++) {
+                    var p = s.pattern[i], lit = 'YMDNA#'.indexOf(p) < 0, ch = i < v.length ? v[i] : p;
+                    out.push({ c: ch, cls: lit ? 'l' : i < v.length ? (patOk(v.slice(0, i + 1), s.pattern.slice(0, i + 1)) ? 'f' : 'x') : '' });
+                }
+                return out;
+            },
+            pick: function (v) { this.vals[this.cur().key] = v; this.next(); },
+            next: function () {
+                var self = this, s = self.cur(); if (!s) return self.confirm();
+                var v = (self.vals[s.key] || '').trim(); self.vals[s.key] = v;
+                self.bad = self.check(s, v); if (self.bad) { M.beep(false); M.focus(); return; }
+                if (s.type === 'Date' && v) self.vals[s.key] = parseD(v);
+                if (s.key === 'LotNumber') {
+                    // same lot already in this draft (not posted yet) -> same values
+                    var dl = self.draftLines().filter(function (x) { return x.productId === self.ln.productId && (x.lotNumber || '').toUpperCase() === v.toUpperCase(); })[0];
+                    if (dl) {
+                        self.lock = {}; self.found = { lot: dl.lotNumber, received: '', draft: true };
+                        if (dl.expiryDate) { self.vals.ExpiryDate = dl.expiryDate.slice(0, 10); self.lock.ExpiryDate = 1; }
+                        if (dl.manufactureDate) { self.vals.ManufactureDate = dl.manufactureDate.slice(0, 10); self.lock.ManufactureDate = 1; }
+                        Object.keys(dl.attrs || {}).forEach(function (k) { if (dl.attrs[k]) { self.vals[k] = dl.attrs[k]; self.lock[k] = 1; } });
+                        return self.adv();
+                    }
+                    self.busy = true;
+                    return M.get('/M/Api/Recv/Lot?product=' + self.ln.productId + '&lot=' + encodeURIComponent(v)).then(function (j) {
+                        self.found = j.found ? j : null; self.lock = {};
+                        if (j.found) {
+                            if (j.exp) { self.vals.ExpiryDate = j.exp; self.lock.ExpiryDate = 1; }
+                            if (j.mfg) { self.vals.ManufactureDate = j.mfg; self.lock.ManufactureDate = 1; }
+                            Object.keys(j.attrs || {}).forEach(function (k) { self.vals[k] = j.attrs[k]; self.lock[k] = 1; });
+                        }
+                        self.adv();
+                    }).catch(function (e) { self.err = e.message; }).finally(function () { self.busy = false; M.focus(); });
+                }
+                self.adv();
+            },
+            // next step that still needs a value (a known lot fills them)
+            adv: function () {
+                var i = this.st + 1;
+                while (i < this.steps.length && this.vals[this.steps[i].key]) i++;
+                this.st = i < this.steps.length ? i : 'qty'; this.bad = ''; M.beep(true); M.focus();
+            },
+            prev: function () {
+                if (this.st === 'opt') { this.st = 'qty'; return; }
+                if (this.st === 'qty') { if (this.steps.length) this.st = this.steps.length - 1; else this.back(); return; }
+                if (this.st > 0) { this.st--; this.bad = ''; } else this.back();
+                M.focus();
+            },
+            edit: function (k) {
+                if (this.lock[k]) return;
+                var i = this.steps.findIndex(function (s) { return s.key === k; }); if (i >= 0) { this.st = i; this.bad = ''; M.focus(); } else this.toOpt();
+            },
+            newLot: function () { this.vals = {}; this.lock = {}; this.found = null; this.st = 0; M.focus(); },
+            toOpt: function () { if (this.st === 'qty' || this.st === 'opt') { this.st = this.st === 'opt' ? 'qty' : 'opt'; M.focus(); } },
+            optBad: function () {
+                var self = this;
+                return self.opts.map(function (s) { return self.check(s, self.vals[s.key]); }).filter(Boolean)[0] || '';
+            },
+            filled: function () {
+                var self = this;
+                return self.steps.concat(self.opts).filter(function (s) { return self.vals[s.key]; })
+                    .map(function (s) { return { key: s.key, label: s.label, sub: s.sub, v: s.type === 'Date' ? fmtD(self.vals[s.key]) : self.vals[s.key] }; });
+            },
+            curUnit: function () { var self = this; if (!self.ln) return null; return self.unitsOf(self.ln.productId).filter(function (u) { return u.uomId === self.uom; })[0]; },
+            base: function () { var u = this.curUnit(); return (+this.qty || 0) * (u ? u.qtyPerBase : 1); },
+            rcvUnits: function () { return this.ln ? this.unitsOf(this.ln.productId).filter(function (u) { return u.useReceive !== false; }).sort(function (a, b) { return b.qtyPerBase - a.qtyPerBase; }) : []; },
+            step1: function (d) { this.qty = Math.max(0, (+this.qty || 0) + d); },
+            confirm: function () {
+                var self = this; if (self.busy) return;
+                if (self.st === 'opt') {
+                    self.bad = self.optBad(); if (self.bad) return M.beep(false);
+                    self.opts.forEach(function (o) { if (o.type === 'Date' && self.vals[o.key]) self.vals[o.key] = parseD(self.vals[o.key]); });
+                    self.st = 'qty'; return;
+                }
+                if (!(+self.qty > 0)) { self.err = 'ใส่จำนวนที่รับ'; M.beep(false); return; }
+                if (!self.loc) { self.err = 'ไม่มีตำแหน่งในโซนรับเข้า ตั้งโซนประเภท Receiving ก่อน'; M.beep(false); return; }
+                var v = self.vals, attrs = {};
+                Object.keys(v).forEach(function (k) { if (/^Attr\d\d$|^SupplierLotNumber$/.test(k) && v[k]) attrs[k] = v[k]; });
+                var l = self.ln, line = {
+                    purchaseOrderLineId: l.purchaseOrderLineId, productId: l.productId, productCode: l.productCode, entryUomId: self.uom, entryQuantity: +self.qty,
+                    locationId: self.loc, lotNumber: v.LotNumber || null, expiryDate: v.ExpiryDate || null, manufactureDate: v.ManufactureDate || null,
+                    palletNumber: (self.lpn || '').trim().toUpperCase() || null, attrs: attrs,
+                };
+                localStorage.setItem('wms.m.rcvloc', self.loc);
+                self.busy = true; self.err = '';
+                var doc = self.draft ? JSON.parse(JSON.stringify(self.draft)) : { mode: 'PO', purchaseOrderId: self.po.id, ownerId: self.po.ownerId, warehouseId: self.po.warehouseId, lines: [] };
+                doc.lines.push(line);
+                var u = self.curUnit(), what = l.productCode + ' ' + M.n(self.qty) + ' ' + (u ? u.code : l.baseUomCode);
+                M.post('/Inbound/Receipts/Save', doc).then(function () {
+                    M.toast('เพิ่ม ' + what + ' ในใบรับแล้ว' + (self.serialHint ? ' · SKU นี้ต้องยิง Serial (F7 ที่หน้าแรก)' : ''));
+                    M.log('ti-package-import', 'รับ ' + what, self.po.poNumber + (line.lotNumber ? ' · ล็อต ' + line.lotNumber : ''));
+                    self.view = 'po'; self.ln = null; return self.reloadPo();
+                }).catch(function (e) { self.err = e.message; M.beep(false); }).finally(function () { self.busy = false; M.focus(); });
+            },
+            // ---- draft lines / post ----
+            askDel: function (x) { this.del = x; },
+            doDel: function () {
+                var self = this, x = self.del; self.del = null; if (!x) return;
+                var doc = JSON.parse(JSON.stringify(self.draft));
+                doc.lines = doc.lines.filter(function (y) { return y.lineKey !== x.lineKey; });
+                var p = doc.lines.length ? M.post('/Inbound/Receipts/Save', doc) : M.post('/Inbound/Receipts/Discard/' + doc.id, {});
+                p.then(function () { M.toast('เอา ' + x.productCode + ' ออกจากใบรับแล้ว'); return self.reloadPo(); }).catch(function (e) { self.err = e.message; });
+            },
+            askPost: function () { if (this.draftLines().length) this.ask = true; },
+            post: function () {
+                var self = this; self.ask = null; if (self.busy || !self.draft) return; self.busy = true; self.err = '';
+                M.get('/Inbound/Receipts/Get/' + self.draft.id).then(function (g) { return M.post('/Inbound/Receipts/Post', g.doc); })
+                    .then(function (j) {
+                        M.toast('โพสต์ ' + j.number + ' แล้ว · ของอยู่ที่โซนรับเข้า ไปจัดเก็บได้ (F2 ที่หน้าแรก)'); M.beep(true);
+                        M.log('ti-circle-check', 'โพสต์ใบรับ ' + j.number, self.po.poNumber + ' · ' + self.draftLines().length + ' รายการ');
+                        return self.reloadPo();
+                    }).catch(function (e) { self.err = e.message; M.beep(false); }).finally(function () { self.busy = false; M.focus(); });
+            },
+            uomCode: function (x) { var u = this.units.filter(function (u) { return u.uomId === x.entryUomId; })[0]; return u ? u.code : x.baseUomCode; },
+            fmtD: fmtD,
+            dateHint: function () { var v = parseD(this.vals[this.C.key]); return v ? '= ' + fmtD(v) : ''; },
         };
     };
 })();
