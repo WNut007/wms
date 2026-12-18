@@ -1,16 +1,16 @@
-@model WMS.Web.Controllers.ReportVm
+@model WMS.Web.Services.Reports.ReportVm
 @{
-    // MOCKUP (waiting for OK): one report template for stock / orders / KPI. Sample data from ReportAuditMockController.
+    // One report template for stock / orders / KPI. Data: WmsReportController -> WmsReportBuilder (same model as the Excel file).
     Layout = "_WmsShellLayout";
     ViewData["Title"] = Model.Title;
     ViewData["WmsNav"] = "rep-" + Model.Kind;
     var links = new[] { ("stock", "/Report/Stock", "ti-stack-2", "สต็อก"), ("orders", "/Report/Orders", "ti-file-text", "ออเดอร์"), ("kpi", "/Report/Kpi", "ti-gauge", "KPI งานคลัง") };
-    string Fmt(decimal v, string unit) => unit == "%" ? v.ToString("0.00") : unit == "k" ? v.ToString("#,0") + "k" : v.ToString("#,0");
+    string Fmt(decimal v, string unit) => unit == "%" ? v.ToString("0.00") : unit == "k" ? v.ToString("#,0") + "k" : v.ToString("#,0.#");
 }
 @section Head {
     <script defer src="~/js/wms-report.js" asp-append-version="true"></script>
 }
-<div class="pg rp" x-data="reportPage()">
+<div class="pg rp" x-data="reportPage({ range: '@Model.Days', own: '@Model.OwnerId' })">
     <section class="card">
         <div class="flts">
             <span class="seg" role="tablist" aria-label="รายงาน">
@@ -19,15 +19,16 @@
                     <a role="tab" href="@l.Item2" aria-selected="@(l.Item1 == Model.Kind ? "true" : "false")" class="sg @(l.Item1 == Model.Kind ? "on" : "")"><i class="ti @l.Item3"></i>@l.Item4</a>
                 }
             </span>
-            <div class="drp" data-label="ช่วงเวลา" data-days="1" data-presets="0,7,14,30,m"><input type="hidden" data-role="days" x-model="range" /></div>
-            <select class="f" style="width:130px" aria-label="คลัง"><option>WH-DM01</option><option>ทุกคลัง</option></select>
-            <select class="f" style="width:150px" aria-label="Storer"><option>Storer: ทั้งหมด</option><option>SAMPLE</option><option>BEA</option><option>GRN</option><option>SELF</option></select>
-            <button type="button" class="bt" @@click="refresh()"><i class="ti ti-refresh"></i>ดูรายงาน</button>
+            <div class="drp" data-label="ช่วงเวลา" data-days="1" data-presets="0,7,14,30,90"><input type="hidden" data-role="days" x-model="range" @@change="go()" /></div>
+            <select class="f" style="width:170px" aria-label="Storer" x-model="own" @@change="go()">
+                <option value="">Storer: ทั้งหมด</option>
+                @foreach (var o in Model.Owners) { <option value="@o.Id" selected="@(Model.OwnerId == o.Id)">@o.Code · @o.Name</option> }
+            </select>
+            <button type="button" class="bt" @@click="go()"><i class="ti ti-refresh"></i>ดูรายงาน</button>
             <span class="sp"></span>
-            <span class="hint" x-text="'ข้อมูล ณ ' + asOf"></span>
-            <button type="button" class="bt" @@click="mock('ดาวน์โหลด Excel (ทุกตาราง + ข้อมูลดิบ)')"><i class="ti ti-file-spreadsheet"></i>Excel</button>
-            <button type="button" class="bt" @@click="mock('ดาวน์โหลด PDF ขนาด A4 แนวนอน')"><i class="ti ti-file-type-pdf"></i>PDF</button>
-            <button type="button" class="bt" @@click="sched = true"><i class="ti ti-mail-forward"></i>ส่งอีเมลตามรอบ</button>
+            <span class="hint">ข้อมูล ณ @Model.AsOf</span>
+            <a class="bt" :href="'/Report/@Model.Kind/Export?' + qs()"><i class="ti ti-file-spreadsheet"></i>Excel</a>
+            <button type="button" class="bt" @@click="window.print()"><i class="ti ti-printer"></i>พิมพ์ / PDF</button>
         </div>
         <div class="rp-h"><h1>@Model.Title</h1><span class="dim">@Model.Sub</span></div>
     </section>
@@ -42,8 +43,8 @@
     <div class="rp-cs">
         @foreach (var c in Model.Charts)
         {
-            var max = c.Bars.Max(b => Math.Max(b.A, b.B));
-            var min = c.Unit == "%" ? Math.Floor(c.Bars.Min(b => b.A) - 0.2m) : 0m;
+            var max = c.Bars.Count == 0 ? 0 : c.Bars.Max(b => Math.Max(b.A, b.B));
+            var min = c.Unit == "%" ? Math.Floor(c.Bars.Where(b => b.A > 0).Select(b => b.A).DefaultIfEmpty(1).Min() - 0.2m) : 0m;
             var span = max - min == 0 ? 1 : max - min;
             <section class="card rp-c">
                 <header><div><h2>@c.Title</h2><small>@c.Sub</small></div><span class="sp"></span>
@@ -55,8 +56,8 @@
                     {
                         <div class="col" title="@b.Label · @c.LegendA @Fmt(b.A, c.Unit)@(c.LegendB is null ? "" : " · " + c.LegendB + " " + Fmt(b.B, c.Unit))">
                             <div class="st">
-                                <span class="b1" style="height:@((int)Math.Round((b.A - min) * 100 / span))%"><em>@Fmt(b.A, c.Unit)</em></span>
-                                @if (c.LegendB is not null) { <span class="b2" style="height:@((int)Math.Round((b.B - min) * 100 / span))%"></span> }
+                                <span class="b1" style="height:@(Math.Max(0, (int)Math.Round((b.A - min) * 100 / span)))%">@if (b.A != 0) { <em>@Fmt(b.A, c.Unit)</em> }</span>
+                                @if (c.LegendB is not null) { <span class="b2" style="height:@(Math.Max(0, (int)Math.Round((b.B - min) * 100 / span)))%"></span> }
                             </div>
                             <label>@b.Label</label>
                         </div>
@@ -67,13 +68,17 @@
     </div>
 
     <section class="card" style="flex:1 1 auto">
-        <div class="flts"><b>@Model.TableTitle</b><span class="hint">@Model.Rows.Count รายการ</span><span class="sp"></span><input class="f q" style="max-width:260px" placeholder="กรองในตาราง" x-model="tq" aria-label="กรองในตาราง"></div>
+        <div class="flts"><b>@Model.TableTitle</b><span class="hint">@(Model.Rows.Count > WMS.Web.Services.Reports.WmsReportBuilder.ShowRows ? $"แสดง {WMS.Web.Services.Reports.WmsReportBuilder.ShowRows:#,0} จาก {Model.Rows.Count:#,0} รายการ · ทั้งหมดอยู่ใน Excel" : $"{Model.Rows.Count:#,0} รายการ")</span><span class="sp"></span><input class="f q" style="max-width:260px" placeholder="กรองในตาราง" x-model="tq" aria-label="กรองในตาราง"></div>
         <div class="gw gfix">
             <table class="g">
                 <colgroup>@for (var i = 0; i < Model.Cols.Count; i++) { if (i == 1) { <col> } else { <col style="width:@(Model.Cols[i].Num ? 120 : i == 0 ? 150 : 110)px"> } }</colgroup>
                 <thead><tr>@foreach (var col in Model.Cols) { <th class="@(col.Num ? "num" : "")">@col.H</th> }</tr></thead>
                 <tbody>
-                    @foreach (var row in Model.Rows)
+                    @if (Model.Rows.Count == 0)
+                    {
+                        <tr class="emp"><td colspan="@Model.Cols.Count"><div class="empty">@EmptyTray.Icon<h3>ไม่มีข้อมูลในช่วงนี้</h3><p>ลองเลือกช่วงเวลาที่ยาวขึ้น หรือเลือก Storer ทั้งหมด</p></div></td></tr>
+                    }
+                    @foreach (var row in Model.Rows.Take(WMS.Web.Services.Reports.WmsReportBuilder.ShowRows))
                     {
                         <tr x-show="!tq || $el.textContent.toLowerCase().includes(tq.toLowerCase())">
                             @for (var i = 0; i < row.Length; i++)
@@ -92,17 +97,4 @@
         </div>
     </section>
 
-    <template x-if="sched"><div class="pkm mk-batch" @@keydown.escape.window="sched = false" @@click.self="sched = false">
-        <div class="box" role="dialog" aria-modal="true" aria-labelledby="schT" style="width:560px;height:auto">
-            <div class="hd"><i class="ti ti-mail-forward" style="font-size:20px"></i><h3 id="schT">ส่ง @Model.Title ทางอีเมลตามรอบ</h3><span class="sp" style="flex:1"></span><button type="button" class="ib" title="ปิด (Esc)" @@click="sched = false"><i class="ti ti-x"></i></button></div>
-            <div class="bd" style="padding:16px 18px"><div class="fg" style="display:grid;grid-template-columns:repeat(2,1fr);gap:12px 14px">
-                <label class="fld"><span>รอบ</span><select class="f"><option>ทุกวัน</option><option>ทุกวันจันทร์</option><option>ทุกวันที่ 1 ของเดือน</option></select></label>
-                <label class="fld"><span>เวลา</span><input class="f mono" value="07:30"></label>
-                <label class="fld" style="grid-column:1/-1"><span>ผู้รับ (คั่นด้วย ,)</span><input class="f" placeholder="อีเมลผู้รับ"></label>
-                <label class="fld"><span>ไฟล์แนบ</span><select class="f"><option>Excel</option><option>PDF</option><option>Excel + PDF</option></select></label>
-                <label class="fld"><span>ช่วงข้อมูล</span><select class="f"><option>เมื่อวาน</option><option>7 วันล่าสุด</option><option>เดือนที่แล้ว</option></select></label>
-            </div></div>
-            <div class="ft"><span class="sp" style="flex:1"></span><button type="button" class="bt" @@click="sched = false">ยกเลิก<kbd>Esc</kbd></button><button type="button" class="bt pri" @@click="sched = false; mock('ตั้งรอบส่งอีเมลแล้ว (ตัวอย่าง)')"><i class="ti ti-check"></i>บันทึกรอบ</button></div>
-        </div>
-    </div></template>
 </div>

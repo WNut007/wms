@@ -118,9 +118,9 @@
             @Nav.GroupClose()
             <div class="sx-cap">รายงาน</div>
             @Nav.GroupOpen(active, "reports", "ti-chart-bar", "รายงาน", new[] { "rep-stock", "rep-orders", "rep-kpi" })
-                @Nav.ItemTag(active, "rep-stock", "/Report/Stock", "ti-stack-2", "สต็อก", null, 0, "", "ตัวอย่าง", "old")
-                @Nav.ItemTag(active, "rep-orders", "/Report/Orders", "ti-file-text", "ออเดอร์", null, 0, "", "ตัวอย่าง", "old")
-                @Nav.ItemTag(active, "rep-kpi", "/Report/Kpi", "ti-gauge", "KPI งานคลัง", null, 0, "", "ตัวอย่าง", "old")
+                @Nav.Item(active, "rep-stock", "/Report/Stock", "ti-stack-2", "สต็อก", null, 0, "")
+                @Nav.Item(active, "rep-orders", "/Report/Orders", "ti-file-text", "ออเดอร์", null, 0, "")
+                @Nav.Item(active, "rep-kpi", "/Report/Kpi", "ti-gauge", "KPI งานคลัง", null, 0, "")
             @Nav.GroupClose()
             <div class="sx-cap">ตั้งค่า</div>
             @Nav.GroupOpen(active, "setup", "ti-settings", "ตั้งค่าคลัง", new[] { "policy", "lottpl", "alrule", "st-alloc", "st-pick", "st-put", "pack-settings", "stations", "boxes" })
