@@ -14,8 +14,10 @@ namespace WMS.BLL.Services.Inventory;
 // Each repository call is one SQL batch on one connection, so no ambient transaction is needed.
 public interface IStockMoveService
 {
-    Task<StockMoveResult> MoveAsync(Guid tenantId, MoveBalanceRequest request, string? note, Guid? userId, CancellationToken ct = default);
-    Task<int> MoveLpnAsync(Guid tenantId, Guid palletId, Guid toLocationId, string? note, Guid? userId, CancellationToken ct = default);
+    Task<StockMoveResult> MoveAsync(Guid tenantId, MoveBalanceRequest request, string? note, Guid? userId, CancellationToken ct = default,
+        string referenceType = "Move", Guid? referenceId = null);
+    Task<int> MoveLpnAsync(Guid tenantId, Guid palletId, Guid toLocationId, string? note, Guid? userId, CancellationToken ct = default,
+        string referenceType = "Move", Guid? referenceId = null);
     Task<LotSplitResult> SplitLotAsync(Guid tenantId, Guid fromStockId, decimal quantity, string? newLotNumber,
         string newLotStatus, string? reason, Guid? userId, CancellationToken ct = default);
     Task<bool> SetLpnStatusAsync(Guid tenantId, Guid palletId, string status, string? reason, Guid? userId, CancellationToken ct = default);
@@ -39,7 +41,8 @@ public sealed class StockMoveService : IStockMoveService
         _lpns = lpns;
     }
 
-    public async Task<StockMoveResult> MoveAsync(Guid tenantId, MoveBalanceRequest request, string? note, Guid? userId, CancellationToken ct = default)
+    public async Task<StockMoveResult> MoveAsync(Guid tenantId, MoveBalanceRequest request, string? note, Guid? userId, CancellationToken ct = default,
+        string referenceType = "Move", Guid? referenceId = null)
     {
         if (request.Quantity <= 0) throw new ArgumentException("Quantity must be greater than zero.", nameof(request));
         if (request.PalletMode == LpnPalletMode.Target && request.ToPalletId is null)
@@ -48,13 +51,14 @@ public sealed class StockMoveService : IStockMoveService
             throw new ArgumentException("Choose a destination bin or LPN.", nameof(request));
 
         using var _ = AuditScope.WithReason(Clean(note));
-        return await _stock.For(tenantId).MoveBalanceAsync(request, Ctx(StockMovementType.Move, note, userId), ct);
+        return await _stock.For(tenantId).MoveBalanceAsync(request, Ctx(note, userId, referenceType, referenceId), ct);
     }
 
-    public async Task<int> MoveLpnAsync(Guid tenantId, Guid palletId, Guid toLocationId, string? note, Guid? userId, CancellationToken ct = default)
+    public async Task<int> MoveLpnAsync(Guid tenantId, Guid palletId, Guid toLocationId, string? note, Guid? userId, CancellationToken ct = default,
+        string referenceType = "Move", Guid? referenceId = null)
     {
         using var _ = AuditScope.WithReason(Clean(note));
-        return await _stock.For(tenantId).MoveLpnAsync(palletId, toLocationId, Ctx(StockMovementType.Move, note, userId), ct);
+        return await _stock.For(tenantId).MoveLpnAsync(palletId, toLocationId, Ctx(note, userId, referenceType, referenceId), ct);
     }
 
     public async Task<LotSplitResult> SplitLotAsync(Guid tenantId, Guid fromStockId, decimal quantity, string? newLotNumber,
@@ -83,8 +87,8 @@ public sealed class StockMoveService : IStockMoveService
         return await _lpns.For(tenantId).SetStatusAsync(palletId, status, status == LpnStatuses.Active ? null : why, userId, ct);
     }
 
-    private static StockMovementContext Ctx(StockMovementType type, string? note, Guid? userId) =>
-        new(type, userId, "Move", null, Clean(note), EnforceLocationCapacity: true);
+    private static StockMovementContext Ctx(string? note, Guid? userId, string referenceType, Guid? referenceId) =>
+        new(StockMovementType.Move, userId, referenceType, referenceId, Clean(note), EnforceLocationCapacity: true);
 
     private static string? Clean(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
 }

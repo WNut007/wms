@@ -64,10 +64,7 @@
                 <option value="COD" selected="@(q.Pay == "COD")">เก็บเงินปลายทาง</option>
                 <option value="Transfer" selected="@(q.Pay == "Transfer")">โอน</option>
             </select>
-            <label class="mono" style="display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-dim)">สั่งตั้งแต่
-                <input class="f" type="date" name="from" value="@q.From?.ToString("yyyy-MM-dd")" aria-label="สั่งตั้งแต่วันที่" style="width: 150px" /></label>
-            <label class="mono" style="display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-dim)">ถึง
-                <input class="f" type="date" name="to" value="@q.To?.ToString("yyyy-MM-dd")" aria-label="ถึงวันที่" style="width: 150px" /></label>
+            <div class="drp" data-label="สั่งเมื่อ"><input type="hidden" name="from" value="@q.From?.ToString("yyyy-MM-dd")" /><input type="hidden" name="to" value="@q.To?.ToString("yyyy-MM-dd")" /></div>
             @if (!string.IsNullOrEmpty(q.Q) || q.Channel is not null || q.Pay is not null || q.From is not null || q.To is not null)
             {
                 <button type="button" class="bt" style="font-size: 13px" hx-get="@ListUrl(Reset(x => { x.Q = null; x.Channel = null; x.Pay = null; x.From = null; x.To = null; }))">ล้างตัวกรอง</button>
