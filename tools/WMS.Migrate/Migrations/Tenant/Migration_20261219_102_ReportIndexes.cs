@@ -8,9 +8,9 @@ namespace WMS.Migrate.Migrations.Tenant;
 //   IX_StockMovements_Type_At       KPI + stock "last out" read Pick / Putaway / Receive rows by time, then join Stock.
 //   IX_PickTasks_CompletedAt        pick accuracy per picker / per week (filtered: completed only).
 //   IX_PackTasks_PackedAt           parcels per packer per hour (filtered: packed only).
-[Migration(20261219101L)]
+[Migration(20261219102L)]
 [Tags("Tenant")]
-public sealed class Migration_20261219_101_ReportIndexes : Migration
+public sealed class Migration_20261219_102_ReportIndexes : Migration
 {
     private static readonly (string Name, string Table, string Sql)[] Ix =
     {

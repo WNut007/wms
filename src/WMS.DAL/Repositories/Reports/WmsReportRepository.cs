@@ -7,7 +7,7 @@ namespace WMS.DAL.Repositories.Reports;
 // Read side of the WMS report pages (/Report/Stock|Orders|Kpi). Every query is scoped to one warehouse and an
 // optional Storer, over [From, now). Rows come back raw; WMS.Web/Services/Reports/WmsReportBuilder sums them up
 // (tiles, charts, ABC), so the page and its Excel file are built from the same numbers.
-// Indexes: migration 20261219_101 (SalesOrders Wh+CreatedAt, Shipments Wh+ShippedAt, StockMovements Type+PerformedAt,
+// Indexes: migration 20261219_102 (SalesOrders Wh+CreatedAt, Shipments Wh+ShippedAt, StockMovements Type+PerformedAt,
 // PickTasks CompletedAt, PackTasks PackedAt).
 public sealed record RptScope(Guid WarehouseId, Guid? OwnerId, DateTime FromUtc, DateTime ToUtc);
 
