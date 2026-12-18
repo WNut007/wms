@@ -56,6 +56,14 @@ public sealed class MasterSkusController : Controller
         return sku is null ? NotFound() : Json(sku);
     }
 
+    // BOM tab entry row: the Storer's active SKUs (not the kit itself) + their Pack Key units.
+    [HttpGet("Components")]
+    public async Task<IActionResult> Components(Guid owner, Guid? exclude, string? q, int take = 30, CancellationToken ct = default)
+    {
+        var (rows, units) = await _skus.For(TenantId).FindComponentsAsync(owner, exclude, q, take, ct);
+        return Json(new { rows, units });
+    }
+
     [HttpGet("History/{id:guid}")]
     public async Task<IActionResult> History(Guid id, CancellationToken ct) =>
         Json(await _audit.For(TenantId).SearchAsync(new ChangeLogFilter(

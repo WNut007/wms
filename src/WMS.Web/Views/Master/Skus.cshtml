@@ -50,7 +50,7 @@
                         <template x-for="(r, i) in rows" :key="r.id">
                             <tr :class="{ sel: i === selIdx }" x-show="!slowList" @@click="openRow(i)">
                                 <td class="mono"><b x-text="r.code"></b></td>
-                                <td><span x-text="r.name"></span><div class="p2 dim" style="font-size:11.5px" x-show="r.nameEn" x-text="r.nameEn"></div></td>
+                                <td><span x-text="r.name"></span> <span class="chip info" x-show="r.kitType && r.kitType !== 'None'" x-text="r.kitType === 'Virtual' ? 'ชุดเสมือน' : 'ชุดประกอบ'"></span><div class="p2 dim" style="font-size:11.5px" x-show="r.nameEn" x-text="r.nameEn"></div></td>
                                 <td x-text="r.ownerCode"></td>
                                 <td class="mono" x-text="r.packKeyCode"></td>
                                 <td class="mono" x-text="r.baseUomCode"></td>
@@ -188,9 +188,120 @@
                                         </tbody></table>
                                 </div></div></div>
                             </section>
+                            <section class="of-sec" data-sec="sku.bom" :class="{ on: tab === 4 }" @@keydown="bomKey($event)">
+                                <h2><span class="n">5</span>ชุดสินค้า (BOM)<small class="sec-sum" x-text="sumBom()"></small>
+                                    <input class="f sec-q" placeholder="ค้นหาในรายการนี้…" x-model="bq" x-show="rec.kitType !== 'None' && rec.bom.lines.length > 5" aria-label="ค้นหาชิ้นส่วน"></h2>
+                                <div class="sec-b">
+                                    <div class="ktype" role="radiogroup" aria-label="ชนิดสินค้า">
+                                        <template x-for="k in KITS" :key="k[0]">
+                                            <button type="button" class="o" role="radio" :class="{ on: rec.kitType === k[0] }" :aria-checked="rec.kitType === k[0]" @@click="setKit(k[0])"
+                                                    :disabled="k[0] === 'Virtual' && rec.available > 0 && rec.kitType !== 'Virtual'" :title="k[0] === 'Virtual' && rec.available > 0 ? 'มีสต็อกของตัวเองอยู่ ตั้งเป็นชุดเสมือนไม่ได้' : ''">
+                                                <i class="ti" :class="k[3]"></i><div><b x-text="k[1]"></b><span x-text="k[2]"></span></div></button>
+                                        </template>
+                                    </div>
+                                    <template x-if="rec.kitType !== 'None'">
+                                        <div>
+                                            <div class="bom-ver" x-show="rec.bomVersions.length">
+                                                <span>เวอร์ชัน:</span>
+                                                <template x-for="v in rec.bomVersions" :key="v.id"><span class="vchip" :class="{ on: v.status === 'Active' }" :title="(v.status === 'Active' ? 'ใช้งาน' : 'เลิกใช้') + ' · ' + v.lineCount + ' ชิ้นส่วน · สร้าง ' + dmyOf(v.createdAt)" x-text="'v' + v.versionNo + (v.status === 'Active' ? ' ใช้งาน' : '')"></span></template>
+                                                <span x-show="rec.bom.effectiveFrom" x-text="'· ใช้งานตั้งแต่ ' + dmyOf(rec.bom.effectiveFrom)"></span>
+                                            </div>
+                                            <div class="bom-opt" x-show="rec.kitType === 'Virtual'">
+                                                <label class="fld"><span>ต้องครบทั้งชุด (ออเดอร์)</span><select class="f" x-model="rec.bom.allowPartialKit" @@change="rec.bom.allowPartialKit = $event.target.value === 'true'">
+                                                    <option value="false" :selected="!rec.bom.allowPartialKit">ใช่ · ชิ้นส่วนไหนขาด = ทั้งชุดขาด</option><option value="true" :selected="rec.bom.allowPartialKit">ไม่ · ส่งบางชิ้นได้</option></select></label>
+                                                <label class="fld"><span>รับเข้าเป็นชุด (PO / ASN)</span><select class="f" x-model="rec.bom.inboundMode">
+                                                    <option value="Partial">แตกเป็นชิ้นส่วน · รับขาดชิ้นได้</option><option value="WholeKit">แตกเป็นชิ้นส่วน · ต้องรับครบชุด</option></select></label>
+                                                <label class="fld"><span>แบ่งราคาให้ชิ้นส่วน (คืน / ใบกำกับ)</span><select class="f" x-model="rec.bom.priceSplit">
+                                                    <option value="ByCost">ตามสัดส่วนต้นทุน</option><option value="ByPrice">ตามสัดส่วนราคาขาย</option><option value="Equal">เท่ากันทุกชิ้น</option><option value="Manual">กำหนดเอง (%)</option></select></label>
+                                                <label class="fld"><span>ล็อตของชิ้นส่วน (ตอนจัดสรร)</span><select class="f" x-model="rec.bom.sameLotPerComponent" @@change="rec.bom.sameLotPerComponent = $event.target.value === 'true'">
+                                                    <option value="false" :selected="!rec.bom.sameLotPerComponent">ตามกลยุทธ์ปกติ (FEFO / FIFO)</option><option value="true" :selected="rec.bom.sameLotPerComponent">ชิ้นส่วนเดียวกันต้องล็อตเดียวกัน</option></select></label>
+                                            </div>
+                                            <div class="bom-opt" x-show="rec.kitType === 'Assembled'">
+                                                <label class="fld"><span>ล็อตของชุดที่ประกอบ</span><select class="f" x-model="rec.bom.outputLotRule">
+                                                    <option value="NewLot">ล็อตใหม่ KIT-ปีเดือนวัน-เลขใบงาน</option><option value="MainComponent">ใช้ล็อตของชิ้นส่วนหลัก (บรรทัด 1)</option><option value="Manual">พนักงานกรอกตอนประกอบ</option></select></label>
+                                                <label class="fld"><span>วันหมดอายุของชุด</span><select class="f" x-model="rec.bom.expiryRule">
+                                                    <option value="MinComponent">เร็วที่สุดของชิ้นส่วน</option><option value="ShelfLife">วันประกอบ + อายุสินค้า (แท็บ 2)</option><option value="Manual">พนักงานกรอกตอนประกอบ</option></select></label>
+                                                <label class="fld"><span>ออเดอร์สั่งชุดแต่สต็อกชุดไม่พอ</span><select class="f" x-model="rec.bom.onShortage">
+                                                    <option value="None">รอสต็อก (ค้างส่ง)</option><option value="AutoWorkOrder">สร้างใบงานประกอบอัตโนมัติ (รอยืนยัน)</option><option value="ShipComponents">ส่งเป็นชิ้นส่วนแทน</option></select></label>
+                                                <label class="fld"><span>ค่าบริการประกอบ (Billing)</span><input class="f" disabled value="ตามสัญญาค่าบริการของ Storer"></label>
+                                            </div>
+                                            <div class="dg" style="margin:0"><div class="gs dg-s dgx"><table class="g tl-g bom-g" :style="'min-width:' + (rec.kitType === 'Virtual' ? 1220 : 1040) + 'px'">
+                                                <colgroup><col style="width:40px"><col><col style="width:90px"><col style="width:110px"><col style="width:110px"><col style="width:84px"><col style="width:110px"><col style="width:100px"><col :style="rec.kitType === 'Virtual' ? 'width:100px' : 'width:0'"><col :style="rec.kitType === 'Virtual' ? 'width:90px' : 'width:0'"><col style="width:120px"></colgroup>
+                                                <thead><tr><th>#</th><th>ชิ้นส่วน · Pack Key</th><th class="num">ต่อ 1 ชุด</th><th>หน่วย</th><th class="num">= หน่วยฐาน</th>
+                                                    <th x-text="rec.kitType === 'Virtual' ? 'ของแถม' : 'เผื่อเสีย %'" :class="{ num: rec.kitType !== 'Virtual' }"></th>
+                                                    <th x-text="rec.kitType === 'Virtual' ? 'ต้นทุน/หน่วย' : 'การติดตาม'" :class="{ num: rec.kitType === 'Virtual' }"></th>
+                                                    <th class="num" x-text="rec.kitType === 'Virtual' ? 'พร้อมขาย' : 'พร้อมใช้'"></th>
+                                                    <th class="num" :style="rec.kitType === 'Virtual' ? '' : 'padding:0'" x-text="rec.kitType === 'Virtual' ? 'ขายได้ (ชุด)' : ''"></th>
+                                                    <th class="num" :style="rec.kitType === 'Virtual' ? '' : 'padding:0'" x-text="rec.kitType === 'Virtual' ? 'สัดส่วนราคา' : ''"></th><th></th></tr></thead>
+                                                <tbody>
+                                                    <tr class="ent">
+                                                        <td class="mono plus" style="text-align:center"><i class="ti ti-plus"></i></td>
+                                                        <td>@await Html.PartialAsync("_WmsSkuAc", new ViewDataDictionary(ViewData) { ["Ph"] = "เพิ่มชิ้นส่วน: สแกนบาร์โค้ด หรือพิมพ์รหัส / ชื่อ…", ["Empty"] = "ไม่พบสินค้าของ Storer นี้" })</td>
+                                                        <td><input class="in mono num" x-ref="entQty" inputmode="decimal" placeholder="0" x-model="ent.qty" :disabled="!ent.pick" @@keydown.enter.prevent="addComp()"></td>
+                                                        <td><select class="in" x-model="ent.uomId" :disabled="!ent.pick" @@keydown.enter.prevent="addComp()">
+                                                            <template x-if="!ent.pick"><option value="">—</option></template>
+                                                            <template x-for="u in (ent.pick ? unitsOf(ent.pick.productId) : [])" :key="u.uomId"><option :value="u.uomId" x-text="unitText(u)" :selected="u.uomId === ent.uomId"></option></template>
+                                                        </select></td>
+                                                        <td class="num mono" x-text="entBase() != null ? fmt(entBase()) + ' ' + ent.pick.baseUomCode : '—'"></td>
+                                                        <td :class="{ num: rec.kitType !== 'Virtual' }">
+                                                            <template x-if="rec.kitType === 'Virtual'"><input type="checkbox" x-model="ent.gift" :disabled="!ent.pick" title="ของแถม (ไม่นับตอนคำนวณจำนวนชุดที่ขายได้)"></template>
+                                                            <template x-if="rec.kitType !== 'Virtual'"><input class="in mono num" inputmode="decimal" placeholder="0" x-model="ent.scrap" :disabled="!ent.pick" @@keydown.enter.prevent="addComp()"></template></td>
+                                                        <td class="dim" x-text="ent.pick ? (rec.kitType === 'Virtual' ? (ent.pick.costPrice != null ? fmt(ent.pick.costPrice) : '—') : trackText(ent.pick)) : ''" :class="{ 'num mono': rec.kitType === 'Virtual' }"></td>
+                                                        <td class="num mono" x-text="ent.pick ? fmt(ent.pick.available) : ''"></td>
+                                                        <td :style="rec.kitType === 'Virtual' ? '' : 'padding:0'"></td><td :style="rec.kitType === 'Virtual' ? '' : 'padding:0'"></td>
+                                                        <td class="go"><button type="button" class="bt pri sm" title="เพิ่ม (Enter)" @@click="addComp()"><i class="ti ti-plus"></i>เพิ่ม</button></td>
+                                                    </tr>
+                                                    <template x-for="x in viewComps()" :key="x.l.key">
+                                                        <tr :data-id="x.l.key" :class="{ lsel: lineIdx === x.i }" @@click="lineIdx = x.i">
+                                                            <td class="mono dim" x-text="x.i + 1"></td>
+                                                            <td><span class="pc"><b class="mono" x-text="x.l.code"></b><span class="pw" x-text="lineSub(x.l)"></span></span><span class="pn" x-text="x.l.name" :title="x.l.name"></span>
+                                                                <template x-if="x.l.subs.length"><span class="sub2" x-html="'ใช้แทนได้ถ้าไม่พอ: ' + x.l.subs.map(function (s) { return '<b class=&quot;mono&quot;>' + escH(s.code) + '</b> ×' + fmt(s.qtyBase) + ' · คงเหลือ ' + fmt(s.available); }).join(', ')"></span></template></td>
+                                                            <td class="num"><input class="in mono num" inputmode="decimal" x-model="x.l.qty" :class="{ bad: bad('kq' + x.i) }" aria-label="จำนวนต่อ 1 ชุด"></td>
+                                                            <td><select class="in" x-model="x.l.uomId">
+                                                                <template x-for="u in unitsOf(x.l.productId)" :key="u.uomId"><option :value="u.uomId" x-text="unitText(u)" :selected="u.uomId === x.l.uomId"></option></template>
+                                                                <template x-if="!unitsOf(x.l.productId).length"><option :value="x.l.uomId" x-text="x.l.baseUomCode"></option></template>
+                                                            </select></td>
+                                                            <td class="num"><b class="mono" x-text="lineBase(x.l) == null ? '—' : fmt(lineBase(x.l))"></b> <small class="dim" x-text="x.l.baseUomCode"></small></td>
+                                                            <td :class="{ num: rec.kitType !== 'Virtual' }">
+                                                                <template x-if="rec.kitType === 'Virtual'"><input type="checkbox" x-model="x.l.isGift" title="ของแถม"></template>
+                                                                <template x-if="rec.kitType !== 'Virtual'"><input class="in mono num" inputmode="decimal" placeholder="0" x-model="x.l.scrapPct" :class="{ bad: bad('ks' + x.i) }" aria-label="เผื่อเสีย %"></template></td>
+                                                            <td :class="{ 'num mono': rec.kitType === 'Virtual' }">
+                                                                <template x-if="rec.kitType === 'Virtual'"><span x-text="x.l.costPrice == null ? '—' : fmt(x.l.costPrice)"></span></template>
+                                                                <template x-if="rec.kitType !== 'Virtual'"><label class="ck" style="font-size:12.5px"><input type="checkbox" x-model="x.l.isPackaging">วัสดุ<span class="dim" x-show="!x.l.isPackaging && trackText(x.l)" x-text="' · ' + trackText(x.l)"></span></label></template></td>
+                                                            <td class="num mono" :class="{ short: shortLine(x.l) }"><b x-text="fmt(x.l.available)"></b></td>
+                                                            <td class="num mono" :class="{ short: shortLine(x.l) }" :style="rec.kitType === 'Virtual' ? '' : 'padding:0'"><b x-show="rec.kitType === 'Virtual'" x-text="counted(x.l) ? fmt(kitsFrom(x.l)) : '—'"></b></td>
+                                                            <td class="num" :style="rec.kitType === 'Virtual' ? '' : 'padding:0'">
+                                                                <template x-if="rec.kitType === 'Virtual' && rec.bom.priceSplit === 'Manual' && !x.l.isGift"><input class="in mono num" inputmode="decimal" x-model="x.l.pricePct" :class="{ bad: bad('kp' + x.i) }" aria-label="สัดส่วนราคา %"></template>
+                                                                <template x-if="rec.kitType === 'Virtual' && !(rec.bom.priceSplit === 'Manual' && !x.l.isGift)"><span class="mono" x-text="pricePctOf(x.l) + '%'"></span></template></td>
+                                                            <td class="act"><span class="hbar">
+                                                                <button type="button" class="ib" title="สินค้าใช้แทนได้ถ้าไม่พอ" @@click.stop="openSubs(x.i)"><i class="ti ti-arrows-exchange"></i></button>
+                                                                <button type="button" class="ib del" title="ลบชิ้นส่วน (Delete)" @@click.stop="delComp(x.i)"><i class="ti ti-trash"></i></button></span></td>
+                                                        </tr>
+                                                    </template>
+                                                    <tr class="emp" x-show="rec.bom.lines.length === 0"><td colspan="11"><div class="empty">@EmptyTray.Icon<h3>ยังไม่มีชิ้นส่วน</h3><p>สแกนหรือพิมพ์รหัสชิ้นส่วนที่แถวบนสุด ใส่จำนวนต่อ 1 ชุด แล้วกด Enter · ชิ้นส่วนต้องเป็นของ Storer เดียวกับชุด</p></div></td></tr>
+                                                <tr class="gfill" aria-hidden="true"><td colspan="11"></td></tr></tbody>
+                                                <tfoot x-show="rec.bom.lines.length > 0"><tr><td></td>
+                                                    <td><b x-text="'รวม ' + rec.bom.lines.length + ' ชิ้นส่วน · ' + fmt(perKitTotal()) + ' หน่วยฐานต่อชุด'"></b><b class="mono" x-show="rec.kitType !== 'Virtual'" style="color:var(--warn);margin-left:12px" x-text="'· ประกอบได้ ' + fmt(canMake()) + ' ชุด'"></b></td><td></td><td></td><td></td><td></td>
+                                                    <td class="num"><b class="mono" x-show="rec.kitType === 'Virtual'" x-text="fmt(Math.round(kitCost() * 100) / 100)" title="ต้นทุนต่อ 1 ชุด"></b></td>
+                                                    <td></td>
+                                                    <td class="num" :style="rec.kitType === 'Virtual' ? '' : 'padding:0'"><b class="mono" x-show="rec.kitType === 'Virtual'" style="color:var(--warn)" x-text="fmt(canMake()) + ' ชุด'"></b></td>
+                                                    <td class="num" :style="rec.kitType === 'Virtual' ? '' : 'padding:0'"><b class="mono" x-show="rec.kitType === 'Virtual'" :class="{ bad: bad('bomPct') }" :style="Math.abs(pctSum() - 100) > 0.01 ? 'color:var(--error)' : ''" x-text="pctSum() + '%'"></b></td><td></td></tr></tfoot>
+                                            </table></div></div>
+                                        </div>
+                                    </template>
+                                    <div class="bom-wu" x-show="rec.whereUsed.length">
+                                        <h4><i class="ti ti-components"></i><span x-text="'ใช้เป็นชิ้นส่วนในชุด ' + rec.whereUsed.length + ' รายการ'"></span></h4>
+                                        <template x-for="w in rec.whereUsed" :key="w.kitProductId + w.versionNo + w.qtyBase">
+                                            <div class="r"><a class="lk mono" :href="'/Master/Skus?id=' + w.kitProductId" x-text="w.code"></a><span x-text="w.name"></span><span class="sp"></span>
+                                                <span class="dim" x-text="kitLabel(w.kitType) + ' · v' + w.versionNo"></span><b class="mono" x-text="'×' + fmt(w.qtyBase) + (w.isGift ? ' (แถม)' : '')"></b></div>
+                                        </template>
+                                    </div>
+                                    <p class="hint" style="margin-top:10px" x-show="rec.kitType === 'None' && !rec.whereUsed.length">สินค้าเดี่ยว ไม่มีชิ้นส่วน · เลือกชุดเสมือนหรือชุดประกอบจริงด้านบนเพื่อกำหนดชิ้นส่วน</p>
+                                </div>
+                            </section>
                             <template x-if="!isNew">
-                                <section class="of-sec" data-sec="sku.hist" :class="{ on: tab === 4 }">
-                                    <h2><span class="n">5</span>ประวัติ<small class="sec-sum" x-text="history.length + ' รายการ'"></small></h2>
+                                <section class="of-sec" data-sec="sku.hist" :class="{ on: tab === 5 }">
+                                    <h2><span class="n">6</span>ประวัติ<small class="sec-sum" x-text="history.length + ' รายการ'"></small></h2>
                                     <div class="sec-b"><div x-html="historyHtml()"></div></div>
                                 </section>
                             </template>
@@ -203,10 +314,33 @@
                     <template x-if="!err && !dirty()"><small>ยังไม่มีการแก้ไข</small></template>
                     <span class="sp"></span>
                     <button type="button" class="bt" @@click="close()">ยกเลิก<kbd>Esc</kbd></button>
+                    <template x-if="!isNew && rec && rec.kitType !== 'None' && rec.bom.id"><button type="button" class="bt" :disabled="saving || !dirty()" title="เก็บเวอร์ชันเดิมไว้เป็นประวัติ ใช้เวอร์ชันใหม่กับเอกสารที่สร้างหลังจากนี้" @@click="saveNewVersion()">บันทึกเป็นเวอร์ชันใหม่</button></template>
                     <template x-if="isNew"><button type="button" class="bt" :disabled="saving" @@click="save(true)">บันทึกแล้วเพิ่มต่อ<kbd>Ctrl+Shift+S</kbd></button></template>
                     <button type="button" class="bt pri" :disabled="saving" @@click="save(false)"><i class="ti" :class="saving ? 'ti-loader-2' : 'ti-device-floppy'"></i><span x-text="saving ? 'กำลังบันทึก…' : 'บันทึก'"></span><kbd>Ctrl+S</kbd></button>
                 </div>
             </aside>
+            <template x-if="sub.open"><div class="mdl bom-subs" @@keydown.escape.stop.prevent="sub.open = false" role="dialog" aria-labelledby="bomSubT">
+                <div class="mdl-box">
+                    <div class="mdl-h"><i class="ti ti-arrows-exchange"></i><b id="bomSubT" x-text="'สินค้าใช้แทน · ' + (sub.i >= 0 && rec ? rec.bom.lines[sub.i].code : '')"></b></div>
+                    <div class="mdl-b">
+                        <p>ถ้าชิ้นส่วนหลักไม่พอ ระบบใช้สินค้าเหล่านี้แทนตามลำดับ (จำนวนต่อ 1 ชุด เป็นหน่วยฐาน)</p>
+                        <table>
+                            <thead><tr><th style="width:36px">ลำดับ</th><th>สินค้า</th><th style="width:110px;text-align:right">ต่อ 1 ชุด</th><th style="width:90px;text-align:right">คงเหลือ</th><th style="width:40px"></th></tr></thead>
+                            <tbody>
+                                <template x-for="(x, j) in sub.list" :key="x.productId"><tr><td class="mono" x-text="j + 1"></td><td><b class="mono" x-text="x.code"></b> <span x-text="x.name"></span></td>
+                                    <td><input class="f mono" style="text-align:right;height:30px" inputmode="decimal" x-model="x.qtyBase"></td><td class="mono" style="text-align:right" x-text="fmt(x.available) + ' ' + x.baseUomCode"></td>
+                                    <td><button type="button" class="ib" title="เอาออก" @@click="sub.list.splice(j, 1)"><i class="ti ti-x"></i></button></td></tr></template>
+                                <tr x-show="!sub.list.length"><td colspan="5" class="dim" style="text-align:center;height:44px">ยังไม่มีสินค้าใช้แทน</td></tr>
+                            </tbody>
+                        </table>
+                        <div style="margin-top:10px"><input id="bomSubQ" class="f" style="width:100%" placeholder="เพิ่มสินค้าใช้แทน: รหัส ชื่อ หรือบาร์โค้ด" x-model="sub.q" @@input="subFind()" @@keydown.enter.prevent="sub.rows.length && subAdd(sub.rows[0])"></div>
+                        <table x-show="sub.rows.length" style="margin-top:4px"><tbody>
+                            <template x-for="r in sub.rows" :key="r.productId"><tr class="hit" @@click="subAdd(r)"><td><b class="mono" x-text="r.code"></b> <span x-text="r.name"></span></td><td class="mono" style="text-align:right" x-text="fmt(r.available) + ' ' + r.baseUomCode"></td></tr></template>
+                        </tbody></table>
+                    </div>
+                    <div class="mdl-f"><button type="button" class="bt" @@click="sub.open = false">ยกเลิก</button><button type="button" class="bt pri" @@click="subOk()">ตกลง</button></div>
+                </div>
+            </div></template>
         </div>
     </template>
 </div>

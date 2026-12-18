@@ -18,6 +18,7 @@ public sealed class SkuListRow
     public string TrackingMethod { get; set; } = "None";
     public int BarcodeCount { get; set; }
     public string Status { get; set; } = "Active";
+    public string KitType { get; set; } = "None";
 }
 
 public sealed record SkuFilter(
@@ -52,6 +53,14 @@ public sealed class SkuEdit
     public string? UpdatedByName { get; set; }
     public bool HasStock { get; set; }
     public List<ProductBarcodeRow> Barcodes { get; set; } = new();
+    // Kit / BOM (tab ชุดสินค้า). KitType None | Virtual | Assembled; Bom = the active version.
+    public string KitType { get; set; } = "None";
+    public SkuBom? Bom { get; set; }
+    public bool NewBomVersion { get; set; }                  // save: retire the active BOM and add the next version
+    public List<BomVersionRow> BomVersions { get; set; } = new();
+    public List<BomWhereUsedRow> WhereUsed { get; set; } = new();
+    public List<BomUnit> BomUnits { get; set; } = new();      // Pack Key units of the parts (entry unit select)
+    public decimal Available { get; set; }                   // this SKU: on hand - allocated, all warehouses
 }
 
 public sealed record SkuLookupItem(Guid Id, string Code, string Name);
