@@ -158,6 +158,7 @@ builder.Services.AddScoped<WMS.DAL.Repositories.Audit.IChangeLogRepositoryFactor
 builder.Services.AddScoped<WMS.BLL.Services.Inventory.ILotAttributeRulesService, WMS.BLL.Services.Inventory.LotAttributeRulesService>();
 builder.Services.AddScoped<WMS.DAL.Repositories.Inventory.Serials.ISerialScanRepositoryFactory, WMS.DAL.Repositories.Inventory.Serials.SerialScanRepositoryFactory>();
 builder.Services.AddScoped<WMS.DAL.Repositories.Inventory.Serials.ISerialRegisterRepositoryFactory, WMS.DAL.Repositories.Inventory.Serials.SerialRegisterRepositoryFactory>();
+builder.Services.AddScoped<WMS.DAL.Repositories.Inventory.Serials.IMobileSerialRepositoryFactory, WMS.DAL.Repositories.Inventory.Serials.MobileSerialRepositoryFactory>();
 builder.Services.AddScoped<WMS.BLL.Services.Inventory.ISerialScanService, WMS.BLL.Services.Inventory.SerialScanService>();
 builder.Services.AddScoped<WMS.BLL.Services.Inventory.IStockMoveService, WMS.BLL.Services.Inventory.StockMoveService>();
 builder.Services.AddScoped<IPalletRepositoryFactory, PalletRepositoryFactory>();

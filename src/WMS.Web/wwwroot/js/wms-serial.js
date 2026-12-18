@@ -38,7 +38,7 @@
         var q = {
             key: opt.key, listeners: [opt.onState], timer: null, wait: 1000, csrfTried: false,
             state: { count: opt.count || 0, pending: box.items.length, sending: false, offline: false, auth: false, error: '', rejects: [], warnings: [], saved: 0 },
-            emit: function (ev) { var s = this.state; this.listeners.forEach(function (f) { if (f) f(s, ev); }); },
+            emit: function (ev, info) { var s = this.state; this.listeners.forEach(function (f) { if (f) f(s, ev, info); }); },
             add: function (list) {
                 var seen = {}; box.items.forEach(function (x) { seen[x] = 1; });
                 list.forEach(function (s) { s = String(s || '').trim(); if (s && !seen[s]) { seen[s] = 1; box.items.push(s); } });

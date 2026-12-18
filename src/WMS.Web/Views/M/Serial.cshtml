@@ -1,0 +1,140 @@
+@{
+    Layout = "~/Views/M/_MLayout.cshtml";
+    ViewData["Title"] = "ยิง Serial";
+    ViewData["Sub"] = "รับเข้า · หยิบ · บันทึกทุกครั้งที่ยิง";
+    ViewData["Back"] = "/M";
+}
+@section Head {
+    <script defer src="~/js/wms-serial.js" asp-append-version="true"></script>
+    <script defer src="~/js/wms-mserial.js" asp-append-version="true"></script>
+    <style>
+        .mser .doc-h { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-dim); }
+        .mser .doc-h b { color: var(--text); font-size: 16px; }
+        .mser .snrow { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--border); }
+        .mser .snrow:last-child { border-bottom: 0 }
+        .mser .snrow .i { width: 34px; font-size: 12px; color: var(--text-dim); font-family: 'Roboto Mono', monospace; }
+        .mser .snrow .s { flex: 1; min-width: 0; font-family: 'Roboto Mono', monospace; font-size: 16px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .mser .snrow .s small { display: block; font-family: 'Roboto', 'IBM Plex Sans Thai', sans-serif; font-size: 12px; font-weight: 400; color: var(--warn); }
+        .mser .snrow .ok { color: var(--ok); font-size: 18px }
+        .mser .snrow .pd { color: var(--text-dim); font-size: 18px }
+        .mser .snrow.top { background: var(--ok-bg) }
+        .mser .res { padding: 12px 14px; border: 1px solid; font-size: 14px; }
+        .mser .res b { display: block; font-size: 16px; margin-bottom: 2px }
+        .mser .res .sn { font-family: 'Roboto Mono', monospace; font-size: 15px; }
+        .mser .res.bad { background: var(--error-bg); color: var(--error); border-color: var(--error); }
+        .mser .res.ok { background: var(--ok-bg); color: var(--ok); border-color: var(--ok); }
+        .mser .res.info { background: var(--surface-2); color: var(--text); border-color: var(--border); }
+        .mser .scan .n { font-family: 'Roboto Mono', monospace; font-size: 14px; color: var(--text-dim); white-space: nowrap; }
+        .mser .cnt { display: flex; align-items: baseline; gap: 8px; }
+        .mser .cnt .big small { font-size: 22px; color: var(--text-dim); font-weight: 500; }
+        .mser .bar6 { height: 6px; background: var(--surface-3); margin-top: 10px }
+        .mser .bar6 i { display: block; height: 100%; background: var(--warn) }
+        .mser .bar6 i.full { background: var(--ok) }
+        .mser .loc { font-family: 'Roboto Mono', monospace; font-size: 34px; font-weight: 600; line-height: 1.1; color: var(--accent); }
+        .mser .emp { padding: 28px 14px; text-align: center; color: var(--text-dim); font-size: 14px; }
+        .mser .emp i { display: block; font-size: 36px; margin-bottom: 6px; }
+        .mb-bar button:disabled { opacity: .45 }
+    </style>
+}
+<div class="mser" x-data="mSerial()" style="display:contents">
+    <label class="scan" :class="{ ok: last && !last.bad && view === 'scan' }">
+        <i class="ti ti-scan"></i>
+        <input x-ref="scan" x-model="code" @@keydown.enter.prevent="scan()" @@blur="setTimeout(() => { if (!document.activeElement || document.activeElement === document.body) focus() }, 200)"
+               autocomplete="off" autocapitalize="characters" spellcheck="false"
+               :placeholder="view === 'list' ? 'สแกนเลขใบรับ / งานหยิบ' : view === 'doc' ? 'สแกน SKU หรือช่อง' : 'สแกน Serial ทีละชิ้น'">
+        <template x-if="view === 'scan'"><span class="n" x-text="(st.count || 0) + ' / ' + line.need"></span></template>
+    </label>
+
+    <template x-if="err"><div class="warnbox"><i class="ti ti-alert-triangle"></i><span x-text="err"></span></div></template>
+
+    @* ---------- work list ---------- *@
+    <template x-if="view === 'list'">
+        <div class="ml">
+            <div class="hd">งานที่ต้องยิง Serial · คลังนี้</div>
+            <template x-if="loading && !docs.length"><div class="emp"><i class="ti ti-loader-2"></i>กำลังโหลด…</div></template>
+            <template x-for="d in docs" :key="d.kind + d.id">
+                <a class="it" href="#" @@click.prevent="open(d)" :class="{ done: !d.open }">
+                    <span class="ico" :class="{ ok: !d.open }"><i class="ti" :class="d.open ? (d.kind === 'R' ? 'ti-package-import' : 'ti-hand-grab') : 'ti-check'"></i></span>
+                    <div class="tx"><b class="mono" x-text="d.no"></b><small x-text="kindText(d.kind) + ' · ' + d.owner + ' · ' + d.lines + ' บรรทัด' + (d.open ? ' · ค้าง ' + d.open : ' · ครบ')"></small></div>
+                    <span class="n" x-text="d.have.toLocaleString() + ' / ' + d.need.toLocaleString()"></span>
+                </a>
+            </template>
+            <template x-if="!loading && !docs.length"><div class="emp"><i class="ti ti-mood-empty"></i>ไม่มีใบรับหรืองานหยิบที่ต้องยิง Serial</div></template>
+        </div>
+    </template>
+
+    @* ---------- lines of a document ---------- *@
+    <template x-if="view === 'doc' && doc">
+        <div style="display:contents">
+            <div class="step"><span x-text="'ครบ ' + docDone() + ' / ' + doc.lines.length + ' บรรทัด'"></span><span class="bar"><i :style="'width:' + pct(docHave(), docNeed()) + '%'"></i></span><span class="mono" x-text="'SN ' + docHave() + ' / ' + docNeed()"></span></div>
+            <div class="ml">
+                <div class="hd" x-text="kindText(doc.kind) + ' ' + doc.no"></div>
+                <template x-for="l in doc.lines" :key="l.key">
+                    <a class="it" href="#" @@click.prevent="openLine(l)" :class="{ done: l.have >= l.need }">
+                        <span class="ico" :class="{ ok: l.have >= l.need }"><i class="ti" :class="l.have >= l.need ? 'ti-check' : 'ti-barcode'"></i></span>
+                        <div class="tx"><b class="mono" x-text="l.code"></b><small x-text="(l.loc ? 'ช่อง ' + l.loc + ' · ' : '') + (l.lot ? 'ล็อต ' + l.lot + ' · ' : '') + l.name"></small></div>
+                        <span class="n" x-text="l.have + ' / ' + l.need"></span>
+                    </a>
+                </template>
+                <template x-if="!doc.lines.length"><div class="emp"><i class="ti ti-check"></i>ไม่มีบรรทัดที่ต้องยิง Serial</div></template>
+            </div>
+        </div>
+    </template>
+
+    @* ---------- scanning one line ---------- *@
+    <template x-if="view === 'scan' && line">
+        <div style="display:contents">
+            <div class="step"><span x-text="'บรรทัด ' + lineIdx() + ' / ' + doc.lines.length"></span><span class="bar"><i :style="'width:' + pct(lineIdx(), doc.lines.length) + '%'"></i></span><span class="mono" x-text="'SN ' + docHave() + ' / ' + docNeed()"></span></div>
+            <div class="mc">
+                <template x-if="doc.kind === 'W'"><div><div class="eb">ไปที่</div><div class="loc" x-text="line.loc"></div></div></template>
+                <div class="mrow" :style="doc.kind === 'W' ? 'margin-top:10px' : ''"><b class="mono" style="font-size:18px" x-text="line.code"></b><span class="sp"></span><span class="pill info"><i class="ti ti-barcode"></i>Serial ทุกชิ้น</span></div>
+                <div x-text="line.name"></div>
+                <div class="kv">
+                    <div><span x-text="doc.kind === 'R' ? 'จำนวนรับ' : 'หยิบ'"></span><b class="mono" x-text="line.need + ' ชิ้น'"></b></div>
+                    <div><span x-text="doc.kind === 'R' ? 'ช่องรับ' : 'ล็อต'"></span><b class="mono" x-text="(doc.kind === 'R' ? line.loc : line.lot) || '—'"></b></div>
+                </div>
+                <template x-if="checkText(line.check)"><div style="font-size:12px;color:var(--text-dim);margin-top:8px" x-text="checkText(line.check)"></div></template>
+            </div>
+
+            <template x-if="st.auth"><div class="warnbox"><i class="ti ti-lock"></i><div>หมดเวลาล็อกอิน · Serial ที่ยิงยังเก็บอยู่ในเครื่อง <b x-text="st.pending"></b> ตัว ล็อกอินใหม่แล้วกด <b>ส่งต่อ</b><div style="margin-top:8px;display:flex;gap:8px"><a class="pill" href="/Auth/Login" target="_blank">ล็อกอินใหม่</a><button type="button" class="pill ok" @@click="resume()">ส่งต่อ</button></div></div></div></template>
+            <template x-if="st.offline && !st.auth"><div class="warnbox"><i class="ti ti-wifi-off"></i><span x-text="'เน็ตหลุด · เก็บไว้ในเครื่อง ' + st.pending + ' ตัว จะส่งเองเมื่อกลับมา'"></span></div></template>
+            <template x-if="st.error"><div class="res bad"><b>ส่งไม่ได้</b><span x-text="st.error"></span></div></template>
+
+            <template x-if="last">
+                <div class="res" :class="last.bad ? 'bad' : last.undo ? 'info' : 'ok'">
+                    <b x-text="last.bad ? 'ไม่ผ่าน' : last.undo ? 'ลบ Serial ล่าสุดแล้ว' : 'บันทึกแล้ว'"></b>
+                    <span class="sn" x-text="last.sn"></span><div x-show="last.msg" x-text="last.msg"></div>
+                </div>
+            </template>
+
+            <div class="mc">
+                <div class="cnt"><span class="big" :class="{ acc: (st.count || 0) < line.need }"><span x-text="st.count || 0"></span> <small x-text="'/ ' + line.need"></small></span><span class="sp" style="flex:1"></span>
+                    <span class="pill" :class="left() ? 'warn' : 'ok'" x-text="left() ? 'ขาด ' + left() : 'ครบ'"></span>
+                    <template x-if="st.pending"><span class="pill" x-text="'รอส่ง ' + st.pending"></span></template></div>
+                <div class="bar6"><i :class="{ full: !left() }" :style="'width:' + pct(st.count || 0, line.need) + '%'"></i></div>
+            </div>
+
+            <div class="ml">
+                <div class="hd mrow"><span>ยิงล่าสุด</span><span class="sp"></span><span x-text="rows.length + ' ตัว'"></span></div>
+                <template x-for="p in (q ? q.pendingList().slice().reverse() : [])" :key="'p' + p"><div class="snrow"><span class="i">…</span><span class="s" x-text="p"></span><i class="ti ti-clock pd"></i></div></template>
+                <template x-for="(r, i) in rows.slice(0, 30)" :key="r.sn">
+                    <div class="snrow" :class="{ top: i === 0 && last && !last.bad && !last.undo }">
+                        <span class="i" x-text="rows.length - i"></span>
+                        <span class="s"><span x-text="r.sn"></span><small x-show="r.w" x-text="r.w"></small></span>
+                        <span class="dim" style="font-size:12px" x-text="when(r.at)"></span><i class="ti ti-circle-check ok"></i>
+                    </div>
+                </template>
+                <template x-if="!rows.length && !st.pending"><div class="emp">ยังไม่มี Serial · ยิงที่ช่องด้านบน</div></template>
+            </div>
+        </div>
+    </template>
+
+    <div class="mb-toast" x-show="toastMsg" x-cloak x-text="toastMsg"></div>
+
+    <div class="mb-bar">
+        <button type="button" @@click="back()"><i class="ti ti-arrow-left"></i><span><span x-text="view === 'scan' ? 'รายการ' : view === 'doc' ? 'งานทั้งหมด' : 'เมนู'"></span><kbd>F3</kbd></span></button>
+        <template x-if="view === 'scan'"><button type="button" :disabled="!rows.length" @@click="undo()"><i class="ti ti-arrow-back-up"></i><span>ลบล่าสุด<kbd>F4</kbd></span></button></template>
+        <template x-if="view !== 'scan'"><button type="button" @@click="view === 'list' ? showList() : refreshDoc()"><i class="ti ti-refresh"></i><span>รีเฟรช<kbd>F5</kbd></span></button></template>
+        <template x-if="view === 'scan'"><button type="button" class="pri" :disabled="!canNext()" @@click="next()"><i class="ti ti-check"></i><span>ครบ ไปต่อ<kbd>Enter</kbd></span></button></template>
+    </div>
+</div>
