@@ -49,7 +49,7 @@
                             <td class="dim" x-text="r.hours"></td>
                         </tr>
                     </template>
-                    <tr class="emp" x-show="!loading && rows.length === 0" x-cloak><td colspan="12"><div class="empty"><i class="ti ti-box-off" aria-hidden="true"></i><h3 x-text="emptyTitle('คลังสินค้า')"></h3><p>ลองเปลี่ยนการ์ดหรือคำค้นหา</p><button type="button" class="bt" x-show="filtered()" @@click="clearFilters()">ล้างตัวกรอง</button></div></td></tr>
+                    <tr class="emp" x-show="!loading && rows.length === 0" x-cloak><td colspan="12"><div class="empty">@EmptyTray.Icon<h3 x-text="emptyTitle('คลังสินค้า')"></h3><p>ลองเปลี่ยนการ์ดหรือคำค้นหา</p><button type="button" class="bt" x-show="filtered()" @@click="clearFilters()">ล้างตัวกรอง</button></div></td></tr>
                 <tr class="gfill" aria-hidden="true"><td colspan="12"></td></tr></tbody>
                 <tfoot x-show="rows.length"><tr><td class="dim" colspan="5" x-text="'รวมหน้านี้ ' + rows.length + ' คลัง'"></td><td class="num mono" x-text="n(sum('zones'))"></td><td class="num mono" x-text="n(sum('locs'))"></td><td></td><td class="num mono" x-text="n(sum('docks'))"></td><td colspan="3"></td></tr></tfoot>
             </table>
@@ -130,7 +130,7 @@
                                         <td class="go" style="padding-right:8px"><button type="button" class="bt pri sm" @@click="addHol()"><i class="ti ti-plus"></i>เพิ่ม</button></td></tr>
                                         <template x-for="(h, k) in rec.holidays" :key="k"><tr @@keydown="gridKey($event, rec.holidays, k, h.name)"><td class="mono dim" x-text="k + 1"></td><td class="e"><input type="date" class="in mono" x-model="h.date" aria-label="วันที่"></td><td class="e"><input class="in" x-model="h.name" aria-label="ชื่อวันหยุด"></td><td class="e"><input class="in" x-model="h.note" aria-label="ผลกับงาน"></td>
                                         <td class="act"><span class="hbar"><button type="button" class="ib del" title="ลบ (Ctrl+Delete)" @@click="gridDel(rec.holidays, k, h.name)"><i class="ti ti-trash"></i></button></span></td></tr></template>
-                                        <tr class="emp" x-show="!rec.holidays.length"><td colspan="5"><div class="empty"><i class="ti ti-box-off"></i><h3>ยังไม่มีวันหยุด</h3><p>คีย์ที่แถวบนสุด แล้วกด Enter · ระบบเลื่อนกำหนดส่งให้</p></div></td></tr></tbody>
+                                        <tr class="emp" x-show="!rec.holidays.length"><td colspan="5"><div class="empty">@EmptyTray.Icon<h3>ยังไม่มีวันหยุด</h3><p>คีย์ที่แถวบนสุด แล้วกด Enter · ระบบเลื่อนกำหนดส่งให้</p></div></td></tr></tbody>
                                 </table></div></div></div>
                             </section>
                             <section class="of-sec" data-sec="wh.zone" :class="{ on: tab === 2 }">
@@ -141,7 +141,7 @@
                                     <tbody><template x-for="(z, k) in rec.zones" :key="z.code"><tr>
                                         <td class="mono"><a class="lnk" :href="'/Master/Locations?zone=' + z.code" x-text="z.code"></a></td><td x-text="z.name"></td><td x-text="ztText(z.type)"></td><td class="num mono" x-text="n(z.locs)"></td>
                                         <td><span class="fillw"><span class="fillb"><i :style="fillBar(Math.round(z.used * 100 / Math.max(1, z.locs)))"></i></span><span class="mono" x-text="Math.round(z.used * 100 / Math.max(1, z.locs)) + '%'"></span></span></td></tr></template>
-                                        <tr class="emp" x-show="!rec.zones.length"><td colspan="5"><div class="empty"><i class="ti ti-box-off"></i><h3>ยังไม่มีโซน</h3><p>บันทึกคลังก่อน แล้วสร้างโซน + ตำแหน่ง หรือวาดผังคลัง</p></div></td></tr></tbody>
+                                        <tr class="emp" x-show="!rec.zones.length"><td colspan="5"><div class="empty">@EmptyTray.Icon<h3>ยังไม่มีโซน</h3><p>บันทึกคลังก่อน แล้วสร้างโซน + ตำแหน่ง หรือวาดผังคลัง</p></div></td></tr></tbody>
                                 </table></div></div></div>
                             </section>
                             <section class="of-sec" data-sec="wh.dock" :class="{ on: tab === 3 }">
@@ -159,7 +159,7 @@
                                         <td class="e"><input class="in" x-model="d.truck" aria-label="รถใหญ่สุด"></td><td style="text-align:center"><input type="checkbox" x-model="d.leveller" aria-label="แผ่นปรับระดับ"></td>
                                         <td class="e"><select class="in" x-model="d.status" aria-label="สถานะ"><option value="Active">ใช้งาน</option><option value="Maintenance">ซ่อมบำรุง</option></select></td>
                                         <td class="act"><span class="hbar"><button type="button" class="ib del" title="ลบ (Ctrl+Delete)" @@click="gridDel(rec.docks, k, 'ประตู ' + d.code)"><i class="ti ti-trash"></i></button></span></td></tr></template>
-                                        <tr class="emp" x-show="!rec.docks.length"><td colspan="7"><div class="empty"><i class="ti ti-box-off"></i><h3>ยังไม่มีประตู</h3><p>คีย์ที่แถวบนสุด แล้วกด Enter หรือวางในผังคลัง</p></div></td></tr></tbody>
+                                        <tr class="emp" x-show="!rec.docks.length"><td colspan="7"><div class="empty">@EmptyTray.Icon<h3>ยังไม่มีประตู</h3><p>คีย์ที่แถวบนสุด แล้วกด Enter หรือวางในผังคลัง</p></div></td></tr></tbody>
                                 </table></div></div></div>
                             </section>
                             <section class="of-sec" data-sec="wh.sto" :class="{ on: tab === 4 }">
@@ -168,7 +168,7 @@
                                     <colgroup><col style="width:100px"><col><col style="width:110px"><col style="width:120px"><col style="width:140px"></colgroup>
                                     <thead><tr><th>Storer</th><th>ชื่อ</th><th class="num">พาเลท</th><th class="num">ชิ้น</th><th>โซนที่ใช้</th></tr></thead>
                                     <tbody><template x-for="s in rec.storers" :key="s.code"><tr><td class="mono"><b x-text="s.code"></b></td><td x-text="s.name"></td><td class="num mono" x-text="n(s.pallets)"></td><td class="num mono" x-text="n(s.qty)"></td><td class="mono" x-text="s.zones"></td></tr></template>
-                                        <tr class="emp" x-show="!rec.storers.length"><td colspan="5"><div class="empty"><i class="ti ti-box-off"></i><h3>ยังไม่มี Storer ฝากของ</h3><p>ของจะขึ้นที่นี่หลังรับเข้าครั้งแรก</p></div></td></tr></tbody>
+                                        <tr class="emp" x-show="!rec.storers.length"><td colspan="5"><div class="empty">@EmptyTray.Icon<h3>ยังไม่มี Storer ฝากของ</h3><p>ของจะขึ้นที่นี่หลังรับเข้าครั้งแรก</p></div></td></tr></tbody>
                                 </table></div></div></div>
                             </section>
                             <section class="of-sec" data-sec="wh.hist" :class="{ on: tab === 5 }">

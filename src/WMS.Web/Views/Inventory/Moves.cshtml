@@ -63,7 +63,7 @@
                             <td class="mono dim" x-text="dtm(r.done)"></td>
                         </tr>
                     </template>
-                    <tr class="emp" x-show="!loading && rows.length === 0" x-cloak><td colspan="11"><div class="empty"><i class="ti ti-box-off" aria-hidden="true"></i><h3 x-text="emptyTitle('ใบย้าย')"></h3><p>ลองเปลี่ยนการ์ดหรือคำค้นหา</p><button type="button" class="bt" x-show="filtered()" @@click="clearFilters()">ล้างตัวกรอง</button></div></td></tr>
+                    <tr class="emp" x-show="!loading && rows.length === 0" x-cloak><td colspan="11"><div class="empty">@EmptyTray.Icon<h3 x-text="emptyTitle('ใบย้าย')"></h3><p>ลองเปลี่ยนการ์ดหรือคำค้นหา</p><button type="button" class="bt" x-show="filtered()" @@click="clearFilters()">ล้างตัวกรอง</button></div></td></tr>
                 <tr class="gfill" aria-hidden="true"><td colspan="11"></td></tr></tbody>
                 <tfoot x-show="rows.length"><tr><td></td><td class="dim" colspan="3" x-text="'รวม ' + rows.length + ' ใบ'"></td><td class="num mono" x-text="n(sum('lines'))"></td><td class="num mono" x-text="n(sum('qty'))"></td><td colspan="5"></td></tr></tfoot>
             </table>
@@ -124,7 +124,7 @@
                                     <colgroup><col style="width:130px"><col style="width:140px"><col></colgroup>
                                     <thead><tr><th>เวลา</th><th>โดย</th><th>เหตุการณ์</th></tr></thead>
                                     <tbody><template x-for="(h, k) in rec.hist" :key="k"><tr><td class="mono" x-text="dtm(h.at)"></td><td x-text="h.by"></td><td x-text="h.what"></td></tr></template>
-                                        <tr class="emp" x-show="!rec.hist.length"><td colspan="3"><div class="empty"><i class="ti ti-box-off"></i><h3>ยังไม่มีประวัติ</h3><p>บันทึกครั้งแรกแล้วจะเริ่มเก็บ</p></div></td></tr></tbody>
+                                        <tr class="emp" x-show="!rec.hist.length"><td colspan="3"><div class="empty">@EmptyTray.Icon<h3>ยังไม่มีประวัติ</h3><p>บันทึกครั้งแรกแล้วจะเริ่มเก็บ</p></div></td></tr></tbody>
                                 </table></div></div></div>
                             </section>
                         </div>

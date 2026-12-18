@@ -38,7 +38,7 @@
         @if (Model.Rows.Count == 0)
         {
             <div class="empty gfix@(Model.Remittances.Count == 0 ? " gfull" : "")">
-                <i class="ti ti-box-off" aria-hidden="true"></i>
+                @EmptyTray.Icon
                 <h3>ไม่มีรายการ COD</h3>
                 <p>พัสดุ COD จะขึ้นที่นี่เมื่อออเดอร์นอกแพลตฟอร์มที่เก็บเงินปลายทางถูกจองขนส่งแล้ว</p>
             </div>

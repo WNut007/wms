@@ -64,7 +64,7 @@
                             <td class="mono" :class="/Planned|Loading/.test(r.status) ? dueCls(r.cutOff) : ''" x-text="r.status === 'Departed' ? 'ออก ' + hm(r.departedAt) : hm(r.cutOff)"></td>
                         </tr>
                     </template>
-                    <tr class="emp" x-show="!loading && rows.length === 0" x-cloak><td colspan="9"><div class="empty"><i class="ti ti-box-off" aria-hidden="true"></i><h3 x-text="emptyTitle('รอบรถ')"></h3><p x-text="filtered() ? 'ลองเปลี่ยนการ์ด ตัวกรอง หรือคำค้นหา' : 'กดสร้างรอบรถเมื่อรถขนส่งมาถึงช่องโหลด'"></p><button type="button" class="bt" x-show="filtered()" @@click="clearFilters()">ล้างตัวกรอง</button></div></td></tr>
+                    <tr class="emp" x-show="!loading && rows.length === 0" x-cloak><td colspan="9"><div class="empty">@EmptyTray.Icon<h3 x-text="emptyTitle('รอบรถ')"></h3><p x-text="filtered() ? 'ลองเปลี่ยนการ์ด ตัวกรอง หรือคำค้นหา' : 'กดสร้างรอบรถเมื่อรถขนส่งมาถึงช่องโหลด'"></p><button type="button" class="bt" x-show="filtered()" @@click="clearFilters()">ล้างตัวกรอง</button></div></td></tr>
                 <tr class="gfill" aria-hidden="true"><td colspan="9"></td></tr></tbody>
                 <tfoot x-show="rows.length"><tr>
                     <td colspan="5" class="dim" x-text="'รวมหน้านี้ ' + rows.length + ' รอบ'"></td>
@@ -147,7 +147,7 @@
                                                     <td class="num mono" x-text="c.weight.toFixed(2)"></td>
                                                     <td><span x-show="c.loadedAt" class="chip ok" x-text="'ขึ้นรถ ' + hm(c.loadedAt)"></span><span x-show="c.loadedAt" class="dim" style="margin-left:6px" x-text="c.loadedBy"></span><span x-show="!c.loadedAt" class="chip" :class="rec.head.status === 'Closed' ? 'warn' : 'mute'" x-text="rec.head.status === 'Closed' ? 'ไม่ได้ขึ้นรถ' : 'รอสแกน'"></span></td></tr>
                                             </template>
-                                            <tr class="emp" x-show="!viewCartons().length"><td colspan="6"><div class="empty"><i class="ti ti-box-off" aria-hidden="true"></i><h3>ไม่มีกล่องในกลุ่มนี้</h3></div></td></tr>
+                                            <tr class="emp" x-show="!viewCartons().length"><td colspan="6"><div class="empty">@EmptyTray.Icon<h3>ไม่มีกล่องในกลุ่มนี้</h3></div></td></tr>
                                         </tbody>
                                     </table></div></div>
                                 </div>
@@ -239,7 +239,7 @@
                                     <template x-for="r in (gen.p ? gen.p.rows : [])" :key="r.id">
                                         <tr x-show="!gen.slow"><td class="mono"><b x-text="r.so"></b></td><td style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap" x-text="r.customer + ' · ' + r.province"></td><td class="mono" x-text="r.tracking || '—'"></td><td class="num mono" x-text="r.cartons"></td><td class="num mono" x-text="r.weight.toFixed(1)"></td></tr>
                                     </template>
-                                    <tr class="emp" x-show="gen.p && !gen.p.rows.length"><td colspan="5"><div class="empty"><i class="ti ti-box-off" aria-hidden="true"></i><h3>ยังไม่มีออเดอร์พร้อมโหลด</h3><p>สร้างรอบรถไว้ก่อนได้ แล้วสแกนกล่องเพิ่มตอนโหลด</p></div></td></tr>
+                                    <tr class="emp" x-show="gen.p && !gen.p.rows.length"><td colspan="5"><div class="empty">@EmptyTray.Icon<h3>ยังไม่มีออเดอร์พร้อมโหลด</h3><p>สร้างรอบรถไว้ก่อนได้ แล้วสแกนกล่องเพิ่มตอนโหลด</p></div></td></tr>
                                 </tbody>
                             </table>
                         </div>
@@ -269,7 +269,7 @@
                                 <tr @@click="adder.sel.includes(r.id) ? adder.sel = adder.sel.filter(x => x !== r.id) : adder.sel.push(r.id)"><td class="ck"><input type="checkbox" :checked="adder.sel.includes(r.id)" @@click.stop @@change="$event.target.checked ? adder.sel.push(r.id) : adder.sel = adder.sel.filter(x => x !== r.id)"></td>
                                     <td class="mono"><b x-text="r.so"></b></td><td style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap" x-text="r.customer + (r.province ? ' · ' + r.province : '')"></td><td class="mono" x-text="r.tracking || '—'"></td><td class="num mono" x-text="r.cartons"></td><td class="mono" :class="dueCls(r.shipBy)" x-text="dueText(r.shipBy)"></td></tr>
                             </template>
-                            <tr class="emp" x-show="!adder.rows.length"><td colspan="6"><div class="empty"><i class="ti ti-box-off" aria-hidden="true"></i><h3>ไม่มีออเดอร์พร้อมโหลดของขนส่งนี้</h3><p>ออเดอร์ต้องแพ็กเสร็จและมีเลขพัสดุก่อน</p></div></td></tr>
+                            <tr class="emp" x-show="!adder.rows.length"><td colspan="6"><div class="empty">@EmptyTray.Icon<h3>ไม่มีออเดอร์พร้อมโหลดของขนส่งนี้</h3><p>ออเดอร์ต้องแพ็กเสร็จและมีเลขพัสดุก่อน</p></div></td></tr>
                         </tbody>
                     </table></div>
                 </div>

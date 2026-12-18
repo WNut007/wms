@@ -64,8 +64,8 @@
                         <div class="cts"><template x-for="c in o.cts" :key="c.no"><span class="ls-c" :class="{ ok: c.loadedAt, just: c.no === last }" x-text="c.no"></span></template></div>
                     </div>
                 </template>
-                <div class="empty" x-show="d.cartons.length && !showDone && loaded() === d.cartons.length" style="min-height:220px"><i class="ti ti-box-off" aria-hidden="true"></i><h3>ทุกกล่องขึ้นรถแล้ว</h3><p>ใส่เลขซีล แล้วกด F8 ปิดรถ และพิมพ์ใบส่งมอบ</p></div>
-                <div class="empty" x-show="!d.cartons.length" style="min-height:220px"><i class="ti ti-box-off" aria-hidden="true"></i><h3>ยังไม่มีออเดอร์ในรอบนี้</h3><p>สแกนป้ายกล่องของออเดอร์ที่พร้อมโหลด (ขนส่งเดียวกัน) ระบบจะเพิ่มเข้ารอบให้เอง</p></div>
+                <div class="empty" x-show="d.cartons.length && !showDone && loaded() === d.cartons.length" style="min-height:220px">@EmptyTray.Icon<h3>ทุกกล่องขึ้นรถแล้ว</h3><p>ใส่เลขซีล แล้วกด F8 ปิดรถ และพิมพ์ใบส่งมอบ</p></div>
+                <div class="empty" x-show="!d.cartons.length" style="min-height:220px">@EmptyTray.Icon<h3>ยังไม่มีออเดอร์ในรอบนี้</h3><p>สแกนป้ายกล่องของออเดอร์ที่พร้อมโหลด (ขนส่งเดียวกัน) ระบบจะเพิ่มเข้ารอบให้เอง</p></div>
             </div>
         </section>
         <section class="card ls-scan" aria-label="สแกน">

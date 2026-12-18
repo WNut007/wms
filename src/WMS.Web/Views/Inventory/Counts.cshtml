@@ -48,7 +48,7 @@
                             <td x-text="r.counters"></td><td class="mono" x-text="dt(r.due)"></td>
                         </tr>
                     </template>
-                    <tr class="emp" x-show="!loading && rows.length === 0" x-cloak><td colspan="10"><div class="empty"><i class="ti ti-box-off" aria-hidden="true"></i><h3 x-text="emptyTitle('รอบนับ')"></h3><p>ลองเปลี่ยนการ์ดหรือคำค้นหา</p><button type="button" class="bt" x-show="filtered()" @@click="clearFilters()">ล้างตัวกรอง</button></div></td></tr>
+                    <tr class="emp" x-show="!loading && rows.length === 0" x-cloak><td colspan="10"><div class="empty">@EmptyTray.Icon<h3 x-text="emptyTitle('รอบนับ')"></h3><p>ลองเปลี่ยนการ์ดหรือคำค้นหา</p><button type="button" class="bt" x-show="filtered()" @@click="clearFilters()">ล้างตัวกรอง</button></div></td></tr>
                 </tbody>
             </table>
         </div>
@@ -104,7 +104,7 @@
                                             <td class="num mono"><b x-show="l.diff != null && !hideSys()" :style="l.diff < 0 ? 'color:var(--error)' : l.diff > 0 ? 'color:var(--ok,#1f7a4d)' : 'color:var(--mute,#6b7280)'" x-text="l.diff === 0 ? 'ตรง' : sg(l.diff)"></b></td>
                                             <td class="dim" x-text="l.by || '—'"></td>
                                         </tr></template>
-                                        <tr class="emp" x-show="!rec.lines.length"><td colspan="8"><div class="empty"><i class="ti ti-box-off"></i><h3>ยังไม่มีรายการนับ</h3><p>บันทึกแผนแล้วระบบดึงตำแหน่ง + ล็อตตามขอบเขตให้</p></div></td></tr>
+                                        <tr class="emp" x-show="!rec.lines.length"><td colspan="8"><div class="empty">@EmptyTray.Icon<h3>ยังไม่มีรายการนับ</h3><p>บันทึกแผนแล้วระบบดึงตำแหน่ง + ล็อตตามขอบเขตให้</p></div></td></tr>
                                     </tbody>
                                 </table></div></div></div>
                             </section>
