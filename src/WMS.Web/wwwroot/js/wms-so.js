@@ -19,6 +19,7 @@
     var STAGES = { all: ['Open', 'Allocating', 'Allocated', 'Picking', 'Picked', 'PartiallyPicked', 'Packed'], alloc: ['Open', 'Allocating'], ready: ['Allocated'], pick: ['Picking'], pack: ['Picked', 'PartiallyPicked'], ship: ['Packed'] };
     var KEYS = [
         ['รายการ', [['/', 'ไปช่องค้นหา'], ['↑ / ↓', 'เลื่อนแถว'], ['Enter', 'เปิดออเดอร์'], ['Space', 'ติ๊กเลือกแถวนี้'], ['B', 'จัดสรรแบบกลุ่ม'], ['1..6', 'สลับขั้นงาน (การ์ดด้านบน)']]],
+        ['รายการสินค้า', [['Space', 'กาง / หุบพาเลทที่จัดสรรของแถวที่เลือก'], ['Ctrl+Shift+↓', 'กาง / หุบทุกแถว']]],
         ['แผง', [['Ctrl+1..4', 'ไปที่กล่อง'], ['F11', 'เต็มจอ ↔ แผงข้าง'], ['Alt+←', 'ฟอร์มเต็ม: ปิดกลับไปหน้ารายการ'], ['Alt+↑ / Alt+↓', 'ออเดอร์ก่อนหน้า / ถัดไป'], ['Ctrl+Enter', 'ขั้นถัดไป (จัดสรร / สร้างใบหยิบ)'], ['Esc', 'ปิด']]],
         ['จัดสรรแบบกลุ่ม', [['Ctrl+Enter', 'จัดสรรตามพรีวิว'], ['Esc', 'ปิด']]]
     ];
@@ -27,7 +28,7 @@
         var base = P.listPane({ fullKey: 'wms.so.full', dataUrl: '/Outbound/Orders/Data', getUrl: '/Outbound/Orders/Get/', histUrl: '', saveUrl: '', histTab: -1 });
         var baseKey = base.listKey;
         return Object.assign(base, {
-            cfg: cfg, stage: 'all', other: '', owner: '', channel: '', carrier: '', due: '', counts: {}, lq: '', lineIdx: -1, lotPop: null,
+            cfg: cfg, stage: 'all', other: '', owner: '', channel: '', carrier: '', due: '', counts: {}, lq: '', aq: '', lineIdx: -1, lotPop: null, lx: {}, asel: {}, sx: {}, aBusy: false,
             FILTERS: ['q', 'owner', 'channel', 'carrier', 'due', 'other'],
             bt: { open: false, c: {}, p: null, slow: false, busy: false, t: 0, run: null, res: {}, timer: null, sel: false },
             init: function () {
@@ -71,7 +72,7 @@
             // ---------- pane ----------
             fromServer: function (j) { j.id = j.head.id; return j; },
             payload: function () { return {}; },
-            afterOpen: function () { this.lq = ''; this.lineIdx = -1; this.lotPop = null; },
+            afterOpen: function () { this.lq = ''; this.lineIdx = -1; this.lotPop = null; this.lx = {}; this.aq = ''; this.asel = {}; this.sx = {}; },
             loadHistory: function () { },
             validate: function () { return true; },
             save: function () { },
@@ -79,7 +80,12 @@
             tabs: function () { return ['หัวออเดอร์', 'รายการสินค้า', 'การจัดสรร', 'หยิบ / แพ็ก / ส่ง']; },
             subText: function () {
                 var h = this.rec && this.rec.head; if (!h) return '';
-                return [h.customerName, h.channelName ? h.channelName + (h.shopName ? ' · ' + h.shopName : '') : 'คีย์ในคลัง', h.warehouseCode].filter(Boolean).join(' · ');
+                // the auto-created consignee of an OMS shop is often named "<channel> · <shop>": show each part once
+                var seen = {}, out = [];
+                [h.customerName, h.channelName || 'คีย์ในคลัง', h.shopName, h.warehouseCode].forEach(function (x) {
+                    String(x || '').split(' · ').forEach(function (t) { t = t.trim(); if (t && !seen[t]) { seen[t] = 1; out.push(t); } });
+                });
+                return out.join(' · ');
             },
             footText: function () { var h = this.rec.head; return h.lineCount + ' รายการ · จัดสรร ' + this.pct(h.allocated, h.ordered) + '% · หยิบ ' + this.pct(h.picked, h.ordered) + '%'; },
             baseCodes: function () { var s = {}; (this.rec ? this.rec.lines : []).forEach(function (l) { s[l.baseUomCode] = 1; }); var k = Object.keys(s); return k.length === 1 ? k[0] : 'หน่วยฐาน'; },
@@ -120,6 +126,92 @@
                     .then(function (rows) { if (self.lotPop && self.lotPop.line.id === l.id) self.lotPop.rows = rows || []; },
                           function () { if (self.lotPop) self.lotPop.rows = []; });
             },
+            // Allocations under each order line (one sub-row per stock row / LPN), expandable.
+            allocsOf: function (l) { return (this.rec ? this.rec.allocations : []).filter(function (a) { return a.salesOrderLineId === l.id; }); },
+            allocTag: function (l) {
+                var a = this.allocsOf(l); if (!a.length) return '';
+                var lpn = {}; a.forEach(function (x) { if (x.palletNumber) lpn[x.palletNumber] = 1; });
+                var n = Object.keys(lpn).length;
+                return n ? n + ' LPN' : a.length + ' ตำแหน่ง';
+            },
+            isLx: function (l) { return !!this.lx[l.id]; },
+            togLx: function (l) { if (!this.allocsOf(l).length) return; var o = Object.assign({}, this.lx); if (o[l.id]) delete o[l.id]; else o[l.id] = 1; this.lx = o; },
+            togAllLx: function () {
+                var self = this, ls = (self.rec ? self.rec.lines : []).filter(function (l) { return self.allocsOf(l).length; });
+                var all = ls.length && ls.every(function (l) { return self.lx[l.id]; }), o = {};
+                if (!all) ls.forEach(function (l) { o[l.id] = 1; });
+                self.lx = o;
+            },
+            allocNo: function (a) {
+                var same = this.rec.allocations.filter(function (x) { return x.salesOrderLineId === a.salesOrderLineId; });
+                return a.lineNumber + '.' + (same.indexOf(a) + 1);
+            },
+            // allocation tab: search by SKU / name, location, zone, LPN, lot (any part, case-insensitive)
+            allocsF: function (l) {
+                var q = (this.aq || '').trim().toLowerCase(), a = this.allocsOf(l);
+                if (!q) return a;
+                var lineHit = (l.productCode + ' ' + l.productName).toLowerCase().indexOf(q) >= 0;
+                return lineHit ? a : a.filter(function (x) {
+                    return [x.locationCode, x.zoneCode, x.palletNumber, x.lotNumber].some(function (v) { return v && String(v).toLowerCase().indexOf(q) >= 0; });
+                });
+            },
+            allocLines: function () {
+                var self = this; return (self.rec ? self.rec.lines : []).filter(function (l) { return self.allocsF(l).length; });
+            },
+            // flat row list for the allocation tab (one tbody each): h = line header, p = pack serials, a = allocation, s = its serials
+            allocRows: function () {
+                var self = this, r = [];
+                self.allocLines().forEach(function (l) {
+                    r.push({ k: 'h' + l.id, t: 'h', l: l });
+                    if (self.sx['l' + l.id] && self.serPack(l).length) r.push({ k: 'p' + l.id, t: 'p', l: l });
+                    self.allocsF(l).forEach(function (a) {
+                        r.push({ k: 'a' + a.id, t: 'a', l: l, a: a });
+                        if (self.sx[a.id] && self.serOf(a).length) r.push({ k: 's' + a.id, t: 's', l: l, a: a });
+                    });
+                });
+                return r;
+            },
+            allocShown: function () { var self = this; return self.allocLines().reduce(function (n, l) { return n + self.allocsF(l).length; }, 0); },
+            // ---- serials scanned for the order (read-only: scanning is at pick / pack station) ----
+            serOf: function (a) { return (this.rec && this.rec.serials ? this.rec.serials : []).filter(function (x) { return x.allocationId === a.id; }); },
+            // scanned at the pack station only (no LPN known): shown under the line
+            serPack: function (l) { return (this.rec && this.rec.serials ? this.rec.serials : []).filter(function (x) { return !x.allocationId && x.salesOrderLineId === l.id; }); },
+            serTip: function (list) { var t = list.slice(0, 30).map(function (x) { return x.serialNo; }).join('\n'); return list.length > 30 ? t + '\n… +' + (list.length - 30) : t; },
+            serStage: function (x) { return { Picked: 'หยิบแล้ว', Packed: 'แพ็กแล้ว', Shipped: 'ส่งแล้ว' }[x.stage] || x.stage; },
+            isSx: function (k) { return !!this.sx[k]; },
+            togSx: function (k) { var o = Object.assign({}, this.sx); if (o[k]) delete o[k]; else o[k] = 1; this.sx = o; },
+            // ---- delete allocations (tab 3): Active rows while the order has no pick task yet ----
+            canDelAlloc: function () { return !!this.rec && /^(Allocating|Allocated)$/.test(this.rec.head.status); },
+            aCan: function (a) { return this.canDelAlloc() && a.status === 'Active'; },
+            isASel: function (a) { return !!this.asel[a.id]; },
+            togASel: function (a) { if (!this.aCan(a)) return; var o = Object.assign({}, this.asel); if (o[a.id]) delete o[a.id]; else o[a.id] = 1; this.asel = o; },
+            aSelIds: function () { var self = this; return (self.rec ? self.rec.allocations : []).filter(function (a) { return self.asel[a.id] && self.aCan(a); }).map(function (a) { return a.id; }); },
+            aVisible: function () { var self = this, r = []; self.allocLines().forEach(function (l) { self.allocsF(l).forEach(function (a) { if (self.aCan(a)) r.push(a); }); }); return r; },
+            aAllOn: function () { var self = this, v = self.aVisible(); return v.length > 0 && v.every(function (a) { return self.asel[a.id]; }); },
+            togAAll: function () { var self = this, on = self.aAllOn(), o = Object.assign({}, self.asel); self.aVisible().forEach(function (a) { if (on) delete o[a.id]; else o[a.id] = 1; }); self.asel = o; },
+            lineSelAll: function (l) { var self = this, v = self.allocsF(l).filter(function (a) { return self.aCan(a); }); return v.length > 0 && v.every(function (a) { return self.asel[a.id]; }); },
+            togLineSel: function (l) { var self = this, on = self.lineSelAll(l), o = Object.assign({}, self.asel); self.allocsF(l).forEach(function (a) { if (!self.aCan(a)) return; if (on) delete o[a.id]; else o[a.id] = 1; }); self.asel = o; },
+            delAllocs: function (list) {
+                var self = this, rec = self.rec; if (!rec || self.aBusy) return;
+                list = (list || []).filter(function (a) { return self.aCan(a); });
+                if (!list.length) return;
+                var qty = list.reduce(function (n, a) { return n + a.quantity; }, 0);
+                var what = list.length === 1
+                    ? list[0].productCode + ' · ' + list[0].locationCode + (list[0].palletNumber ? ' · ' + list[0].palletNumber : '') + ' · ' + fmt(qty)
+                    : list.length + ' รายการ · รวม ' + fmt(qty);
+                oms.ask({ title: 'ลบการจัดสรร?', message: what + '\nสต็อกจะถูกปลดล็อกกลับเป็นว่าง และสถานะออเดอร์คำนวณใหม่ตามที่เหลือ',
+                    ok: 'ลบการจัดสรร', cancel: 'ไม่ใช่ตอนนี้', danger: true,
+                    input: { label: 'เหตุผล (ไม่บังคับ)', placeholder: 'เช่น ลูกค้าขอเปลี่ยน lot', maxLength: 500 } }).then(function (why) {
+                    if (why === null || why === false) return;
+                    self.aBusy = true;
+                    P.postJson('/Outbound/Orders/ReleaseAllocations', { id: rec.head.id, allocationIds: list.map(function (a) { return a.id; }), reason: why || null })
+                        .then(function (j) {
+                            oms.toast(rec.head.soNumber + ' · ลบการจัดสรร ' + j.released + ' รายการ (' + fmt(j.quantity) + ') · ' + ({ Allocated: 'จัดสรรครบ', Allocating: 'จัดสรรไม่ครบ', Open: 'รอจัดสรร' }[j.status] || j.status));
+                            self.asel = {}; self.load(rec.head.id); return self.fetchRec(rec.head.id);
+                        }).catch(function (e) { oms.toast(e.message); }).finally(function () { self.aBusy = false; });
+                });
+            },
+            delSel: function () { var self = this, ids = self.aSelIds(); self.delAllocs(self.rec.allocations.filter(function (a) { return ids.indexOf(a.id) >= 0; })); },
             docCount: function (k) { return this.rec.docs.filter(function (d) { return d.kind === k; }).length; },
             docKind: function (k) { return { pick: 'ใบหยิบ', pack: 'แพ็ก', ship: 'จัดส่ง' }[k] || k; },
             payText: function () { var r = this.rec; if (!r.paymentMethod) return '—'; return r.paymentMethod + (r.codAmount ? ' · COD ' + fmt(r.codAmount) + ' ฿' : ''); },
@@ -302,6 +394,12 @@
                     e.preventDefault();
                     if (this.canPick()) this.one('pick'); else if (this.canAlloc()) this.one('alloc');
                     return;
+                }
+                if (this.open && this.rec && this.tab === 1 && !typing(e)) {
+                    if (e.key === 'ArrowDown' && e.ctrlKey && e.shiftKey) { e.preventDefault(); this.togAllLx(); return; }
+                    if (e.key === ' ' && !e.ctrlKey && !e.metaKey && !e.altKey && this.lineIdx >= 0) {
+                        var vl = this.viewLines()[this.lineIdx]; if (vl) { e.preventDefault(); this.togLx(vl); return; }
+                    }
                 }
                 if (!this.open && !typing(e) && !e.ctrlKey && !e.metaKey && !e.altKey) {
                     if (e.key === 'b' || e.key === 'B') { e.preventDefault(); this.openBatch(); return; }
