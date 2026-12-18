@@ -96,7 +96,7 @@ SELECT r.*, b.Bal FROM pg r {BalanceApply} ORDER BY r.At DESC, r.Id;";
         };
     }
 
-    private static string? DocLabel(string? t) => t switch { null => null, "LotSplit" => "แยกล็อต", "Move" => "ย้ายด่วน", "Putaway" => "จัดเก็บ", "LpnSplit" => "แยก LPN", "Adjustment" => "ปรับสต็อก", _ => t };
+    private static string? DocLabel(string? t) => t switch { null => null, "LotSplit" => "แยกล็อต", "Move" => "ย้ายด่วน", "Putaway" => "จัดเก็บ", "LpnSplit" => "แยก LPN", "MoveDocLine" => "ใบย้าย", "Adjustment" => "ปรับสต็อก", _ => t };
 
     public async Task<LedgerDetail?> GetLedgerRowAsync(Guid warehouseId, Guid id, CancellationToken ct = default)
     {
