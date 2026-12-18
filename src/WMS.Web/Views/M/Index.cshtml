@@ -1,24 +1,29 @@
+@using System.Security.Claims
 @{
     Layout = "~/Views/M/_MLayout.cshtml";
     ViewData["Title"] = "งานของฉัน";
-    ViewData["Sub"] = "กะเช้า 08:00-17:00 · สมชาย ใจดี";
-    var tiles = new[] { ("/M/Recv", "ti-package-import", "รับสินค้า", "3 ใบรอรับ · ASN 2", "3", "F1", ""), ("/M/Put", "ti-arrow-bar-to-down", "จัดเก็บ", "LPN รอเก็บที่ RCV", "14", "F2", "warn"),
-        ("/M/Pick", "ti-hand-grab", "หยิบ", "งาน PK-0412 · 12 จุด", "5", "F3", ""), ("/M/Pack", "ti-package", "แพ็ก", "ออเดอร์รอแพ็ก", "38", "F4", ""),
-        ("/M/Count", "ti-checklist", "นับสต็อก", "CYC-0021 · โซน A", "1", "F5", ""), ("/M/Locate", "ti-map-search", "ค้นหา", "สินค้า ตำแหน่ง LPN", "", "F6", ""), ("/M/Serial", "ti-barcode", "ยิง Serial", "รับเข้า · หยิบ (ใช้งานจริง)", "", "F7", "") };
+    ViewData["Sub"] = User.FindFirst(ClaimTypes.Name)?.Value ?? User.Identity?.Name;
 }
-<label class="scan"><i class="ti ti-scan"></i><input placeholder="สแกนเอกสาร LPN ตำแหน่ง SKU" autofocus><span class="hint">ระบบเดาให้</span></label>
-<div class="tiles">
-    @foreach (var t in tiles)
-    {
-        <a class="tile" href="@t.Item1"><i class="ti @t.Item2"></i><b>@t.Item3</b><small>@t.Item4</small>@if (t.Item5 != "") { <span class="cnt @t.Item7">@t.Item5</span> }<kbd>@t.Item6</kbd></a>
-    }
-</div>
-<div class="ml">
-    <div class="hd">ล่าสุดของฉัน</div>
-    <div class="it"><span class="ico ok"><i class="ti ti-check"></i></span><div class="tx"><b>เก็บ LPN241087 → 04-07-03-01</b><small>10:42 · SMP-001 · 240 ชิ้น</small></div></div>
-    <div class="it"><span class="ico ok"><i class="ti ti-check"></i></span><div class="tx"><b>รับ GR-261217-0014 ครบ</b><small>10:18 · PO-2612-0081 · 6 บรรทัด</small></div></div>
-    <div class="it"><span class="ico warn"><i class="ti ti-alert-triangle"></i></span><div class="tx"><b>หยิบขาด 2 ชิ้น BEA-0412</b><small>09:55 · PK-0409 · แจ้งหัวหน้าแล้ว</small></div></div>
+<div class="mhome" x-data="mHome()" style="display:contents">
+    <label class="scan"><i class="ti ti-scan"></i><input placeholder="สแกนตำแหน่ง LPN SKU หรือบาร์โค้ด" x-model="code" @@keydown.enter.prevent="scan()" autocomplete="off"><span class="hint">ค้นหา</span></label>
+    <div class="warnbox" x-show="err" x-cloak><i class="ti ti-alert-triangle"></i><span x-text="err"></span></div>
+    <div class="tiles">
+        <template x-for="t in tiles" :key="t.href">
+            <a class="tile" :href="t.href"><i class="ti" :class="t.icon"></i><b x-text="t.t"></b><small x-text="t.s"></small>
+                <span class="cnt" :class="{ warn: t.warn && count(t) > 0 }" x-show="t.k" x-text="c ? count(t) : '…'"></span><kbd x-text="t.key"></kbd></a>
+        </template>
+    </div>
+    <div class="ml" x-show="recent.length" x-cloak>
+        <div class="hd">ล่าสุดของฉัน (เครื่องนี้)</div>
+        <template x-for="(r, i) in recent" :key="i">
+            <div class="it"><span class="ico ok"><i class="ti" :class="r.i"></i></span><div class="tx"><b x-text="r.t"></b><small x-text="r.s"></small></div></div>
+        </template>
+    </div>
 </div>
 @section Bar {
-    <div class="mb-bar"><button type="button" onclick="mt('ส่งงานค้างแล้ว 0 รายการ')"><i class="ti ti-cloud-upload"></i><span>ส่งงานค้าง</span></button><button type="button" onclick="mt('เปลี่ยนคลัง')"><i class="ti ti-building-warehouse"></i><span>เปลี่ยนคลัง</span></button><button type="button" onclick="mt('ออกจากระบบ')"><i class="ti ti-logout"></i><span>ออก</span></button></div>
+    <form method="post" action="/Auth/Logout" class="mb-bar" style="margin:0">@Html.AntiForgeryToken()
+        <a href="/Auth/SelectWarehouse"><i class="ti ti-building-warehouse"></i><span>เปลี่ยนคลัง</span></a>
+        <a href="/M/Locate"><i class="ti ti-map-search"></i><span>ค้นหา <kbd>F6</kbd></span></a>
+        <button type="submit"><i class="ti ti-logout"></i><span>ออกจากระบบ</span></button>
+    </form>
 }

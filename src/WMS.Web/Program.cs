@@ -157,6 +157,7 @@ builder.Services.AddScoped<WMS.DAL.Repositories.Master.ILotAttributeRepositoryFa
 builder.Services.AddScoped<WMS.DAL.Repositories.Audit.IChangeLogRepositoryFactory, WMS.DAL.Repositories.Audit.ChangeLogRepositoryFactory>();
 builder.Services.AddScoped<WMS.DAL.Repositories.Audit.IAuditViewRepositoryFactory, WMS.DAL.Repositories.Audit.AuditViewRepositoryFactory>();
 builder.Services.AddScoped<WMS.DAL.Repositories.Reports.IWmsReportRepositoryFactory, WMS.DAL.Repositories.Reports.WmsReportRepositoryFactory>();
+builder.Services.AddScoped<WMS.DAL.Repositories.Mobile.IMobileScanRepositoryFactory, WMS.DAL.Repositories.Mobile.MobileScanRepositoryFactory>();
 builder.Services.AddScoped<WMS.BLL.Services.Inventory.ILotAttributeRulesService, WMS.BLL.Services.Inventory.LotAttributeRulesService>();
 builder.Services.AddScoped<WMS.DAL.Repositories.Inventory.Serials.ISerialScanRepositoryFactory, WMS.DAL.Repositories.Inventory.Serials.SerialScanRepositoryFactory>();
 builder.Services.AddScoped<WMS.DAL.Repositories.Inventory.Serials.ISerialRegisterRepositoryFactory, WMS.DAL.Repositories.Inventory.Serials.SerialRegisterRepositoryFactory>();

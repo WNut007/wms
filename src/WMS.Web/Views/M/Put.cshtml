@@ -1,32 +1,65 @@
 @{
     Layout = "~/Views/M/_MLayout.cshtml";
     ViewData["Title"] = "จัดเก็บ";
-    ViewData["Sub"] = "LPN241087 · จาก RCV-D02";
+    ViewData["Sub"] = "จากโซนรับเข้า ไปเก็บที่ชั้นวาง";
     ViewData["Back"] = "/M";
 }
-<div class="step"><span>สแกน LPN แล้ว → ไปที่ตำแหน่ง → สแกนตำแหน่งยืนยัน</span></div>
-<div class="mc" style="border-color:var(--accent)">
-    <div class="eb">ไปที่ตำแหน่ง</div>
-    <div class="big acc">04-07-03-01</div>
-    <div class="mrow" style="margin-top:6px"><span class="pill ok"><i class="ti ti-sparkles"></i>แนะนำ</span><span class="dim" style="font-size:13px">SKU เดียวกันอยู่ชั้นเดียวกัน · ว่าง 2 พาเลท · โซน A ทางเดิน 04</span></div>
+<div x-data="mPut()" style="display:contents">
+    <template x-if="view === 'list'">
+        <div style="display:contents">
+            <label class="scan"><i class="ti ti-scan"></i><input placeholder="สแกน LPN หรือสินค้าที่จะเก็บ" x-model="code" @@keydown.enter.prevent="scan()" autocomplete="off" autocapitalize="characters"><span class="hint" x-text="loading ? 'กำลังโหลด…' : items.length + ' รายการ'"></span></label>
+            <div class="warnbox" x-show="err" x-cloak><i class="ti ti-alert-triangle"></i><span x-text="err"></span></div>
+            <div class="ml">
+                <div class="hd">รอจัดเก็บ (เก่าสุดก่อน)</div>
+                <template x-for="x in items" :key="x.lpnId || x.stock">
+                    <a class="it" href="#" @@click.prevent="open(x)">
+                        <span class="ico"><i class="ti" :class="x.lpn ? (x.skus > 1 ? 'ti-box-multiple' : 'ti-box') : 'ti-package'"></i></span>
+                        <div class="tx"><b class="mono" x-text="x.lpn || x.sku"></b><small x-text="(x.skus > 1 ? 'หลาย SKU · ' + x.skus + ' รายการ' : (x.lpn ? x.sku + ' · ' : '') + x.name) + ' · ' + x.loc"></small></div>
+                        <span class="n" style="display:flex;flex-direction:column;align-items:flex-end;gap:2px"><span x-text="M.n(x.qty) + ' ' + (x.skus > 1 ? 'ชิ้น' : x.uom)"></span><span class="pill" :class="{ warn: x.mins > 120 }" x-text="M.ago(x.mins)"></span></span>
+                    </a>
+                </template>
+                <div class="it" x-show="!loading && !items.length" x-cloak><span class="ico ok"><i class="ti ti-check"></i></span><div class="tx"><b>ไม่มีของรอเก็บ</b><small>ทุกอย่างในโซนรับเข้าถูกเก็บแล้ว</small></div></div>
+            </div>
+        </div>
+    </template>
+    <template x-if="view === 'task' && it">
+        <div style="display:contents">
+            <div class="step"><span x-text="(it.lpn ? 'LPN ' + it.lpn : it.rows[0].sku) + ' · จาก ' + it.from"></span><span class="sp" style="flex:1"></span><span>Esc = กลับ</span></div>
+            <div class="mc" style="border-color:var(--accent)" x-show="to && !other">
+                <div class="eb">ไปที่ตำแหน่ง</div>
+                <div class="big acc" x-text="to && to.code"></div>
+                <div class="mrow" style="margin-top:6px"><span class="pill ok"><i class="ti ti-sparkles"></i>แนะนำ</span><span class="dim" style="font-size:13px" x-text="to && [to.why, to.zone].filter(Boolean).join(' · ')"></span></div>
+            </div>
+            <div class="warnbox" x-show="other" x-cloak><i class="ti ti-map-2"></i><span x-text="to ? 'เก็บที่อื่น: สแกนป้ายตำแหน่งที่จะวาง' : 'ไม่มีช่องที่แนะนำได้ สแกนป้ายตำแหน่งที่จะวาง'"></span></div>
+            <label class="scan"><i class="ti ti-map-pin"></i><input placeholder="สแกนป้ายตำแหน่งเพื่อยืนยัน" x-model="code" @@keydown.enter.prevent="scan()" autocomplete="off" autocapitalize="characters"><span class="hint" x-text="busy ? 'กำลังบันทึก…' : 'F2 = ที่อื่น'"></span></label>
+            <div class="warnbox" x-show="err" x-cloak style="color:var(--error);background:var(--error-bg);border-color:var(--error)"><i class="ti ti-alert-triangle"></i><span x-text="err"></span></div>
+            <div class="mc">
+                <div class="eb" x-text="it.lpn ? 'ของบน LPN' : 'สินค้า'"></div>
+                <template x-for="r in it.rows" :key="r.stock">
+                    <div style="padding:6px 0;border-bottom:1px solid var(--border)">
+                        <div class="mrow"><b class="mono" style="font-size:18px" x-text="r.sku"></b><span class="sp"></span><b class="mono" style="font-size:18px" x-text="M.n(r.qty) + ' ' + r.uom"></b></div>
+                        <div x-text="r.name"></div>
+                        <div class="dim" style="font-size:13px" x-text="[r.owner, r.lot ? 'ล็อต ' + r.lot : '', r.exp ? 'หมด ' + r.exp : '', 'รอมา ' + M.ago(r.mins)].filter(Boolean).join(' · ')"></div>
+                    </div>
+                </template>
+                <div x-show="it.stock" style="margin-top:10px">
+                    <div class="eb" style="margin-bottom:6px">จำนวนที่เก็บ</div>
+                    <div class="qty"><button type="button" @@click="qty = Math.max(1, (+qty || 0) - 1)">−</button><input type="number" inputmode="decimal" x-model.number="qty"><button type="button" @@click="qty = Math.min(it.rows[0].qty, (+qty || 0) + 1)">+</button></div>
+                </div>
+            </div>
+            <div class="ml" x-show="it.suggest.length > 1">
+                <div class="hd">ตำแหน่งสำรอง (สแกนได้เลย)</div>
+                <template x-for="s in it.suggest.slice(1)" :key="s.id">
+                    <a class="it" href="#" @@click.prevent="to = s; other = false"><span class="ico"><i class="ti ti-map-pin"></i></span><div class="tx"><b class="mono" x-text="s.code"></b><small x-text="[s.why, s.zone].filter(Boolean).join(' · ')"></small></div></a>
+                </template>
+            </div>
+        </div>
+    </template>
+    <template x-teleport="body">
+        <div class="mb-bar" x-show="view === 'task'" x-cloak>
+            <button type="button" @@click="back()"><i class="ti ti-arrow-left"></i><span>กลับ <kbd>Esc</kbd></span></button>
+            <button type="button" @@click="other = !other; M.focus()"><i class="ti ti-map-2"></i><span>ที่อื่น <kbd>F2</kbd></span></button>
+            <button type="button" class="pri" :disabled="!to || other || busy" @@click="confirm()"><i class="ti ti-check"></i><span x-text="to ? 'เก็บที่ ' + to.code : 'เก็บแล้ว'"></span></button>
+        </div>
+    </template>
 </div>
-<label class="scan"><i class="ti ti-map-pin"></i><input placeholder="สแกนป้ายตำแหน่งเพื่อยืนยัน" autofocus><span class="hint">F2 = เลือกที่อื่น</span></label>
-<div class="mc">
-    <div class="eb">ของบน LPN</div>
-    <div class="mrow"><b class="mono" style="font-size:18px">SMP-001</b><span class="sp"></span><b class="mono" style="font-size:18px">240 ชิ้น</b></div>
-    <div>เซรั่มบำรุงผิว 30 ml</div>
-    <div class="kv"><div><span>ล็อต</span><b class="mono">L260611-2</b></div><div><span>หมดอายุ</span><b class="mono">11/06/2028</b></div><div><span>Storer</span><b class="mono">SAMPLE</b></div><div><span>รอเก็บมาแล้ว</span><b>1 ชม. 12 นาที</b></div></div>
-</div>
-<div class="ml">
-    <div class="hd">ตำแหน่งสำรอง</div>
-    <div class="it"><span class="ico"><i class="ti ti-map-pin"></i></span><div class="tx"><b class="mono">04-08-03-02</b><small>ว่าง · ห่าง 6 ม.</small></div><span class="n">2</span></div>
-    <div class="it"><span class="ico"><i class="ti ti-map-pin"></i></span><div class="tx"><b class="mono">05-02-02-01</b><small>ว่าง · โซน A ทางเดิน 05</small></div><span class="n">3</span></div>
-</div>
-<div class="ml">
-    <div class="hd">ยังรอเก็บที่ RCV (14 LPN)</div>
-    <div class="it"><span class="ico"><i class="ti ti-box"></i></span><div class="tx"><b class="mono">LPN241090</b><small>BEA-0412 · 96 ตลับ</small></div><span class="pill warn">2 ชม.</span></div>
-    <div class="it"><span class="ico"><i class="ti ti-box-multiple"></i></span><div class="tx"><b class="mono">LPN241094</b><small>หลาย SKU · 4 รายการ</small></div><span class="pill">40 นาที</span></div>
-</div>
-@section Bar {
-    <div class="mb-bar"><button type="button" onclick="mt('เก็บบางส่วน: ระบุจำนวน')"><i class="ti ti-arrows-split"></i><span>แยกเก็บ <kbd>F3</kbd></span></button><button type="button" onclick="mt('เลือกตำแหน่งอื่น ต้องระบุเหตุผล')"><i class="ti ti-map-2"></i><span>ที่อื่น <kbd>F2</kbd></span></button><button type="button" class="pri" onclick="mt('เก็บ LPN241087 ที่ 04-07-03-01 แล้ว')"><i class="ti ti-check"></i><span>เก็บแล้ว <kbd>Enter</kbd></span></button></div>
-}
