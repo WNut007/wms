@@ -23,9 +23,9 @@ namespace WMS.Migrate.Migrations.Tenant;
 // - UX_ProductBomSubstitutes_Line_Prio (BomLineId, Priority).
 // - IX_Stock_Product gains QuantityAllocated in INCLUDE: "available per part" (on hand - allocated) on the BOM tab,
 //   kits buildable / sellable and the OMS stock sync of virtual kits read it without key lookups.
-[Migration(20261218100L)]
+[Migration(20261218101L)]
 [Tags("Tenant")]
-public sealed class Migration_20261218_100_ProductBoms : Migration
+public sealed class Migration_20261218_101_ProductBoms : Migration
 {
     public override void Up()
     {
