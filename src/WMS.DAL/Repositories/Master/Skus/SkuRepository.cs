@@ -17,6 +17,9 @@ public interface ISkuRepository
     // Insert or update product + product-level inventory policy + barcodes in one transaction.
     // InvalidOperationException carries a Thai message for the operator.
     Task<Guid> SaveAsync(SkuEdit sku, Guid? userId, CancellationToken ct = default);
+    // BOM entry row: Storer's active SKUs (code / name / barcode), not the kit itself, with Pack Key units.
+    Task<(IReadOnlyList<BomComponentHit> Rows, IReadOnlyList<BomUnit> Units)> FindComponentsAsync(
+        Guid ownerId, Guid? excludeId, string? search, int take, CancellationToken ct = default);
 }
 
 public interface ISkuRepositoryFactory
@@ -38,6 +41,7 @@ public sealed class SkuRepositoryFactory : ISkuRepositoryFactory
 internal sealed class SkuRepository : ISkuRepository
 {
     private static readonly string[] Trackings = { "None", "Lot", "LotAndSerial" };
+    private static readonly string[] Kits = KitTypes.All;
     private static readonly string[] Statuses = { "Active", "Inactive", "Discontinued", "Draft" };
 
     private readonly IDbConnection _db;
@@ -70,7 +74,7 @@ internal sealed class SkuRepository : ISkuRepository
             SELECT COUNT(*) FROM master.Products p {where};
             WITH pg AS (SELECT p.Id FROM master.Products p {where} ORDER BY p.Code OFFSET @skip ROWS FETCH NEXT @take ROWS ONLY)
             SELECT p.Id, p.Code, p.Name, p.NameEn, p.OwnerId, o.Code AS OwnerCode, p.PackKeyId, k.Code AS PackKeyCode,
-                   u.Code AS BaseUomCode, p.TrackingMethod, p.Status,
+                   u.Code AS BaseUomCode, p.TrackingMethod, p.Status, p.KitType,
                    (SELECT COUNT(*) FROM master.ProductBarcodes b WHERE b.ProductId = p.Id AND b.IsActive = 1) AS BarcodeCount
             FROM pg
             JOIN master.Products p ON p.Id = pg.Id
@@ -92,7 +96,8 @@ internal sealed class SkuRepository : ISkuRepository
     {
         var sku = await _db.QueryFirstOrDefaultAsync<SkuEdit>(new CommandDefinition(@"
             SELECT p.Id, p.Code, p.Name, p.NameEn, p.OwnerId, p.CategoryId, p.Brand, p.SellPrice, p.CostPrice, p.VelocityClass,
-                   p.Status, p.TrackingMethod, p.UseCatchWeight, p.ShelfLifeDays, p.PackKeyId,
+                   p.Status, p.TrackingMethod, p.UseCatchWeight, p.ShelfLifeDays, p.PackKeyId, p.KitType,
+                   (SELECT COALESCE(SUM(s.QuantityOnHand - s.QuantityAllocated), 0) FROM inventory.Stock s WHERE s.ProductId = p.Id) AS Available,
                    pol.LotAttributeTemplateId AS LotTemplateId, pol.MinRemainingShelfLifeDays,
                    pol.SerialInbound, pol.SerialOutbound, pol.SerialCheck, pol.SerialCheckLocation, pol.SerialCheckLot,
                    pol.SerialPerLevel, pol.SerialPattern, pol.SerialMinLen, pol.SerialMaxLen, pol.SerialLegacy,
@@ -108,7 +113,22 @@ internal sealed class SkuRepository : ISkuRepository
             WHERE p.Id = @id;", new { id }, cancellationToken: ct));
         if (sku is null) return null;
         sku.Barcodes = (await new PackKeyRepository(_db).GetBarcodesAsync(id, ct)).ToList();
+        var bom = new BomRepository(_db);
+        sku.Bom = await bom.GetActiveAsync(id, ct);
+        sku.BomVersions = (await bom.GetVersionsAsync(id, ct)).ToList();
+        sku.WhereUsed = (await bom.GetWhereUsedAsync(id, ct)).ToList();
+        if (sku.Bom is { } b)
+            sku.BomUnits = (await bom.GetUnitsAsync(b.Lines.Select(l => l.ComponentProductId)
+                .Concat(b.Lines.SelectMany(l => l.Substitutes.Select(x => x.SubstituteProductId))), ct)).ToList();
         return sku;
+    }
+
+    public async Task<(IReadOnlyList<BomComponentHit> Rows, IReadOnlyList<BomUnit> Units)> FindComponentsAsync(
+        Guid ownerId, Guid? excludeId, string? search, int take, CancellationToken ct = default)
+    {
+        var bom = new BomRepository(_db);
+        var rows = await bom.FindComponentsAsync(ownerId, excludeId, search, take, ct);
+        return (rows, await bom.GetUnitsAsync(rows.Select(r => r.ProductId), ct));
     }
 
     public async Task<SkuLookups> GetLookupsAsync(CancellationToken ct = default)
@@ -139,6 +159,8 @@ internal sealed class SkuRepository : ISkuRepository
         if (s.PackKeyId == Guid.Empty) errors.Add("เลือก Pack Key");
         if (!Trackings.Contains(s.TrackingMethod)) errors.Add("การติดตามไม่ถูกต้อง");
         if (!Statuses.Contains(s.Status)) errors.Add("สถานะไม่ถูกต้อง");
+        if (string.IsNullOrEmpty(s.KitType)) s.KitType = KitTypes.None;
+        if (!Kits.Contains(s.KitType)) errors.Add("ชนิดชุดสินค้าไม่ถูกต้อง");
         if (s.SellPrice < 0 || s.CostPrice < 0) errors.Add("ราคาติดลบไม่ได้");
         if (s.ShelfLifeDays < 0 || s.MinRemainingShelfLifeDays < 0) errors.Add("จำนวนวันติดลบไม่ได้");
         if (errors.Count > 0) throw new InvalidOperationException(string.Join(" · ", errors));
@@ -167,12 +189,20 @@ internal sealed class SkuRepository : ISkuRepository
             }
         }
 
+        if (s.Id is { } kitId && s.KitType == KitTypes.Virtual)
+        {
+            var stock = await _db.ExecuteScalarAsync<int>(new CommandDefinition(
+                "SELECT CASE WHEN EXISTS (SELECT 1 FROM inventory.Stock WHERE ProductId = @kitId AND QuantityOnHand <> 0) THEN 1 ELSE 0 END;",
+                new { kitId }, cancellationToken: ct));
+            if (stock == 1) throw new InvalidOperationException("สินค้านี้มีสต็อกของตัวเองอยู่ ตั้งเป็นชุดเสมือนไม่ได้ (ชุดเสมือนเก็บสต็อกที่ชิ้นส่วน) ใช้ชุดประกอบจริงแทน");
+        }
+
         var id = s.Id ?? Guid.NewGuid();
         var args = new
         {
             id, s.Code, s.Name, s.NameEn, s.OwnerId, s.CategoryId, Brand = Blank(s.Brand), s.SellPrice, s.CostPrice,
             VelocityClass = Blank(s.VelocityClass), s.Status, s.TrackingMethod, s.UseCatchWeight, s.ShelfLifeDays,
-            s.PackKeyId, baseUom = key.BaseUomId, userId,
+            s.PackKeyId, baseUom = key.BaseUomId, userId, s.KitType,
             lot = s.LotTemplateId == Guid.Empty ? null : s.LotTemplateId, s.MinRemainingShelfLifeDays,
         };
         using (var scope = new TransactionScope(TransactionScopeOption.Required,
@@ -183,13 +213,13 @@ internal sealed class SkuRepository : ISkuRepository
             {
                 await _db.ExecuteAsync(new CommandDefinition(s.Id is null ? @"
                     INSERT master.Products (Id, Code, Name, NameEn, CategoryId, BaseUomId, TrackingMethod, VelocityClass, UseCatchWeight,
-                           Status, Brand, OwnerId, PackKeyId, SellPrice, CostPrice, Currency, ShelfLifeDays, CreatedAt, CreatedBy)
+                           Status, Brand, OwnerId, PackKeyId, SellPrice, CostPrice, Currency, ShelfLifeDays, KitType, CreatedAt, CreatedBy)
                     VALUES (@id, @Code, @Name, @NameEn, @CategoryId, @baseUom, @TrackingMethod, @VelocityClass, @UseCatchWeight,
-                           @Status, @Brand, @OwnerId, @PackKeyId, @SellPrice, @CostPrice, 'THB', @ShelfLifeDays, SYSUTCDATETIME(), @userId);" : @"
+                           @Status, @Brand, @OwnerId, @PackKeyId, @SellPrice, @CostPrice, 'THB', @ShelfLifeDays, @KitType, SYSUTCDATETIME(), @userId);" : @"
                     UPDATE master.Products SET Code = @Code, Name = @Name, NameEn = @NameEn, CategoryId = @CategoryId, BaseUomId = @baseUom,
                            TrackingMethod = @TrackingMethod, VelocityClass = @VelocityClass, UseCatchWeight = @UseCatchWeight,
                            Status = @Status, Brand = @Brand, OwnerId = @OwnerId, PackKeyId = @PackKeyId, SellPrice = @SellPrice,
-                           CostPrice = @CostPrice, Currency = COALESCE(Currency, 'THB'), ShelfLifeDays = @ShelfLifeDays,
+                           CostPrice = @CostPrice, Currency = COALESCE(Currency, 'THB'), ShelfLifeDays = @ShelfLifeDays, KitType = @KitType,
                            UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId
                     WHERE Id = @id;", args, cancellationToken: ct));
             }
@@ -222,6 +252,7 @@ internal sealed class SkuRepository : ISkuRepository
                 args, cancellationToken: ct));
 
             await new PackKeyRepository(_db).ReplaceBarcodesAsync(id, s.Barcodes ?? new(), userId, ct);
+            await new BomRepository(_db).SaveAsync(id, s.OwnerId, s.KitType, s.Bom, s.NewBomVersion, userId, ct);
             scope.Complete();
         }
         return id;

@@ -514,6 +514,32 @@ tr.ejrow>td{background:color-mix(in srgb,var(--error) 6%,var(--surface))!importa
 .lotpop .lp-h .dim{color:var(--text-muted);font-size:12px}
 .lotpop tr.off td{color:var(--text-muted);text-decoration:line-through}
 .lotpop .lp-f{margin:0;padding:8px 10px;border-top:1px solid var(--border);font-size:12px;color:var(--text-muted)}
+/* SKU pane · ชุดสินค้า (BOM) tab: kit type cards + BOM option row + where-used */
+.ktype{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:14px}
+.ktype .o{border:1px solid var(--border);border-radius:2px;padding:10px 12px;background:var(--surface);display:flex;gap:10px;align-items:flex-start;text-align:left;font:inherit;color:inherit;cursor:pointer}
+.ktype .o:hover{border-color:var(--border-bright)}.ktype .o:focus-visible{outline:1px solid var(--accent);outline-offset:0}
+.ktype .o i{font-size:22px;color:var(--text-muted);margin-top:2px}
+.ktype .o b{display:block;font-size:13.5px}.ktype .o span{font-size:12px;color:var(--text-dim);line-height:1.4}
+.ktype .o.on{border-color:var(--accent);background:var(--accent-bg)}.ktype .o.on i{color:var(--accent)}
+.ktype .o:disabled{cursor:not-allowed;opacity:.55}
+.bom-opt{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px 16px;margin-bottom:14px}
+.dr:not(.full) .bom-opt{grid-template-columns:repeat(2,minmax(0,1fr))}
+.dr:not(.full) .ktype .o span{display:none}
+.bom-ver{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:-4px 0 12px;font-size:12px;color:var(--text-dim)}
+.bom-ver .vchip{font:600 11px 'Roboto Mono',monospace;padding:2px 6px;border-radius:2px;background:var(--surface-3);color:var(--text-dim)}
+.bom-ver .vchip.on{background:var(--ok-bg);color:var(--ok)}
+.bom-g td.short b{color:var(--warn)}
+.bom-g .sub2{display:block;font-size:12px;color:var(--text-muted);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.bom-g .sub2 b{color:var(--text-dim)}
+.bom-wu{margin-top:14px;border:1px solid var(--border);border-radius:2px}
+.bom-wu h4{margin:0;padding:8px 12px;font-size:12.5px;background:var(--surface-2);border-bottom:1px solid var(--border);display:flex;align-items:center;gap:6px}
+.bom-wu .r{display:flex;gap:10px;align-items:center;padding:7px 12px;border-bottom:1px solid var(--border);font-size:12.5px}
+.bom-wu .r:last-child{border-bottom:0}.bom-wu .r .sp{flex:1}
+.bom-subs .mdl-box{width:min(620px,100%)}
+.bom-subs .mdl-b{padding:0 20px 16px 20px}
+.bom-subs table{width:100%;border-collapse:collapse;font-size:13px}
+.bom-subs td,.bom-subs th{padding:6px 8px;border-bottom:1px solid var(--border);text-align:left}
+.bom-subs th{font-size:12px;color:var(--text-muted);font-weight:500}
+.bom-subs .hit{cursor:pointer}.bom-subs .hit:hover td{background:var(--surface-2)}
 /* SO lines: expandable allocation sub-rows (one per location / LPN / lot) */
 .g td.lx-c{white-space:nowrap}
 .lx-b{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;margin:0 4px 0 -4px;padding:0;border:1px solid transparent;border-radius:2px;background:none;color:var(--text-dim);cursor:pointer;vertical-align:-3px}

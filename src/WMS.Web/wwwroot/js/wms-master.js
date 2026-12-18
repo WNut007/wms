@@ -32,10 +32,14 @@
         AllOwners: 'เห็นทุก Storer', MustChangePassword: 'ต้องเปลี่ยนรหัสผ่าน', FailedLoginAttempts: 'ใส่รหัสผิด', LockedUntil: 'ล็อกถึง',
         ParentId: 'อยู่ภายใต้', UnitType: 'ประเภท', NameEn: 'ชื่ออังกฤษ', ManagerUserId: 'หัวหน้า', TaxBranchCode: 'เลขสาขา (ภาษี)', SortOrder: 'ลำดับ',
         Description: 'คำอธิบาย', RoleId: 'บทบาท', ScopeOrgUnitId: 'ขอบเขต', ValidFrom: 'เริ่ม', ValidTo: 'หมดอายุ', FunctionId: 'เมนู',
-        CanView: 'ดู', CanAdd: 'สร้าง', CanEdit: 'แก้ไข', CanApprove: 'อนุมัติ', CanDelete: 'ลบ', CanExport: 'ส่งออก'
+        CanView: 'ดู', CanAdd: 'สร้าง', CanEdit: 'แก้ไข', CanApprove: 'อนุมัติ', CanDelete: 'ลบ', CanExport: 'ส่งออก',
+        KitType: 'ชนิดสินค้า (ชุด)', VersionNo: 'เวอร์ชัน', YieldQtyBase: 'ได้ต่อครั้ง', AllowPartialKit: 'ขาดชิ้นส่วนได้', InboundMode: 'รับเข้าชุด', PriceSplit: 'แบ่งราคา',
+        SameLotPerComponent: 'ล็อตเดียวกัน', OutputLotRule: 'ล็อตของชุด', ExpiryRule: 'วันหมดอายุชุด', OnShortage: 'เมื่อของขาด', DefaultStationLocationId: 'สถานีประกอบ',
+        EffectiveFrom: 'ใช้ตั้งแต่', ComponentProductId: 'ชิ้นส่วน', QtyBase: 'ต่อ 1 ชุด (ฐาน)', EntryQty: 'จำนวนที่กรอก', IsGift: 'ของแถม', IsPackaging: 'วัสดุแพ็ก',
+        ScrapPct: 'เผื่อเสีย %', PricePct: 'สัดส่วนราคา %', SubstituteProductId: 'สินค้าใช้แทน', Priority: 'ลำดับ'
     };
-    var SKIP = { CreatedAt: 1, UpdatedAt: 1, CreatedBy: 1, UpdatedBy: 1, Id: 1, ProductId: 1, PackKeyId_parent: 1, Version: 1, NodePath: 1, Depth: 1, AssignedBy: 1, PasswordHash: 1, PinHash: 1, BadgeCode: 1, PinSetAt: 1, IsSystemRole: 1 };
-    var ENT = { 'inventory.TransferOrders': 'ใบโอน', 'inventory.TransferOrderLines': 'รายการ', 'master.Products': 'สินค้า', 'master.ProductBarcodes': 'บาร์โค้ด', 'master.PackKeys': 'Pack Key', 'master.PackKeyLevels': 'ระดับหน่วย', 'master.InventoryPolicies': 'นโยบาย Lot', 'inbound.PurchaseOrders': 'PO', 'inbound.PurchaseOrderLines': 'รายการ', 'inbound.ReceivingHeaders': 'ใบรับ', 'inbound.ReceivingLines': 'รายการ', 'security.Users': 'ผู้ใช้', 'security.UserRoles': 'บทบาทของผู้ใช้', 'security.Roles': 'บทบาท', 'security.RoleFunctionPermissions': 'สิทธิ์', 'security.OrgUnits': 'หน่วยงาน' };
+    var SKIP = { CreatedAt: 1, UpdatedAt: 1, CreatedBy: 1, UpdatedBy: 1, Id: 1, ProductId: 1, PackKeyId_parent: 1, Version: 1, NodePath: 1, Depth: 1, AssignedBy: 1, PasswordHash: 1, PinHash: 1, BadgeCode: 1, PinSetAt: 1, IsSystemRole: 1, KitProductId: 1, BomId: 1, BomLineId: 1 };
+    var ENT = { 'inventory.TransferOrders': 'ใบโอน', 'inventory.TransferOrderLines': 'รายการ', 'master.Products': 'สินค้า', 'master.ProductBarcodes': 'บาร์โค้ด', 'master.PackKeys': 'Pack Key', 'master.PackKeyLevels': 'ระดับหน่วย', 'master.InventoryPolicies': 'นโยบาย Lot', 'inbound.PurchaseOrders': 'PO', 'inbound.PurchaseOrderLines': 'รายการ', 'inbound.ReceivingHeaders': 'ใบรับ', 'inbound.ReceivingLines': 'รายการ', 'security.Users': 'ผู้ใช้', 'security.UserRoles': 'บทบาทของผู้ใช้', 'security.Roles': 'บทบาท', 'security.RoleFunctionPermissions': 'สิทธิ์', 'security.OrgUnits': 'หน่วยงาน', 'master.ProductBoms': 'BOM', 'master.ProductBomLines': 'ชิ้นส่วนชุด', 'master.ProductBomSubstitutes': 'สินค้าใช้แทน' };
     P.histTabOf = function (o, self) { return typeof o.histTab === 'function' ? o.histTab.call(self) : o.histTab; };
     P.histField = FIELD; P.histEnt = ENT; P.histSkip = SKIP; // other page scripts add their labels
     var ACT = { I: 'เพิ่ม', U: 'แก้ไข', D: 'ลบ', B: 'หลายแถว' };
@@ -492,17 +496,246 @@
         ['บันทึก', [['Ctrl+S', 'บันทึก'], ['Ctrl+Shift+S', 'บันทึกแล้วเพิ่มต่อ']]],
         ['รายการ', [['/', 'ไปช่องค้นหา'], ['↑ / ↓', 'เลื่อนแถว'], ['Enter', 'เปิดรายการ'], ['N', 'เพิ่มใหม่']]]];
 
+    // ---------------- SKU · BOM tab (kit products) ----------------
+    // Mixed into skuPage. A kit SKU is None (normal) / Virtual (ชุดเสมือน: no own stock, orders and receipts explode
+    // into its parts) / Assembled (ชุดประกอบจริง: own stock made by a kitting work order). Parts entry row = the same
+    // SKU combo as the order grids (P.skuAc); quantities are kept in the part's base unit.
+    var KITS = [['None', 'สินค้าเดี่ยว', 'ไม่ใช่ชุด มีสต็อกของตัวเอง', 'ti-box'],
+        ['Virtual', 'ชุดเสมือน (BOM)', 'ไม่มีสต็อกชุด รับเข้า / สั่งออก = แตกเป็นชิ้นส่วนลูก สต็อกอยู่ที่ชิ้นส่วน', 'ti-components'],
+        ['Assembled', 'ชุดประกอบจริง (Kitting)', 'ประกอบในคลังด้วยใบงาน ได้สต็อกชุดมีล็อต / LPN ของตัวเอง', 'ti-puzzle']];
+    var r6 = function (n) { return Math.round(n * 1e6) / 1e6; };
+    var BOM_MIX = {
+        KITS: KITS,
+        escH: function (x) { return String(x == null ? '' : x).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); },
+        dmyOf: function (v) { if (!v) return ''; var d = new Date(v); return isNaN(d) ? '' : ('0' + d.getDate()).slice(-2) + '/' + ('0' + (d.getMonth() + 1)).slice(-2) + '/' + d.getFullYear(); },
+        kitLabel: function (t) { var k = KITS.find(function (x) { return x[0] === t; }); return k ? k[1] : t; },
+        bomFromServer: function (b, units) {
+            var self = this;
+            self.units = {};
+            (units || []).forEach(function (u) { (self.units[u.productId] = self.units[u.productId] || []).push(u); });
+            b = b || {};
+            return {
+                id: b.id || null, versionNo: b.versionNo || 0, effectiveFrom: b.effectiveFrom || null,
+                allowPartialKit: !!b.allowPartialKit, inboundMode: b.inboundMode || 'Partial', priceSplit: b.priceSplit || 'ByCost',
+                sameLotPerComponent: !!b.sameLotPerComponent, outputLotRule: b.outputLotRule || 'NewLot', expiryRule: b.expiryRule || 'MinComponent',
+                onShortage: b.onShortage || 'None', notes: str(b.notes),
+                lines: (b.lines || []).map(function (l) {
+                    return {
+                        id: l.id, key: l.id, productId: l.componentProductId, code: l.code, name: l.name, packKeyCode: l.packKeyCode, baseUomId: l.baseUomId,
+                        baseUomCode: l.baseUomCode, trackingMethod: l.trackingMethod, kitType: l.kitType, costPrice: l.costPrice, sellPrice: l.sellPrice,
+                        available: l.available || 0, uomId: str(l.entryUomId || l.baseUomId), qty: str(l.entryQty != null ? l.entryQty : l.qtyBase),
+                        isGift: !!l.isGift, isPackaging: !!l.isPackaging, scrapPct: l.scrapPct ? str(l.scrapPct) : '', pricePct: l.pricePct == null ? '' : str(l.pricePct),
+                        notes: str(l.notes),
+                        subs: (l.substitutes || []).map(function (x) { return { productId: x.substituteProductId, code: x.code, name: x.name, baseUomCode: x.baseUomCode, available: x.available || 0, qtyBase: str(x.qtyBase) }; })
+                    };
+                })
+            };
+        },
+        bomPayload: function () {
+            var self = this, b = self.rec.bom, kit = self.rec.kitType;
+            return {
+                id: b.id, allowPartialKit: b.allowPartialKit, inboundMode: b.inboundMode, priceSplit: b.priceSplit, sameLotPerComponent: b.sameLotPerComponent,
+                outputLotRule: b.outputLotRule, expiryRule: b.expiryRule, onShortage: b.onShortage, notes: nul(b.notes),
+                lines: b.lines.map(function (l) {
+                    return {
+                        id: l.id || null, componentProductId: l.productId, qtyBase: self.lineBase(l), entryUomId: nul(l.uomId), entryQty: num(l.qty),
+                        isGift: kit === 'Virtual' && l.isGift, isPackaging: l.isPackaging, scrapPct: kit === 'Assembled' ? (num(l.scrapPct) || 0) : 0,
+                        pricePct: kit === 'Virtual' && b.priceSplit === 'Manual' && !l.isGift ? num(l.pricePct) : null, notes: nul(l.notes),
+                        substitutes: l.subs.map(function (x) { return { substituteProductId: x.productId, qtyBase: num(x.qtyBase) }; })
+                    };
+                })
+            };
+        },
+        setKit: function (t) {
+            var r = this.rec;
+            if (r.kitType === t) return;
+            if (t === 'Virtual' && r.available > 0) { oms.toast('สินค้านี้มีสต็อกของตัวเองอยู่ ตั้งเป็นชุดเสมือนไม่ได้ ใช้ชุดประกอบจริงแทน'); return; }
+            r.kitType = t;
+            var self = this; if (t !== 'None') self.$nextTick(function () { var i = self.$refs.entScan; if (i) i.focus(); });
+        },
+        // ---- units ----
+        mergeUnits: function (units) { var self = this; (units || []).forEach(function (u) { var a = self.units[u.productId] = self.units[u.productId] || []; if (!a.some(function (x) { return x.uomId === u.uomId; })) a.push(u); }); Object.keys(self.units).forEach(function (k) { self.units[k].sort(function (a, b) { return a.levelNo - b.levelNo; }); }); },
+        unitsOf: function (pid) { return this.units[pid] || []; },
+        factor: function (pid, uomId) { var u = this.unitsOf(pid).find(function (x) { return x.uomId === uomId; }); return u ? u.qtyPerBase : 1; },
+        unitCode: function (pid, uomId, dflt) { var u = this.unitsOf(pid).find(function (x) { return x.uomId === uomId; }); return u ? u.code : dflt; },
+        unitText: function (u) { return u.code + (u.qtyPerBase !== 1 ? ' ×' + fmt(u.qtyPerBase) : ''); },
+        lineBase: function (l) { var q = num(l.qty); return q > 0 ? r6(q * this.factor(l.productId, l.uomId)) : null; },
+        // ---- entry row ----
+        resetEnt: function () { this.ent.scan = ''; this.ent.pick = null; this.ent.qty = ''; this.ent.uomId = ''; this.ent.gift = false; this.ent.scrap = ''; },
+        canPickComp: function () { if (!this.rec.ownerId) { oms.toast('เลือกเจ้าของสินค้า (Storer) ที่แท็บข้อมูลสินค้าก่อน'); return false; } return true; },
+        compUrl: function (q, take) { var p = { owner: this.rec.ownerId, take: take || 30 }; if (this.rec.id) p.exclude = this.rec.id; if (q) p.q = q; return '/Master/Skus/Components?' + new URLSearchParams(p).toString(); },
+        scan: function () {
+            var self = this, q = (self.ent.scan || '').trim();
+            if (!q || !self.canPickComp()) return;
+            P.getJson(self.compUrl(q, 20)).then(function (j) {
+                self.mergeUnits(j.units);
+                var exact = j.rows.filter(function (r) { return r.matchedBarcode || r.code.toLowerCase() === q.toLowerCase(); });
+                if (exact.length === 1) self.pickComp(exact[0]);
+                else if (j.rows.length === 1) self.pickComp(j.rows[0]);
+                else if (!j.rows.length) oms.toast('ไม่พบสินค้า: ' + q);
+                else { self.ac.hits = j.rows; self.ac.hi = 0; self.ac.done = q; self.ac.open = true; self.$nextTick(function () { self.acPlace(); }); }
+            }).catch(function (e) { oms.toast(e.message); });
+        },
+        pickComp: function (row) {
+            var self = this;
+            if (self.rec.kitType === 'Virtual' && row.kitType === 'Virtual') { oms.toast(row.code + ' เป็นชุดเสมือน ใส่ซ้อนในชุดเสมือนไม่ได้'); return; }
+            self.ent.pick = row; self.ent.qty = '1';
+            self.ent.uomId = row.baseUomId;   // BOM qty is per 1 kit: base unit first, bigger units stay selectable
+            self.ent.scan = row.code + ' · ' + row.name;
+            self.$nextTick(function () { var q = self.$refs.entQty; if (q) { q.focus(); q.select(); } });
+        },
+        entBase: function () { var p = this.ent.pick, q = num(this.ent.qty); return p && q > 0 ? r6(q * this.factor(p.productId, this.ent.uomId)) : null; },
+        addComp: function () {
+            var self = this, p = self.ent.pick, b = self.rec.bom;
+            if (!p) { self.scan(); return; }
+            if (!(self.entBase() > 0)) { oms.toast('ใส่จำนวนต่อ 1 ชุด'); self.$refs.entQty && self.$refs.entQty.focus(); return; }
+            var same = b.lines.find(function (l) { return l.productId === p.productId; });
+            if (same) {
+                if (same.uomId === self.ent.uomId) same.qty = String(r6(num(same.qty) + num(self.ent.qty)));
+                else { same.qty = String(r6((self.lineBase(same) || 0) + self.entBase())); same.uomId = p.baseUomId; }
+                oms.toast('รวมกับชิ้นส่วนเดิม ' + p.code);
+            } else b.lines.push({
+                id: null, key: 'n' + Date.now() + Math.random(), productId: p.productId, code: p.code, name: p.name, packKeyCode: p.packKeyCode,
+                baseUomId: p.baseUomId, baseUomCode: p.baseUomCode, trackingMethod: p.trackingMethod, kitType: p.kitType, costPrice: p.costPrice,
+                sellPrice: p.sellPrice, available: p.available || 0, uomId: self.ent.uomId || p.baseUomId, qty: String(num(self.ent.qty)),
+                isGift: !!self.ent.gift, isPackaging: false, scrapPct: self.ent.scrap || '', pricePct: '', notes: '', subs: []
+            });
+            if (self.errs.lines) { var e = Object.assign({}, self.errs); delete e.lines; self.errs = e; }
+            self.resetEnt();
+            self.$nextTick(function () { self.$refs.entScan && self.$refs.entScan.focus(); });
+        },
+        delComp: function (i) {
+            var self = this, l = self.rec.bom.lines[i];
+            oms.ask({ title: 'ลบชิ้นส่วน?', message: 'ลบ ' + l.code + ' ออกจากชุด (มีผลเมื่อกดบันทึก)', ok: 'ลบ', danger: true })
+                .then(function (y) { if (y) { self.rec.bom.lines.splice(i, 1); self.lineIdx = -1; } });
+        },
+        bomKey: function (ev) {
+            var i = this.lineIdx, a = this.rec.bom.lines;
+            if (i < 0 || i >= a.length || ev.target.closest('tr.ent')) return;
+            if ((ev.key === 'Delete' && !/INPUT|SELECT|TEXTAREA/.test(ev.target.tagName)) || ((ev.ctrlKey || ev.metaKey) && ev.key === 'Delete')) { ev.preventDefault(); this.delComp(i); }
+        },
+        viewComps: function () {
+            var q = (this.bq || '').trim().toLowerCase();
+            var ls = this.rec.bom.lines.map(function (l, i) { return { l: l, i: i }; });
+            return q ? ls.filter(function (x) { return (x.l.code + ' ' + x.l.name).toLowerCase().indexOf(q) >= 0; }) : ls;
+        },
+        // ---- numbers shown in the grid ----
+        perKit: function (l) { var b = this.lineBase(l) || 0; return this.rec.kitType === 'Assembled' ? b * (1 + (num(l.scrapPct) || 0) / 100) : b; },
+        kitsFrom: function (l) { var p = this.perKit(l); return p > 0 ? Math.floor(Math.max(0, l.available) / p + 1e-9) : 0; },
+        counted: function (l) { return !(this.rec.kitType === 'Virtual' && l.isGift); },
+        canMake: function () {
+            var self = this, ls = self.rec.bom.lines.filter(function (l) { return self.counted(l); });
+            return ls.length ? Math.min.apply(null, ls.map(function (l) { return self.kitsFrom(l); })) : 0;
+        },
+        shortLine: function (l) { return this.counted(l) && this.rec.bom.lines.length > 1 && this.kitsFrom(l) === this.canMake(); },
+        pricePctOf: function (l) {
+            var self = this, b = self.rec.bom;
+            if (l.isGift) return 0;
+            if (b.priceSplit === 'Manual') return num(l.pricePct) || 0;
+            var w = function (x) { if (x.isGift) return 0; var q = self.lineBase(x) || 0; return b.priceSplit === 'Equal' ? 1 : b.priceSplit === 'ByPrice' ? (x.sellPrice || 0) * q : (x.costPrice || 0) * q; };
+            var tot = b.lines.reduce(function (a, x) { return a + w(x); }, 0);
+            var paid = b.lines.filter(function (x) { return tot > 0 ? w(x) > 0 : !x.isGift; });
+            if (!paid.length || paid.indexOf(l) < 0) return 0;
+            var pct = function (x) { return Math.round((tot > 0 ? w(x) / tot : 1 / paid.length) * 1000) / 10; };
+            if (l !== paid[paid.length - 1]) return pct(l);
+            // last paid line takes the rounding remainder so the split always adds up to 100%
+            return Math.round((100 - paid.slice(0, -1).reduce(function (a, x) { return a + pct(x); }, 0)) * 10) / 10;
+        },
+        pctSum: function () { var self = this; return Math.round(self.rec.bom.lines.reduce(function (a, l) { return a + self.pricePctOf(l); }, 0) * 100) / 100; },
+        kitCost: function () { var self = this; return self.rec.bom.lines.reduce(function (a, l) { return a + (l.costPrice || 0) * (self.perKit(l) || 0); }, 0); },
+        perKitTotal: function () { var self = this; return r6(self.rec.bom.lines.reduce(function (a, l) { return a + (self.lineBase(l) || 0); }, 0)); },
+        trackText: function (l) { return ({ None: '', Lot: 'ล็อต', LotAndSerial: 'ล็อต + Serial' })[l.trackingMethod] || ''; },
+        lineSub: function (l) {
+            var bits = [l.packKeyCode];
+            if (l.kitType && l.kitType !== 'None') bits.push(this.kitLabel(l.kitType));
+            if (l.isGift) bits.push('ของแถม');
+            if (l.isPackaging) bits.push('วัสดุ');
+            return bits.filter(Boolean).join(' · ');
+        },
+        sumBom: function () {
+            var r = this.rec; if (!r) return '';
+            if (r.kitType === 'None') return 'สินค้าเดี่ยว' + (r.whereUsed.length ? ' · ใช้ในชุด ' + r.whereUsed.length + ' รายการ' : '');
+            var b = r.bom;
+            return [this.kitLabel(r.kitType), b.versionNo ? 'v' + b.versionNo : 'ร่างใหม่', b.lines.length + ' ชิ้นส่วน',
+                b.lines.length ? (r.kitType === 'Virtual' ? 'ขายได้ ' : 'ประกอบได้ ') + fmt(this.canMake()) + ' ชุด' : ''].filter(Boolean).join(' · ');
+        },
+        bomValidate: function (e) {
+            var self = this, r = self.rec;
+            if (r.kitType === 'None') return;
+            if (!r.bom.lines.length) e.lines = 1;
+            r.bom.lines.forEach(function (l, i) {
+                if (!(self.lineBase(l) > 0)) e['kq' + i] = 1;
+                var s = num(l.scrapPct); if (r.kitType === 'Assembled' && s !== null && (isNaN(s) || s < 0 || s > 100)) e['ks' + i] = 1;
+                var p = num(l.pricePct); if (r.kitType === 'Virtual' && r.bom.priceSplit === 'Manual' && !l.isGift && (p === null || isNaN(p) || p < 0 || p > 100)) e['kp' + i] = 1;
+            });
+            if (r.kitType === 'Virtual' && r.bom.priceSplit === 'Manual' && r.bom.lines.length && Math.abs(self.pctSum() - 100) > 0.01) e.bomPct = 1;
+        },
+        bomBad: function () { var e = this.errs; return Object.keys(e).some(function (k) { return k === 'lines' || k === 'bomPct' || /^k[qsp]\d+$/.test(k); }); },
+        saveNewVersion: function () {
+            var self = this;
+            if (!self.rec || self.rec.kitType === 'None' || !self.rec.bom.id) return;
+            oms.ask({ title: 'บันทึกเป็นเวอร์ชันใหม่?', message: 'เวอร์ชัน v' + self.rec.bom.versionNo + ' จะถูกเก็บเป็นประวัติ และใช้ v' + (self.rec.bom.versionNo + 1) + ' กับออเดอร์ / ใบงานที่สร้างหลังจากนี้', ok: 'บันทึกเวอร์ชันใหม่' })
+                .then(function (y) { if (!y) return; self.rec.newBomVersion = true; self.save(false); self.$nextTick(function () { if (self.err) self.rec.newBomVersion = false; }); });
+        },
+        // ---- substitutes (ใช้แทนได้ถ้าไม่พอ) ----
+        openSubs: function (i) {
+            var l = this.rec.bom.lines[i];
+            this.sub = { open: true, i: i, q: '', rows: [], busy: false, list: l.subs.map(function (x) { return Object.assign({}, x); }) };
+            var self = this; self.$nextTick(function () { var q = document.getElementById('bomSubQ'); if (q) q.focus(); });
+        },
+        subFind: function () {
+            var self = this, q = (self.sub.q || '').trim();
+            clearTimeout(self._subT);
+            if (!q) { self.sub.rows = []; return; }
+            self._subT = setTimeout(function () {
+                self.sub.busy = true;
+                P.getJson(self.compUrl(q, 20)).then(function (j) {
+                    var l = self.rec.bom.lines[self.sub.i];
+                    self.sub.rows = j.rows.filter(function (r) { return r.productId !== l.productId && r.kitType !== 'Virtual'; });
+                }).catch(function (e) { oms.toast(e.message); }).finally(function () { self.sub.busy = false; });
+            }, 160);
+        },
+        subAdd: function (r) {
+            var l = this.rec.bom.lines[this.sub.i];
+            if (this.sub.list.some(function (x) { return x.productId === r.productId; })) return;
+            this.sub.list.push({ productId: r.productId, code: r.code, name: r.name, baseUomCode: r.baseUomCode, available: r.available || 0, qtyBase: String(this.lineBase(l) || 1) });
+            this.sub.q = ''; this.sub.rows = [];
+        },
+        subOk: function () {
+            var bad = this.sub.list.some(function (x) { return !(num(x.qtyBase) > 0); });
+            if (bad) { oms.toast('ใส่จำนวนของสินค้าใช้แทน'); return; }
+            this.rec.bom.lines[this.sub.i].subs = this.sub.list;
+            this.sub.open = false;
+        }
+    };
+
     // ---------------- SKU ----------------
     window.skuPage = function (cfg) {
-        var base = listPane({ fullKey: 'wms.sku.full', dataUrl: '/Master/Skus/Data', getUrl: '/Master/Skus/Get/', histUrl: '/Master/Skus/History/', saveUrl: '/Master/Skus/Save', histTab: 4 });
-        return Object.assign(base, {
-            cfg: cfg, owner: '', packKey: '', pk: null,
+        var base = listPane({ fullKey: 'wms.sku.full', dataUrl: '/Master/Skus/Data', getUrl: '/Master/Skus/Get/', histUrl: '/Master/Skus/History/', saveUrl: '/Master/Skus/Save', histTab: 5 });
+        return Object.assign(base, skuAc({
+            url: function (q) { return this.compUrl(q, 30); },
+            rows: function (j) { this.mergeUnits(j.units); return j.rows; },
+            ready: function () { return this.canPickComp(); },
+            pick: 'pickComp', code: function (r) { return r.code; }, name: function (r) { return r.name; },
+            cols: [
+                { h: 'รหัสสินค้า', f: function (r) { return r.code; }, cls: 'mono' },
+                { h: 'ชื่อสินค้า', f: function (r) { return r.name; } },
+                { h: 'บาร์โค้ด', f: function (r) { return r.matchedBarcode || r.barcode; }, cls: 'mono dim' },
+                { h: 'Pack Key', f: function (r) { return r.packKeyCode; }, cls: 'mono' },
+                { h: 'ชนิด', f: function (r) { return r.kitType === 'None' ? '' : this.kitLabel(r.kitType); } },
+                { h: 'พร้อมใช้', f: function (r) { return fmt(r.available) + ' ' + r.baseUomCode; }, cls: 'mono', num: true }
+            ]
+        }), BOM_MIX, {
+            cfg: cfg, owner: '', packKey: '', pk: null, units: {}, lineIdx: -1, bq: '',
+            ent: { scan: '', pick: null, qty: '', uomId: '', gift: false, scrap: '' },
+            sub: { open: false, i: -1, q: '', rows: [], busy: false, list: [] },
             bc: { barcode: '', barcodeType: 'EAN-13', isPrimary: false, note: '' },
             bcTypes: [['EAN-13', 'EAN-13'], ['EAN-8', 'EAN-8'], ['UPC-A', 'UPC-A'], ['ITF-14', 'ITF-14 (ลัง)'], ['Code128', 'Code 128'], ['QR', 'QR'], ['Customer', 'รหัสลูกค้า'], ['Other', 'อื่นๆ']],
             init: function () {
                 var self = this, u = new URLSearchParams(location.search);
                 self.q = u.get('q') || ''; self.owner = u.get('owner') || ''; self.packKey = u.get('packKey') || '';
-                P.keys = KEYS_PANE.concat([['บาร์โค้ด', [['Enter', 'เพิ่มบาร์โค้ดที่สแกน'], ['Delete', 'ลบ (ถามยืนยัน)']]]]);
+                P.keys = KEYS_PANE.concat([['บาร์โค้ด', [['Enter', 'เพิ่มบาร์โค้ดที่สแกน'], ['Delete', 'ลบ (ถามยืนยัน)']]],
+                    ['ชุดสินค้า (BOM)', [['สแกน + Enter', 'เพิ่มชิ้นส่วน (บาร์โค้ด / รหัส)'], ['Enter ในช่องจำนวน', 'เพิ่มชิ้นส่วน'], ['Delete', 'ลบชิ้นส่วนที่เลือก (ถามก่อน)']]]]);
                 P.ctx = function () {
                     if (!self.open || !self.rec) return null;
                     var o = self.ownerOf(self.rec.ownerId);
@@ -512,7 +745,7 @@
             },
             params: function () { var p = { page: this.page, size: this.size }; if (this.q) p.q = this.q; if (this.owner) p.owner = this.owner; if (this.packKey) p.packKey = this.packKey; if (this.status) p.status = this.status; return p; },
             exportUrl: function () { var p = this.params(); delete p.page; delete p.size; return '/Master/Skus/Export?' + new URLSearchParams(p).toString(); },
-            tabs: function () { var t = ['ข้อมูลสินค้า', 'การจัดเก็บ / Lot / Serial', 'Pack Key', 'บาร์โค้ด']; if (!this.isNew) t.push('ประวัติ'); return t; },
+            tabs: function () { var t = ['ข้อมูลสินค้า', 'การจัดเก็บ / Lot / Serial', 'Pack Key', 'บาร์โค้ด', 'ชุดสินค้า (BOM)']; if (!this.isNew) t.push('ประวัติ'); return t; },
             ownerOf: function (id) { return this.cfg.owners.find(function (o) { return o.id === id; }); },
             keyOf: function (id) { return this.cfg.packKeys.find(function (k) { return k.id === id; }); },
             statusLabel: function (s) { return ({ Active: 'ใช้งาน', Draft: 'ร่าง', Inactive: 'ระงับ', Discontinued: 'เลิกขาย' })[s] || s; },
@@ -530,7 +763,9 @@
                     serialInbound: str(j.serialInbound), serialOutbound: str(j.serialOutbound), serialCheck: str(j.serialCheck), serialPerLevel: str(j.serialPerLevel),
                     serialPattern: str(j.serialPattern), serialMinLen: str(j.serialMinLen), serialMaxLen: str(j.serialMaxLen), serialLegacy: j.serialLegacy || '',
                     serialInherit: j.serialInherit || null,
-                    barcodes: (j.barcodes || []).map(function (b) { return { id: b.id, barcode: b.barcode, barcodeType: b.barcodeType, isPrimary: !!b.isPrimary, isActive: b.isActive !== false, note: b.note || '' }; })
+                    barcodes: (j.barcodes || []).map(function (b) { return { id: b.id, barcode: b.barcode, barcodeType: b.barcodeType, isPrimary: !!b.isPrimary, isActive: b.isActive !== false, note: b.note || '' }; }),
+                    kitType: j.kitType || 'None', available: j.available || 0, newBomVersion: false,
+                    bom: this.bomFromServer(j.bom, j.bomUnits), bomVersions: j.bomVersions || [], whereUsed: j.whereUsed || []
                 };
             },
             payload: function () {
@@ -543,7 +778,8 @@
                     packKeyId: nul(r.packKeyId) || EMPTY,
                     serialInbound: nul(r.serialInbound), serialOutbound: nul(r.serialOutbound), serialCheck: nul(r.serialCheck), serialPerLevel: nul(r.serialPerLevel),
                     serialPattern: nul(r.serialPattern), serialMinLen: num(r.serialMinLen), serialMaxLen: num(r.serialMaxLen), serialLegacy: nul(r.serialLegacy),
-                    barcodes: r.barcodes.map(function (b) { return { id: b.id || EMPTY, productId: r.id || EMPTY, barcode: b.barcode, barcodeType: b.barcodeType, isPrimary: b.isPrimary, isActive: b.isActive, note: nul(b.note) }; })
+                    barcodes: r.barcodes.map(function (b) { return { id: b.id || EMPTY, productId: r.id || EMPTY, barcode: b.barcode, barcodeType: b.barcodeType, isPrimary: b.isPrimary, isActive: b.isActive, note: nul(b.note) }; }),
+                    kitType: r.kitType, newBomVersion: !!r.newBomVersion, bom: r.kitType === 'None' ? null : this.bomPayload()
                 };
             },
             carry: function () { return { ownerId: this.rec.ownerId, categoryId: this.rec.categoryId, packKeyId: this.rec.packKeyId, trackingMethod: this.rec.trackingMethod }; },
@@ -557,13 +793,14 @@
                         categoryId: c.categoryId || (self.cfg.categories.length === 1 ? self.cfg.categories[0].id : ''), brand: '', sellPrice: '', costPrice: '',
                         velocityClass: '', status: 'Active', trackingMethod: c.trackingMethod || 'None', useCatchWeight: false, shelfLifeDays: '', lotTemplateId: '',
                         minRemainingShelfLifeDays: '', packKeyId: c.packKeyId || (shared ? shared.id : ''), hasStock: false, barcodes: [],
-                        serialInbound: '', serialOutbound: '', serialCheck: '', serialPerLevel: '', serialPattern: '', serialMinLen: '', serialMaxLen: '', serialLegacy: '', serialInherit: null
+                        serialInbound: '', serialOutbound: '', serialCheck: '', serialPerLevel: '', serialPattern: '', serialMinLen: '', serialMaxLen: '', serialLegacy: '', serialInherit: null,
+                        kitType: 'None', available: 0, newBomVersion: false, bom: self.bomFromServer(null), bomVersions: [], whereUsed: []
                     });
                 };
                 if (carry) return go();
                 self.guard().then(function (y) { if (y) go(); });
             },
-            afterOpen: function () { this.bc = { barcode: '', barcodeType: 'EAN-13', isPrimary: false, note: '' }; this.loadPk(); if (this.rec && !this.rec.serialInherit) this.loadInherit(); },
+            afterOpen: function () { this.bc = { barcode: '', barcodeType: 'EAN-13', isPrimary: false, note: '' }; this.loadPk(); this.resetEnt(); this.lineIdx = -1; this.bq = ''; if (this.rec && !this.rec.serialInherit) this.loadInherit(); },
             loadPk: function () {
                 var self = this, id = self.rec && self.rec.packKeyId;
                 if (!id) { self.pk = null; return; }
@@ -607,14 +844,16 @@
                 ['serialMinLen', 'serialMaxLen'].forEach(function (f) { var n = num(r[f]); if (n !== null && (isNaN(n) || n < 1 || n > 100 || n % 1)) e[f] = 1; });
                 if (!e.serialMinLen && !e.serialMaxLen && num(r.serialMinLen) && num(r.serialMaxLen) && num(r.serialMinLen) > num(r.serialMaxLen)) e.serialMaxLen = 1;
                 if (r.serialPattern) { try { new RegExp(r.serialPattern); } catch (x) { e.serialPattern = 1; } }
+                this.bomValidate(e);
                 this.errs = e; return Object.keys(e).length === 0;
             },
-            TABF: [['ownerId', 'code', 'name', 'categoryId', 'sellPrice', 'costPrice'], ['shelfLifeDays', 'minRemainingShelfLifeDays', 'serialPattern', 'serialMinLen', 'serialMaxLen'], ['packKeyId'], [], []],
+            TABF: [['ownerId', 'code', 'name', 'categoryId', 'sellPrice', 'costPrice'], ['shelfLifeDays', 'minRemainingShelfLifeDays', 'serialPattern', 'serialMinLen', 'serialMaxLen'], ['packKeyId'], [], ['lines', 'bomPct'], []],
             firstBadTab: function () { var self = this; return self.TABF.findIndex(function (fs) { return fs.some(function (f) { return self.errs[f]; }); }); },
             tabIcon: function (i) {
                 var self = this, r = self.rec; if (!r) return '';
                 if (self.TABF[i].some(function (f) { return self.errs[f]; })) return 'ti-alert-circle er';
-                var done = [r.ownerId && r.code && r.name && r.categoryId, true, r.packKeyId, r.barcodes.length > 0, false][i];
+                if (i === 4 && r.kitType !== 'None' && this.bomBad()) return 'ti-alert-circle er';
+                var done = [r.ownerId && r.code && r.name && r.categoryId, true, r.packKeyId, r.barcodes.length > 0, r.kitType !== 'None' && r.bom.lines.length > 0, false][i];
                 return done ? 'ti-circle-check ok' : '';
             },
             addBc: function () {
