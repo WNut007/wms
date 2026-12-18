@@ -24,11 +24,11 @@
             <div class="drp" data-label="ช่วงเวลา" data-days="1" data-presets="0,7,30,90"><input type="hidden" data-role="days" x-model="range" @@change="search()" /></div>
             <input class="f q" x-ref="q" placeholder="SKU / ล็อต / LPN / ตำแหน่ง / เลขเอกสาร" x-model="q" @@keydown.enter.prevent="search()" aria-label="ค้นหา">
             <select class="f" style="width:160px" x-model="type" @@change="search()" aria-label="งาน"><option value="">งาน: ทั้งหมด</option><template x-for="(v, k) in T" :key="k"><option :value="k" x-text="v[0]"></option></template></select>
-            <select class="f" style="width:150px" x-model="owner" @@change="search()" aria-label="Storer"><option value="">Storer: ทั้งหมด</option><option>SAMPLE</option><option>BEA</option><option>GRN</option><option>SELF</option></select>
+            <select class="f" style="width:150px" x-model="owner" @@change="search()" aria-label="Storer"><option value="">Storer: ทั้งหมด</option>@foreach (var o in (IEnumerable<string>)(ViewBag.Owners ?? Array.Empty<string>())) {<option>@o</option>}</select>
             <button type="button" class="bt" @@click="search()"><i class="ti ti-search"></i>ค้นหา</button>
             <span class="sp"></span>
             <span class="hint" x-text="n(total) + ' รายการ'"></span>
-            <button type="button" class="bt" @@click="mock('ดาวน์โหลด Excel ตามตัวกรอง')"><i class="ti ti-file-spreadsheet"></i>Excel</button>
+            <button type="button" class="bt" @@click="excel()"><i class="ti ti-file-spreadsheet"></i>Excel</button>
         </div>
         <div class="gw gfix gfull">
             <table class="g">
@@ -40,15 +40,15 @@
                         <tr :class="{ sel: i === selIdx }" x-show="!slowList" @@click="openRow(i)">
                             <td class="mono dim" x-text="dtm(r.at)"></td>
                             <td><span class="chip" :class="tChip(r.type)"><i class="ti" :class="tIcon(r.type)" style="margin-right:4px"></i><span x-text="tText(r.type)"></span></span></td>
-                            <td class="mono" x-text="r.doc"></td>
+                            <td :class="{ mono: /^[A-Z]{2,4}-\d/.test(r.doc || '') }" x-text="r.doc || '—'"></td>
                             <td><span class="pc"><b class="mono" x-text="r.sku"></b><span class="pn" x-text="r.name"></span></span></td>
                             <td class="mono" x-text="r.lot || '—'"></td>
                             <td class="mono dim" x-text="r.lpn || '—'"></td>
-                            <td class="mono" x-text="r.from"></td>
-                            <td class="mono" x-text="r.to"></td>
+                            <td class="mono" x-text="r.from || '—'"></td>
+                            <td class="mono" x-text="r.to || '—'"></td>
                             <td class="num mono" :class="qtyCls(r)" x-text="qtyText(r)"></td>
                             <td class="num mono" x-text="n(r.bal)"></td>
-                            <td :class="{ dim: r.by === 'ระบบ' }" x-text="r.by"></td>
+                            <td :class="{ dim: !r.by }" x-text="r.by || 'ระบบ'"></td>
                         </tr>
                     </template>
                     <tr class="emp" x-show="!loading && rows.length === 0" x-cloak><td colspan="11"><div class="empty">@EmptyTray.Icon<h3 x-text="emptyTitle('ความเคลื่อนไหว')"></h3><p>ลองขยายช่วงเวลาหรือเปลี่ยนคำค้นหา</p><button type="button" class="bt" x-show="filtered()" @@click="clearFilters()">ล้างตัวกรอง</button></div></td></tr>
@@ -69,8 +69,8 @@
     <template x-if="open">
         <div>
             <aside class="dr" :class="{ full, loading: recLoading && slowRec && !stale }" role="complementary" aria-labelledby="drT" :aria-busy="recLoading">
-                @{ ViewData["Chip"] = "tText(rec.head.type)"; ViewData["ChipCls"] = "tChip(rec.head.type)"; ViewData["Sub"] = "dtm(rec.head.at) + ' · ' + rec.head.sku + ' ' + rec.head.name + ' · ' + rec.head.by"; }
-                <partial name="~/Views/Inventory/_StockPaneHead.cshtml" model="@("rec.head.code")" view-data="ViewData" />
+                @{ ViewData["Chip"] = "tText(rec.head.type)"; ViewData["ChipCls"] = "tChip(rec.head.type)"; ViewData["Sub"] = "dtm(rec.head.at) + ' · ' + rec.head.sku + ' ' + rec.head.name + ' · ' + (rec.head.by || 'ระบบ')"; }
+                <partial name="~/Views/Inventory/_StockPaneHead.cshtml" model="@("rec.head.doc || tText(rec.head.type)")" view-data="ViewData" />
                 <div class="dr-body" x-ref="body">
                     <template x-if="stale && slowRec"><div class="dr-sk" aria-busy="true"><span class="skel" style="width:45%"></span><span class="skel" style="width:90%"></span></div></template>
                     <template x-if="rec && !stale">
@@ -78,23 +78,23 @@
                             <div class="bkpis">
                                 <div class="bkpi"><div class="eb">จำนวน</div><div class="val"><span :class="qtyCls(rec.head)" x-text="qtyText(rec.head)"></span><small x-text="rec.head.uom"></small></div><div class="sub" x-text="rec.head.grp === 'int' ? 'ย้ายภายใน ยอดรวมไม่เปลี่ยน' : 'ยอด SKU เปลี่ยน'"></div></div>
                                 <div class="bkpi"><div class="eb">คงเหลือหลังรายการนี้</div><div class="val"><span x-text="n(rec.head.bal)"></span><small x-text="rec.head.uom"></small></div><div class="sub" x-text="rec.head.owner"></div></div>
-                                <div class="bkpi"><div class="eb">จาก → ไป</div><div class="val" style="font-size:18px"><span class="mono" x-text="rec.head.from + ' → ' + rec.head.to"></span></div><div class="sub" x-text="'LPN ' + rec.head.lpn"></div></div>
-                                <div class="bkpi"><div class="eb">ทำผ่าน</div><div class="val" style="font-size:18px"><span x-text="rec.head.device"></span></div><div class="sub" x-text="rec.head.by"></div></div>
+                                <div class="bkpi"><div class="eb">จาก → ไป</div><div class="val" style="font-size:18px"><span class="mono" x-text="(rec.head.from || '—') + ' → ' + (rec.head.to || '—')"></span></div><div class="sub" x-text="rec.head.lpn ? 'LPN ' + rec.head.lpn : 'ไม่อยู่บน LPN'"></div></div>
+                                <div class="bkpi"><div class="eb">ผู้ทำ</div><div class="val" style="font-size:18px"><span x-text="rec.head.by || 'ระบบ'"></span></div><div class="sub" x-text="rec.head.owner || ''"></div></div>
                             </div>
                             <section class="of-sec" data-sec="mvt.d" :class="{ on: tab === 0 }">
                                 <h2><span class="n">1</span>รายละเอียด<small class="sec-sum">บันทึกนี้แก้ไม่ได้ ถ้าผิดให้ทำใบปรับสต็อก</small></h2>
                                 <div class="sec-b"><div class="fg">
                                     <label class="fld"><span>เวลา</span><input class="f mono" :value="dtm(rec.head.at)" readonly></label>
                                     <label class="fld"><span>งาน</span><input class="f" :value="tText(rec.head.type)" readonly></label>
-                                    <label class="fld w2"><span>เอกสารต้นทาง</span><span style="display:flex;gap:6px"><input class="f mono" :value="rec.head.code" readonly><a class="bt" :href="docHref(rec.head.code) || '#'" x-show="docHref(rec.head.code)"><i class="ti ti-external-link"></i>เปิด</a></span></label>
+                                    <label class="fld w2"><span>เอกสารต้นทาง</span><span style="display:flex;gap:6px"><input class="f mono" :value="rec.head.doc || '—'" readonly><a class="bt" :href="(docHref(rec.head) || '#') + '?q=' + encodeURIComponent(rec.head.doc || '')" x-show="docHref(rec.head)"><i class="ti ti-external-link"></i>เปิด</a></span></label>
                                     <label class="fld w2"><span>สินค้า</span><input class="f" :value="rec.head.sku + ' · ' + rec.head.name" readonly></label>
-                                    <label class="fld"><span>ล็อต</span><input class="f mono" :value="rec.head.lot" readonly></label>
-                                    <label class="fld"><span>LPN</span><input class="f mono" :value="rec.head.lpn" readonly></label>
-                                    <label class="fld"><span>จากตำแหน่ง</span><input class="f mono" :value="rec.head.from" readonly></label>
-                                    <label class="fld"><span>ไปตำแหน่ง</span><input class="f mono" :value="rec.head.to" readonly></label>
-                                    <label class="fld"><span>Storer</span><input class="f mono" :value="rec.head.owner" readonly></label>
-                                    <label class="fld"><span>ผู้ทำ</span><input class="f" :value="rec.head.by" readonly></label>
-                                    <label class="fld w4" x-show="rec.head.reason"><span>เหตุผล</span><input class="f" :value="rec.head.reason" readonly></label>
+                                    <label class="fld"><span>ล็อต</span><input class="f mono" :value="rec.head.lot || '—'" readonly></label>
+                                    <label class="fld"><span>LPN</span><input class="f mono" :value="rec.head.lpn || '—'" readonly></label>
+                                    <label class="fld"><span>จากตำแหน่ง</span><input class="f mono" :value="rec.head.from || '—'" readonly></label>
+                                    <label class="fld"><span>ไปตำแหน่ง</span><input class="f mono" :value="rec.head.to || '—'" readonly></label>
+                                    <label class="fld"><span>Storer</span><input class="f mono" :value="rec.head.owner || '—'" readonly></label>
+                                    <label class="fld"><span>ผู้ทำ</span><input class="f" :value="rec.head.by || 'ระบบ'" readonly></label>
+                                    <label class="fld w4" x-show="rec.head.note"><span>หมายเหตุ / เหตุผล</span><input class="f" :value="rec.head.note" readonly></label>
                                 </div></div>
                             </section>
                             <section class="of-sec" data-sec="mvt.near" :class="{ on: tab === 1 }">
@@ -102,15 +102,15 @@
                                 <div class="sec-b flush"><div class="dg"><div class="gs dg-s dgx" style="height:auto"><table class="g tl-g">
                                     <colgroup><col style="width:110px"><col style="width:100px"><col style="width:150px"><col><col style="width:70px"><col style="width:80px"></colgroup>
                                     <thead><tr><th>เวลา</th><th>งาน</th><th>เอกสาร</th><th>จาก → ไป</th><th class="num">จำนวน</th><th class="num">คงเหลือ</th></tr></thead>
-                                    <tbody><template x-for="m in rec.near" :key="m.id"><tr :class="{ me: m.me }"><td class="mono" x-text="dtm(m.at)"></td><td x-text="tText(m.type)"></td><td class="mono" x-text="m.doc"></td><td class="mono" x-text="m.from + ' → ' + m.to"></td>
-                                        <td class="num mono" :class="{ bad: m.qty < 0 && !['Putaway','Move','Replen'].includes(m.type) }" x-text="(['Putaway','Move','Replen'].includes(m.type) ? '' : m.qty > 0 ? '+' : '') + n(m.qty)"></td><td class="num mono" x-text="n(m.bal)"></td></tr></template></tbody>
+                                    <tbody><template x-for="m in rec.near" :key="m.id"><tr :class="{ me: m.me }"><td class="mono" x-text="dtm(m.at)"></td><td x-text="tText(m.type)"></td><td class="mono" x-text="m.doc || '—'"></td><td class="mono" x-text="(m.from || '—') + ' → ' + (m.to || '—')"></td>
+                                        <td class="num mono" :class="{ bad: m.qty < 0 && !['Putaway','Move','Replen','Split'].includes(m.type) }" x-text="(['Putaway','Move','Replen','Split'].includes(m.type) ? n(Math.abs(m.qty)) : (m.qty > 0 ? '+' : '') + n(m.qty))"></td><td class="num mono" x-text="n(m.bal)"></td></tr></template></tbody>
                                 </table></div></div></div>
                             </section>
                         </div>
                     </template>
                 </div>
                 <div class="sbar">
-                    <small>ตัวอย่างหน้าจอ · บันทึกความเคลื่อนไหวแก้ไม่ได้</small>
+                    <small>บันทึกความเคลื่อนไหวแก้ไม่ได้ · ถ้าผิดให้ทำใบปรับสต็อก</small>
                     <span class="sp"></span>
                     <a class="bt" href="/Inventory/Balance"><i class="ti ti-map-search"></i>ดูยอดคงเหลือ</a>
                     <button type="button" class="bt" @@click="close()">ปิด<kbd>Esc</kbd></button>

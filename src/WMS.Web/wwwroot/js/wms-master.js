@@ -9,7 +9,7 @@
     var fmt = function (n) { return n == null ? '' : Number(n).toLocaleString('en-US', { maximumFractionDigits: 4 }); };
     var when = function (d) { if (!d) return ''; var x = new Date(/Z$|[+-]\d\d:\d\d$/.test(d) ? d : d + 'Z'); return x.toLocaleString('th-TH', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }); };
     var typing = function (e) { var t = e.target; return t && (t.isContentEditable || /^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName)); };
-    var blocked = function () { return document.querySelector('.mdl, .kb, .snp'); };
+    var blocked = function () { return document.querySelector('.mdl, .kb, .pkm, .snp'); };
 
     var FIELD = {
         Code: 'รหัส', Name: 'ชื่อ', OwnerId: 'เจ้าของสินค้า', CategoryId: 'หมวด', Brand: 'แบรนด์', SellPrice: 'ราคาขาย', CostPrice: 'ต้นทุน',
@@ -334,7 +334,7 @@
                 }
                 self.saving = true; self.err = ''; self.errList = [];
                 P.postJson(o.saveUrl, self.payload()).then(function (j) {
-                    oms.toast('บันทึก ' + self.rec.code + ' แล้ว');
+                    oms.toast(self.rec.code ? 'บันทึก ' + self.rec.code + ' แล้ว' : 'บันทึกแล้ว');
                     if (andNew) { self.orig = JSON.stringify(self.payload()); self.load(); self.add(self.carry()); }
                     else { self.load(j.id); self.fetchRec(j.id); }
                 }).catch(function (e) {

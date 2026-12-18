@@ -1,5 +1,5 @@
 // Warehouse + zones / locations screens (MasterSiteController, migration 081).
-// P.mockPage / P.mockKeys stay for the sample-data pages that still use them (wms-flow.js).
+// P.realPage / P.realKeys are shared with the stock flow pages (wms-flow.js); P.mockPage stays for pages still on sample data.
 (function () {
     var P = window.wmsPage = window.wmsPage || {};
     var n = function (v) { return v == null || v === '' ? '—' : Number(v).toLocaleString('en-US', { maximumFractionDigits: 2 }); };
@@ -70,6 +70,8 @@
             today: function () { var d = new Date(); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); },
         }, ext);
     };
+
+    P.realPage = real; P.realKeys = keys;
 
     // ---------------- Warehouses ----------------
     window.whPage = function () {
