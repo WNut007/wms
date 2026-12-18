@@ -72,8 +72,7 @@ public sealed class OutboundPicksController : Controller
     {
         if (Wh == Guid.Empty) return BadRequest(new { error = "เลือกคลังก่อน" });
         var repo = _repo.For(TenantId);
-        var r = await repo.ListAsync(new WaveListFilter(Wh, tab, q, type, picker, zone, sort, page, size), ct);
-        var counts = await repo.CountAsync(Wh, ct);
+        var (r, counts) = await repo.ListWithCountsAsync(new WaveListFilter(Wh, tab, q, type, picker, zone, sort, page, size), ct);
         return Json(new
         {
             items = r.Items.Select(Row), total = r.Total, page = r.Page, pageSize = r.PageSize, totalPages = r.TotalPages,

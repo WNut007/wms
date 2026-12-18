@@ -5,7 +5,7 @@ using WMS.DAL.Repositories.Dashboard;
 namespace WMS.Web.Services.Wms;
 
 /// <summary>
-/// Pills on the WMS left menu (work waiting per warehouse). Reuses the dashboard KPI query and caches it
+/// Pills on the WMS left menu (work waiting per warehouse). Runs only the dashboard KPI counts (not the charts) and caches it
 /// 60 s per tenant + warehouse so page loads don't each run it. Failures show no pills, never break the page.
 /// </summary>
 public sealed class WmsNavCounts
@@ -28,7 +28,7 @@ public sealed class WmsNavCounts
             return await _cache.GetOrCreateAsync($"wms:nav:{t:N}:{w:N}", async e =>
             {
                 e.AbsoluteExpirationRelativeToNow = TimeSpan.FromSeconds(60);
-                return (await _dash.For(t).GetAsync(w, ct)).Kpis;
+                return await _dash.For(t).GetKpisAsync(w, ct);
             });
         }
         catch (Exception ex)

@@ -12,7 +12,7 @@ namespace WMS.DAL.Repositories.Outbound.Docs;
 // pack = Picked + PartiallyPicked, ship = Packed. Other statuses (Draft / Shipped / Cancelled)
 // are reached through the "other status" filter, like the OMS order list.
 //
-// Index use: warehouse + status -> IX_SalesOrders_Warehouse / IX_SalesOrders_Status;
+// Index use: warehouse + status (+ default sort) -> IX_SalesOrders_Wh_Status_ShipBy / IX_SalesOrders_Status;
 // ship-by window -> IX_SalesOrders_ShipByDeadline; SO no search -> IX_SalesOrders_SoNumber;
 // OMS link -> IX_FulfillmentOrders_SalesOrder; lines per SO -> UQ (SalesOrderId, LineNumber).
 public interface ISoDocRepository
@@ -227,21 +227,6 @@ internal sealed class SoDocRepository : ISoDocRepository
                      LEFT JOIN oms.OwnerSettings os ON os.OwnerId = fo.OwnerId
                      WHERE fo.SalesOrderId = so.Id) x";
 
-    private const string Where = @"
-        WHERE (@wh IS NULL OR so.WarehouseId = @wh)
-          AND (@ownerId IS NULL OR EXISTS (SELECT 1 FROM outbound.SalesOrderLines l WHERE l.SalesOrderId = so.Id AND l.OwnerId = @ownerId))
-          AND (@channel IS NULL OR x.ChannelCode = @channel)
-          AND (@carrier IS NULL OR COALESCE(x.CarrierName, x.PlatformCarrierName) = @carrier)
-          AND (@due IS NULL
-               OR (@due = 'late' AND so.ShipByDeadline < SYSUTCDATETIME())
-               OR (@due = 'today' AND so.ShipByDeadline >= SYSUTCDATETIME() AND so.ShipByDeadline < DATEADD(HOUR, -7, DATEADD(DAY, 1, CAST(CAST(DATEADD(HOUR, 7, SYSUTCDATETIME()) AS DATE) AS DATETIME2))))
-               OR (@due = 'tomorrow' AND so.ShipByDeadline >= DATEADD(HOUR, -7, DATEADD(DAY, 1, CAST(CAST(DATEADD(HOUR, 7, SYSUTCDATETIME()) AS DATE) AS DATETIME2)))
-                                     AND so.ShipByDeadline < DATEADD(HOUR, -7, DATEADD(DAY, 2, CAST(CAST(DATEADD(HOUR, 7, SYSUTCDATETIME()) AS DATE) AS DATETIME2)))))
-          AND (@search IS NULL OR so.SoNumber LIKE @like OR c.Name LIKE @like OR c.Code LIKE @like
-               OR x.ExternalOrderNumber LIKE @like OR x.ExternalOrderId LIKE @like OR x.FulfillmentNumber LIKE @like
-               OR EXISTS (SELECT 1 FROM outbound.SalesOrderLines l JOIN master.Products p ON p.Id = l.ProductId
-                          WHERE l.SalesOrderId = so.Id AND p.Code LIKE @like))";
-
     private const string Cols = @"
         so.Id, so.SoNumber, so.Status, so.OrderDate, so.ShipByDeadline, so.CreatedAt,
         c.Code AS CustomerCode, c.Name AS CustomerName, ISNULL(c.AllocationPriority, 0) AS CustomerPriority, w.Code AS WarehouseCode,
@@ -250,37 +235,102 @@ internal sealed class SoDocRepository : ISoDocRepository
         x.ChannelCode, x.ChannelName, x.ShopName, COALESCE(x.ExternalOrderNumber, x.ExternalOrderId) AS ChannelOrderNo,
         COALESCE(x.CarrierName, x.PlatformCarrierName) AS Carrier";
 
-    private static DynamicParameters Args(SoFilter f, bool withTab)
+    // List filters are built from only the active predicates (speed review 2026-12-17): the old catch-all
+    // "(@x IS NULL OR ...)" WHERE forced one generic plan that computed every OUTER APPLY for every order before
+    // paging/counting (~350 ms CPU-heavy per query at 100k orders). Now: counts run on a lean FROM (apply x only when
+    // a channel/carrier/search filter needs it); the page picks 50 Ids first, then the applies run for those 50 only.
+    private const string XApply = @"
+        OUTER APPLY (SELECT TOP 1 fo.FulfillmentNumber, fo.CarrierName, co.PlatformCarrierName, co.ExternalOrderNumber, co.ExternalOrderId,
+                            ch.Code AS ChannelCode
+                     FROM oms.FulfillmentOrders fo
+                     JOIN oms.ChannelOrders co ON co.Id = fo.ChannelOrderId
+                     LEFT JOIN master.Channels ch ON ch.Id = co.ChannelId
+                     WHERE fo.SalesOrderId = so.Id) x";
+
+    private const string AApply = @"
+        OUTER APPLY (SELECT COUNT(*) AS LineCount, SUM(l.OrderedQuantity) AS Ordered, SUM(l.AllocatedQuantity) AS Allocated
+                     FROM outbound.SalesOrderLines l WHERE l.SalesOrderId = so.Id) a";
+
+    private const string LocalTomorrow =
+        "DATEADD(HOUR, -7, DATEADD(DAY, 1, CAST(CAST(DATEADD(HOUR, 7, SYSUTCDATETIME()) AS DATE) AS DATETIME2)))";
+
+    // Status/code columns are varchar: ANSI parameters let SQL seek instead of converting every row.
+    private static DbString Ansi(string v) => new() { Value = v, IsAnsi = true, Length = 30 };
+
+    private sealed record ListQuery(string Pre, string From, string Where, DynamicParameters Args);
+
+    private static ListQuery Build(SoFilter f, bool withTab, bool needA)
     {
         var search = string.IsNullOrWhiteSpace(f.Search) ? null : f.Search.Trim();
-        var p = new DynamicParameters(new
+        var channel = string.IsNullOrWhiteSpace(f.Channel) ? null : f.Channel;
+        var carrier = string.IsNullOrWhiteSpace(f.Carrier) ? null : f.Carrier;
+        var p = new DynamicParameters();
+        var w = new List<string>();
+        var pre = "";
+        if (f.WarehouseId is { } wh) { w.Add("so.WarehouseId = @wh"); p.Add("wh", wh); }
+        if (withTab && f.Tab is not null && Tabs.TryGetValue(f.Tab, out var st)) { w.Add("so.Status IN @statuses"); p.Add("statuses", st.Select(Ansi).ToList()); }
+        if (f.OwnerId is { } owner)
         {
-            wh = f.WarehouseId, ownerId = f.OwnerId,
-            channel = string.IsNullOrWhiteSpace(f.Channel) ? null : f.Channel,
-            carrier = string.IsNullOrWhiteSpace(f.Carrier) ? null : f.Carrier,
-            due = f.Due is "late" or "today" or "tomorrow" ? f.Due : null,
-            search, like = $"%{search}%",
-        });
-        p.Add("statuses", withTab && f.Tab is not null && Tabs.TryGetValue(f.Tab, out var st) ? st : Array.Empty<string>());
-        return p;
+            w.Add("EXISTS (SELECT 1 FROM outbound.SalesOrderLines l WHERE l.SalesOrderId = so.Id AND l.OwnerId = @ownerId)");
+            p.Add("ownerId", owner);
+        }
+        if (channel is not null) { w.Add("x.ChannelCode = @channel"); p.Add("channel", Ansi(channel)); }
+        if (carrier is not null) { w.Add("COALESCE(x.CarrierName, x.PlatformCarrierName) = @carrier"); p.Add("carrier", carrier, DbType.String, size: 100); }
+        switch (f.Due)
+        {
+            case "late": w.Add("so.ShipByDeadline < SYSUTCDATETIME()"); break;
+            case "today": w.Add($"so.ShipByDeadline >= SYSUTCDATETIME() AND so.ShipByDeadline < {LocalTomorrow}"); break;
+            case "tomorrow": w.Add($"so.ShipByDeadline >= {LocalTomorrow} AND so.ShipByDeadline < DATEADD(DAY, 1, {LocalTomorrow})"); break;
+        }
+        if (search is not null)
+        {
+            // Matches from customers / OMS orders / product codes are collected once into @hit, then the list
+            // filter is a plain key lookup (an OR of semi-joins made the optimizer loop per order: 3M reads).
+            pre = @"DECLARE @hit TABLE (Id UNIQUEIDENTIFIER PRIMARY KEY);
+                INSERT @hit SELECT so.Id FROM outbound.SalesOrders so WHERE so.CustomerId IN
+                    (SELECT c.Id FROM master.Customers c WHERE c.Name LIKE @like OR c.Code LIKE @likeA)
+                UNION SELECT fo.SalesOrderId FROM oms.FulfillmentOrders fo JOIN oms.ChannelOrders co ON co.Id = fo.ChannelOrderId
+                    WHERE fo.SalesOrderId IS NOT NULL AND (fo.FulfillmentNumber LIKE @likeA
+                          OR co.ExternalOrderNumber LIKE @likeA OR co.ExternalOrderId LIKE @likeA)
+                UNION SELECT l.SalesOrderId FROM outbound.SalesOrderLines l
+                    WHERE l.ProductId IN (SELECT p.Id FROM master.Products p WHERE p.Code LIKE @likeA);";
+            w.Add("(so.SoNumber LIKE @likeA OR so.Id IN (SELECT Id FROM @hit))");
+            p.Add("like", $"%{search}%");
+            // Codes/numbers are varchar: an ANSI parameter keeps the comparison free of per-row conversion.
+            p.Add("likeA", new DbString { Value = $"%{search}%", IsAnsi = true, Length = 200 });
+        }
+        var needX = channel is not null || carrier is not null;
+        var from = "FROM outbound.SalesOrders so"
+                   + (needX ? XApply : "")
+                   + (needA ? AApply : "");
+        return new ListQuery(pre, from, w.Count == 0 ? "" : "WHERE " + string.Join(" AND ", w), p);
     }
-
-    private static string TabSql(SoFilter f) =>
-        f.Tab is not null && Tabs.ContainsKey(f.Tab) ? " AND so.Status IN @statuses" : "";
 
     public async Task<PagedResult<SoListRow>> GetPagedAsync(SoFilter f, CancellationToken ct = default)
     {
         var page = Math.Max(1, f.Page);
         var size = Math.Clamp(f.PageSize, 1, 500);
-        var args = Args(f, true);
+        var sortKey = f.Sort?.TrimStart('-');
+        var needA = sortKey is "lines" or "qty" or "alloc";
+        var needC = sortKey is "cust";
+        var q = Build(f, true, needA);
+        var from = needC ? q.From.Replace("FROM outbound.SalesOrders so",
+            "FROM outbound.SalesOrders so LEFT JOIN master.Customers c ON c.Id = so.CustomerId") : q.From;
+        var args = q.Args;
         args.Add("skip", (page - 1) * size);
         args.Add("take", size);
         var order = ListSort.OrderBy(f.Sort, SortCols, "so.ShipByDeadline ASC, so.OrderDate DESC, so.SoNumber DESC");
+        // Outer ORDER BY repeats the sort on the 50 picked rows (same column aliases exist there: so, c, a).
         using var multi = await _db.QueryMultipleAsync(new CommandDefinition($@"
-            SELECT COUNT(*) {From} {Where} {TabSql(f)};
-            SELECT {Cols} {From} {Where} {TabSql(f)}
-            ORDER BY {order}
-            OFFSET @skip ROWS FETCH NEXT @take ROWS ONLY;", args, cancellationToken: ct));
+            {q.Pre}
+            SELECT COUNT(*) {q.From} {q.Where};
+            WITH pg AS (
+                SELECT so.Id {from} {q.Where}
+                ORDER BY {order}
+                OFFSET @skip ROWS FETCH NEXT @take ROWS ONLY)
+            SELECT {Cols} {From}
+            JOIN pg ON pg.Id = so.Id
+            ORDER BY {order};", args, cancellationToken: ct));
         var total = await multi.ReadSingleAsync<int>();
         var items = (await multi.ReadAsync<SoListRow>()).AsList();
         return new PagedResult<SoListRow> { Items = items, Total = total, Page = page, PageSize = size, TotalPages = Math.Max(1, (int)Math.Ceiling(total / (double)size)) };
@@ -288,8 +338,9 @@ internal sealed class SoDocRepository : ISoDocRepository
 
     public async Task<IReadOnlyList<SoStatusCount>> GetStatusCountsAsync(SoFilter f, CancellationToken ct = default)
     {
+        var q = Build(f, false, false);
         var rows = await _db.QueryAsync<SoStatusCount>(new CommandDefinition(
-            $"SELECT so.Status, COUNT(*) AS Count {From} {Where} GROUP BY so.Status", Args(f, false), cancellationToken: ct));
+            $"{q.Pre} SELECT so.Status, COUNT(*) AS Count {q.From} {q.Where} GROUP BY so.Status", q.Args, cancellationToken: ct));
         return rows.AsList();
     }
 

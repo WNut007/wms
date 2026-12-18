@@ -52,18 +52,25 @@ internal sealed class TransferDocRepository : ITransferDocRepository
           AND (@ownerId IS NULL OR t.OwnerId = @ownerId)
           AND (@fromId IS NULL OR t.FromWarehouseId = @fromId)
           AND (@toId IS NULL OR t.ToWarehouseId = @toId)
-          AND (@search IS NULL OR t.TransferNumber LIKE @like OR t.ExternalRef LIKE @like OR t.VehicleRef LIKE @like
-               OR EXISTS (SELECT 1 FROM inventory.TransferOrderLines l JOIN master.Products p ON p.Id = l.ProductId
-                          WHERE l.TransferId = t.Id AND p.Code LIKE @like))";
+          AND (@search IS NULL OR t.TransferNumber LIKE @likeA OR t.ExternalRef LIKE @like OR t.VehicleRef LIKE @like
+               OR t.Id IN (SELECT Id FROM #hit))";
+
+    // Line-level search matches collected first (see SoDocRepository): an OR of correlated EXISTS made SQL walk
+    // every document's lines (30k POs: 1.3 s per search).
+    private const string HitSql = @"CREATE TABLE #hit (Id UNIQUEIDENTIFIER PRIMARY KEY);
+INSERT #hit SELECT DISTINCT l.TransferId FROM master.Products p JOIN inventory.TransferOrderLines l ON l.ProductId = p.Id WHERE p.Code LIKE @likeA;";
+
+    private static string Pre(object args) => args.GetType().GetProperty("search")!.GetValue(args) is null ? "" : HitSql;
+
 
     private static object ListArgs(TransferDocFilter f, int skip = 0, int take = 50)
     {
         var search = string.IsNullOrWhiteSpace(f.Search) ? null : f.Search.Trim();
         return new
         {
-            status = string.IsNullOrWhiteSpace(f.Status) ? null : f.Status,
+            status = SqlParam.Ansi(string.IsNullOrWhiteSpace(f.Status) ? null : f.Status, 20),
             ownerId = f.OwnerId, fromId = f.FromWarehouseId, toId = f.ToWarehouseId,
-            search, like = $"%{search}%", skip, take,
+            search, like = $"%{search}%", searchA = SqlParam.Ansi(search, 100), likeA = SqlParam.Ansi(search is null ? null : $"%{search}%", 200), skip, take,
         };
     }
 
@@ -71,8 +78,10 @@ internal sealed class TransferDocRepository : ITransferDocRepository
     {
         var page = Math.Max(1, f.Page);
         var size = Math.Clamp(f.PageSize, 1, 500);
-        using var multi = await _db.QueryMultipleAsync(new CommandDefinition($@"
-            SELECT COUNT(*) FROM inventory.TransferOrders t {ListWhere};
+        var args = ListArgs(f, (page - 1) * size, size);
+        var where = CatchAll.Prune(ListWhere, args); // only the filters in use reach SQL
+        using var multi = await _db.QueryMultipleAsync(new CommandDefinition($@"{Pre(args)}
+            SELECT COUNT(*) FROM inventory.TransferOrders t {where};
             SELECT t.Id, t.TransferNumber, t.Status, t.Reason, fw.Code AS FromWarehouseCode, tw.Code AS ToWarehouseCode,
                    o.Code AS OwnerCode, t.ShipDate, t.ExpectedDate, t.RequestedAt,
                    COALESCE(u.FullName, u.Email) AS RequestedByName,
@@ -84,9 +93,9 @@ internal sealed class TransferDocRepository : ITransferDocRepository
             LEFT JOIN security.Users u ON u.Id = t.RequestedBy
             OUTER APPLY (SELECT COUNT(*) AS LineCount, SUM(l.QtyRequested) AS TotalBase
                          FROM inventory.TransferOrderLines l WHERE l.TransferId = t.Id) a
-            {ListWhere}
+            {where}
             ORDER BY t.RequestedAt DESC
-            OFFSET @skip ROWS FETCH NEXT @take ROWS ONLY;", ListArgs(f, (page - 1) * size, size), cancellationToken: ct));
+            OFFSET @skip ROWS FETCH NEXT @take ROWS ONLY;", args, cancellationToken: ct));
         var total = await multi.ReadSingleAsync<int>();
         var items = (await multi.ReadAsync<TransferDocListRow>()).AsList();
         return new PagedResult<TransferDocListRow>
@@ -99,7 +108,7 @@ internal sealed class TransferDocRepository : ITransferDocRepository
     public async Task<IReadOnlyList<TransferStatusCount>> GetStatusCountsAsync(TransferDocFilter f, CancellationToken ct = default)
     {
         var rows = await _db.QueryAsync<TransferStatusCount>(new CommandDefinition(
-            $"SELECT t.Status, COUNT(*) AS Count FROM inventory.TransferOrders t {ListWhere.Replace("(@status IS NULL OR t.Status = @status)", "1 = 1")} GROUP BY t.Status",
+            $"{Pre(ListArgs(f))} SELECT t.Status, COUNT(*) AS Count FROM inventory.TransferOrders t {CatchAll.Prune(ListWhere.Replace("(@status IS NULL OR t.Status = @status)", "1 = 1"), ListArgs(f))} GROUP BY t.Status",
             ListArgs(f), cancellationToken: ct));
         return rows.AsList();
     }

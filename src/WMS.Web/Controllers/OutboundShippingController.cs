@@ -68,7 +68,7 @@ public sealed partial class OutboundShippingController : Controller
     {
         size = Math.Clamp(size, 10, 200); page = Math.Max(1, page);
         var r = Repo; await r.EnsureShipmentsAsync(Wh, ct);
-        var (rows, total, counts) = await r.ListShipAsync(new ShipFilter(Wh, tab is not null && STabs.TryGetValue(tab, out var st) ? st : null, q, carrier, load, sort, page, size), ct);
+        var (rows, total, counts) = await r.ListShipAsync(new ShipFilter(Wh, tab is not null && STabs.TryGetValue(tab, out var st) ? st : null, q, carrier, load, sort ?? (tab is "shipped" or "problem" ? "-shipped" : null), page, size), ct);
         return Json(new
         {
             items = rows.Select(ShipRow), total, page, pageSize = size, totalPages = Math.Max(1, (total + size - 1) / size),

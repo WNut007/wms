@@ -57,20 +57,27 @@ internal sealed class AsnDocRepository : IAsnDocRepository
           AND (@ownerId IS NULL OR a.OwnerId = @ownerId)
           AND (@supplierId IS NULL OR a.SupplierId = @supplierId)
           AND (@warehouseId IS NULL OR a.WarehouseId = @warehouseId)
-          AND (@search IS NULL OR a.AsnNumber LIKE @like OR a.SupplierRef LIKE @like OR a.VehicleRef LIKE @like
-               OR EXISTS (SELECT 1 FROM inbound.AsnLines al
-                          JOIN master.Products p ON p.Id = al.ProductId
-                          JOIN inbound.PurchaseOrderLines pl ON pl.Id = al.PurchaseOrderLineId
-                          JOIN inbound.PurchaseOrders po ON po.Id = pl.PurchaseOrderId
-                          WHERE al.AsnId = a.Id AND (al.LpnNumber = @search OR p.Code LIKE @like OR po.PoNumber LIKE @like OR po.ExternalRef LIKE @like)))";
+          AND (@search IS NULL OR a.AsnNumber LIKE @likeA OR a.SupplierRef LIKE @like OR a.VehicleRef LIKE @like
+               OR a.Id IN (SELECT Id FROM #hit))";
+
+    // Line-level search matches collected first (see SoDocRepository): an OR of correlated EXISTS made SQL walk
+    // every document's lines (30k POs: 1.3 s per search).
+    private const string HitSql = @"CREATE TABLE #hit (Id UNIQUEIDENTIFIER PRIMARY KEY);
+INSERT #hit SELECT al.AsnId FROM inbound.AsnLines al WHERE al.LpnNumber = @search
+UNION SELECT al.AsnId FROM master.Products p JOIN inbound.AsnLines al ON al.ProductId = p.Id WHERE p.Code LIKE @likeA
+UNION SELECT al.AsnId FROM inbound.PurchaseOrders po JOIN inbound.PurchaseOrderLines pl ON pl.PurchaseOrderId = po.Id
+      JOIN inbound.AsnLines al ON al.PurchaseOrderLineId = pl.Id WHERE po.PoNumber LIKE @likeA OR po.ExternalRef LIKE @like;";
+
+    private static string Pre(object args) => args.GetType().GetProperty("search")!.GetValue(args) is null ? "" : HitSql;
+
 
     private static object ListArgs(AsnFilter f, int skip = 0, int take = 50)
     {
         var search = string.IsNullOrWhiteSpace(f.Search) ? null : f.Search.Trim();
         return new
         {
-            status = string.IsNullOrWhiteSpace(f.Status) ? null : f.Status,
-            ownerId = f.OwnerId, supplierId = f.SupplierId, warehouseId = f.WarehouseId, search, like = $"%{search}%", skip, take,
+            status = SqlParam.Ansi(string.IsNullOrWhiteSpace(f.Status) ? null : f.Status, 20),
+            ownerId = f.OwnerId, supplierId = f.SupplierId, warehouseId = f.WarehouseId, search, like = $"%{search}%", searchA = SqlParam.Ansi(search, 100), likeA = SqlParam.Ansi(search is null ? null : $"%{search}%", 200), skip, take,
         };
     }
 
@@ -87,8 +94,10 @@ internal sealed class AsnDocRepository : IAsnDocRepository
     {
         var page = Math.Max(1, f.Page);
         var size = Math.Clamp(f.PageSize, 1, 500);
-        using var multi = await _db.QueryMultipleAsync(new CommandDefinition($@"
-            SELECT COUNT(*) FROM inbound.Asns a {ListWhere};
+        var args = ListArgs(f, (page - 1) * size, size);
+        var where = CatchAll.Prune(ListWhere, args); // only the filters in use reach SQL
+        using var multi = await _db.QueryMultipleAsync(new CommandDefinition($@"{Pre(args)}
+            SELECT COUNT(*) FROM inbound.Asns a {where};
             SELECT a.Id, a.AsnNumber, a.Status, o.Code AS OwnerCode, sp.Code AS SupplierCode, sp.Name AS SupplierName, a.SupplierRef,
                    w.Code AS WarehouseCode, a.ExpectedAt, a.Source, ISNULL(x.LpnCount, 0) AS LpnCount, ISNULL(x.LineCount, 0) AS LineCount,
                    ISNULL(y.PoCount, 0) AS PoCount, y.PoNumbers, ISNULL(x.QtyBase, 0) AS QtyBase, ISNULL(x.ReceivedBase, 0) AS ReceivedBase
@@ -97,9 +106,9 @@ internal sealed class AsnDocRepository : IAsnDocRepository
             JOIN master.Owners o ON o.Id = a.OwnerId
             LEFT JOIN master.Owners sp ON sp.Id = a.SupplierId
             {Aggregates}
-            {ListWhere}
+            {where}
             ORDER BY CASE WHEN a.Status IN ('Draft','Expected','Receiving') THEN 0 ELSE 1 END, a.ExpectedAt DESC, a.AsnNumber DESC
-            OFFSET @skip ROWS FETCH NEXT @take ROWS ONLY;", ListArgs(f, (page - 1) * size, size), cancellationToken: ct));
+            OFFSET @skip ROWS FETCH NEXT @take ROWS ONLY;", args, cancellationToken: ct));
         var total = await multi.ReadSingleAsync<int>();
         var items = (await multi.ReadAsync<AsnListRow>()).AsList();
         return new PagedResult<AsnListRow>
@@ -110,9 +119,9 @@ internal sealed class AsnDocRepository : IAsnDocRepository
 
     public async Task<IReadOnlyList<InboundStatusCount>> GetStatusCountsAsync(AsnFilter f, CancellationToken ct = default)
     {
-        var where = ListWhere.Replace("(@status IS NULL OR a.Status = @status OR (@status = 'Open' AND a.Status IN ('Draft','Expected','Receiving')))", "1 = 1");
+        var where = CatchAll.Prune(ListWhere.Replace("(@status IS NULL OR a.Status = @status OR (@status = 'Open' AND a.Status IN ('Draft','Expected','Receiving')))", "1 = 1"), ListArgs(f));
         var rows = await _db.QueryAsync<InboundStatusCount>(new CommandDefinition(
-            $"SELECT a.Status, COUNT(*) AS Count FROM inbound.Asns a {where} GROUP BY a.Status", ListArgs(f), cancellationToken: ct));
+            $"{Pre(ListArgs(f))} SELECT a.Status, COUNT(*) AS Count FROM inbound.Asns a {where} GROUP BY a.Status", ListArgs(f), cancellationToken: ct));
         return rows.AsList();
     }
 
