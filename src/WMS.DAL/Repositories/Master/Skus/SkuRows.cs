@@ -1,3 +1,4 @@
+using WMS.DAL.Repositories.Master;
 using WMS.DAL.Repositories.Master.PackKeys;
 
 namespace WMS.DAL.Repositories.Master.Skus;
@@ -47,6 +48,21 @@ public sealed class SkuEdit
     // Product-level row of master.InventoryPolicies (OwnerId NULL, ProductId = this SKU).
     public Guid? LotTemplateId { get; set; }
     public int? MinRemainingShelfLifeDays { get; set; }
+    // Serial rule set on this SKU (NULL = follow the Storer / warehouse default). Saved via IInventoryPolicyRepository.SaveSerialAsync.
+    public string? SerialInbound { get; set; }
+    public string? SerialOutbound { get; set; }
+    public string? SerialCheck { get; set; }
+    public bool? SerialCheckLocation { get; set; }
+    public bool? SerialCheckLot { get; set; }
+    public string? SerialPerLevel { get; set; }
+    public string? SerialPattern { get; set; }
+    public byte? SerialMinLen { get; set; }
+    public byte? SerialMaxLen { get; set; }
+    public string? SerialLegacy { get; set; }
+    // Read only: what the Storer / default gives when the SKU leaves a field blank.
+    public SerialPolicy? SerialInherit { get; set; }
+    // Base-unit qty on hand (for the "turn on Required with stock" question).
+    public decimal StockQty { get; set; }
     public Guid PackKeyId { get; set; }
     public DateTime? UpdatedAt { get; set; }
     public string? UpdatedByName { get; set; }

@@ -63,6 +63,14 @@ public sealed class StorerHead
     // Storer default lot attribute template (Owner-level master.InventoryPolicies row); null = tenant default.
     public Guid? LotTpl { get; set; }
     public string Serial { get; set; } = "none";
+    // Storer serial defaults = Owner-level master.InventoryPolicies row ("" = tenant default).
+    public string? SerialIn { get; set; }
+    public string? SerialOut { get; set; }
+    public string? SerialCheck { get; set; }
+    public bool SerialCheckLoc { get; set; }
+    public bool SerialCheckLot { get; set; }
+    public string? SerialLegacy { get; set; }
+    public IReadOnlyList<WMS.DAL.Repositories.Master.SerialSkuRow>? SerialSkus { get; set; }
     public decimal TolPct { get; set; }
     public bool Blind { get; set; }
     public bool OverRecv { get; set; }

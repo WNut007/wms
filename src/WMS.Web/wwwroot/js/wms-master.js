@@ -9,7 +9,7 @@
     var fmt = function (n) { return n == null ? '' : Number(n).toLocaleString('en-US', { maximumFractionDigits: 4 }); };
     var when = function (d) { if (!d) return ''; var x = new Date(/Z$|[+-]\d\d:\d\d$/.test(d) ? d : d + 'Z'); return x.toLocaleString('th-TH', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }); };
     var typing = function (e) { var t = e.target; return t && (t.isContentEditable || /^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName)); };
-    var blocked = function () { return document.querySelector('.mdl, .kb'); };
+    var blocked = function () { return document.querySelector('.mdl, .kb, .snp'); };
 
     var FIELD = {
         Code: 'รหัส', Name: 'ชื่อ', OwnerId: 'เจ้าของสินค้า', CategoryId: 'หมวด', Brand: 'แบรนด์', SellPrice: 'ราคาขาย', CostPrice: 'ต้นทุน',
@@ -337,7 +337,13 @@
                     oms.toast('บันทึก ' + self.rec.code + ' แล้ว');
                     if (andNew) { self.orig = JSON.stringify(self.payload()); self.load(); self.add(self.carry()); }
                     else { self.load(j.id); self.fetchRec(j.id); }
-                }).catch(function (e) { self.err = e.message; }).finally(function () { self.saving = false; });
+                }).catch(function (e) {
+                    if (e.data && e.data.confirm === 'serialLegacy' && self.applyConfirm) {
+                        self.saving = false;
+                        return P.askSerialLegacy(e.data.qty).then(function (v) { if (v) { self.applyConfirm('serialLegacy', v); setTimeout(function () { self.save(andNew); }); } });
+                    }
+                    self.err = e.message;
+                }).finally(function () { self.saving = false; });
             },
             listKey: function (e) {
                 if (blocked()) return;
@@ -506,7 +512,7 @@
             },
             params: function () { var p = { page: this.page, size: this.size }; if (this.q) p.q = this.q; if (this.owner) p.owner = this.owner; if (this.packKey) p.packKey = this.packKey; if (this.status) p.status = this.status; return p; },
             exportUrl: function () { var p = this.params(); delete p.page; delete p.size; return '/Master/Skus/Export?' + new URLSearchParams(p).toString(); },
-            tabs: function () { var t = ['ข้อมูลสินค้า', 'การจัดเก็บ / Lot', 'Pack Key', 'บาร์โค้ด']; if (!this.isNew) t.push('ประวัติ'); return t; },
+            tabs: function () { var t = ['ข้อมูลสินค้า', 'การจัดเก็บ / Lot / Serial', 'Pack Key', 'บาร์โค้ด']; if (!this.isNew) t.push('ประวัติ'); return t; },
             ownerOf: function (id) { return this.cfg.owners.find(function (o) { return o.id === id; }); },
             keyOf: function (id) { return this.cfg.packKeys.find(function (k) { return k.id === id; }); },
             statusLabel: function (s) { return ({ Active: 'ใช้งาน', Draft: 'ร่าง', Inactive: 'ระงับ', Discontinued: 'เลิกขาย' })[s] || s; },
@@ -521,6 +527,9 @@
                     trackingMethod: j.trackingMethod || 'None', useCatchWeight: !!j.useCatchWeight, shelfLifeDays: str(j.shelfLifeDays),
                     lotTemplateId: str(j.lotTemplateId), minRemainingShelfLifeDays: str(j.minRemainingShelfLifeDays), packKeyId: str(j.packKeyId),
                     updatedAt: j.updatedAt, updatedByName: j.updatedByName, hasStock: !!j.hasStock,
+                    serialInbound: str(j.serialInbound), serialOutbound: str(j.serialOutbound), serialCheck: str(j.serialCheck), serialPerLevel: str(j.serialPerLevel),
+                    serialPattern: str(j.serialPattern), serialMinLen: str(j.serialMinLen), serialMaxLen: str(j.serialMaxLen), serialLegacy: j.serialLegacy || '',
+                    serialInherit: j.serialInherit || null,
                     barcodes: (j.barcodes || []).map(function (b) { return { id: b.id, barcode: b.barcode, barcodeType: b.barcodeType, isPrimary: !!b.isPrimary, isActive: b.isActive !== false, note: b.note || '' }; })
                 };
             },
@@ -532,6 +541,8 @@
                     trackingMethod: r.trackingMethod, useCatchWeight: r.useCatchWeight, shelfLifeDays: num(r.shelfLifeDays),
                     lotTemplateId: r.trackingMethod === 'None' ? null : nul(r.lotTemplateId), minRemainingShelfLifeDays: num(r.minRemainingShelfLifeDays),
                     packKeyId: nul(r.packKeyId) || EMPTY,
+                    serialInbound: nul(r.serialInbound), serialOutbound: nul(r.serialOutbound), serialCheck: nul(r.serialCheck), serialPerLevel: nul(r.serialPerLevel),
+                    serialPattern: nul(r.serialPattern), serialMinLen: num(r.serialMinLen), serialMaxLen: num(r.serialMaxLen), serialLegacy: nul(r.serialLegacy),
                     barcodes: r.barcodes.map(function (b) { return { id: b.id || EMPTY, productId: r.id || EMPTY, barcode: b.barcode, barcodeType: b.barcodeType, isPrimary: b.isPrimary, isActive: b.isActive, note: nul(b.note) }; })
                 };
             },
@@ -545,20 +556,33 @@
                         id: null, code: '', name: '', nameEn: '', ownerId: c.ownerId || self.owner || (self.cfg.owners.length === 1 ? self.cfg.owners[0].id : ''),
                         categoryId: c.categoryId || (self.cfg.categories.length === 1 ? self.cfg.categories[0].id : ''), brand: '', sellPrice: '', costPrice: '',
                         velocityClass: '', status: 'Active', trackingMethod: c.trackingMethod || 'None', useCatchWeight: false, shelfLifeDays: '', lotTemplateId: '',
-                        minRemainingShelfLifeDays: '', packKeyId: c.packKeyId || (shared ? shared.id : ''), hasStock: false, barcodes: []
+                        minRemainingShelfLifeDays: '', packKeyId: c.packKeyId || (shared ? shared.id : ''), hasStock: false, barcodes: [],
+                        serialInbound: '', serialOutbound: '', serialCheck: '', serialPerLevel: '', serialPattern: '', serialMinLen: '', serialMaxLen: '', serialLegacy: '', serialInherit: null
                     });
                 };
                 if (carry) return go();
                 self.guard().then(function (y) { if (y) go(); });
             },
-            afterOpen: function () { this.bc = { barcode: '', barcodeType: 'EAN-13', isPrimary: false, note: '' }; this.loadPk(); },
+            afterOpen: function () { this.bc = { barcode: '', barcodeType: 'EAN-13', isPrimary: false, note: '' }; this.loadPk(); if (this.rec && !this.rec.serialInherit) this.loadInherit(); },
             loadPk: function () {
                 var self = this, id = self.rec && self.rec.packKeyId;
                 if (!id) { self.pk = null; return; }
                 P.getJson('/Master/PackKeys/Get/' + id).then(function (d) { if (self.rec && self.rec.packKeyId === id) self.pk = d; }).catch(function () { self.pk = null; });
             },
             keysFor: function () { var r = this.rec; return this.cfg.packKeys.filter(function (k) { return (!k.ownerId || k.ownerId === r.ownerId) && (k.status === 'Active' || k.id === r.packKeyId); }); },
-            ownerChanged: function () { var k = this.keyOf(this.rec.packKeyId); if (k && k.ownerId && k.ownerId !== this.rec.ownerId) { this.rec.packKeyId = ''; this.pk = null; } },
+            // Serial: label of what the Storer gives (fetched again when the owner changes).
+            inh: function (f) { var i = this.rec && this.rec.serialInherit; return i ? i[f] : null; },
+            snL: function (kind, v) {
+                var m = { in: { None: 'ไม่เก็บ', Optional: 'ไม่บังคับ', Required: 'บังคับ' }, out: { None: 'ไม่ยิง', Pick: 'ตอนหยิบ', Pack: 'ตอนแพ็ก', PickPack: 'หยิบ + แพ็ก' },
+                    chk: { None: 'ไม่ตรวจ', Warn: 'เตือน', Strict: 'เข้ม' }, lvl: { Base: 'ทุกชิ้น', Case: 'ตามหน่วยที่รับ' } }[kind];
+                return v == null ? '…' : (m[v] || v);
+            },
+            loadInherit: function () {
+                var self = this, o = self.rec && self.rec.ownerId; if (!o) return;
+                P.getJson('/Master/Skus/SerialInherit/' + o).then(function (j) { if (self.rec && self.rec.ownerId === o) self.rec.serialInherit = j; }).catch(function () { });
+            },
+            applyConfirm: function (k, v) { if (k === 'serialLegacy') this.rec.serialLegacy = v; },
+            ownerChanged: function () { this.loadInherit(); var k = this.keyOf(this.rec.packKeyId); if (k && k.ownerId && k.ownerId !== this.rec.ownerId) { this.rec.packKeyId = ''; this.pk = null; } },
             pkBase: function () { if (!this.pk) return ''; var b = this.pk.levels.find(function (l) { return l.levelNo === 1; }); return b ? b.uomCode : ''; },
             subText: function () {
                 var r = this.rec; if (!r) return '';
@@ -567,7 +591,12 @@
                 return this.isNew ? s + ' · ร่างใหม่' : s + (r.updatedAt ? ' · แก้ล่าสุด ' + (r.updatedByName ? r.updatedByName + ' ' : '') + when(r.updatedAt) : '');
             },
             sumInfo: function () { var r = this.rec; if (!r) return ''; var o = this.ownerOf(r.ownerId); return [o && o.code, r.code, r.name, this.statusLabel(r.status)].filter(Boolean).join(' · '); },
-            sumLot: function () { var r = this.rec; if (!r) return ''; return [this.trackLabel(r.trackingMethod), r.shelfLifeDays && 'อายุ ' + r.shelfLifeDays + ' วัน', r.minRemainingShelfLifeDays && 'ส่งได้เมื่อเหลือ ≥ ' + r.minRemainingShelfLifeDays + ' วัน'].filter(Boolean).join(' · '); },
+            sumLot: function () { var r = this.rec; if (!r) return ''; return [this.trackLabel(r.trackingMethod), r.shelfLifeDays && 'อายุ ' + r.shelfLifeDays + ' วัน', r.minRemainingShelfLifeDays && 'ส่งได้เมื่อเหลือ ≥ ' + r.minRemainingShelfLifeDays + ' วัน', this.sumSn()].filter(Boolean).join(' · '); },
+            sumSn: function () {
+                var r = this.rec, i = r.serialInbound || this.inh('inbound'), o = r.serialOutbound || this.inh('outbound');
+                if ((!i || i === 'None') && (!o || o === 'None')) return '';
+                return 'Serial: ' + [i && i !== 'None' && 'รับ' + (i === 'Required' ? 'บังคับ' : ''), o && o !== 'None' && 'ออก ' + this.snL('out', o)].filter(Boolean).join(', ');
+            },
             sumPk: function () { var k = this.rec && this.keyOf(this.rec.packKeyId); return k ? k.code + ' · ' + (k.levelSummary || '') : 'ยังไม่เลือก'; },
             sumBc: function () { var b = this.rec ? this.rec.barcodes : []; var p = b.find(function (x) { return x.isPrimary; }); return b.length + ' บาร์โค้ด' + (p ? ' · หลัก ' + p.barcode : ''); },
             validate: function () {
@@ -575,9 +604,12 @@
                 if (!r.ownerId) e.ownerId = 1; if (!r.code.trim()) e.code = 1; if (!r.name.trim()) e.name = 1;
                 if (!r.categoryId) e.categoryId = 1; if (!r.packKeyId) e.packKeyId = 1;
                 ['sellPrice', 'costPrice', 'shelfLifeDays', 'minRemainingShelfLifeDays'].forEach(function (f) { var n = num(r[f]); if (n !== null && (isNaN(n) || n < 0)) e[f] = 1; });
+                ['serialMinLen', 'serialMaxLen'].forEach(function (f) { var n = num(r[f]); if (n !== null && (isNaN(n) || n < 1 || n > 100 || n % 1)) e[f] = 1; });
+                if (!e.serialMinLen && !e.serialMaxLen && num(r.serialMinLen) && num(r.serialMaxLen) && num(r.serialMinLen) > num(r.serialMaxLen)) e.serialMaxLen = 1;
+                if (r.serialPattern) { try { new RegExp(r.serialPattern); } catch (x) { e.serialPattern = 1; } }
                 this.errs = e; return Object.keys(e).length === 0;
             },
-            TABF: [['ownerId', 'code', 'name', 'categoryId', 'sellPrice', 'costPrice'], ['shelfLifeDays', 'minRemainingShelfLifeDays'], ['packKeyId'], [], []],
+            TABF: [['ownerId', 'code', 'name', 'categoryId', 'sellPrice', 'costPrice'], ['shelfLifeDays', 'minRemainingShelfLifeDays', 'serialPattern', 'serialMinLen', 'serialMaxLen'], ['packKeyId'], [], []],
             firstBadTab: function () { var self = this; return self.TABF.findIndex(function (fs) { return fs.some(function (f) { return self.errs[f]; }); }); },
             tabIcon: function (i) {
                 var self = this, r = self.rec; if (!r) return '';

@@ -136,7 +136,8 @@ public sealed partial class PackStationService
         var line = (await repo.GetLinesAsync(order.PackTaskId, ct)).FirstOrDefault(l => l.Id == packTaskLineId);
         if (line is null) return await StateAsync(repo, order.PackTaskId, cartonId, PackFeedback.Error("ไม่พบรายการ"), ct);
 
-        if (line.TrackingMethod == "LotAndSerial")
+        if (await PackSerialPolicyAsync(ctx.TenantId, line.OwnerId, line.ProductId, line.TrackingMethod, ct) is not null
+            || (delta < 0 && serialId is not null))
         {
             if (delta > 0)
                 return await StateAsync(repo, order.PackTaskId, cartonId, new PackFeedback(true, "needSerial", $"{line.ProductCode} ต้องสแกน Serial", line.ProductId, line.ProductCode), ct);
@@ -173,11 +174,13 @@ public sealed partial class PackStationService
         return await StateAsync(repo, order.PackTaskId, cartonId, new PackFeedback(true, "removed", $"เอาออก SN {serial.SerialNo}"), ct);
     }
 
-    private static async Task UnpackSerialAsync(IPackStationRepository repo, PackContext ctx, CartonRow carton, Guid cartonLineId, PackLineRow line, SerialRow s, CancellationToken ct)
+    private async Task UnpackSerialAsync(IPackStationRepository repo, PackContext ctx, CartonRow carton, Guid cartonLineId, PackLineRow line, SerialRow s, CancellationToken ct)
     {
+        // A serial picked for this order goes back to Picked (still reserved for it), others back to InStock.
+        var back = _serialRepo is not null && await _serialRepo.For(ctx.TenantId).UnmarkPickPackedAsync(s.Id, ct) > 0 ? "Picked" : "InStock";
         await repo.RemoveCartonLineSerialAsync(cartonLineId, s.Id, ct);
-        await repo.SetSerialStateAsync(s.Id, "InStock", s.CycleNo, null, ctx.UserId, ct);
-        await repo.AddSerialMovementAsync(s.Id, s.CycleNo, "Unpack", "Packed", "InStock", "Carton", carton.Id, carton.CartonNumber, ctx.UserId, ctx.DeviceId, null, ct);
+        await repo.SetSerialStateAsync(s.Id, back, s.CycleNo, null, ctx.UserId, ct);
+        await repo.AddSerialMovementAsync(s.Id, s.CycleNo, "Unpack", "Packed", back, "Carton", carton.Id, carton.CartonNumber, ctx.UserId, ctx.DeviceId, null, ct);
         await repo.AddToCartonAsync(carton.Id, line, -1, ctx.UserId, ct);
         await Audit(repo, ctx, carton.PackTaskId, carton.Id, line.OwnerId, "RemoveItem", s.SerialNo, line.ProductId, 1, "Ok", null, ct);
     }
