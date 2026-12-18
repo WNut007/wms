@@ -1,5 +1,6 @@
 using System.Transactions;
 using Microsoft.Extensions.Logging;
+using WMS.Common.Inventory;
 using WMS.DAL.Repositories.Oms;
 using S = WMS.Domain.Entities.Oms.ChannelOrderStatus;
 
@@ -35,13 +36,22 @@ public sealed partial class OrderReleaseService
         }
 
         if (lockOwner) await fulfillment.AcquireRoutingLockAsync(ownerId, ct);
+        // Lot criteria travel only on plain product lines (bundle parts cannot carry them).
         var lines = rows.Select(r => new RoutingLine(
             r.ChannelOrderLineId, r.ProductId!.Value, r.UomId!.Value, r.ProductCode ?? "", r.Quantity,
-            r.FromBundleSkuMappingId)).ToList();
+            r.FromBundleSkuMappingId,
+            r.FromBundleSkuMappingId is null ? LotCriteria.ToJson(LotCriteria.Parse(r.LotCriteria)) : null)).ToList();
         var warehouses = await fulfillment.GetCandidateWarehousesAsync(ownerId, order.ShopId, ct, externalOnly);
         var free = (await fulfillment.GetFreeStockAsync(
                 ownerId, warehouses, lines.Select(l => l.ProductId).Distinct().ToList(), ct))
             .ToDictionary(f => new WarehouseStockKey(f.WarehouseId, f.ProductId, f.UomId), f => f.Quantity);
+        // Lines with Lot criteria: free stock of matching lots only (lot pool keyed by the criteria JSON).
+        foreach (var (productId, crit) in lines.Where(l => l.LotCriteria is not null)
+                     .Select(l => (l.ProductId, l.LotCriteria!)).Distinct())
+        {
+            foreach (var f in await fulfillment.GetLotFreeStockAsync(ownerId, warehouses, productId, crit, ct))
+                free[new WarehouseStockKey(f.WarehouseId, f.ProductId, f.UomId, crit)] = f.Quantity;
+        }
         var plan = OrderRoutingPlanner.Plan(lines, warehouses, free, modeOverride ?? order.IncompleteStockMode, splitAllowed);
         return new(plan, lines, warehouses, free, splitAllowed, Array.Empty<string>());
     }
@@ -62,11 +72,17 @@ public sealed partial class OrderReleaseService
         }
 
         var names = (await _repos.Dispatch(tenantId).GetWarehouseNamesAsync(p.Warehouses, ct)).ToDictionary(w => w.Id);
-        var lines = rows.Where(r => r.ProductId is not null && r.UomId is not null)
-            .GroupBy(r => (r.ProductId!.Value, r.UomId!.Value))
-            .Select(g => new RoutingPreviewLine(g.Key.Item1, g.Key.Item2, g.First().ProductCode ?? "",
-                g.First().ItemName, g.Sum(r => r.Quantity)))
+        var lines = p.Lines
+            .GroupBy(l => (l.ProductId, l.UomId, l.LotCriteria))
+            .Select(g => new RoutingPreviewLine(g.Key.ProductId, g.Key.UomId, g.First().ProductCode,
+                rows.First(r => r.ChannelOrderLineId == g.First().ChannelOrderLineId).ItemName, g.Sum(l => l.Quantity), g.Key.LotCriteria))
             .ToList();
+        if (lines.Count == 0)
+            lines = rows.Where(r => r.ProductId is not null && r.UomId is not null)
+                .GroupBy(r => (r.ProductId!.Value, r.UomId!.Value))
+                .Select(g => new RoutingPreviewLine(g.Key.Item1, g.Key.Item2, g.First().ProductCode ?? "",
+                    g.First().ItemName, g.Sum(r => r.Quantity)))
+                .ToList();
         return new RoutingPreview(
             orderId, order.Version, order.IncompleteStockMode, p.SplitAllowed, lines,
             p.Warehouses.Where(names.ContainsKey).Select(w => names[w]).ToList(),

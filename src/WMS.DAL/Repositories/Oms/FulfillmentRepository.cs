@@ -1,3 +1,4 @@
+using WMS.Common.Inventory;
 using System.Data;
 using System.Transactions;
 using Dapper;
@@ -156,6 +157,71 @@ internal sealed class FulfillmentRepository : IFulfillmentRepository
               JOIN master.Products p ON p.Id = fr.ProductId
               JOIN master.PackKeyLevels l ON l.PackKeyId = p.PackKeyId AND (l.IsActive = 1 OR l.UomId = p.BaseUomId)",
             new { ownerId, warehouseIds, productIds }, cancellationToken: ct));
+        return rows.ToList();
+    }
+
+    public async Task<IReadOnlyList<WarehouseQtyRow>> GetLotFreeStockAsync(
+        Guid ownerId, IReadOnlyCollection<Guid> warehouseIds, Guid productId, string lotCriteria, CancellationToken ct = default)
+    {
+        var criteria = LotCriteria.Parse(lotCriteria);
+        if (warehouseIds.Count == 0 || criteria.Count == 0) return Array.Empty<WarehouseQtyRow>();
+        var (lotSql, lotParams) = LotCriteria.ToSql(criteria, "lot");
+        var p = new DynamicParameters(new { ownerId, warehouseIds, productId, crit = LotCriteria.ToJson(criteria) });
+        foreach (var kv in lotParams) p.Add(kv.Key, kv.Value);
+
+        // Same allocatable rules as IStockRepository.GetAllocationCandidatesAsync (lot Active and not
+        // expired, location active, not quarantine/transit, pallet not on hold) plus the lot filter.
+        // Open demand = OMS lines already sent to that warehouse with the SAME criteria, not yet
+        // allocated or picked. An external WMS has no lot detail: its product free stock stands in.
+        // Seeks: IX_Stock_AllocPool (ProductId, OwnerId, UomId); lots by PK.
+        var rows = await _db.QueryAsync<WarehouseQtyRow>(new CommandDefinition(
+            @"WITH ext AS (
+                  SELECT ew.WarehouseId FROM oms.ExternalWmsWarehouses ew
+                  JOIN oms.ExternalWmsConnections c ON c.Id = ew.ConnectionId AND c.IsActive = 1
+                  WHERE ew.WarehouseId IN @warehouseIds),
+              stock AS (
+                  SELECT u.WarehouseId, SUM(u.Qty) AS Qty FROM (
+                      SELECT loc.WarehouseId, s.QuantityOnHand - s.QuantityAllocated AS Qty
+                      FROM inventory.Stock s
+                      JOIN master.Locations loc ON loc.Id = s.LocationId
+                      JOIN master.Zones z ON z.Id = loc.ZoneId
+                      JOIN inventory.Lots lot ON lot.Id = s.LotId
+                      LEFT JOIN inventory.Pallets lpn ON lpn.Id = s.PalletId
+                      LEFT JOIN inventory.Pallets lpnp ON lpnp.Id = lpn.ParentPalletId
+                      WHERE s.ProductId = @productId AND s.OwnerId = @ownerId AND loc.WarehouseId IN @warehouseIds
+                        AND loc.WarehouseId NOT IN (SELECT WarehouseId FROM ext)
+                        AND s.QuantityOnHand > s.QuantityAllocated
+                        AND loc.IsActive = 1 AND loc.Status = 'Active'
+                        AND z.Type NOT IN ('Quarantine', 'Transit')
+                        AND (s.PalletId IS NULL OR (lpn.Status NOT IN ('Hold', 'Damaged') AND (lpnp.Id IS NULL OR lpnp.Status NOT IN ('Hold', 'Damaged'))))
+                        AND lot.Status = 'Active'
+                        AND (lot.ExpiryDate IS NULL OR lot.ExpiryDate >= CAST(SYSUTCDATETIME() AS date))" + lotSql + @"
+                      UNION ALL
+                      SELECT x.WarehouseId, x.Available * ISNULL(f.Factor, 1)
+                      FROM oms.ExternalStock x
+                      OUTER APPLY master.tvf_UomFactor(x.ProductId, x.UomId) f
+                      WHERE x.OwnerId = @ownerId AND x.ProductId = @productId AND x.WarehouseId IN (SELECT WarehouseId FROM ext)) u
+                  GROUP BY u.WarehouseId),
+              demand AS (
+                  SELECT fo.WarehouseId,
+                         SUM(CASE WHEN d.OpenQty > 0 THEN d.OpenQty ELSE 0 END) AS Qty
+                  FROM oms.FulfillmentOrderLines fol
+                  JOIN oms.FulfillmentOrders fo ON fo.Id = fol.FulfillmentOrderId
+                  JOIN outbound.SalesOrderLines sol ON sol.Id = fol.SalesOrderLineId AND sol.LotCriteria = @crit
+                  JOIN outbound.SalesOrders so ON so.Id = fo.SalesOrderId
+                  OUTER APPLY master.tvf_UomFactor(fol.ProductId, fol.UomId) f
+                  CROSS APPLY (SELECT fol.Quantity * ISNULL(f.Factor, 1) - sol.AllocatedQuantity - sol.PickedQuantity AS OpenQty) d
+                  WHERE fo.OwnerId = @ownerId AND fol.ProductId = @productId AND fo.WarehouseId IN @warehouseIds
+                    AND fo.ExternalConnectionId IS NULL
+                    AND fo.Status NOT IN ('Cancelled', 'Shipped', 'Delivered', 'Returned')
+                    AND so.Status <> 'Cancelled'
+                  GROUP BY fo.WarehouseId)
+              SELECT s.WarehouseId, p.Id AS ProductId, l.UomId, (s.Qty - ISNULL(d.Qty, 0)) / l.QtyPerBase AS Quantity
+              FROM stock s
+              LEFT JOIN demand d ON d.WarehouseId = s.WarehouseId
+              JOIN master.Products p ON p.Id = @productId
+              JOIN master.PackKeyLevels l ON l.PackKeyId = p.PackKeyId AND (l.IsActive = 1 OR l.UomId = p.BaseUomId)",
+            p, cancellationToken: ct));
         return rows.ToList();
     }
 
