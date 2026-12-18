@@ -60,7 +60,7 @@
                             <td @@click.stop><label class="sw" :title="r.enabled ? 'ปิดรอบนี้' : 'เปิดรอบนี้'"><input type="checkbox" :checked="r.enabled" @@change="toggle(r, $event.target.checked)"><span></span></label></td>
                         </tr>
                     </template>
-                    <tr class="emp" x-show="!loading && rows.length === 0" x-cloak><td colspan="8"><div class="empty"><i class="ti ti-box-off" aria-hidden="true"></i><h3 x-text="emptyTitle('รอบอัตโนมัติ')"></h3><p>สร้างรอบใหม่ หรือบันทึกจากหน้าต่างจัดสรรแบบกลุ่ม</p></div></td></tr>
+                    <tr class="emp" x-show="!loading && rows.length === 0" x-cloak><td colspan="8"><div class="empty">@EmptyTray.Icon<h3 x-text="emptyTitle('รอบอัตโนมัติ')"></h3><p>สร้างรอบใหม่ หรือบันทึกจากหน้าต่างจัดสรรแบบกลุ่ม</p></div></td></tr>
                 </tbody>
             </table>
         </div>
@@ -170,7 +170,7 @@
                                                 <td class="mono dim" x-text="ago(x.startedAt)"></td>
                                                 <td class="mono"><span class="rn ok" x-text="x.ok"></span> · <span class="rn warn" x-text="x.part"></span> · <span class="rn err" x-text="x.fail"></span> · <span class="rn dim" x-text="x.skip"></span> <span class="dim" x-text="'/ ' + x.total"></span></td>
                                                 <td class="mono dim" x-text="dur(x.sec)"></td></tr></template>
-                                            <tr class="emp" x-show="!rec.rounds.length"><td colspan="5"><div class="empty"><i class="ti ti-box-off" aria-hidden="true"></i><h3>ยังไม่เคยรัน</h3></div></td></tr>
+                                            <tr class="emp" x-show="!rec.rounds.length"><td colspan="5"><div class="empty">@EmptyTray.Icon<h3>ยังไม่เคยรัน</h3></div></td></tr>
                                         </tbody>
                                     </table></div></div>
                                 </div>

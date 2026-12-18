@@ -117,7 +117,7 @@
                             <td><span x-show="r.carrier" x-html="window.shipBadge ? shipBadge.carrier(r.carrier) : r.carrier"></span><span class="dim" x-show="!r.carrier">—</span></td>
                         </tr>
                     </template>
-                    <tr class="emp" x-show="!loading && rows.length === 0" x-cloak><td colspan="12"><div class="empty"><i class="ti ti-box-off" aria-hidden="true"></i><h3 x-text="emptyTitle('ออเดอร์')"></h3><p x-text="filtered() ? 'ลองเปลี่ยนขั้นงาน ตัวกรอง หรือคำค้นหา' : 'ออเดอร์จาก OMS จะเข้ามาที่นี่อัตโนมัติ'"></p><button type="button" class="bt" x-show="filtered()" @@click="clearAll()">ล้างตัวกรอง</button></div></td></tr>
+                    <tr class="emp" x-show="!loading && rows.length === 0" x-cloak><td colspan="12"><div class="empty">@EmptyTray.Icon<h3 x-text="emptyTitle('ออเดอร์')"></h3><p x-text="filtered() ? 'ลองเปลี่ยนขั้นงาน ตัวกรอง หรือคำค้นหา' : 'ออเดอร์จาก OMS จะเข้ามาที่นี่อัตโนมัติ'"></p><button type="button" class="bt" x-show="filtered()" @@click="clearAll()">ล้างตัวกรอง</button></div></td></tr>
                 <tr class="gfill" aria-hidden="true"><td colspan="12"></td></tr></tbody>
                 <tfoot x-show="rows.length"><tr>
                     <td></td><td colspan="7" class="dim" x-text="'รวมหน้านี้ ' + rows.length + ' ออเดอร์' + (sel.length ? ' · เลือกไว้ ' + sel.length : '')"></td>
@@ -226,7 +226,7 @@
                                                     <td><span class="chip" :class="lineChip(l)" x-text="lineLabel(l)"></span></td>
                                                 </tr>
                                             </template>
-                                            <tr class="emp" x-show="!viewLines().length"><td colspan="9"><div class="empty"><i class="ti ti-box-off" aria-hidden="true"></i><h3>ไม่พบรายการ</h3></div></td></tr>
+                                            <tr class="emp" x-show="!viewLines().length"><td colspan="9"><div class="empty">@EmptyTray.Icon<h3>ไม่พบรายการ</h3></div></td></tr>
                                         </tbody>
                                         <tfoot><tr><td></td><td class="dim" x-text="'รวม ' + rec.lines.length + ' รายการ'"></td><td></td><td></td>
                                             <td class="num"><b class="mono" x-text="fmt(rec.head.ordered)"></b></td><td class="num"><b class="mono" x-text="fmt(rec.head.allocated)"></b></td>
@@ -246,7 +246,7 @@
                                                 <td class="mono" x-text="a.lotNumber || '—'"></td><td class="mono" x-text="a.expiryDate ? dt(a.expiryDate) : '—'"></td><td class="mono dim" x-text="a.palletNumber || '—'"></td>
                                                 <td class="num mono" x-text="fmt(a.quantity)"></td><td><span class="chip" :class="a.status === 'Picked' ? 'ok' : 'info'" x-text="a.status === 'Picked' ? 'หยิบแล้ว' : 'ล็อกไว้'"></span></td></tr>
                                         </template>
-                                        <tr class="emp" x-show="!rec.allocations.length"><td colspan="9"><div class="empty"><i class="ti ti-box-off" aria-hidden="true"></i><h3>ยังไม่ได้จัดสรรสต็อก</h3><p>กด "จัดสรรสต็อก" ด้านล่าง หรือใช้จัดสรรแบบกลุ่มจากหน้ารายการ</p></div></td></tr>
+                                        <tr class="emp" x-show="!rec.allocations.length"><td colspan="9"><div class="empty">@EmptyTray.Icon<h3>ยังไม่ได้จัดสรรสต็อก</h3><p>กด "จัดสรรสต็อก" ด้านล่าง หรือใช้จัดสรรแบบกลุ่มจากหน้ารายการ</p></div></td></tr>
                                     </tbody>
                                 </table></div></div></div>
                             </section>
@@ -373,7 +373,7 @@
                                             <td><template x-if="!runRes(r.id)"><span class="chip" :class="bt.run && bt.run.cur === r.soNumber && !bt.run.finished ? 'info' : r.fullOnly && r.outcome === 'partial' ? '' : { full: 'ok', partial: 'warn', none: 'error' }[r.outcome]" :title="r.fullOnly ? 'ออเดอร์นี้ตั้งให้จองเฉพาะเมื่อได้ครบทั้งใบ' : ''" x-text="bt.run && bt.run.cur === r.soNumber && !bt.run.finished ? 'กำลังจัดสรร…' : r.fullOnly && r.outcome === 'partial' ? 'จะข้าม (ไม่ครบ)' : { full: 'ครบ', partial: 'บางส่วน ' + pct(r.canAllocate, r.need) + '%', none: 'ไม่พอ' }[r.outcome]"></span></template>
                                                 <template x-if="runRes(r.id)"><span class="chip" :class="{ ok: 'ok', part: 'warn', fail: 'error', skip: '' }[runRes(r.id).k]" :title="runRes(r.id).m"><i class="ti" :class="{ ok: 'ti-check', part: 'ti-progress', fail: 'ti-x', skip: 'ti-player-skip-forward' }[runRes(r.id).k]"></i><span x-text="{ ok: 'จัดสรรแล้ว', part: 'ได้บางส่วน', fail: 'ไม่สำเร็จ', skip: 'ข้าม' }[runRes(r.id).k]"></span></span></template></td></tr>
                                     </template>
-                                    <tr class="emp" x-show="bt.p && !bt.slow && !bt.p.rows.length"><td colspan="6"><div class="empty"><i class="ti ti-box-off" aria-hidden="true"></i><h3>ไม่มีออเดอร์ตรงเงื่อนไขนี้</h3><p>ลองขยายเวลา cut-off หรือเลือก Storer อื่น</p></div></td></tr>
+                                    <tr class="emp" x-show="bt.p && !bt.slow && !bt.p.rows.length"><td colspan="6"><div class="empty">@EmptyTray.Icon<h3>ไม่มีออเดอร์ตรงเงื่อนไขนี้</h3><p>ลองขยายเวลา cut-off หรือเลือก Storer อื่น</p></div></td></tr>
                                 </tbody>
                             </table>
                         </div>

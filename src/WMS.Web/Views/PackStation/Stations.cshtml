@@ -42,7 +42,7 @@
                 </template>
             </tbody>
         </table>
-        <div class="empty" style="padding:40px" x-show="!rows.length"><i class="ti ti-box-off"></i><h3>ยังไม่มีโต๊ะแพ็กในคลังนี้</h3><p>กด "เพิ่มโต๊ะ" · แพ็กได้แม้ไม่มีโต๊ะ แต่จะไม่ผูกอุปกรณ์</p></div>
+        <div class="empty" style="padding:40px" x-show="!rows.length">@EmptyTray.Icon<h3>ยังไม่มีโต๊ะแพ็กในคลังนี้</h3><p>กด "เพิ่มโต๊ะ" · แพ็กได้แม้ไม่มีโต๊ะ แต่จะไม่ผูกอุปกรณ์</p></div>
     </div>
     <div class="alert info" style="margin:12px;display:flex;gap:8px"><i class="ti ti-info-circle" style="font-size:18px"></i><span>ปิด "ใช้" = ซ่อนโต๊ะจากหน้าแพ็ก (ประวัติเดิมยังอยู่) · รหัสโต๊ะห้ามซ้ำในคลังเดียวกัน</span></div>
     <div class="alert error" style="margin:0 12px 12px" x-show="errors.length" x-cloak><template x-for="e in errors"><div x-text="e"></div></template></div>

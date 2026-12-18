@@ -49,7 +49,7 @@
                             <td><span class="chip" :class="stChip(r.status)" x-text="stText(r.status)"></span></td>
                         </tr>
                     </template>
-                    <tr class="emp" x-show="!loading && rows.length === 0" x-cloak><td colspan="10"><div class="empty"><i class="ti ti-box-off" aria-hidden="true"></i><h3 x-text="emptyTitle('ผู้ขาย')"></h3><p>ลองเปลี่ยนการ์ด Storer หรือคำค้นหา</p><button type="button" class="bt" x-show="filtered()" @@click="clearFilters()">ล้างตัวกรอง</button></div></td></tr>
+                    <tr class="emp" x-show="!loading && rows.length === 0" x-cloak><td colspan="10"><div class="empty">@EmptyTray.Icon<h3 x-text="emptyTitle('ผู้ขาย')"></h3><p>ลองเปลี่ยนการ์ด Storer หรือคำค้นหา</p><button type="button" class="bt" x-show="filtered()" @@click="clearFilters()">ล้างตัวกรอง</button></div></td></tr>
                 <tr class="gfill" aria-hidden="true"><td colspan="10"></td></tr></tbody>
                 <tfoot x-show="rows.length"><tr><td class="dim" colspan="6" x-text="'รวมหน้านี้ ' + rows.length + ' ราย'"></td><td class="num mono" x-text="n(rows.reduce((a, r) => a + r.openPo, 0))"></td><td colspan="3"></td></tr></tfoot>
             </table>
@@ -141,7 +141,7 @@
                                             <td class="e"><input class="in" placeholder="ลัง (12)" x-model="x.uom" aria-label="หน่วยสั่ง"></td><td class="e"><input class="in mono" x-model="x.barcode" aria-label="บาร์โค้ดผู้ขาย"></td>
                                             <td class="e num"><input class="in mono num" inputmode="decimal" x-model="x.moq" aria-label="MOQ"></td><td class="e num"><input class="in mono num" inputmode="numeric" x-model="x.lead" aria-label="Lead (วัน)"></td>
                                             <td class="act"><span class="hbar"><button type="button" class="ib del" title="ลบ (Ctrl+Delete)" @@click="gridDel(rec.skus, k, x.supSku)"><i class="ti ti-trash"></i></button></span></td></tr></template>
-                                        <tr class="emp" x-show="!rec.skus.length"><td colspan="8"><div class="empty"><i class="ti ti-box-off"></i><h3>ยังไม่ผูกรหัสสินค้า</h3><p>คีย์ที่แถวบนสุด แล้วกด Enter · ผูกแล้วคีย์ PO ด้วยรหัสผู้ขายได้</p></div></td></tr>
+                                        <tr class="emp" x-show="!rec.skus.length"><td colspan="8"><div class="empty">@EmptyTray.Icon<h3>ยังไม่ผูกรหัสสินค้า</h3><p>คีย์ที่แถวบนสุด แล้วกด Enter · ผูกแล้วคีย์ PO ด้วยรหัสผู้ขายได้</p></div></td></tr>
                                     </tbody>
                                 </table></div></div></div>
                             </section>
@@ -152,7 +152,7 @@
                                     <thead><tr><th>เดือน</th><th class="num">ใบรับ</th><th class="num">ตรงเวลา</th><th class="num">ส่งขาด</th><th class="num">ของเสีย</th><th></th></tr></thead>
                                     <tbody>
                                         <template x-for="(m, k) in rec.perf" :key="k"><tr><td class="mono" x-text="m.month"></td><td class="num mono" x-text="m.receipts"></td><td class="num mono" :class="otCls(m.onTime)" x-text="m.onTime + '%'"></td><td class="num mono" x-text="m.short_ || '—'"></td><td class="num mono" x-text="m.damage || '—'"></td><td></td></tr></template>
-                                        <tr class="emp" x-show="!rec.perf.length"><td colspan="6"><div class="empty"><i class="ti ti-box-off"></i><h3>ยังไม่มีการรับของ</h3><p>จะเริ่มนับหลังรับของครั้งแรก</p></div></td></tr>
+                                        <tr class="emp" x-show="!rec.perf.length"><td colspan="6"><div class="empty">@EmptyTray.Icon<h3>ยังไม่มีการรับของ</h3><p>จะเริ่มนับหลังรับของครั้งแรก</p></div></td></tr>
                                     </tbody>
                                 </table></div></div></div>
                             </section>

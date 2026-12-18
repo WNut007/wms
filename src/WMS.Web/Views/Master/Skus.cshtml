@@ -59,7 +59,7 @@
                                 <td><span class="chip" :class="statusChip(r.status)" x-text="statusLabel(r.status)"></span></td>
                             </tr>
                         </template>
-                    <tr class="emp" x-show="!loading && rows.length === 0" x-cloak><td colspan="8"><div class="empty"><i class="ti ti-box-off" aria-hidden="true"></i><h3 x-text="emptyTitle('สินค้า')"></h3><p x-text="emptyHint()"></p><button type="button" class="bt" x-show="filtered()" @@click="clearFilters()">ล้างตัวกรอง</button></div></td></tr>
+                    <tr class="emp" x-show="!loading && rows.length === 0" x-cloak><td colspan="8"><div class="empty">@EmptyTray.Icon<h3 x-text="emptyTitle('สินค้า')"></h3><p x-text="emptyHint()"></p><button type="button" class="bt" x-show="filtered()" @@click="clearFilters()">ล้างตัวกรอง</button></div></td></tr>
                 </tbody>
             </table>
         </div>
@@ -184,7 +184,7 @@
                                                     <td class="dim" x-text="b.note || ''"></td>
                                                     <td class="act"><span class="hbar"><button type="button" class="ib del" title="ลบ (Delete)" @@click="delBc(i)"><i class="ti ti-trash"></i></button></span></td></tr>
                                             </template>
-                                            <tr x-show="rec.barcodes.length === 0" class="emp"><td colspan="6"><div class="empty"><i class="ti ti-box-off" aria-hidden="true"></i><h3>ยังไม่มีบาร์โค้ด</h3><p>สแกนหรือพิมพ์ที่แถวบนสุด แล้วกด Enter · 1 สินค้ามีได้หลายบาร์โค้ด</p></div></td></tr>
+                                            <tr x-show="rec.barcodes.length === 0" class="emp"><td colspan="6"><div class="empty">@EmptyTray.Icon<h3>ยังไม่มีบาร์โค้ด</h3><p>สแกนหรือพิมพ์ที่แถวบนสุด แล้วกด Enter · 1 สินค้ามีได้หลายบาร์โค้ด</p></div></td></tr>
                                         </tbody></table>
                                 </div></div></div>
                             </section>

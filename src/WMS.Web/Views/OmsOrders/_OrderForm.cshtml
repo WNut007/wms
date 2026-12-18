@@ -135,7 +135,7 @@
                             </tbody>
                         </table>
                     </div>
-                    <div class="ac-empty" x-show="!e.hits.length && !busy"><i class="ti ti-box-off" aria-hidden="true"></i><span>ไม่พบสินค้า “<span x-text="e.q"></span>” · ค้นเฉพาะสินค้าของ <span x-text="cfg.owner"></span></span></div>
+                    <div class="ac-empty" x-show="!e.hits.length && !busy">@EmptyTray.Icon<span>ไม่พบสินค้า “<span x-text="e.q"></span>” · ค้นเฉพาะสินค้าของ <span x-text="cfg.owner"></span></span></div>
                     <div class="foot"><span><kbd>↑</kbd><kbd>↓</kbd> เลือก</span><span><kbd>Enter</kbd> ใช้สินค้านี้</span><span><kbd>Esc</kbd> ปิด</span>
                         <span style="margin-left: auto" x-text="e.hits.length + ' รายการ' + (catalog ? ' · ค้นในเครื่อง' : '')"></span> <span x-show="busy" class="spn" style="vertical-align: middle"></span></div>
                 </div>
@@ -295,11 +295,11 @@
 
                         <!-- Empty states -->
                         <tr x-show="loaded && !loading && !rows.length && gq.trim()" x-cloak class="emp"><td colspan="11">
-                            <div class="empty"><i class="ti ti-box-off" aria-hidden="true"></i><h3>ไม่พบบรรทัดที่ตรงกับ “<span x-text="gq"></span>”</h3>
+                            <div class="empty">@EmptyTray.Icon<h3>ไม่พบบรรทัดที่ตรงกับ “<span x-text="gq"></span>”</h3>
                                 <p>ลองค้นด้วยรหัสสินค้า ชื่อ หรือหน่วย</p><button type="button" class="bt" @@click="gq = ''; gSearch()"><i class="ti ti-x" aria-hidden="true"></i>ล้างคำค้น</button></div>
                         </td></tr>
                         <tr x-show="loaded && !loading && !rows.length && !gq.trim()" x-cloak class="emp"><td colspan="11">
-                            <div class="empty"><i class="ti ti-box-off" aria-hidden="true"></i><h3>ยังไม่มีรายการสินค้า</h3>
+                            <div class="empty">@EmptyTray.Icon<h3>ยังไม่มีรายการสินค้า</h3>
                                 <p>พิมพ์รหัส ชื่อ หรือบาร์โค้ดที่แถวบนสุด ใส่จำนวน แล้วกด Enter</p></div>
                         </td></tr>
                     </tbody>

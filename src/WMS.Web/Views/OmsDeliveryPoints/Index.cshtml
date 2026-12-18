@@ -38,7 +38,7 @@
     <div class="card" style="flex: 2 1 560px; min-width: 0">
         @if (Model.Points.Count == 0)
         {
-            <div class="empty gfix"><i class="ti ti-box-off" aria-hidden="true"></i><h3>ยังไม่มีจุดส่ง</h3><p>เพิ่มสาขาแรกจากแบบฟอร์มด้านขวา</p></div>
+            <div class="empty gfix">@EmptyTray.Icon<h3>ยังไม่มีจุดส่ง</h3><p>เพิ่มสาขาแรกจากแบบฟอร์มด้านขวา</p></div>
         }
         else
         {

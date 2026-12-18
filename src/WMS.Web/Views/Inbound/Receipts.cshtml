@@ -71,7 +71,7 @@
                             <td x-text="r.receivedByName || '—'"></td>
                         </tr>
                     </template>
-                    <tr class="emp" x-show="!loading && rows.length === 0" x-cloak><td colspan="10"><div class="empty"><i class="ti ti-box-off" aria-hidden="true"></i><h3 x-text="emptyTitle('ใบรับ')"></h3><p x-text="emptyHint()"></p><button type="button" class="bt" x-show="filtered()" @@click="clearFilters()">ล้างตัวกรอง</button></div></td></tr>
+                    <tr class="emp" x-show="!loading && rows.length === 0" x-cloak><td colspan="10"><div class="empty">@EmptyTray.Icon<h3 x-text="emptyTitle('ใบรับ')"></h3><p x-text="emptyHint()"></p><button type="button" class="bt" x-show="filtered()" @@click="clearFilters()">ล้างตัวกรอง</button></div></td></tr>
                 </tbody>
             </table>
         </div>
@@ -281,7 +281,7 @@
                                         </tbody>
                                         </template>
                                         <tbody x-show="rec.lines.length === 0">
-                                            <tr class="emp"><td colspan="11"><div class="empty"><i class="ti ti-box-off" aria-hidden="true"></i><h3>ยังไม่มีรายการ</h3><p x-text="emptyText()"></p></div></td></tr>
+                                            <tr class="emp"><td colspan="11"><div class="empty">@EmptyTray.Icon<h3>ยังไม่มีรายการ</h3><p x-text="emptyText()"></p></div></td></tr>
                                         </tbody>
                                     </table></div></div>
                                 </div>
@@ -414,7 +414,7 @@
                                     <td class="num mono" x-text="fmt(r.qtyBase)"></td>
                                 </tr>
                             </template>
-                            <tr class="emp" x-show="!ap.loading && !ap.rows.length"><td colspan="9"><div class="empty"><i class="ti ti-box-off" aria-hidden="true"></i><h3>ไม่พบ ASN ที่รอของเข้า</h3></div></td></tr>
+                            <tr class="emp" x-show="!ap.loading && !ap.rows.length"><td colspan="9"><div class="empty">@EmptyTray.Icon<h3>ไม่พบ ASN ที่รอของเข้า</h3></div></td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -469,7 +469,7 @@
                                     <td><span class="prg"><i :style="'width:' + pct(r.receivedBase, r.orderedBase) + '%'"></i></span><span class="mono pct" x-text="pct(r.receivedBase, r.orderedBase) + '%'"></span></td>
                                 </tr>
                             </template>
-                            <tr class="emp" x-show="!pp.loading && !pp.rows.length"><td colspan="10"><div class="empty"><i class="ti ti-box-off" aria-hidden="true"></i><h3>ไม่พบ PO ที่รอรับ</h3></div></td></tr>
+                            <tr class="emp" x-show="!pp.loading && !pp.rows.length"><td colspan="10"><div class="empty">@EmptyTray.Icon<h3>ไม่พบ PO ที่รอรับ</h3></div></td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -506,7 +506,7 @@
                                     <td class="mono"><b x-text="r.code"></b></td><td x-text="r.name"></td><td class="mono dim" x-text="r.packKeyCode || '—'"></td><td class="mono" x-text="r.baseUomCode"></td>
                                 </tr>
                             </template>
-                            <tr class="emp" x-show="!pk.loading && !pk.rows.length"><td colspan="4"><div class="empty"><i class="ti ti-box-off" aria-hidden="true"></i><h3>ไม่พบสินค้าของเจ้าของนี้</h3></div></td></tr>
+                            <tr class="emp" x-show="!pk.loading && !pk.rows.length"><td colspan="4"><div class="empty">@EmptyTray.Icon<h3>ไม่พบสินค้าของเจ้าของนี้</h3></div></td></tr>
                         </tbody>
                     </table>
                 </div>

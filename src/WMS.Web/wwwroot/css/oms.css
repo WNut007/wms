@@ -405,7 +405,11 @@ tr:not(.ent)>td :is(select.f,input.f:not([type=checkbox]):not([type=radio])){hei
 tr:not(.ent)>td select.f{padding-right:24px}
 
 /* ---- Standard empty state (owner 2026-12-13): one empty-box icon on every OMS list, boxed like QMS .es-icon */
-.empty>i.ti{display:inline-grid;place-items:center;width:56px;height:56px;border:1px solid var(--border);border-radius:2px;background:var(--surface-2);font-size:28px;color:var(--text-muted)}
+/* shared empty-state illustration: empty tray, filled + soft shadow, no tile/border (EmptyTray.Icon) */
+svg.et-ico{--et-line:color-mix(in srgb,var(--text-muted) 85%,transparent);--et-dim:color-mix(in srgb,var(--text-muted) 45%,transparent);--et-sh:color-mix(in srgb,var(--text) 6%,transparent);display:block;margin:0 auto 4px;width:96px;height:72px;flex:none;fill:none;stroke-linecap:round;stroke-linejoin:round}
+[data-theme="midnight"] svg.et-ico{--et-line:color-mix(in srgb,var(--text-muted) 90%,transparent);--et-sh:color-mix(in srgb,#000 35%,transparent)}
+svg.et-ico .et-sh{fill:var(--et-sh);stroke:none}svg.et-ico .et-b{fill:var(--surface);stroke:var(--et-line);stroke-width:2}svg.et-ico .et-i{fill:var(--surface-3);stroke:var(--et-line);stroke-width:2}svg.et-ico .et-d{stroke:var(--et-dim);stroke-width:1.8}
+.empty.sm svg.et-ico{width:72px;height:54px}.ac-empty svg.et-ico{width:40px;height:30px;margin:0}
 
 /* ---- Grid filter bar: compact controls (owner 2026-12-13: combos in grids too big) + QMS chevron on every select.f */
 .filters :is(.f,select.f){height:32px;font-size:13px;padding:0 10px}
