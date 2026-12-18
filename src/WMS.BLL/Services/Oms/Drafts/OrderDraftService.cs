@@ -1,5 +1,7 @@
 using System.Text.Json;
 using Microsoft.Extensions.Caching.Memory;
+using WMS.BLL.Services.Inventory;
+using WMS.Common.Inventory;
 using WMS.DAL.Repositories.Oms;
 
 namespace WMS.BLL.Services.Oms.Drafts;
@@ -15,12 +17,15 @@ public sealed class OrderDraftService : IOrderDraftService
     private readonly IOmsRepositoryFactory _repos;
     private readonly IChannelOrderService _orders;
     private readonly IMemoryCache _cache;
+    private readonly ILotAttributeRulesService? _lotRules;
 
-    public OrderDraftService(IOmsRepositoryFactory repos, IChannelOrderService orders, IMemoryCache cache)
+    public OrderDraftService(IOmsRepositoryFactory repos, IChannelOrderService orders, IMemoryCache cache,
+        ILotAttributeRulesService? lotRules = null)
     {
         _repos = repos;
         _orders = orders;
         _cache = cache;
+        _lotRules = lotRules;
     }
 
     // ── Drafts ──────────────────────────────────────────────────────────
@@ -79,8 +84,9 @@ public sealed class OrderDraftService : IOrderDraftService
             var p = await ProductAsync(tenantId, ownerId, productId, ct) ?? throw new DraftInputException("ไม่พบสินค้านี้ของเจ้าของสินค้า");
             var uom = input.UomId is { } uomId ? p.Uoms.FirstOrDefault(u => u.UomId == uomId) : p.Uoms.FirstOrDefault(u => u.IsBase) ?? p.Uoms.FirstOrDefault();
             if (uom is null) throw new DraftInputException("หน่วยนี้ใช้กับสินค้านี้ไม่ได้");
+            var lot = await CheckLotAsync(tenantId, ownerId, productId, Clean(input.Lot), ct);
             line = new NewOrderDraftLine(productId, p.Code, p.Name, uom.UomId, uom.Code, input.Quantity,
-                input.UnitPrice ?? uom.Price, input.LineDiscount, uom.WeightKg, input.DeliveryPointId);
+                input.UnitPrice ?? uom.Price, input.LineDiscount, uom.WeightKg, input.DeliveryPointId, LotCriteria.ToJson(lot));
         }
         else
         {
@@ -88,6 +94,7 @@ public sealed class OrderDraftService : IOrderDraftService
             var code = (input.ProductCode ?? "").Trim();
             var sku = code.Length == 0 ? null : await _repos.SkuMappings(tenantId).FindSellerSkuAsync(ownerId, code, ct);
             if (sku is null) throw new DraftInputException("ไม่พบสินค้านี้ของเจ้าของสินค้า");
+            if (Clean(input.Lot).Count > 0) throw new DraftInputException("ระบุ Lot ได้เฉพาะสินค้าเดี่ยว ไม่ใช่แพ็ก/ชุด");
             line = new NewOrderDraftLine(null, sku.SellerSku, sku.ItemName, null, sku.MappingType == "Bundle" ? "ชุด" : "แพ็ก",
                 input.Quantity, input.UnitPrice ?? sku.Price, input.LineDiscount, null, input.DeliveryPointId);
         }
@@ -130,6 +137,14 @@ public sealed class OrderDraftService : IOrderDraftService
                     next = next with { UomId = uom.UomId, UomCode = uom.Code, WeightKg = uom.WeightKg, UnitPrice = patch.UnitPrice ?? uom.Price ?? v.UnitPrice };
             }
             else if (patch.UomId is not null || patch.UomCode is not null) { skipped++; continue; }
+            if (patch.Lot is { Count: > 0 })
+            {
+                if (l.ProductId is not { } lotPid) { skipped++; continue; }
+                var merged = new Dictionary<string, string?>(LotCriteria.Parse(v.LotCriteria).ToDictionary(x => x.Key, x => (string?)x.Value));
+                foreach (var (k, val) in patch.Lot) merged[k] = val;
+                var lot = await CheckLotAsync(tenantId, ownerId, lotPid, Clean(merged), ct);
+                next = next with { LotCriteria = LotCriteria.ToJson(lot) };
+            }
             if (next == v) continue;
             before.Add(v);
             after.Add(next);
@@ -159,6 +174,7 @@ public sealed class OrderDraftService : IOrderDraftService
                 fixedValues = v with { UomCode = uom.Code, WeightKg = uom.WeightKg };
             }
             else fixedValues = v with { UomId = null, UomCode = l.UomCode, WeightKg = null };
+            fixedValues = fixedValues with { LotCriteria = l.ProductId is null ? null : LotCriteria.ToJson(LotCriteria.Parse(v.LotCriteria)) };
             ok.Add(fixedValues);
         }
         await repo.SetValuesAsync(ownerId, draftId, ok, userId, ct);
@@ -196,7 +212,37 @@ public sealed class OrderDraftService : IOrderDraftService
     }
 
     private static OrderDraftLineValues Values(OrderDraftLineRow l) =>
-        new(l.Id, l.UomId, l.UomCode, l.Quantity, l.UnitPrice, l.LineDiscount, l.WeightKg, l.DeliveryPointId);
+        new(l.Id, l.UomId, l.UomCode, l.Quantity, l.UnitPrice, l.LineDiscount, l.WeightKg, l.DeliveryPointId, l.LotCriteria);
+
+    private static IReadOnlyDictionary<string, string> Clean(IReadOnlyDictionary<string, string?>? lot)
+    {
+        try { return LotCriteria.Clean(lot); }
+        catch (ArgumentException e) { throw new DraftInputException(e.Message); }
+    }
+
+    // Lot match values on an order line: format checks per the product's lot template (OutboundMode
+    // Optional / Required). Required is checked on confirm, so a line can be keyed in any order.
+    private async Task<IReadOnlyDictionary<string, string>> CheckLotAsync(Guid tenantId, Guid ownerId, Guid productId,
+        IReadOnlyDictionary<string, string> lot, CancellationToken ct)
+    {
+        if (lot.Count == 0) return lot;
+        if (_lotRules is null) throw new DraftInputException("ระบบนี้ยังระบุ Lot ตอนสั่งไม่ได้");
+        var fields = await LotFieldsAsync(tenantId, ownerId, productId, ct);
+        var problems = LotAttributeRulesService.ValidateCriteria(fields, lot, checkRequired: false);
+        if (problems.Count > 0) throw new DraftInputException(problems[0].Message);
+        return lot;
+    }
+
+    private async Task<IReadOnlyList<WMS.DAL.Repositories.Master.LotAttributeFieldRow>> LotFieldsAsync(
+        Guid tenantId, Guid ownerId, Guid productId, CancellationToken ct)
+    {
+        if (_lotRules is null) return Array.Empty<WMS.DAL.Repositories.Master.LotAttributeFieldRow>();
+        var key = $"oms:draft-lot:{tenantId:N}:{ownerId:N}:{productId:N}";
+        if (_cache.TryGetValue(key, out IReadOnlyList<WMS.DAL.Repositories.Master.LotAttributeFieldRow>? hit) && hit is not null) return hit;
+        var fields = await _lotRules.GetFieldsAsync(tenantId, ownerId, productId, ct);
+        _cache.Set(key, fields, ProductTtl);
+        return fields;
+    }
 
     private static void CheckMoney(decimal? price, decimal discount)
     {
@@ -254,6 +300,16 @@ public sealed class OrderDraftService : IOrderDraftService
             var groupLines = g.OrderBy(l => l.LineNo).ToList();
             requests.Add((groupLines, ToRequest(header, groupLines, point), point));
         }
+
+        // Lot match values: Required fields of each product's template (OutboundMode) must be given.
+        var lotProblems = new List<DraftProblem>();
+        foreach (var l in lines.Where(l => l.ProductId is not null).OrderBy(l => l.LineNo))
+        {
+            var fields = await LotFieldsAsync(tenantId, ownerId, l.ProductId!.Value, ct);
+            foreach (var (key, message) in LotAttributeRulesService.ValidateCriteria(fields, LotCriteria.Parse(l.LotCriteria), checkRequired: true))
+                lotProblems.Add(new DraftProblem("lot:" + key, message, l.Id, l.LineNo));
+        }
+        if (lotProblems.Count > 0) return DraftSubmitResult.Fail(lotProblems);
 
         var resolver = new OffPlatformOrderResolver(_repos.Catalog(tenantId), _repos.Geo(tenantId), _repos.SkuMappings(tenantId));
         var problems = new List<DraftProblem>();
@@ -314,6 +370,7 @@ public sealed class OrderDraftService : IOrderDraftService
                 ProductId = l.ProductId, ProductCode = l.ProductCode, UomId = l.UomId,
                 UomCode = null,
                 Quantity = l.Quantity, UnitPrice = l.UnitPrice, LineDiscount = l.LineDiscount,
+                LotCriteria = l.LotCriteria,
             }).ToList(),
         };
         if (point is not null)

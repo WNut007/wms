@@ -36,26 +36,41 @@
     };
     var SKIP = { CreatedAt: 1, UpdatedAt: 1, CreatedBy: 1, UpdatedBy: 1, Id: 1, ProductId: 1, PackKeyId_parent: 1, Version: 1, NodePath: 1, Depth: 1, AssignedBy: 1, PasswordHash: 1, PinHash: 1, BadgeCode: 1, PinSetAt: 1, IsSystemRole: 1 };
     var ENT = { 'inventory.TransferOrders': 'ใบโอน', 'inventory.TransferOrderLines': 'รายการ', 'master.Products': 'สินค้า', 'master.ProductBarcodes': 'บาร์โค้ด', 'master.PackKeys': 'Pack Key', 'master.PackKeyLevels': 'ระดับหน่วย', 'master.InventoryPolicies': 'นโยบาย Lot', 'inbound.PurchaseOrders': 'PO', 'inbound.PurchaseOrderLines': 'รายการ', 'inbound.ReceivingHeaders': 'ใบรับ', 'inbound.ReceivingLines': 'รายการ', 'security.Users': 'ผู้ใช้', 'security.UserRoles': 'บทบาทของผู้ใช้', 'security.Roles': 'บทบาท', 'security.RoleFunctionPermissions': 'สิทธิ์', 'security.OrgUnits': 'หน่วยงาน' };
+    P.histTabOf = function (o, self) { return typeof o.histTab === 'function' ? o.histTab.call(self) : o.histTab; };
     P.histField = FIELD; P.histEnt = ENT; P.histSkip = SKIP; // other page scripts add their labels
     var ACT = { I: 'เพิ่ม', U: 'แก้ไข', D: 'ลบ', B: 'หลายแถว' };
 
+    // History = one compact row per change (who · what · short summary · when); the full field list
+    // opens in a popover on hover / keyboard focus (Nut007 2026-12-18: rows take less space).
     function historyHtml(rows, loading) {
         if (loading) return '<span class="skel" style="width:70%;margin:10px 0"></span><span class="skel" style="width:50%"></span>';
         if (!rows.length) return '<p class="hint" style="margin:0">ยังไม่มีประวัติ</p>';
+        var plain = { 'master.Products': 1, 'master.PackKeys': 1, 'inventory.TransferOrders': 1, 'inbound.PurchaseOrders': 1, 'inbound.ReceivingHeaders': 1, 'security.OrgUnits': 1, 'security.Users': 1, 'security.Roles': 1 };
         return '<div class="tl">' + rows.map(function (r) {
             var a = r.action === 'B' ? 'B' : r.action;
             var ch = [];
             try { ch = JSON.parse(r.changes || '[]'); } catch (e) { }
-            var lines = ch.filter(function (c) { return !SKIP[c.f] && !(P.histSkip && P.histSkip[c.f]); }).map(function (c) {
-                var rv = function (v) { return (P.histResolve && P.histResolve(c.f, v)) || v; };
-                var o = c.o == null ? '' : '<em class="o">' + P.esc(rv(c.o)) + '</em> → ';
-                return '<span>' + P.esc(FIELD[c.f] || c.f) + '</span><span>' + o + '<em class="n">' + P.esc(c.n == null ? '—' : rv(c.n)) + '</em></span>';
+            var shown = ch.filter(function (c) { return !SKIP[c.f] && !(P.histSkip && P.histSkip[c.f]); });
+            if (a === 'U' && !shown.length && ch.length) return '';   // only hidden / technical fields changed
+            var rv = function (c, v) { return (P.histResolve && P.histResolve(c.f, v)) || v; };
+            var name = function (c) { return FIELD[c.f] || c.f; };
+            var lines = shown.map(function (c) {
+                var o = c.o == null ? '' : '<em class="o">' + P.esc(rv(c, c.o)) + '</em> → ';
+                return '<span>' + P.esc(name(c)) + '</span><span>' + o + '<em class="n">' + P.esc(c.n == null ? '—' : rv(c, c.n)) + '</em></span>';
             }).join('');
-            if (a === 'U' && !lines && ch.length) return '';   // only hidden / technical fields changed
-            return '<div class="it"><span class="act ' + a + '">' + a + '</span><div><div class="w"><b>' + P.esc(r.userName || 'ระบบ') + '</b> · ' +
-                P.esc(ACT[a] || a) + ' ' + P.esc(ENT[r.entityType] || r.entityType) + (r.entityType !== 'master.Products' && r.entityType !== 'master.PackKeys' && r.entityType !== 'inventory.TransferOrders' && r.entityType !== 'inbound.PurchaseOrders' && r.entityType !== 'inbound.ReceivingHeaders' && r.entityType !== 'security.OrgUnits' && r.entityType !== 'security.Users' && r.entityType !== 'security.Roles' && r.label ? ' <b class="mono">' + P.esc(r.label) + '</b>' : '') +
-                ' · ' + when(r.occurredAt) + (r.reason ? ' · ' + P.esc(r.reason) : '') + '</div>' +
-                (lines ? '<div class="ch">' + lines + '</div>' : '') + '</div></div>';
+            var sum = '';
+            if (shown.length === 1 && a === 'U') {
+                var c1 = shown[0];
+                sum = P.esc(name(c1)) + ' <em class="o">' + P.esc(c1.o == null ? '—' : rv(c1, c1.o)) + '</em> → <em class="n">' + P.esc(c1.n == null ? '—' : rv(c1, c1.n)) + '</em>';
+            } else if (shown.length) {
+                sum = P.esc(shown.slice(0, 3).map(name).join(', ')) + (shown.length > 3 ? ' <span class="more">+' + (shown.length - 3) + '</span>' : '');
+            }
+            var what = P.esc(ACT[a] || a) + ' ' + P.esc(ENT[r.entityType] || r.entityType) +
+                (!plain[r.entityType] && r.label ? ' <b class="mono">' + P.esc(r.label) + '</b>' : '');
+            return '<div class="it"' + (lines ? ' tabindex="0"' : '') + '><span class="act ' + a + '">' + a + '</span>' +
+                '<div class="w"><b>' + P.esc(r.userName || 'ระบบ') + '</b> · ' + what + (r.reason ? ' · ' + P.esc(r.reason) : '') +
+                (sum ? '<span class="sm"> · ' + sum + '</span>' : '') + '</div><time>' + when(r.occurredAt) + '</time>' +
+                (lines ? '<div class="ch"><div class="ch-h">' + what + ' · ' + shown.length + ' ช่อง</div>' + lines + '</div>' : '') + '</div>';
         }).join('') + '</div>';
     }
 
@@ -202,6 +217,23 @@
             // record position across all pages, e.g. "3 / 120"
             posText: function () { if (this.isNew || this.selIdx < 0 || !this.total) return ''; return ((this.page - 1) * this.size + this.selIdx + 1).toLocaleString() + ' / ' + this.total.toLocaleString(); },
             canStep: function (d) { if (this.isNew || this.selIdx < 0) return false; var at = (this.page - 1) * this.size + this.selIdx + d; return at >= 0 && at < this.total; },
+            // ---- sub-grid rows (same as OMS order grid): entry row on top, Enter adds, hover trash / Ctrl+Delete removes ----
+            // page defines ent: { name: {...} } and entNew(name) -> blank entry
+            gridAdd: function (name, arr, need) {
+                var self = this, e = self.ent[name], miss = (need || []).filter(function (k) { return !String(e[k] == null ? '' : e[k]).trim(); });
+                if (miss.length) { var m = self.$root.querySelector('[data-ent="' + name + '"] [data-f="' + miss[0] + '"]'); if (m) m.focus(); return null; }
+                var row = JSON.parse(JSON.stringify(e)); arr.push(row);
+                self.ent[name] = self.entNew(name, arr);
+                self.$nextTick(function () { var f = self.$root.querySelector('[data-ent="' + name + '"] .in'); if (f) f.focus(); });
+                return row;
+            },
+            entReset: function () { var s = this; if (!s.ent || !s.entNew || !s.rec) return; Object.keys(s.ent).forEach(function (k) { s.ent[k] = s.entNew(k); }); },
+            gridDel: function (arr, i, label) {
+                var self = this, r = arr[i];
+                oms.ask({ title: 'ลบรายการนี้?', message: (label ? label + ' · ' : '') + 'มีผลเมื่อกดบันทึก', ok: 'ลบ', cancel: 'ยกเลิก', danger: true })
+                    .then(function (y) { if (y && arr.indexOf(r) >= 0) arr.splice(arr.indexOf(r), 1); });
+            },
+            gridKey: function (ev, arr, i, label) { if ((ev.ctrlKey || ev.metaKey) && ev.key === 'Delete') { ev.preventDefault(); this.gridDel(arr, i, label); } },
             // ---------- save -> jump to the first field that must be fixed (rule for every form) ----------
             // Order = DOM order inside the pane: section 1 (header) first, then later sections; inside a grid row by row,
             // left to right. Each item switches to its section/tab, expands it, scrolls the grid both ways and focuses.
@@ -238,7 +270,7 @@
             goTab: function (i) {
                 this.tab = i;
                 var self = this;
-                if (i === o.histTab && !self.isNew) self.loadHistory();
+                if (i === P.histTabOf(o, self) && !self.isNew) self.loadHistory();
                 if (!self.full) return;
                 self.$nextTick(function () {
                     var s = self.$refs.body && self.$refs.body.querySelectorAll('.of-sec')[i];
@@ -272,7 +304,7 @@
                     self.rec = self.fromServer(j); self.isNew = false; self.stale = false;
                     self.orig = JSON.stringify(self.payload());
                     self.afterOpen();
-                    if (self.tab === o.histTab || self.full) self.loadHistory();
+                    if (self.tab === P.histTabOf(o, self) || self.full) self.loadHistory();
                 }).catch(function (e) { if (self.stale) self.open = false; oms.toast(e.message); }).finally(function () { self.recLoading = false; });
             },
             loadHistory: function () {

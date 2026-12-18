@@ -24,7 +24,7 @@
             <button type="button" class="bt" @@click="search()"><i class="ti ti-search"></i>ค้นหา</button>
             <span class="sp"></span>
             <span class="hint" x-text="total + ' คลัง'"></span>
-            <button type="button" class="bt" @@click="mock('ดาวน์โหลด Excel')"><i class="ti ti-file-spreadsheet"></i>Excel</button>
+            <button type="button" class="bt" @@click="excel()"><i class="ti ti-file-spreadsheet"></i>Excel</button>
             <button type="button" class="bt pri" @@click="add()"><i class="ti ti-plus"></i>เพิ่มคลังสินค้า<kbd>N</kbd></button>
         </div>
         <div class="gw gfix gfull">
@@ -39,28 +39,36 @@
                             <td><span class="pc"><span class="pn" x-text="r.name"></span><span class="chip acc" style="margin-left:6px" x-show="r.isDefault">หลัก</span><span class="dim" x-show="r.floors > 1" x-text="' · ' + r.floors + ' ชั้น'"></span></span></td>
                             <td><span class="chip" :class="stChip(r.status)" x-text="stText(r.status)"></span></td>
                             <td x-text="typeText(r.type)"></td>
-                            <td x-text="r.province"></td>
+                            <td x-text="r.province || '—'"></td>
                             <td class="num mono" x-text="r.zones"></td>
                             <td class="num mono" x-text="n(r.locs)"></td>
                             <td><span class="fillw"><span class="fillb"><i :style="fillBar(r.used)"></i></span><span class="mono" :class="fillCls(r.used)" x-text="r.used + '%'"></span></span></td>
                             <td class="num mono" x-text="r.docks"></td>
                             <td class="num mono" x-text="r.storers || '—'"></td>
-                            <td class="mono" x-text="r.cutoff"></td>
+                            <td class="mono" x-text="r.cutoff || '—'"></td>
                             <td class="dim" x-text="r.hours"></td>
                         </tr>
                     </template>
-                    <tr class="emp" x-show="!loading && rows.length === 0" x-cloak><td colspan="12"><div class="empty"><i class="ti ti-box-off" aria-hidden="true"></i><h3 x-text="emptyTitle('คลังสินค้า')"></h3><p>ลองเปลี่ยนการ์ดหรือคำค้นหา</p><button type="button" class="bt" x-show="filtered()" @@click="clearFilters()">ล้างตัวกรอง</button></div></td></tr>
+                    <tr class="emp" x-show="!loading && rows.length === 0" x-cloak><td colspan="12"><div class="empty">@EmptyTray.Icon<h3 x-text="emptyTitle('คลังสินค้า')"></h3><p>ลองเปลี่ยนการ์ดหรือคำค้นหา</p><button type="button" class="bt" x-show="filtered()" @@click="clearFilters()">ล้างตัวกรอง</button></div></td></tr>
                 <tr class="gfill" aria-hidden="true"><td colspan="12"></td></tr></tbody>
                 <tfoot x-show="rows.length"><tr><td class="dim" colspan="5" x-text="'รวมหน้านี้ ' + rows.length + ' คลัง'"></td><td class="num mono" x-text="n(sum('zones'))"></td><td class="num mono" x-text="n(sum('locs'))"></td><td></td><td class="num mono" x-text="n(sum('docks'))"></td><td colspan="3"></td></tr></tfoot>
             </table>
         </div>
-        <nav class="pager" aria-label="เปลี่ยนหน้า"><span class="info mono" x-html="rangeHtml()"></span></nav>
+        <nav class="pager" aria-label="เปลี่ยนหน้า">
+            <span class="info mono" x-html="rangeHtml()"></span>
+            <span class="pg-b">
+                <label class="mono pg-sz">แถวต่อหน้า <select class="pb" x-model.number="size" @@change="search()"><option value="25">25</option><option value="50">50</option><option value="100">100</option></select></label>
+                <button type="button" class="pb" :disabled="page <= 1" @@click="go(1)">« หน้าแรก</button>
+                <button type="button" class="pb" :disabled="page <= 1" @@click="go(page - 1)">‹ ก่อนหน้า</button>
+                <button type="button" class="pb" :disabled="page >= pages" @@click="go(page + 1)">ถัดไป ›</button>
+            </span>
+        </nav>
     </section>
 
     <template x-if="open">
         <div>
             <aside class="dr" :class="{ full, loading: recLoading && slowRec && !stale }" role="complementary" aria-labelledby="drT" :aria-busy="recLoading">
-                @{ ViewData["Chip"] = "isNew ? 'ใหม่ ยังไม่บันทึก' : stText(rec.head.status)"; ViewData["ChipCls"] = "isNew ? 'warn' : stChip(rec.head.status)"; ViewData["Sub"] = "isNew ? 'กรอกข้อมูลคลังแล้วตั้งเวลาทำการ' : rec.head.name + ' · ' + typeText(rec.head.type) + ' · ' + rec.head.province"; }
+                @{ ViewData["Chip"] = "isNew ? 'ใหม่ ยังไม่บันทึก' : stText(rec.head.status)"; ViewData["ChipCls"] = "isNew ? 'warn' : stChip(rec.head.status)"; ViewData["Sub"] = "isNew ? 'กรอกข้อมูลคลังแล้วตั้งเวลาทำการ' : [rec.head.name, typeText(rec.head.type), rec.head.province].filter(Boolean).join(' · ')"; }
                 <partial name="~/Views/Inventory/_StockPaneHead.cshtml" model="@("isNew ? 'คลังสินค้าใหม่' : rec.head.code")" view-data="ViewData" />
                 <div class="dr-body" x-ref="body">
                     <template x-if="stale && slowRec"><div class="dr-sk" aria-busy="true"><span class="skel" style="width:45%"></span><span class="skel" style="width:90%"></span></div></template>
@@ -69,8 +77,8 @@
                             <div class="bkpis" x-show="!isNew">
                                 <div class="bkpi"><div class="eb">พื้นที่ใช้</div><div class="val"><span x-text="rec.head.used"></span><small>%</small></div><div class="sub" x-text="n(rec.head.area) + ' ตร.ม. · ' + rec.head.floors + ' ชั้น'"></div></div>
                                 <div class="bkpi"><div class="eb">ตำแหน่ง</div><div class="val"><span x-text="n(rec.head.locs)"></span><small>ช่อง</small></div><div class="sub" x-text="rec.head.zones + ' โซน'"></div></div>
-                                <div class="bkpi"><div class="eb">ประตูรับ-ส่ง</div><div class="val"><span x-text="rec.head.docks"></span><small>ประตู</small></div><div class="sub" x-text="'ตัดรอบส่ง ' + rec.head.cutoff"></div></div>
-                                <div class="bkpi"><div class="eb">คนในคลัง</div><div class="val"><span x-text="rec.head.staff"></span><small>คน</small></div><div class="sub" x-text="rec.head.storers + ' Storer ฝากของ'"></div></div>
+                                <div class="bkpi"><div class="eb">ประตูรับ-ส่ง</div><div class="val"><span x-text="rec.head.docks"></span><small>ประตู</small></div><div class="sub" x-text="rec.head.cutoff ? 'ตัดรอบส่ง ' + rec.head.cutoff : 'ยังไม่ตั้งเวลาตัดรอบ'"></div></div>
+                                <div class="bkpi"><div class="eb">Storer ในคลัง</div><div class="val"><span x-text="rec.head.storers"></span><small>ราย</small></div><div class="sub" x-text="n(rec.storers.reduce(function (a, s) { return a + s.pallets; }, 0)) + ' พาเลท / LPN'"></div></div>
                             </div>
                             <section class="of-sec" data-sec="wh.info" :class="{ on: tab === 0 }">
                                 <h2><span class="n">1</span>ข้อมูลคลัง</h2>
@@ -83,7 +91,7 @@
                                     <label class="fld"><span>อุณหภูมิ</span><input class="f" x-model="rec.head.temp"></label>
                                     <label class="fld"><span>พื้นที่ (ตร.ม.)</span><input class="f mono" style="text-align:right" inputmode="decimal" x-model="rec.head.area"></label>
                                     <label class="fld"><span>จำนวนชั้นอาคาร</span><input class="f mono" style="text-align:right" inputmode="numeric" x-model="rec.head.floors"></label>
-                                    <label class="fld"><span>เขตเวลา</span><select class="f" x-model="rec.head.tz"><option>Asia/Bangkok (UTC+7)</option><option>Asia/Hong_Kong (UTC+8)</option><option>Asia/Singapore (UTC+8)</option></select></label>
+                                    <label class="fld"><span>เขตเวลา</span><select class="f" x-model="rec.head.tz"><option value="Asia/Bangkok">Asia/Bangkok (UTC+7)</option><option value="Asia/Hong_Kong">Asia/Hong_Kong (UTC+8)</option><option value="Asia/Singapore">Asia/Singapore (UTC+8)</option><option value="Asia/Ho_Chi_Minh">Asia/Ho_Chi_Minh (UTC+7)</option></select></label>
                                     <label class="fld"><span>&nbsp;</span><span class="ck"><input type="checkbox" x-model="rec.head.isDefault">คลังหลัก (เลือกให้อัตโนมัติตอนเข้าระบบ)</span></label>
                                     <div class="fgh"><i class="ti ti-map-pin"></i>ที่ตั้ง</div>
                                     <label class="fld"><span>รหัสไปรษณีย์</span><input class="f mono" maxlength="5" inputmode="numeric" x-model="rec.head.zip" @@input="zip(rec.head)"></label>
@@ -110,18 +118,20 @@
                                     <colgroup><col style="width:110px"><col style="width:80px"><col style="width:100px"><col style="width:100px"><col style="width:110px"><col></colgroup>
                                     <thead><tr><th>วัน</th><th style="text-align:center">เปิด</th><th>เริ่ม</th><th>ปิด</th><th>ตัดรอบส่ง</th><th>รอบรถออก</th></tr></thead>
                                     <tbody><template x-for="(h, k) in rec.hours" :key="k"><tr :class="{ dim: !h.open }">
-                                        <td x-text="h.day"></td><td style="text-align:center"><input type="checkbox" x-model="h.open"></td>
-                                        <td><input class="f mono" x-model="h.from" :disabled="!h.open"></td><td><input class="f mono" x-model="h.to" :disabled="!h.open"></td>
-                                        <td><input class="f mono" x-model="h.cutoff" :disabled="!h.open"></td><td><input class="f mono" x-model="h.rounds" :disabled="!h.open" placeholder="เช่น 10:30 · 15:00"></td></tr></template></tbody>
+                                        <td x-text="h.day"></td><td style="text-align:center"><input type="checkbox" x-model="h.open" :aria-label="'เปิด ' + h.day"></td>
+                                        <td class="e"><input class="in mono" :class="{ bad: bad('h' + k + 'from') }" x-model="h.from" :disabled="!h.open" placeholder="08:00" aria-label="เริ่ม"></td><td class="e"><input class="in mono" :class="{ bad: bad('h' + k + 'to') }" x-model="h.to" :disabled="!h.open" placeholder="17:00" aria-label="ปิด"></td>
+                                        <td class="e"><input class="in mono" :class="{ bad: bad('h' + k + 'cutoff') }" x-model="h.cutoff" :disabled="!h.open" placeholder="15:00" aria-label="ตัดรอบส่ง"></td><td class="e"><input class="in" x-model="h.rounds" :disabled="!h.open" placeholder="เช่น 10:30 · 15:00" aria-label="รอบรถออก"></td></tr></template></tbody>
                                 </table></div></div>
                                 <div class="fgh" style="margin:14px 14px 6px"><i class="ti ti-calendar-off"></i>วันหยุดคลัง</div>
                                 <div class="dg"><div class="gs dg-s dgx" style="height:auto"><table class="g tl-g">
-                                    <colgroup><col style="width:110px"><col style="width:200px"><col></colgroup>
-                                    <thead><tr><th>วันที่</th><th>ชื่อวันหยุด</th><th>ผลกับงาน</th></tr></thead>
-                                    <tbody><template x-for="(h, k) in rec.holidays" :key="k"><tr><td class="mono" x-text="dt(h.date)"></td><td><input class="f" x-model="h.name"></td><td><input class="f" x-model="h.note"></td></tr></template>
-                                        <tr class="emp" x-show="!rec.holidays.length"><td colspan="3"><div class="empty"><i class="ti ti-box-off"></i><h3>ยังไม่มีวันหยุด</h3><p>เพิ่มวันที่คลังปิด ระบบเลื่อนกำหนดส่งให้</p></div></td></tr></tbody>
-                                </table></div></div>
-                                <div style="padding:8px 14px 12px"><button type="button" class="bt" @@click="rec.holidays.push({ date: new Date().toISOString(), name: '', note: '' })"><i class="ti ti-plus"></i>เพิ่มวันหยุด</button></div></div>
+                                    <colgroup><col style="width:36px"><col style="width:150px"><col style="width:200px"><col><col style="width:100px"></colgroup>
+                                    <thead><tr><th>#</th><th>วันที่</th><th>ชื่อวันหยุด</th><th>ผลกับงาน</th><th></th></tr></thead>
+                                    <tbody><tr class="ent" data-ent="hol" @@keydown.enter.prevent="addHol()"><td class="mono plus"><i class="ti ti-plus"></i></td><td class="e"><input type="date" class="in mono" data-f="date" x-model="ent.hol.date" aria-label="วันที่ (แถวเพิ่ม)"></td><td class="e"><input class="in" data-f="name" placeholder="ชื่อวันหยุด แล้ว Enter" x-model="ent.hol.name" aria-label="ชื่อวันหยุด (แถวเพิ่ม)"></td><td class="e"><input class="in" x-model="ent.hol.note" placeholder="เช่น ปิดรับเข้า เปิดส่งออกถึง 12:00" aria-label="ผลกับงาน (แถวเพิ่ม)"></td>
+                                        <td class="go" style="padding-right:8px"><button type="button" class="bt pri sm" @@click="addHol()"><i class="ti ti-plus"></i>เพิ่ม</button></td></tr>
+                                        <template x-for="(h, k) in rec.holidays" :key="k"><tr @@keydown="gridKey($event, rec.holidays, k, h.name)"><td class="mono dim" x-text="k + 1"></td><td class="e"><input type="date" class="in mono" x-model="h.date" aria-label="วันที่"></td><td class="e"><input class="in" x-model="h.name" aria-label="ชื่อวันหยุด"></td><td class="e"><input class="in" x-model="h.note" aria-label="ผลกับงาน"></td>
+                                        <td class="act"><span class="hbar"><button type="button" class="ib del" title="ลบ (Ctrl+Delete)" @@click="gridDel(rec.holidays, k, h.name)"><i class="ti ti-trash"></i></button></span></td></tr></template>
+                                        <tr class="emp" x-show="!rec.holidays.length"><td colspan="5"><div class="empty">@EmptyTray.Icon<h3>ยังไม่มีวันหยุด</h3><p>คีย์ที่แถวบนสุด แล้วกด Enter · ระบบเลื่อนกำหนดส่งให้</p></div></td></tr></tbody>
+                                </table></div></div></div>
                             </section>
                             <section class="of-sec" data-sec="wh.zone" :class="{ on: tab === 2 }">
                                 <h2><span class="n">3</span>โซน<small class="sec-sum" x-text="rec.zones.length + ' โซน · แก้รายละเอียดที่หน้าโซนและตำแหน่ง'"></small></h2>
@@ -131,20 +141,26 @@
                                     <tbody><template x-for="(z, k) in rec.zones" :key="z.code"><tr>
                                         <td class="mono"><a class="lnk" :href="'/Master/Locations?zone=' + z.code" x-text="z.code"></a></td><td x-text="z.name"></td><td x-text="ztText(z.type)"></td><td class="num mono" x-text="n(z.locs)"></td>
                                         <td><span class="fillw"><span class="fillb"><i :style="fillBar(Math.round(z.used * 100 / Math.max(1, z.locs)))"></i></span><span class="mono" x-text="Math.round(z.used * 100 / Math.max(1, z.locs)) + '%'"></span></span></td></tr></template>
-                                        <tr class="emp" x-show="!rec.zones.length"><td colspan="5"><div class="empty"><i class="ti ti-box-off"></i><h3>ยังไม่มีโซน</h3><p>บันทึกคลังก่อน แล้วสร้างโซน + ตำแหน่ง หรือวาดผังคลัง</p></div></td></tr></tbody>
+                                        <tr class="emp" x-show="!rec.zones.length"><td colspan="5"><div class="empty">@EmptyTray.Icon<h3>ยังไม่มีโซน</h3><p>บันทึกคลังก่อน แล้วสร้างโซน + ตำแหน่ง หรือวาดผังคลัง</p></div></td></tr></tbody>
                                 </table></div></div></div>
                             </section>
                             <section class="of-sec" data-sec="wh.dock" :class="{ on: tab === 3 }">
                                 <h2><span class="n">4</span>ประตูรับ-ส่ง<small class="sec-sum" x-text="rec.docks.length + ' ประตู'"></small></h2>
                                 <div class="sec-b flush"><div class="dg"><div class="gs dg-s dgx" style="height:auto"><table class="g tl-g">
-                                    <colgroup><col style="width:90px"><col style="width:140px"><col style="width:130px"><col style="width:110px"><col></colgroup>
-                                    <thead><tr><th>ประตู</th><th>ใช้สำหรับ</th><th>รถใหญ่สุด</th><th style="text-align:center">แผ่นปรับระดับ</th><th>สถานะ</th></tr></thead>
-                                    <tbody><template x-for="(d, k) in rec.docks" :key="d.code"><tr>
-                                        <td class="mono"><b x-text="d.code"></b></td><td><select class="f" x-model="d.kind"><option value="in">รับเข้า</option><option value="out">ส่งออก</option><option value="both">รับ + ส่ง</option></select></td>
-                                        <td><input class="f" x-model="d.truck"></td><td style="text-align:center"><input type="checkbox" x-model="d.leveller"></td><td><span class="chip" :class="stChip(d.status)" x-text="stText(d.status)"></span></td></tr></template>
-                                        <tr class="emp" x-show="!rec.docks.length"><td colspan="5"><div class="empty"><i class="ti ti-box-off"></i><h3>ยังไม่มีประตู</h3><p>เพิ่มเองที่นี่หรือวางในผังคลัง</p></div></td></tr></tbody>
-                                </table></div></div>
-                                <div style="padding:8px 14px 12px"><button type="button" class="bt" @@click="rec.docks.push({ code: 'D' + ('0' + (rec.docks.length + 1)).slice(-2), kind: 'both', truck: '6 ล้อ', leveller: false, status: 'Active' })"><i class="ti ti-plus"></i>เพิ่มประตู</button></div></div>
+                                    <colgroup><col style="width:36px"><col style="width:84px"><col style="width:120px"><col><col style="width:96px"><col style="width:120px"><col style="width:100px"></colgroup>
+                                    <thead><tr><th>#</th><th>ประตู</th><th>ใช้สำหรับ</th><th>รถใหญ่สุด</th><th style="text-align:center">แผ่นปรับระดับ</th><th>สถานะ</th><th></th></tr></thead>
+                                    <tbody><tr class="ent" data-ent="dock" @@keydown.enter.prevent="addDock()"><td class="mono plus"><i class="ti ti-plus"></i></td>
+                                        <td class="e"><input class="in mono" data-f="code" maxlength="10" x-model.trim="ent.dock.code" aria-label="รหัสประตู (แถวเพิ่ม)"></td><td class="e"><select class="in" x-model="ent.dock.kind" aria-label="ใช้สำหรับ (แถวเพิ่ม)"><option value="in">รับเข้า</option><option value="out">ส่งออก</option><option value="both">รับ + ส่ง</option></select></td>
+                                        <td class="e"><input class="in" x-model="ent.dock.truck" aria-label="รถใหญ่สุด (แถวเพิ่ม)"></td><td style="text-align:center"><input type="checkbox" x-model="ent.dock.leveller" aria-label="แผ่นปรับระดับ (แถวเพิ่ม)"></td>
+                                        <td class="e"><select class="in" x-model="ent.dock.status" aria-label="สถานะ (แถวเพิ่ม)"><option value="Active">ใช้งาน</option><option value="Maintenance">ซ่อมบำรุง</option></select></td>
+                                        <td class="go" style="padding-right:8px"><button type="button" class="bt pri sm" @@click="addDock()"><i class="ti ti-plus"></i>เพิ่ม</button></td></tr>
+                                        <template x-for="(d, k) in rec.docks" :key="k"><tr @@keydown="gridKey($event, rec.docks, k, d.code)"><td class="mono dim" x-text="k + 1"></td>
+                                        <td class="e"><input class="in mono" x-model.trim="d.code" aria-label="รหัสประตู"></td><td class="e"><select class="in" x-model="d.kind" aria-label="ใช้สำหรับ"><option value="in">รับเข้า</option><option value="out">ส่งออก</option><option value="both">รับ + ส่ง</option></select></td>
+                                        <td class="e"><input class="in" x-model="d.truck" aria-label="รถใหญ่สุด"></td><td style="text-align:center"><input type="checkbox" x-model="d.leveller" aria-label="แผ่นปรับระดับ"></td>
+                                        <td class="e"><select class="in" x-model="d.status" aria-label="สถานะ"><option value="Active">ใช้งาน</option><option value="Maintenance">ซ่อมบำรุง</option></select></td>
+                                        <td class="act"><span class="hbar"><button type="button" class="ib del" title="ลบ (Ctrl+Delete)" @@click="gridDel(rec.docks, k, 'ประตู ' + d.code)"><i class="ti ti-trash"></i></button></span></td></tr></template>
+                                        <tr class="emp" x-show="!rec.docks.length"><td colspan="7"><div class="empty">@EmptyTray.Icon<h3>ยังไม่มีประตู</h3><p>คีย์ที่แถวบนสุด แล้วกด Enter หรือวางในผังคลัง</p></div></td></tr></tbody>
+                                </table></div></div></div>
                             </section>
                             <section class="of-sec" data-sec="wh.sto" :class="{ on: tab === 4 }">
                                 <h2><span class="n">5</span>Storer ในคลัง<small class="sec-sum">เจ้าของสินค้าที่ฝากของไว้ที่นี่</small></h2>
@@ -152,27 +168,25 @@
                                     <colgroup><col style="width:100px"><col><col style="width:110px"><col style="width:120px"><col style="width:140px"></colgroup>
                                     <thead><tr><th>Storer</th><th>ชื่อ</th><th class="num">พาเลท</th><th class="num">ชิ้น</th><th>โซนที่ใช้</th></tr></thead>
                                     <tbody><template x-for="s in rec.storers" :key="s.code"><tr><td class="mono"><b x-text="s.code"></b></td><td x-text="s.name"></td><td class="num mono" x-text="n(s.pallets)"></td><td class="num mono" x-text="n(s.qty)"></td><td class="mono" x-text="s.zones"></td></tr></template>
-                                        <tr class="emp" x-show="!rec.storers.length"><td colspan="5"><div class="empty"><i class="ti ti-box-off"></i><h3>ยังไม่มี Storer ฝากของ</h3><p>ของจะขึ้นที่นี่หลังรับเข้าครั้งแรก</p></div></td></tr></tbody>
+                                        <tr class="emp" x-show="!rec.storers.length"><td colspan="5"><div class="empty">@EmptyTray.Icon<h3>ยังไม่มี Storer ฝากของ</h3><p>ของจะขึ้นที่นี่หลังรับเข้าครั้งแรก</p></div></td></tr></tbody>
                                 </table></div></div></div>
                             </section>
                             <section class="of-sec" data-sec="wh.hist" :class="{ on: tab === 5 }">
                                 <h2><span class="n">6</span>ประวัติ</h2>
-                                <div class="sec-b flush"><div class="dg"><div class="gs dg-s dgx" style="height:auto"><table class="g tl-g">
-                                    <colgroup><col style="width:130px"><col style="width:120px"><col></colgroup>
-                                    <thead><tr><th>เวลา</th><th>โดย</th><th>แก้ไข</th></tr></thead>
-                                    <tbody><template x-for="(h, k) in rec.hist" :key="k"><tr><td class="mono" x-text="dt(h.at)"></td><td x-text="h.by"></td><td x-text="h.what"></td></tr></template>
-                                        <tr class="emp" x-show="!rec.hist.length"><td colspan="3"><div class="empty"><i class="ti ti-box-off"></i><h3>ยังไม่มีประวัติ</h3><p>บันทึกครั้งแรกแล้วจะเริ่มเก็บ</p></div></td></tr></tbody>
-                                </table></div></div></div>
+                                <div class="sec-b"><div x-html="historyHtml()"></div></div>
                             </section>
                         </div>
                     </template>
                 </div>
                 <div class="sbar">
-                    <small>ตัวอย่างหน้าจอ · ยังไม่บันทึกจริง</small>
+                    <template x-if="err"><span class="err"><i class="ti ti-alert-circle"></i> <span x-text="err"></span></span></template>
+                    <template x-if="!err && dirty()"><span style="display:contents"><i class="ti ti-pencil" style="color:var(--warn)"></i><small>มีการแก้ไข · ยังไม่บันทึก</small></span></template>
+                    <template x-if="!err && !dirty()"><small>ยังไม่มีการแก้ไข</small></template>
                     <span class="sp"></span>
                     <a class="bt" href="/Site/Floor" x-show="!isNew"><i class="ti ti-layout-board-split"></i>เปิดผังคลัง</a>
                     <button type="button" class="bt" @@click="close()">ยกเลิก<kbd>Esc</kbd></button>
-                    <button type="button" class="bt pri" @@click="saveMock()"><i class="ti ti-device-floppy"></i>บันทึก<kbd>Ctrl+S</kbd></button>
+                    <template x-if="isNew"><button type="button" class="bt" :disabled="saving" @@click="save(true)">บันทึกแล้วเพิ่มต่อ<kbd>Ctrl+Shift+S</kbd></button></template>
+                    <button type="button" class="bt pri" :disabled="saving" @@click="save(false)"><i class="ti" :class="saving ? 'ti-loader-2' : 'ti-device-floppy'"></i><span x-text="saving ? 'กำลังบันทึก…' : 'บันทึก'"></span><kbd>Ctrl+S</kbd></button>
                 </div>
             </aside>
         </div>

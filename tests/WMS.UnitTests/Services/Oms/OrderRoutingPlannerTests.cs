@@ -106,4 +106,54 @@ public class OrderRoutingPlannerTests
             Stock((W1, P1, -2), (W2, P1, 1)), OrderRoutingPlanner.AutoSplit, true);
         Assert.Equal(W2, Assert.Single(plan.Parts).WarehouseId);
     }
+    // ---- Lot criteria: a line also needs stock whose lot matches (pool keyed by the criteria JSON) ----
+    private const string Bt2 = "{\"Attr01\":\"BT-2\"}";
+
+    private static RoutingLine LotLine(Guid lineId, Guid product, decimal qty, string lot, string code = "SKU") =>
+        new(lineId, product, Ea, code, qty, null, lot);
+
+    [Fact]
+    public void LotLine_SkipsWarehouseWithoutMatchingLot()
+    {
+        var stock = Stock((W1, P1, 100), (W2, P1, 10));
+        stock[new WarehouseStockKey(W1, P1, Ea, Bt2)] = 0;
+        stock[new WarehouseStockKey(W2, P1, Ea, Bt2)] = 5;
+        var plan = OrderRoutingPlanner.Plan(new[] { LotLine(L1, P1, 4, Bt2) }, new[] { W1, W2 }, stock,
+            OrderRoutingPlanner.HoldForDecision, true);
+        Assert.Equal(W2, Assert.Single(plan.Parts).WarehouseId);
+    }
+
+    [Fact]
+    public void LotLine_NoMatchingLotAnywhere_HoldsAndNamesTheLot()
+    {
+        var plan = OrderRoutingPlanner.Plan(new[] { LotLine(L1, P1, 4, Bt2, "A-1") }, new[] { W1 },
+            Stock((W1, P1, 100)), OrderRoutingPlanner.AutoSplit, true);
+        Assert.Equal("InsufficientStock", plan.HoldReason);
+        Assert.Contains("A-1 (Lot", plan.HoldDetail);
+        Assert.Contains("ขาด 4", plan.HoldDetail);
+    }
+
+    [Fact]
+    public void LotLine_AndPlainLine_ShareTheProductTotal()
+    {
+        // lot pool has 5, product has 6: lot line 5 + plain line 3 = 8 > 6
+        var stock = Stock((W1, P1, 6));
+        stock[new WarehouseStockKey(W1, P1, Ea, Bt2)] = 5;
+        var plan = OrderRoutingPlanner.Plan(new[] { LotLine(L1, P1, 5, Bt2), Line(L2, P1, 3) }, new[] { W1 }, stock,
+            OrderRoutingPlanner.AutoSplit, true);
+        Assert.Equal("InsufficientStock", plan.HoldReason);
+    }
+
+    [Fact]
+    public void LotLine_AutoSplit_TakesOnlyMatchingQtyPerWarehouse()
+    {
+        var stock = Stock((W1, P1, 50), (W2, P1, 50));
+        stock[new WarehouseStockKey(W1, P1, Ea, Bt2)] = 3;
+        stock[new WarehouseStockKey(W2, P1, Ea, Bt2)] = 4;
+        var plan = OrderRoutingPlanner.Plan(new[] { LotLine(L1, P1, 6, Bt2) }, new[] { W1, W2 }, stock,
+            OrderRoutingPlanner.AutoSplit, true);
+        Assert.False(plan.IsHold);
+        Assert.Equal(new[] { 3m, 3m }, plan.Parts.Select(p => p.Lines.Single().Quantity));
+        Assert.All(plan.Parts, p => Assert.Equal(Bt2, p.Lines.Single().LotCriteria));
+    }
 }

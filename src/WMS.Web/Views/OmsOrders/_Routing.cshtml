@@ -28,11 +28,15 @@
                     @foreach (var l in Model.Lines)
                     {
                         <tr style="cursor: default">
-                            <th scope="row" title="@l.ItemName"><span class="mono">@l.ProductCode</span></th>
+                            <th scope="row" title="@l.ItemName"><span class="mono">@l.ProductCode</span>
+                                @if (l.Lot is not null)
+                                {
+                                    <small style="display:block;font-weight:400;color:var(--text-muted)">Lot @WMS.Common.Inventory.LotCriteria.Describe(WMS.Common.Inventory.LotCriteria.Parse(l.Lot))</small>
+                                }</th>
                             <td class="num mono">@Q(l.Quantity)</td>
                             @foreach (var w in Model.Warehouses)
                             {
-                                var free = Math.Max(0, Model.Free.GetValueOrDefault(new WarehouseStockKey(w.Id, l.ProductId, l.UomId)));
+                                var free = Math.Max(0, Model.Free.GetValueOrDefault(new WarehouseStockKey(w.Id, l.ProductId, l.UomId, l.Lot)));
                                 var kind = free >= l.Quantity ? "ok" : free > 0 ? "warn" : "mute";
                                 <td class="num"><span class="chip @kind mono">@Q(free)</span></td>
                             }

@@ -62,7 +62,7 @@
                             <td class="mono dim" x-text="r.status === 'Queued' ? '—' : dur(r.sec)"></td>
                         </tr>
                     </template>
-                    <tr class="emp" x-show="!loading && rows.length === 0" x-cloak><td colspan="8"><div class="empty"><i class="ti ti-box-off" aria-hidden="true"></i><h3 x-text="emptyTitle('รอบจัดสรร')"></h3><p>กดจัดสรรแบบกลุ่มที่หน้าออเดอร์ หรือตั้งรอบอัตโนมัติ</p></div></td></tr>
+                    <tr class="emp" x-show="!loading && rows.length === 0" x-cloak><td colspan="8"><div class="empty">@EmptyTray.Icon<h3 x-text="emptyTitle('รอบจัดสรร')"></h3><p>กดจัดสรรแบบกลุ่มที่หน้าออเดอร์ หรือตั้งรอบอัตโนมัติ</p></div></td></tr>
                 </tbody>
             </table>
         </div>
@@ -145,7 +145,7 @@
                                                     <td><span class="chip" :class="resChip(l.result)"><i class="ti" :class="resIco(l.result) + (l.result === 'now' ? ' spin' : '')" style="margin-right:3px"></i><span x-text="resLabel(l.result)"></span></span></td>
                                                     <td class="dim" style="overflow:hidden;text-overflow:ellipsis" :title="l.message" x-text="l.message || ''"></td></tr>
                                             </template>
-                                            <tr class="emp" x-show="!viewLines().length"><td colspan="7"><div class="empty"><i class="ti ti-box-off" aria-hidden="true"></i><h3>ไม่มีออเดอร์ในกลุ่มนี้</h3></div></td></tr>
+                                            <tr class="emp" x-show="!viewLines().length"><td colspan="7"><div class="empty">@EmptyTray.Icon<h3>ไม่มีออเดอร์ในกลุ่มนี้</h3></div></td></tr>
                                         </tbody>
                                     </table></div></div>
                                 </div>

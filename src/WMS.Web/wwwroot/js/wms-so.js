@@ -27,7 +27,7 @@
         var base = P.listPane({ fullKey: 'wms.so.full', dataUrl: '/Outbound/Orders/Data', getUrl: '/Outbound/Orders/Get/', histUrl: '', saveUrl: '', histTab: -1 });
         var baseKey = base.listKey;
         return Object.assign(base, {
-            cfg: cfg, stage: 'all', other: '', owner: '', channel: '', carrier: '', due: '', counts: {}, lq: '', lineIdx: -1,
+            cfg: cfg, stage: 'all', other: '', owner: '', channel: '', carrier: '', due: '', counts: {}, lq: '', lineIdx: -1, lotPop: null,
             FILTERS: ['q', 'owner', 'channel', 'carrier', 'due', 'other'],
             bt: { open: false, c: {}, p: null, slow: false, busy: false, t: 0, run: null, res: {}, timer: null, sel: false },
             init: function () {
@@ -50,7 +50,7 @@
             clearAll: function () { this.stage = 'all'; this.clearFilters(); },
             statusLabel: function (s) { return (STATUS[s] || [s])[0]; },
             statusChip: function (s) { return (STATUS[s] || ['', 'mute'])[1]; },
-            fmt: fmt, dt: function (d) { return /T/.test(String(d)) ? dloc(d) : dt(d); }, when: when, hm: hm,
+            fmt: fmt, dloc: dloc, dt: function (d) { return /T/.test(String(d)) ? dloc(d) : dt(d); }, when: when, hm: hm,
             pct: function (a, b) { return b > 0 ? Math.min(100, Math.round(a / b * 100)) : 0; },
             sum: function (k) { return this.rows.reduce(function (a, r) { return a + (Number(r[k]) || 0); }, 0); },
             closed: function (r) { return /Shipped|Cancelled/.test(r.status || ''); },
@@ -71,7 +71,7 @@
             // ---------- pane ----------
             fromServer: function (j) { j.id = j.head.id; return j; },
             payload: function () { return {}; },
-            afterOpen: function () { this.lq = ''; this.lineIdx = -1; },
+            afterOpen: function () { this.lq = ''; this.lineIdx = -1; this.lotPop = null; },
             loadHistory: function () { },
             validate: function () { return true; },
             save: function () { },
@@ -95,6 +95,31 @@
                 return l.allocated > 0 ? 'จัดสรรบางส่วน' : 'รอจัดสรร';
             },
             lineChip: function (l) { return l.picked >= l.ordered || l.allocated >= l.ordered ? 'ok' : l.free < l.ordered - l.allocated ? 'error' : 'warn'; },
+            // Lot match (order line criteria): columns = keys used on this order, in template order.
+            lotKeys: function () {
+                var o = ['ExpiryDate', 'ManufactureDate', 'SupplierLotNumber', 'Attr01', 'Attr02', 'Attr03', 'Attr04', 'Attr05', 'Attr06', 'Attr07', 'Attr08', 'Attr09', 'Attr10'];
+                var L = (this.rec && this.rec.lotLabels) || {};
+                return o.filter(function (k) { return L[k]; });
+            },
+            lotKeyName: function (k) { var m = /^Attr(\d+)$/.exec(k); return m ? 'LOT ' + (+m[1]) : { ExpiryDate: 'EXPIRY', ManufactureDate: 'MFG', SupplierLotNumber: 'SUPPLIER LOT' }[k] || k; },
+            hasLot: function (l) { return l.lot && Object.keys(l.lot).length > 0; },
+            lotText: function (l) {
+                var L = this.rec.lotLabels || {}, lot = l.lot || {};
+                return Object.keys(lot).map(function (k) { return (L[k] || k) + ' = ' + lot[k]; }).join(' · ');
+            },
+            lotVal: function (x, k) { return k === 'ExpiryDate' ? (x.expiryDate ? dloc(x.expiryDate) : '—') : (x[k.charAt(0).toLowerCase() + k.slice(1)] || '—'); },
+            openLots: function (l, ev) {
+                var self = this;
+                if (this.lotPop && this.lotPop.line.id === l.id) { this.lotPop = null; return; }
+                // Floats under the clicked figure (fixed, so no scroll box clips it), flips up near the bottom.
+                var r = ev && ev.currentTarget ? ev.currentTarget.getBoundingClientRect() : { bottom: 200, top: 200, right: window.innerWidth - 40 };
+                var w = Math.min(820, window.innerWidth - 40), below = window.innerHeight - r.bottom > 300;
+                var pos = 'width:' + w + 'px;right:' + Math.max(20, window.innerWidth - r.right) + 'px;' + (below ? 'top:' + (r.bottom + 6) + 'px' : 'bottom:' + (window.innerHeight - r.top + 6) + 'px');
+                this.lotPop = { line: l, rows: null, pos: pos };
+                fetch('/Outbound/Orders/LotMatches/' + l.id, { headers: { Accept: 'application/json' } }).then(function (r) { return r.json(); })
+                    .then(function (rows) { if (self.lotPop && self.lotPop.line.id === l.id) self.lotPop.rows = rows || []; },
+                          function () { if (self.lotPop) self.lotPop.rows = []; });
+            },
             docCount: function (k) { return this.rec.docs.filter(function (d) { return d.kind === k; }).length; },
             docKind: function (k) { return { pick: 'ใบหยิบ', pack: 'แพ็ก', ship: 'จัดส่ง' }[k] || k; },
             payText: function () { var r = this.rec; if (!r.paymentMethod) return '—'; return r.paymentMethod + (r.codAmount ? ' · COD ' + fmt(r.codAmount) + ' ฿' : ''); },

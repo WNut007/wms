@@ -19,6 +19,7 @@
             page = Url.Action("Create", "OmsOrders"),
             drafts = Url.Content("~/Oms/Orders/Drafts"),
             points = Url.Action("DeliveryPointsJson", "OmsOrders"),
+            lotCols = Url.Action("LotColumns", "OmsOrders"),
             catalog = Url.Action("Catalog", "OmsOrders"),
             pointsAdmin = Url.Action("Index", "OmsDeliveryPoints"),
         },
@@ -135,7 +136,7 @@
                             </tbody>
                         </table>
                     </div>
-                    <div class="ac-empty" x-show="!e.hits.length && !busy"><i class="ti ti-box-off" aria-hidden="true"></i><span>ไม่พบสินค้า “<span x-text="e.q"></span>” · ค้นเฉพาะสินค้าของ <span x-text="cfg.owner"></span></span></div>
+                    <div class="ac-empty" x-show="!e.hits.length && !busy">@EmptyTray.Icon<span>ไม่พบสินค้า “<span x-text="e.q"></span>” · ค้นเฉพาะสินค้าของ <span x-text="cfg.owner"></span></span></div>
                     <div class="foot"><span><kbd>↑</kbd><kbd>↓</kbd> เลือก</span><span><kbd>Enter</kbd> ใช้สินค้านี้</span><span><kbd>Esc</kbd> ปิด</span>
                         <span style="margin-left: auto" x-text="e.hits.length + ' รายการ' + (catalog ? ' · ค้นในเครื่อง' : '')"></span> <span x-show="busy" class="spn" style="vertical-align: middle"></span></div>
                 </div>
@@ -169,10 +170,10 @@
 
             <div class="gs dg-s@(mode == "page" ? " dg-fit" : "")" :class="loading ? 'is-loading' : ''">
                 <div class="gload" :style="loading ? 'opacity:1' : ''"></div>
-                <table class="g">
+                <table class="g" :style="lotCols.length ? 'min-width:' + (1060 + lotCols.length * 136) + 'px' : ''">
                     <colgroup>
-                        <col style="width: 28px" /><col style="width: 34px" /><col style="width: 46px" /><col /><col style="width: 88px" />
-                        <col style="width: 80px" /><col style="width: 104px" /><col style="width: 84px" /><col style="width: 112px" />
+                        <col style="width: 28px" /><col style="width: 34px" /><col style="width: 46px" /><col style="min-width: 220px" /><col style="width: 88px" />
+                        <col style="width: 80px" /><template x-for="c in lotCols" :key="'c' + c.key"><col style="width: 136px" /></template><col style="width: 104px" /><col style="width: 84px" /><col style="width: 112px" />
                         <col style="width: 160px" /><col style="width: 172px" />
                     </colgroup>
                     <thead><tr>
@@ -182,6 +183,7 @@
                         <th>สินค้า</th>
                         <th class="num">จำนวน</th>
                         <th>หน่วย</th>
+                        <template x-for="c in lotCols" :key="'h' + c.key"><th class="lot-h" :title="c.required ? 'ต้องระบุ' : 'ไม่ระบุ = Lot ไหนก็ได้'"><span x-text="c.label"></span><span class="req" x-show="c.required">*</span><small x-text="lotKeyName(c.key)"></small></th></template>
                         <th class="num">ราคา/หน่วย</th>
                         <th class="num">ส่วนลด</th>
                         <th class="num">รวม (฿)</th>
@@ -214,6 +216,12 @@
                             <td><select class="in" x-model="e.uomId" @@change="eUomChanged()" :disabled="!e.prod || !e.uoms.length" aria-label="หน่วย">
                                 <template x-for="x in e.uoms" :key="x.id + x.code"><option :value="x.id" x-text="x.code + (x.factor && x.factor != 1 ? ' ×' + (+x.factor) : '')" :selected="x.id === e.uomId"></option></template>
                             </select></td>
+                            <template x-for="c in lotCols" :key="'e' + c.key"><td>
+                                <template x-if="c.list.length"><select class="in" x-model="e.lot[c.key]" :disabled="!e.prod || e.prod.isSku" :aria-label="c.label">
+                                    <option value="">ทุกค่า</option><template x-for="o in c.list" :key="o"><option :value="o" x-text="o"></option></template></select></template>
+                                <template x-if="!c.list.length"><input class="in mono" x-model="e.lot[c.key]" :type="c.type === 'Date' ? 'date' : 'text'" :maxlength="c.max || 100"
+                                    :placeholder="c.pattern || (c.required ? 'ต้องระบุ' : 'ทุก Lot')" :disabled="!e.prod || e.prod.isSku" :aria-label="c.label" /></template>
+                            </td></template>
                             <td><input class="in mono num" type="number" min="0" step="0.01" x-model="e.price" :disabled="!e.prod" aria-label="ราคาต่อหน่วย" /></td>
                             <td></td>
                             <td class="num mono tot" x-text="e.prod ? fmt((+e.qty || 0) * (+e.price || 0)) : ''"></td>
@@ -235,7 +243,7 @@
                             </td>
                         </tr>
                         <!-- Loading skeleton (first load / page change with nothing on screen) -->
-                        <template x-for="i in (loading && !rows.length ? 6 : 0)" :key="'sk' + i"><tr class="skrow"><td></td><td></td><td><span class="skel" style="width: 22px"></span></td><td><span class="skel" style="width: 70%"></span><span class="skel" style="width: 45%; height: 10px; margin-top: 6px"></span></td><td><span class="skel"></span></td><td><span class="skel"></span></td><td><span class="skel"></span></td><td><span class="skel"></span></td><td><span class="skel"></span></td><td><span class="skel" style="width: 60%"></span></td><td></td></tr>
+                        <template x-for="i in (loading && !rows.length ? 6 : 0)" :key="'sk' + i"><tr class="skrow"><td></td><td></td><td><span class="skel" style="width: 22px"></span></td><td><span class="skel" style="width: 70%"></span><span class="skel" style="width: 45%; height: 10px; margin-top: 6px"></span></td><td><span class="skel"></span></td><td><span class="skel"></span></td><template x-for="c in lotCols" :key="'s' + c.key"><td><span class="skel"></span></td></template><td><span class="skel"></span></td><td><span class="skel"></span></td><td><span class="skel"></span></td><td><span class="skel" style="width: 60%"></span></td><td></td></tr>
                         </template>
 
                         <template x-for="r in rows" :key="r.id">
@@ -264,6 +272,22 @@
                                     </template>
                                     <span x-show="!isEdit(r, 'uom')" x-text="r.uom || '—'"></span>
                                 </td>
+                                <template x-for="c in lotCols" :key="'l' + c.key">
+                                    <td :class="isEdit(r, 'lot:' + c.key) ? 'ce e' : (r.productId ? 'ce' : '')" @@click="if (r.productId) startEdit(r, 'lot:' + c.key)">
+                                        <template x-if="isEdit(r, 'lot:' + c.key) && c.list.length">
+                                            <select class="in" data-edit x-model="editVal" @@keydown.enter.prevent.stop="commitEdit()" @@keydown.escape.prevent.stop="cancelEdit()" @@change="commitEdit()" @@blur="commitEdit(r.id, 'lot:' + c.key)" @@keydown.tab.prevent.stop="tabEdit(r, 'lot:' + c.key, $event.shiftKey)" :aria-label="c.label">
+                                                <option value="">ทุกค่า</option><template x-for="o in c.list" :key="o"><option :value="o" x-text="o" :selected="o === editVal"></option></template>
+                                            </select>
+                                        </template>
+                                        <template x-if="isEdit(r, 'lot:' + c.key) && !c.list.length">
+                                            <input class="in mono" data-edit x-model="editVal" :type="c.type === 'Date' ? 'date' : 'text'" :maxlength="c.max || 100" :placeholder="c.pattern || 'ทุก Lot'" @@keydown.enter.prevent.stop="commitEdit()" @@keydown.escape.prevent.stop="cancelEdit()" @@blur="commitEdit(r.id, 'lot:' + c.key)" @@keydown.tab.prevent.stop="tabEdit(r, 'lot:' + c.key, $event.shiftKey)" :aria-label="c.label" />
+                                        </template>
+                                        <span x-show="!isEdit(r, 'lot:' + c.key)" class="lotv" :class="{ mono: lotOf(r, c.key), dim: !lotOf(r, c.key), bad: cellErr[r.id + '|lot:' + c.key] }"
+                                              :tabindex="cellErr[r.id + '|lot:' + c.key] ? 0 : null" :aria-invalid="cellErr[r.id + '|lot:' + c.key] ? 'true' : null" :title="cellErr[r.id + '|lot:' + c.key] || ''"
+                                              @@keydown.enter.prevent.stop="startEdit(r, 'lot:' + c.key)"
+                                              x-text="!r.productId ? '—' : (lotOf(r, c.key) || (c.required ? 'ต้องระบุ' : c.list.length ? 'ทุกค่า' : 'ทุก Lot'))"></span>
+                                    </td>
+                                </template>
                                 <td class="num" :class="isEdit(r, 'price') ? 'ce e' : 'ce'" @@click="startEdit(r, 'price')">
                                     <template x-if="isEdit(r, 'price')"><input class="in mono num" data-edit type="number" min="0" step="0.01" x-model="editVal" @@keydown.enter.prevent.stop="commitEdit()" @@keydown.escape.prevent.stop="cancelEdit()" @@blur="commitEdit(r.id, 'price')" @@keydown.tab.prevent.stop="tabEdit(r, 'price', $event.shiftKey)" aria-label="ราคาต่อหน่วย" /></template>
                                     <span class="mono" x-show="!isEdit(r, 'price')" x-text="r.price == null ? '—' : fmt(r.price)"></span>
@@ -294,12 +318,12 @@
                         </template>
 
                         <!-- Empty states -->
-                        <tr x-show="loaded && !loading && !rows.length && gq.trim()" x-cloak class="emp"><td colspan="11">
-                            <div class="empty"><i class="ti ti-box-off" aria-hidden="true"></i><h3>ไม่พบบรรทัดที่ตรงกับ “<span x-text="gq"></span>”</h3>
+                        <tr x-show="loaded && !loading && !rows.length && gq.trim()" x-cloak class="emp"><td :colspan="11 + lotCols.length">
+                            <div class="empty">@EmptyTray.Icon<h3>ไม่พบบรรทัดที่ตรงกับ “<span x-text="gq"></span>”</h3>
                                 <p>ลองค้นด้วยรหัสสินค้า ชื่อ หรือหน่วย</p><button type="button" class="bt" @@click="gq = ''; gSearch()"><i class="ti ti-x" aria-hidden="true"></i>ล้างคำค้น</button></div>
                         </td></tr>
-                        <tr x-show="loaded && !loading && !rows.length && !gq.trim()" x-cloak class="emp"><td colspan="11">
-                            <div class="empty"><i class="ti ti-box-off" aria-hidden="true"></i><h3>ยังไม่มีรายการสินค้า</h3>
+                        <tr x-show="loaded && !loading && !rows.length && !gq.trim()" x-cloak class="emp"><td :colspan="11 + lotCols.length">
+                            <div class="empty">@EmptyTray.Icon<h3>ยังไม่มีรายการสินค้า</h3>
                                 <p>พิมพ์รหัส ชื่อ หรือบาร์โค้ดที่แถวบนสุด ใส่จำนวน แล้วกด Enter</p></div>
                         </td></tr>
                     </tbody>
@@ -322,7 +346,7 @@
                 </span>
             </div>
             <p class="dg-help">คลิกช่องเพื่อแก้ · Tab ไปช่องถัดไป · Enter แก้จำนวน · Space เลือก · Delete ลบ · Ctrl+D ทำซ้ำ · Alt+↑/↓ ย้ายแถว
-                · จุดส่งตั้งได้ที่ <a :href="cfg.urls.pointsAdmin" target="_blank">จุดส่งของเจ้าของสินค้า</a> · ยืนยันแล้วได้ 1 ออเดอร์ต่อ 1 จุดส่ง</p>
+                · จุดส่งตั้งได้ที่ <a :href="cfg.urls.pointsAdmin" target="_blank">จุดส่งของเจ้าของสินค้า</a> · ยืนยันแล้วได้ 1 ออเดอร์ต่อ 1 จุดส่ง<span x-show="lotCols.length"> · ช่อง Lot: ค่าที่ใส่ = คลังจะจัดสรรเฉพาะ Lot ที่ตรง (ว่าง = Lot ไหนก็ได้)</span></p>
         </div>
     </section>
 

@@ -314,7 +314,7 @@ ORDER BY x.ChangedAt, x.Id;";
                     n = line.LineNumber, item = link.ItemId, code = line.ProductCode, uom = line.UomCode, name = line.ProductName,
                     qty = line.Quantity, price = line.UnitPrice, disc = line.LineDiscount,
                     total = Math.Round(line.Quantity * line.UnitPrice - line.LineDiscount, 2, MidpointRounding.AwayFromZero),
-                    map = link.MappingId, kg = line.WeightKg,
+                    map = link.MappingId, kg = line.WeightKg, lc = line.LotCriteria,
                 });
             }
 
@@ -323,12 +323,12 @@ ORDER BY x.ChangedAt, x.Id;";
                 await _db.ExecuteAsync(new CommandDefinition(
                     @"INSERT INTO oms.ChannelOrderLines
                         (ChannelOrderId, LineNumber, ChannelItemId, ExternalItemId, ExternalVariationId, SellerSku,
-                         ItemName, Quantity, UnitPrice, LineDiscount, LineTotal, SkuMappingId, WeightKg, Status, CreatedBy)
-                      SELECT @orderId, j.n, j.item, j.code, j.uom, j.code, j.name, j.qty, j.price, j.disc, j.total, j.map, j.kg, 'Active', @userId
+                         ItemName, Quantity, UnitPrice, LineDiscount, LineTotal, SkuMappingId, WeightKg, LotCriteria, Status, CreatedBy)
+                      SELECT @orderId, j.n, j.item, j.code, j.uom, j.code, j.name, j.qty, j.price, j.disc, j.total, j.map, j.kg, j.lc, 'Active', @userId
                       FROM OPENJSON(@rows) WITH (
                           n INT, item UNIQUEIDENTIFIER, code VARCHAR(100), uom VARCHAR(100), name NVARCHAR(500),
                           qty DECIMAL(18,4), price DECIMAL(18,2), disc DECIMAL(18,2), total DECIMAL(18,2),
-                          map UNIQUEIDENTIFIER, kg DECIMAL(10,3)) j;",
+                          map UNIQUEIDENTIFIER, kg DECIMAL(10,3), lc NVARCHAR(1000)) j;",
                     new { orderId = order.Id, rows = System.Text.Json.JsonSerializer.Serialize(rows), userId },
                     tx, cancellationToken: ct));
 

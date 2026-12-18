@@ -164,7 +164,7 @@
                 <template x-if="tab === 'docks'"><div style="display:contents"><template x-for="s in ['Free','Waiting','Loading','Ready','Blocked']" :key="s"><span><i :style="'background:' + dockColor(s)"></i><span x-text="dockTh(s)"></span></span></template></div></template>
             </div>
             <div class="cr-empty" x-show="!busy && loaded && !locs.length" x-cloak>
-                <div><i class="ti ti-box-off" style="font-size:40px" aria-hidden="true"></i><h3>ยังไม่มีโลเคชันที่มีพิกัด 3D</h3>
+                <div>@EmptyTray.Icon<h3>ยังไม่มีโลเคชันที่มีพิกัด 3D</h3>
                     <p>วาดผังคลังแล้วตั้งแถวชั้นวาง กดสร้างโลเคชัน ระบบจะใส่พิกัด X / Y / Z ให้เอง</p>
                     <a class="cr-ib" href="/Site/Floor"><i class="ti ti-layout-board-split"></i>ไปวาดผังคลัง</a></div>
             </div>
@@ -266,7 +266,7 @@
                                             <td class="num mono"><span x-text="fmt(r.onHand)"></span> <span class="dim" x-text="r.unit || ''"></span></td>
                                             <td class="num mono" x-text="fmt(r.allocated)"></td></tr>
                                     </template>
-                                    <tr class="emp" x-show="!bin.rows.length"><td colspan="5"><div class="empty"><i class="ti ti-box-off" aria-hidden="true"></i><h3>ช่องนี้ว่าง</h3><p x-text="owner ? 'ไม่มีสินค้าของเจ้าของที่เลือก' : 'ยังไม่มีสินค้าในช่องนี้'"></p></div></td></tr>
+                                    <tr class="emp" x-show="!bin.rows.length"><td colspan="5"><div class="empty">@EmptyTray.Icon<h3>ช่องนี้ว่าง</h3><p x-text="owner ? 'ไม่มีสินค้าของเจ้าของที่เลือก' : 'ยังไม่มีสินค้าในช่องนี้'"></p></div></td></tr>
                                 </tbody>
                             </table></div></div>
                         </div>

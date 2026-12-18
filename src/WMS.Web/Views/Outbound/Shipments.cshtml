@@ -81,7 +81,7 @@
                             <td class="mono" :class="r.status.match(/Shipped|Delivered/) ? '' : dueCls(r.shipBy)" x-text="r.status.match(/Shipped|Delivered/) ? 'ส่ง ' + dd(r.shippedAt) : dueText(r.shipBy)"></td>
                         </tr>
                     </template>
-                    <tr class="emp" x-show="!loading && rows.length === 0" x-cloak><td colspan="9"><div class="empty"><i class="ti ti-box-off" aria-hidden="true"></i><h3 x-text="emptyTitle('การจัดส่ง')"></h3><p x-text="filtered() ? 'ลองเปลี่ยนการ์ด ตัวกรอง หรือคำค้นหา' : 'ออเดอร์ที่แพ็กเสร็จจะขึ้นที่นี่อัตโนมัติ'"></p><button type="button" class="bt" x-show="filtered()" @@click="clearFilters()">ล้างตัวกรอง</button></div></td></tr>
+                    <tr class="emp" x-show="!loading && rows.length === 0" x-cloak><td colspan="9"><div class="empty">@EmptyTray.Icon<h3 x-text="emptyTitle('การจัดส่ง')"></h3><p x-text="filtered() ? 'ลองเปลี่ยนการ์ด ตัวกรอง หรือคำค้นหา' : 'ออเดอร์ที่แพ็กเสร็จจะขึ้นที่นี่อัตโนมัติ'"></p><button type="button" class="bt" x-show="filtered()" @@click="clearFilters()">ล้างตัวกรอง</button></div></td></tr>
                 <tr class="gfill" aria-hidden="true"><td colspan="9"></td></tr></tbody>
                 <tfoot x-show="rows.length"><tr>
                     <td></td><td colspan="5" class="dim" x-text="'รวมหน้านี้ ' + rows.length + ' ใบ' + (sel.length ? ' · เลือกไว้ ' + sel.length : '')"></td>
@@ -164,7 +164,7 @@
                                 <h2><span class="n">3</span>ติดตามพัสดุ<small class="sec-sum" x-text="rec.tracking.length ? rec.tracking[rec.tracking.length - 1].text : 'ยังไม่ส่งมอบขนส่ง'"></small></h2>
                                 <div class="sec-b">
                                     <ul class="pk-ev" x-show="rec.tracking.length"><template x-for="(e, i) in rec.tracking" :key="i"><li><span class="mono dim" x-text="dd(e.at) + ' ' + hm(e.at)"></span><b x-text="rec.head.carrier"></b><span x-text="e.text"></span></li></template></ul>
-                                    <div class="empty" x-show="!rec.tracking.length" style="min-height:140px"><i class="ti ti-box-off" aria-hidden="true"></i><h3>ยังไม่มีสถานะจากขนส่ง</h3><p>สถานะจะขึ้นเมื่อขนส่งหรือช่องทางขายส่งสถานะกลับมา</p></div>
+                                    <div class="empty" x-show="!rec.tracking.length" style="min-height:140px">@EmptyTray.Icon<h3>ยังไม่มีสถานะจากขนส่ง</h3><p>สถานะจะขึ้นเมื่อขนส่งหรือช่องทางขายส่งสถานะกลับมา</p></div>
                                 </div>
                             </section>
                             <section class="of-sec" data-sec="sh.hist" :class="{ on: tab === 3 }">

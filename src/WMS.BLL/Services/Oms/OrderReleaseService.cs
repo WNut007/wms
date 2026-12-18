@@ -156,6 +156,8 @@ public sealed partial class OrderReleaseService : IOrderReleaseService
         var externalWms = _repos.ExternalWms(tenantId);
         var external = await externalWms.GetExternalWarehousesAsync(plan.Parts.Select(p => p.WarehouseId).Distinct().ToList(), ct);
 
+        var lotCriteria = rows.Where(r => r.LotCriteria is not null)
+            .GroupBy(r => r.ChannelOrderLineId).ToDictionary(g => g.Key, g => g.First().LotCriteria);
         foreach (var part in plan.Parts)
         {
             var foLines = part.Lines.Select((l, i) => new NewFulfillmentLine(
@@ -183,7 +185,8 @@ public sealed partial class OrderReleaseService : IOrderReleaseService
                 RequestedShipDate: order.ShipByDeadline is DateTime sb ? LocalDate(sb) : null,
                 Notes: Cut($"OMS {reference} / {foNumber}", 500),
                 Lines: foLines.Select(l => new CreateSalesOrderLineRequest(
-                    l.LineNumber, l.ProductId, ownerId, l.UomId, l.Quantity, null, null)).ToList()),
+                    l.LineNumber, l.ProductId, ownerId, l.UomId, l.Quantity, null, null,
+                    l.FromBundleSkuMappingId is null ? lotCriteria.GetValueOrDefault(l.ChannelOrderLineId) : null)).ToList()),
                 userId, ct);
             await _salesOrders.SubmitAsync(tenantId, so.Header.Id, userId, ct);
             if (!await fulfillment.LinkSalesOrderAsync(ownerId, foId, so.Header.Id, order.ShipByDeadline, userId, ct))
