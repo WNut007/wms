@@ -480,3 +480,14 @@ tr.ejrow>td{background:color-mix(in srgb,var(--error) 6%,var(--surface))!importa
 .sbar .enav small{flex:none;overflow:visible}
 .ejtip{white-space:nowrap}
 .dg .gs.dg-s .gr-h tr.ent td.fz{z-index:6}
+/* Order line lot match (criteria columns + matching lots panel) */
+.g th.lot-h{line-height:1.2}.g th.lot-h small{display:block;font:500 10.5px 'Roboto Mono',monospace;color:var(--text-muted);letter-spacing:.02em;margin-top:2px}
+.g td.lot-on{color:var(--text);font-weight:500}
+.lotm{display:inline-flex;align-items:baseline;gap:6px;height:24px;padding:0 6px;border:1px solid var(--border);border-radius:2px;background:var(--surface);font:inherit;color:inherit;cursor:pointer}
+.lotm small{font-size:11px;color:var(--accent);font-weight:600}.lotm:hover,.lotm.on{border-color:var(--accent)}
+.lotm.bad{border-color:color-mix(in srgb,var(--error) 45%,var(--border));background:var(--error-bg)}.lotm.bad small{color:var(--error)}
+.lotpop{position:fixed;z-index:60;max-height:60vh;overflow:auto;border:1px solid var(--border-bright);border-radius:2px;background:var(--surface);box-shadow:0 6px 18px rgba(0,0,0,.08)}
+.lotpop .lp-h{display:flex;align-items:center;gap:8px;padding:8px 10px;border-bottom:1px solid var(--border);font-size:13px}
+.lotpop .lp-h .dim{color:var(--text-muted);font-size:12px}
+.lotpop tr.off td{color:var(--text-muted);text-decoration:line-through}
+.lotpop .lp-f{margin:0;padding:8px 10px;border-top:1px solid var(--border);font-size:12px;color:var(--text-muted)}

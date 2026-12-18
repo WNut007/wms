@@ -192,13 +192,14 @@ public sealed class AllocationService : IAllocationService
             }
             var minExpiry = DateOnly.FromDateTime(DateTime.UtcNow.Date).AddDays(shelfDays);
 
-            var candidates = await stockRepo.GetAllocationCandidatesAsync(
-                detail.Header.WarehouseId,
-                line.ProductId,
-                line.OwnerId,
-                line.UomId,
-                minExpiry,
-                ct);
+            // Order line lot criteria (Lot1 = x AND Lot2 = y ...; blank = any): only stock
+            // whose lot carries those values is a candidate.
+            var lotCriteria = WMS.Common.Inventory.LotCriteria.Parse(line.LotCriteria);
+            var candidates = lotCriteria.Count == 0
+                ? await stockRepo.GetAllocationCandidatesAsync(
+                    detail.Header.WarehouseId, line.ProductId, line.OwnerId, line.UomId, minExpiry, ct)
+                : await stockRepo.GetAllocationCandidatesAsync(
+                    detail.Header.WarehouseId, line.ProductId, line.OwnerId, line.UomId, minExpiry, lotCriteria, ct);
 
             IReadOnlyDictionary<Guid, LotDates>? lots = null;
             if (strategy.NeedsLotDates)

@@ -21,11 +21,13 @@ public interface IOrderDraftService
 }
 
 public sealed record DraftLineInput(Guid? ProductId, string? ProductCode, Guid? UomId, decimal Quantity, decimal? UnitPrice,
-    decimal LineDiscount, Guid? DeliveryPointId);
+    decimal LineDiscount, Guid? DeliveryPointId, IReadOnlyDictionary<string, string?>? Lot = null);
 
 // Null = keep. ClearDeliveryPoint sends the line back to the order's own address.
 public sealed record DraftLinePatch(decimal? Quantity = null, Guid? UomId = null, string? UomCode = null, decimal? UnitPrice = null,
-    decimal? LineDiscount = null, Guid? DeliveryPointId = null, bool ClearDeliveryPoint = false);
+    decimal? LineDiscount = null, Guid? DeliveryPointId = null, bool ClearDeliveryPoint = false,
+    // Lot match values to set: key = Attr01..10 / ExpiryDate..., blank value = clear that key. Other keys kept.
+    IReadOnlyDictionary<string, string?>? Lot = null);
 
 // Rows touched by the change (re-read, with their line numbers) and the draft's new totals.
 public sealed record DraftChange(IReadOnlyList<OrderDraftLineRow> Rows, OrderDraftTotals Totals);

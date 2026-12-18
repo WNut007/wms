@@ -86,6 +86,17 @@ public interface IStockRepository
         DateOnly? minExpiryDate = null,
         CancellationToken ct = default);
 
+    // Same, limited to lots whose values match the order line's lot criteria (LotCriteria keys -> inventory.Lots
+    // columns; stock without a lot never matches). Empty criteria = the overload above.
+    Task<IReadOnlyList<Stock>> GetAllocationCandidatesAsync(
+        Guid warehouseId,
+        Guid productId,
+        Guid ownerId,
+        Guid uomId,
+        DateOnly? minExpiryDate,
+        IReadOnlyDictionary<string, string> lotCriteria,
+        CancellationToken ct = default);
+
     // Phase 1 FEFO — expiry / received / manufacture dates of the given lots.
     Task<IReadOnlyDictionary<Guid, LotDates>> GetLotDatesAsync(
         IReadOnlyCollection<Guid> lotIds, CancellationToken ct = default);

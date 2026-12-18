@@ -26,7 +26,7 @@ internal sealed class OrderDraftRepository : IOrderDraftRepository
               AND EXISTS (SELECT 1 FROM oms.OrderDrafts d WHERE d.Id = @draftId AND d.OwnerId = @ownerId))";
 
     private const string LineCols =
-        "Id, [LineNo], Seq, ProductId, ProductCode, ItemName, UomId, UomCode, Quantity, UnitPrice, LineDiscount, WeightKg, DeliveryPointId";
+        "Id, [LineNo], Seq, ProductId, ProductCode, ItemName, UomId, UomCode, Quantity, UnitPrice, LineDiscount, WeightKg, DeliveryPointId, LotCriteria";
 
     private const string TotalsSql = @"
         SELECT COUNT(*) AS Lines, ISNULL(SUM(Quantity), 0) AS Quantity, ISNULL(SUM(Quantity * WeightKg), 0) AS WeightKg,
@@ -133,14 +133,14 @@ internal sealed class OrderDraftRepository : IOrderDraftRepository
               ELSE
                   SELECT @pos = ISNULL(MAX(Position), 0) + 1 FROM oms.OrderDraftLines WHERE DraftId = @draftId;
               INSERT INTO oms.OrderDraftLines (DraftId, Seq, Position, ProductId, ProductCode, ItemName, UomId, UomCode,
-                     Quantity, UnitPrice, LineDiscount, WeightKg, DeliveryPointId)
+                     Quantity, UnitPrice, LineDiscount, WeightKg, DeliveryPointId, LotCriteria)
               VALUES (@draftId, @seq, @pos, @ProductId, @ProductCode, @ItemName, @UomId, @UomCode,
-                     @Quantity, @UnitPrice, @LineDiscount, @WeightKg, @DeliveryPointId);
+                     @Quantity, @UnitPrice, @LineDiscount, @WeightKg, @DeliveryPointId, @LotCriteria);
               SELECT CAST(SCOPE_IDENTITY() AS BIGINT);",
             new
             {
                 ownerId, draftId, beforeLineId, userId, l.ProductId, l.ProductCode, l.ItemName, l.UomId, l.UomCode,
-                l.Quantity, l.UnitPrice, l.LineDiscount, l.WeightKg, l.DeliveryPointId,
+                l.Quantity, l.UnitPrice, l.LineDiscount, l.WeightKg, l.DeliveryPointId, l.LotCriteria,
             }, tx, cancellationToken: ct)), ct);
 
     // Writes the full values of many lines in one statement (single edit, bulk edit, undo of an edit).
@@ -148,10 +148,10 @@ internal sealed class OrderDraftRepository : IOrderDraftRepository
         values.Count == 0 ? Task.FromResult(0) : InTxAsync(async tx => await _db.ExecuteAsync(new CommandDefinition(
             @"IF NOT " + OpenDraft + @" RETURN;
               UPDATE l SET UomId = j.UomId, UomCode = j.UomCode, Quantity = j.Quantity, UnitPrice = j.UnitPrice,
-                     LineDiscount = j.LineDiscount, WeightKg = j.WeightKg, DeliveryPointId = j.DeliveryPointId, UpdatedAt = SYSUTCDATETIME()
+                     LineDiscount = j.LineDiscount, WeightKg = j.WeightKg, DeliveryPointId = j.DeliveryPointId, LotCriteria = j.LotCriteria, UpdatedAt = SYSUTCDATETIME()
               FROM oms.OrderDraftLines l
               JOIN OPENJSON(@json) WITH (Id BIGINT, UomId UNIQUEIDENTIFIER, UomCode NVARCHAR(20), Quantity DECIMAL(18,4),
-                     UnitPrice DECIMAL(18,2), LineDiscount DECIMAL(18,2), WeightKg DECIMAL(10,3), DeliveryPointId UNIQUEIDENTIFIER) j ON j.Id = l.Id
+                     UnitPrice DECIMAL(18,2), LineDiscount DECIMAL(18,2), WeightKg DECIMAL(10,3), DeliveryPointId UNIQUEIDENTIFIER, LotCriteria NVARCHAR(1000)) j ON j.Id = l.Id
               WHERE l.DraftId = @draftId AND l.IsDeleted = 0;
               UPDATE oms.OrderDrafts SET UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId WHERE Id = @draftId;",
             new { ownerId, draftId, userId, json = JsonSerializer.Serialize(values) }, tx, cancellationToken: ct)), ct);
@@ -173,10 +173,10 @@ internal sealed class OrderDraftRepository : IOrderDraftRepository
                   UPDATE oms.OrderDraftLines SET Position = Position + 1 WHERE DraftId = @draftId AND Position > @pos;
                   UPDATE oms.OrderDrafts SET @seq = LastSeq = LastSeq + 1 WHERE Id = @draftId;
                   INSERT INTO oms.OrderDraftLines (DraftId, Seq, Position, ProductId, ProductCode, ItemName, UomId, UomCode,
-                         Quantity, UnitPrice, LineDiscount, WeightKg, DeliveryPointId)
+                         Quantity, UnitPrice, LineDiscount, WeightKg, DeliveryPointId, LotCriteria)
                   OUTPUT inserted.Id INTO @new
                   SELECT DraftId, @seq, @pos + 1, ProductId, ProductCode, ItemName, UomId, UomCode,
-                         Quantity, UnitPrice, LineDiscount, WeightKg, DeliveryPointId
+                         Quantity, UnitPrice, LineDiscount, WeightKg, DeliveryPointId, LotCriteria
                   FROM oms.OrderDraftLines WHERE Id = @id;
                   SET @i += 1;
               END;

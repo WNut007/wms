@@ -124,7 +124,8 @@ public sealed class OffPlatformOrderResolver
             res.Lines.Add(new NewChannelOrderLine(
                 res.Lines.Count + 1, hit.ProductId, hit.Code, hit.Name, uom.UomId, uom.Code,
                 l.Quantity, Math.Round(price ?? 0m, 2, MidpointRounding.AwayFromZero), l.LineDiscount,
-                WeightKg: uom.WeightKg is { } kg ? Math.Round(kg * l.Quantity, 3, MidpointRounding.AwayFromZero) : null));
+                WeightKg: uom.WeightKg is { } kg ? Math.Round(kg * l.Quantity, 3, MidpointRounding.AwayFromZero) : null,
+                LotCriteria: WMS.Common.Inventory.LotCriteria.ToJson(WMS.Common.Inventory.LotCriteria.Parse(l.LotCriteria))));
         }
     }
 

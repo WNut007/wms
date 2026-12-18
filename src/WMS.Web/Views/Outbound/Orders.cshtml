@@ -208,9 +208,11 @@
                                 <h2><span class="n">2</span>รายการสินค้า<small class="sec-sum" x-text="rec.lines.length + ' รายการ · ' + fmt(rec.head.ordered) + ' ' + baseCodes()"></small><span class="sec-sp"></span>
                                     <input class="f sec-q" placeholder="ค้นหาในรายการนี้…" x-model="lq" aria-label="ค้นหาในรายการ"></h2>
                                 <div class="sec-b flush">
-                                    <div class="dg"><div class="gs dg-s dgx"><table class="g tl-g" :style="'min-width:' + (full ? 1000 : 0) + 'px'">
-                                        <colgroup><col style="width:36px"><col><col style="width:56px"><col style="width:56px"><col style="width:64px"><col style="width:64px"><col style="width:64px"><col style="width:72px"><col style="width:92px"></colgroup>
-                                        <thead><tr><th>#</th><th>สินค้า · Storer</th><th class="num">สั่ง</th><th>หน่วย</th><th class="num">= ฐาน</th><th class="num">จัดสรร</th><th class="num">หยิบแล้ว</th><th class="num">ว่างในคลัง</th><th>สถานะ</th></tr></thead>
+                                    <div class="dg"><div class="gs dg-s dgx"><table class="g tl-g" :style="'min-width:' + ((full ? 1000 : 0) + lotKeys().length * 120) + 'px'">
+                                        <colgroup><col style="width:36px"><col style="min-width:200px"><col style="width:56px"><col style="width:56px"><template x-for="k in lotKeys()" :key="'c' + k"><col style="width:120px"></template><col style="width:64px"><col style="width:64px"><col style="width:64px"><col :style="'width:' + (lotKeys().length ? 112 : 72) + 'px'"><col style="width:92px"></colgroup>
+                                        <thead><tr><th>#</th><th>สินค้า · Storer</th><th class="num">สั่ง</th><th>หน่วย</th>
+                                            <template x-for="k in lotKeys()" :key="'h' + k"><th class="lot-h" title="ค่าที่สั่ง: จัดสรรเฉพาะ Lot ที่ตรง (ว่าง = Lot ไหนก็ได้)"><span x-text="rec.lotLabels[k]"></span><small x-text="lotKeyName(k)"></small></th></template>
+                                            <th class="num">= ฐาน</th><th class="num">จัดสรร</th><th class="num">หยิบแล้ว</th><th class="num" x-text="lotKeys().length ? 'ว่าง (ตรง Lot)' : 'ว่างในคลัง'"></th><th>สถานะ</th></tr></thead>
                                         <tbody>
                                             <template x-for="(l, i) in viewLines()" :key="l.id">
                                                 <tr :data-id="l.id" :class="{ lsel: lineIdx === i }" @@click="lineIdx = i">
@@ -219,19 +221,48 @@
                                                         <div class="p2" x-text="(l.ownerCode || '') + ' · หน่วยฐาน ' + l.baseUomCode"></div></td>
                                                     <td class="num mono" x-text="fmt(l.orderQuantity != null ? l.orderQuantity : l.ordered)"></td>
                                                     <td class="mono" x-text="l.orderUomCode || l.baseUomCode"></td>
+                                                    <template x-for="k in lotKeys()" :key="'v' + k"><td :class="(l.lot || {})[k] ? 'mono lot-on' : 'dim'" x-text="(l.lot || {})[k] || 'ทุก Lot'"></td></template>
                                                     <td class="num mono" x-text="fmt(l.ordered)"></td>
                                                     <td class="num mono" :style="l.allocated < l.ordered ? 'color:var(--warn)' : ''" x-text="fmt(l.allocated)"></td>
                                                     <td class="num mono" x-text="fmt(l.picked)"></td>
-                                                    <td class="num mono" :style="l.free < l.ordered - l.allocated ? 'color:var(--error)' : 'color:var(--text-dim)'" x-text="fmt(l.free)"></td>
+                                                    <td class="num mono" :style="l.free < l.ordered - l.allocated ? 'color:var(--error)' : 'color:var(--text-dim)'">
+                                                        <span x-show="!hasLot(l)" x-text="fmt(l.free)"></span>
+                                                        <button type="button" class="lotm" x-show="hasLot(l)" :class="{ on: lotPop && lotPop.line.id === l.id, bad: l.free < l.ordered - l.allocated }" @@click.stop="openLots(l, $event)" :title="'Lot ที่ตรง: ' + lotText(l)">
+                                                            <span x-text="fmt(l.free)"></span><small x-text="(l.lotMatchCount || 0) + ' Lot'"></small></button></td>
                                                     <td><span class="chip" :class="lineChip(l)" x-text="lineLabel(l)"></span></td>
                                                 </tr>
                                             </template>
-                                            <tr class="emp" x-show="!viewLines().length"><td colspan="9"><div class="empty"><i class="ti ti-box-off" aria-hidden="true"></i><h3>ไม่พบรายการ</h3></div></td></tr>
+                                            <tr class="emp" x-show="!viewLines().length"><td :colspan="9 + lotKeys().length"><div class="empty"><i class="ti ti-box-off" aria-hidden="true"></i><h3>ไม่พบรายการ</h3></div></td></tr>
                                         </tbody>
-                                        <tfoot><tr><td></td><td class="dim" x-text="'รวม ' + rec.lines.length + ' รายการ'"></td><td></td><td></td>
+                                        <tfoot><tr><td></td><td class="dim" x-text="'รวม ' + rec.lines.length + ' รายการ'"></td><td></td><td></td><template x-for="k in lotKeys()" :key="'f' + k"><td></td></template>
                                             <td class="num"><b class="mono" x-text="fmt(rec.head.ordered)"></b></td><td class="num"><b class="mono" x-text="fmt(rec.head.allocated)"></b></td>
                                             <td class="num"><b class="mono" x-text="fmt(rec.head.picked)"></b></td><td></td><td></td></tr></tfoot>
                                     </table></div></div>
+                                    <!-- Lots matching the selected line's lot criteria (click the "ว่าง" figure) -->
+                                    <div class="lotpop" x-show="lotPop" x-cloak :style="lotPop ? lotPop.pos : ''" @@keydown.escape.window="lotPop = null" @@click.outside="lotPop = null">
+                                        <template x-if="lotPop">
+                                            <div>
+                                                <div class="lp-h"><i class="ti ti-filter" aria-hidden="true"></i>
+                                                    <b x-text="'บรรทัด ' + lotPop.line.lineNumber + ' · ' + lotPop.line.productCode + ' · Lot ที่ตรงเงื่อนไข'"></b>
+                                                    <span class="dim" x-text="lotText(lotPop.line)"></span><span class="sec-sp"></span>
+                                                    <button type="button" class="ib" @@click="lotPop = null" title="ปิด (Esc)"><i class="ti ti-x" aria-hidden="true"></i></button></div>
+                                                <table class="g">
+                                                    <thead><tr><th>Lot</th><th>หมดอายุ</th><template x-for="k in lotKeys().filter(k => k !== 'ExpiryDate')" :key="'ph' + k"><th x-text="rec.lotLabels[k]"></th></template><th>ตำแหน่ง</th><th class="num">พร้อมใช้</th></tr></thead>
+                                                    <tbody>
+                                                        <tr x-show="lotPop.rows === null"><td :colspan="4 + lotKeys().length"><span class="skel" style="width:60%"></span></td></tr>
+                                                        <template x-for="(x, i) in (lotPop.rows || [])" :key="i">
+                                                            <tr :class="x.usable ? '' : 'off'" :title="x.why || ''">
+                                                                <td class="mono" x-text="x.lotNumber"></td><td class="mono" x-text="x.expiryDate ? dloc(x.expiryDate) : '—'"></td>
+                                                                <template x-for="k in lotKeys().filter(k => k !== 'ExpiryDate')" :key="'pv' + k"><td class="mono" x-text="lotVal(x, k)"></td></template>
+                                                                <td class="mono" x-text="x.locationCode"></td><td class="num mono" x-text="fmt(x.available)"></td></tr>
+                                                        </template>
+                                                        <tr x-show="lotPop.rows && !lotPop.rows.length"><td :colspan="4 + lotKeys().length"><div class="empty"><i class="ti ti-box-off" aria-hidden="true"></i><h3>ไม่มีสต็อก Lot ที่ตรงเงื่อนไข</h3><p>ตรวจค่าที่สั่ง หรือรอรับสินค้า Lot นี้เข้าคลัง</p></div></td></tr>
+                                                    </tbody>
+                                                </table>
+                                                <p class="lp-f">ตอนจัดสรร: ดึงเฉพาะ Lot ที่ค่าตรงทุกช่องที่ระบุ (ว่าง = Lot ไหนก็ได้) แล้วเรียงตามกลยุทธ์จัดสรรของ Storer · แถวขีดฆ่า = จัดสรรไม่ได้ (Lot ถูกพัก, โซนกักกัน หรือตำแหน่งปิด)</p>
+                                            </div>
+                                        </template>
+                                    </div>
                                 </div>
                             </section>
 

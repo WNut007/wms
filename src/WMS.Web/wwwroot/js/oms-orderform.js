@@ -21,17 +21,18 @@
             // Draft + grid state
             draftId: null, resumeList: [], rows: [], page: 1, filtered: 0, totals: { lines: 0, qty: 0, kg: 0, noKg: 0, amount: 0 },
             gq: '', order: 'new', loading: false, loaded: false, ver: 0, cache: {}, lineErr: {},
-            sel: {}, bulkMode: '', bulkVal: '', bulkUom: '', bulkBusy: false,
+            lotCols: [], cellErr: {}, sel: {}, bulkMode: '', bulkVal: '', bulkUom: '', bulkBusy: false,
             fold: false, unfolded: false, edit: null, editVal: '', flash: null, dragId: null, dragOverId: null, undo: null, points: [], catalog: null, busy: false,
 
             // Entry row (sticky, top of the grid)
-            e: { q: '', hits: [], hi: 0, open: false, pos: {}, prod: null, prev: null, qty: 1, uomId: '', uoms: [], price: '', region: '', pointId: '', before: null, seq: 0, adding: false },
+            e: { q: '', hits: [], hi: 0, open: false, pos: {}, prod: null, prev: null, qty: 1, uomId: '', uoms: [], price: '', region: '', pointId: '', before: null, seq: 0, adding: false, lot: {} },
 
             init: function () {
                 var self = this;
                 this._root = this.$root;
                 this.loadCatalog();
                 this.json(u.points).then(function (p) { self.points = p || []; });
+                if (u.lotCols) this.json(u.lotCols).then(function (c) { self.lotCols = c || []; }, function () { self.lotCols = []; });
                 var id = new URLSearchParams(location.search).get('draft');
                 if (id) this.resume(id); else {
                     this.loaded = true;
@@ -47,6 +48,13 @@
             },
 
             // ── helpers ──────────────────────────────────────────────────────
+            lotKeyName: function (k) { var m = /^Attr(\d+)$/.exec(k); return m ? 'LOT ' + (+m[1]) : { ExpiryDate: 'EXPIRY', ManufactureDate: 'MFG', SupplierLotNumber: 'SUPPLIER LOT' }[k] || k; },
+            lotOf: function (r, k) { return (r.lot || {})[k] || ''; },
+            lotBody: function (lot) {
+                var o = {}, n = 0;
+                Object.keys(lot || {}).forEach(function (k) { var v = (lot[k] == null ? '' : String(lot[k])).trim(); if (v) { o[k] = v; n++; } });
+                return n ? o : null;
+            },
             fmt: function (n) { return (Number(n) || 0).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); },
             n0: function (n) { return (Number(n) || 0).toLocaleString('th-TH', { maximumFractionDigits: 4 }); },
             kg: function (n) { return n == null ? '—' : (Number(n) || 0).toLocaleString('th-TH', { maximumFractionDigits: 3 }); },
@@ -328,10 +336,11 @@
                 if (e.adding) return;
                 e.adding = true;
                 var body = { productId: e.prod.isSku ? null : e.prod.id, productCode: e.prod.code, uomId: e.uomId || null, quantity: qty,
-                             unitPrice: e.price === '' || e.price == null ? null : +e.price, lineDiscount: 0, deliveryPointId: e.pointId || null, beforeLineId: e.before };
+                             unitPrice: e.price === '' || e.price == null ? null : +e.price, lineDiscount: 0, deliveryPointId: e.pointId || null, beforeLineId: e.before,
+                             lot: e.prod.isSku ? null : this.lotBody(e.lot) };
                 this.ensureDraft().then(function (id) { return self.post(D(id, 'Lines'), body); }).then(function (r) {
                     e.adding = false; self.totals = r.totals;
-                    e.q = ''; e.prod = null; e.qty = 1; e.uoms = []; e.uomId = ''; e.price = ''; e.before = null;   // delivery point stays for the next line
+                    e.q = ''; e.prod = null; e.qty = 1; e.uoms = []; e.uomId = ''; e.price = ''; e.before = null; e.lot = {};   // delivery point stays for the next line
                     self.gq = ''; self.reload(r.rows[0] && r.rows[0].id);
                     self.focusSearch();
                 }, function (x) { e.adding = false; self.fail(x); });
@@ -516,7 +525,7 @@
                 var self = this;
                 if (this.isEdit(r, f)) return;   // click inside the open editor
                 this.edit = { id: r.id, f: f, units: [] };
-                this.editVal = f === 'qty' ? r.qty : f === 'price' ? (r.price == null ? '' : r.price) : f === 'disc' ? r.disc : f === 'uom' ? (r.uomId || '') : (r.point || '');
+                this.editVal = f.indexOf('lot:') === 0 ? this.lotOf(r, f.slice(4)) : f === 'qty' ? r.qty : f === 'price' ? (r.price == null ? '' : r.price) : f === 'disc' ? r.disc : f === 'uom' ? (r.uomId || '') : (r.point || '');
                 if (f === 'uom' && r.productId) this.unitsOf(r.productId).then(function (l) { if (self.edit && self.edit.id === r.id) self.edit.units = l; });
                 this.$nextTick(function () {
                     var el = self._root.querySelector('[data-edit]');
@@ -529,13 +538,13 @@
             },
             // Tab / Shift+Tab: save this cell and open the next editable cell (wraps to the next / previous row).
             tabEdit: function (r, f, back) {
-                var F = ['qty', 'uom', 'price', 'disc', 'point'], rows = this.rows, ri = rows.findIndex(function (x) { return x.id === r.id; }), fi = F.indexOf(f);
+                var F = ['qty', 'uom'].concat(this.lotCols.map(function (c) { return 'lot:' + c.key; })).concat(['price', 'disc', 'point']), rows = this.rows, ri = rows.findIndex(function (x) { return x.id === r.id; }), fi = F.indexOf(f);
                 var nr = null, nf = null;
                 for (var k = 0; k < F.length * 2 && ri >= 0; k++) {
                     fi += back ? -1 : 1;
                     if (fi < 0) { fi = F.length - 1; ri--; } else if (fi >= F.length) { fi = 0; ri++; }
                     if (ri < 0 || ri >= rows.length) break;
-                    if (F[fi] === 'uom' && !rows[ri].productId) continue;
+                    if ((F[fi] === 'uom' || F[fi].indexOf('lot:') === 0) && !rows[ri].productId) continue;
                     nr = rows[ri]; nf = F[fi]; break;
                 }
                 this.commitEdit(r.id, f, !!nr);
@@ -551,8 +560,13 @@
                 else if (ed.f === 'price') { if (v === '' || +v < 0) { oms.toast('ราคาต้องไม่ติดลบ'); return; } if (+v !== r.price) patch = { unitPrice: +v }; }
                 else if (ed.f === 'disc') { if (+v < 0) { oms.toast('ส่วนลดต้องไม่ติดลบ'); return; } if (+v !== r.disc) patch = { lineDiscount: +v || 0 }; }
                 else if (ed.f === 'uom') { if (v && v !== r.uomId) patch = { uomId: v }; }
+                else if (ed.f.indexOf('lot:') === 0) {
+                    var lk = ed.f.slice(4), lv = (v == null ? '' : String(v)).trim();
+                    if (lv !== this.lotOf(r, lk)) { patch = { lot: {} }; patch.lot[lk] = lv; }
+                    if (patch) delete this.cellErr[r.id + '|' + ed.f];
+                }
                 else if (ed.f === 'point') { if ((v || null) !== (r.point || null)) patch = v ? { deliveryPointId: v } : { clearDeliveryPoint: true }; }
-                var label = { qty: 'แก้จำนวน', price: 'แก้ราคา', disc: 'แก้ส่วนลด', uom: 'เปลี่ยนหน่วย', point: 'เปลี่ยนจุดส่ง' }[ed.f];
+                var label = ed.f.indexOf('lot:') === 0 ? 'แก้ Lot' : { qty: 'แก้จำนวน', price: 'แก้ราคา', disc: 'แก้ส่วนลด', uom: 'เปลี่ยนหน่วย', point: 'เปลี่ยนจุดส่ง' }[ed.f];
                 if (patch) this.doEdit([r.id], patch, label);
                 if (keepFocus) return;
                 var self = this; this.$nextTick(function () { var tr = self._root.querySelector('tr[data-id="' + r.id + '"]'); if (tr) tr.focus(); });
@@ -563,7 +577,7 @@
                 var self = this;
                 if (this.saving) return;
                 if (!this.draftId || !this.totals.lines) { this.err = { Lines: 'เพิ่มสินค้าอย่างน้อย 1 รายการ' }; this.$refs.esearch.focus(); return; }
-                this.saving = true; this.err = {}; this.formError = ''; this.problems = []; this.lineErr = {};
+                this.saving = true; this.err = {}; this.formError = ''; this.problems = []; this.lineErr = {}; this.cellErr = {};
                 var body = {
                     orderDate: this.h.orderDate || null, shipBy: this.h.shipBy || null, referenceNo: this.h.referenceNo,
                     recipientName: this.h.recipientName, recipientPhone: this.h.recipientPhone, postalCode: this.h.postalCode,
@@ -575,7 +589,10 @@
                     self.saving = false;
                     if (!res.ok) {
                         res.problems.forEach(function (p) {
-                            if (p.lineId != null) self.lineErr[p.lineId] = (self.lineErr[p.lineId] ? self.lineErr[p.lineId] + ' · ' : '') + p.message;
+                            if (p.lineId != null) {
+                                self.lineErr[p.lineId] = (self.lineErr[p.lineId] ? self.lineErr[p.lineId] + ' · ' : '') + p.message;
+                                if (p.field && p.field.indexOf('lot:') === 0) self.cellErr[p.lineId + '|' + p.field] = p.message;
+                            }
                             else self.err[p.field] = p.message;
                         });
                         // Problems with no field on screen (line on another page, delivery point) are listed in the alert.
@@ -585,7 +602,7 @@
                         self.formError = (res.orders.length ? 'สร้างแล้ว ' + res.orders.map(function (o) { return o.number; }).join(', ') + ' · ' : '')
                             + 'ยังบันทึกไม่ได้ · แก้ ' + res.problems.length + ' จุดที่ทำเครื่องหมายไว้';
                         if (res.orders.length) self.reload();
-                        self.$nextTick(function () { var bad = self._root.querySelector('[aria-invalid=true]'); if (bad) bad.focus(); });
+                        self.$nextTick(function () { var bad = self._root.querySelector('[aria-invalid=true]'); if (bad) { bad.focus(); if (bad.classList.contains('lotv')) { bad.click(); setTimeout(function () { var ed = self._root.querySelector('[data-edit]'); if (ed) ed.focus(); }, 60); } } });
                         return;
                     }
                     self.draftId = null; self.setUrl();

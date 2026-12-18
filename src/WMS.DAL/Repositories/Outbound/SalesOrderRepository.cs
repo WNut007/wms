@@ -22,7 +22,7 @@ internal sealed class SalesOrderRepository : ISalesOrderRepository
     private const string LineColumns = @"
         Id, SalesOrderId, LineNumber,
         ProductId, OwnerId, UomId,
-        OrderedQuantity, AllocatedQuantity, PickedQuantity, UnitPrice, Notes,
+        OrderedQuantity, AllocatedQuantity, PickedQuantity, UnitPrice, Notes, LotCriteria,
         CreatedAt, UpdatedAt, CreatedBy, UpdatedBy, Version
         FROM outbound.SalesOrderLines";
 
@@ -37,11 +37,11 @@ IF @f IS NULL OR @f <= 0
     THROW 50020, 'Unit is not on the product Pack Key.', 1;
 INSERT INTO outbound.SalesOrderLines
     (Id, SalesOrderId, LineNumber, ProductId, OwnerId, UomId,
-     OrderedQuantity, UnitPrice, Notes, OrderUomId, OrderQuantity, CreatedBy)
+     OrderedQuantity, UnitPrice, Notes, OrderUomId, OrderQuantity, LotCriteria, CreatedBy)
 VALUES
     (@Id, @SalesOrderId, @LineNumber, @ProductId, @OwnerId, @base,
      @OrderedQuantity * @f, CASE WHEN @UnitPrice IS NULL THEN NULL ELSE @UnitPrice / @f END,
-     @Notes, @UomId, @OrderedQuantity, @UserId);";
+     @Notes, @UomId, @OrderedQuantity, @LotCriteria, @UserId);";
 
     private readonly IDbConnection _connection;
 
@@ -105,6 +105,7 @@ VALUES
                         line.OrderedQuantity,
                         line.UnitPrice,
                         line.Notes,
+                        line.LotCriteria,
                         UserId = userId,
                     },
                     transaction: tx,
@@ -353,6 +354,7 @@ WHERE Id = @Id;";
                         line.OrderedQuantity,
                         line.UnitPrice,
                         line.Notes,
+                        line.LotCriteria,
                         UserId = userId,
                     },
                     transaction: tx,

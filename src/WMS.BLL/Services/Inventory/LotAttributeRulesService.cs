@@ -113,6 +113,39 @@ public sealed class LotAttributeRulesService : ILotAttributeRulesService
         return problems;
     }
 
+    // Order line lot criteria (Thai messages for the order grid). Only fields with OutboundMode
+    // Optional / Required are allowed; checkRequired = confirm time. Returns (field key, message).
+    public static IReadOnlyList<(string Key, string Message)> ValidateCriteria(
+        IEnumerable<LotAttributeFieldRow> fields, IReadOnlyDictionary<string, string> criteria, bool checkRequired)
+    {
+        var problems = new List<(string, string)>();
+        var shown = fields.Where(f => f.OutboundMode is "Optional" or "Required").ToList();
+        foreach (var key in criteria.Keys.Where(k => shown.All(f => f.FieldKey != k)))
+            problems.Add((key, $"{LotCriteria.DefaultLabel(key)} ใช้กับสินค้านี้ไม่ได้ (แม่แบบ Lot ไม่ได้เปิดให้ระบุตอนสั่ง)"));
+        foreach (var f in shown)
+        {
+            criteria.TryGetValue(f.FieldKey, out var v);
+            if (string.IsNullOrWhiteSpace(v))
+            {
+                if (checkRequired && f.OutboundMode == "Required") problems.Add((f.FieldKey, $"ระบุ {f.Label}"));
+                continue;
+            }
+            if (f.MaxLength is { } max && v.Length > max)
+                problems.Add((f.FieldKey, $"{f.Label} ยาวเกิน {max} ตัว"));
+            else if (!string.IsNullOrEmpty(f.Pattern) && !MatchesPattern(v, f.Pattern))
+                problems.Add((f.FieldKey, $"{f.Label} ต้องเป็นรูปแบบ {f.Pattern}"));
+            else if (f.DataType == "Number" && !decimal.TryParse(v, NumberStyles.Number, CultureInfo.InvariantCulture, out _))
+                problems.Add((f.FieldKey, $"{f.Label} ต้องเป็นตัวเลข"));
+            else if ((f.DataType == "Date" || LotCriteria.IsDateKey(f.FieldKey))
+                     && !DateOnly.TryParseExact(v, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _))
+                problems.Add((f.FieldKey, $"{f.Label} ต้องเป็นวันที่ (ปี-เดือน-วัน)"));
+            else if (f.DataType == "List" && !string.IsNullOrEmpty(f.ListValues)
+                     && !f.ListValues.Split('|', StringSplitOptions.TrimEntries).Contains(v, StringComparer.OrdinalIgnoreCase))
+                problems.Add((f.FieldKey, $"{f.Label} ต้องเป็นหนึ่งใน {f.ListValues.Replace("|", ", ")}"));
+        }
+        return problems;
+    }
+
     // Pattern mask (template setup): Y M D N = digit, A = letter, # = letter or digit, anything else literal.
     // e.g. YYMM-NNN matches 2703-001. Same rule as patOk() in wms-receipt.js on the receive screen.
     public static bool MatchesPattern(string value, string pattern)
