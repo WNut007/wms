@@ -1,5 +1,5 @@
 // Stock flow screens (set 3, migration 082): lots / LPN, move docs, movement history. Data: InventoryFlowController.
-// Needs wms-master.js + wms-site.js (P.realPage) loaded first. auditPage below is still sample data (set 4).
+// Needs wms-master.js + wms-site.js (P.realPage) loaded first.
 (function () {
     var P = window.wmsPage = window.wmsPage || {};
     var dtm = function (d) { if (!d) return '—'; var x = new Date(d); return ('0' + x.getDate()).slice(-2) + '/' + ('0' + (x.getMonth() + 1)).slice(-2) + ' ' + ('0' + x.getHours()).slice(-2) + ':' + ('0' + x.getMinutes()).slice(-2); };
@@ -26,7 +26,8 @@
         LotNumber: 'เลขล็อต', SupplierLotNumber: 'ล็อตผู้ผลิต', ManufactureDate: 'วันผลิต', ExpiryDate: 'วันหมดอายุ', StatusReason: 'เหตุผล', Attr01: 'คุณสมบัติ 1', Attr02: 'คุณสมบัติ 2',
         Attr03: 'คุณสมบัติ 3', Attr04: 'คุณสมบัติ 4', PalletNumber: 'LPN', LpnType: 'ชนิด', LocationId: 'ตำแหน่ง', ParentPalletId: 'LPN แม่', WeightKg: 'น้ำหนัก',
         MoveNumber: 'เลขใบย้าย', MoveType: 'ชนิด', Reason: 'เหตุผล', Priority: 'ความด่วน', AssignedTo: 'มอบให้', ScanRequired: 'บังคับสแกน', CancelReason: 'เหตุผลยกเลิก',
-        Quantity: 'จำนวน', DoneQty: 'ย้ายแล้ว', ToLocationId: 'ไปตำแหน่ง', FromLocationId: 'จากตำแหน่ง', LineNo: 'บรรทัด'
+        Quantity: 'จำนวน', DoneQty: 'ย้ายแล้ว', ToLocationId: 'ไปตำแหน่ง', FromLocationId: 'จากตำแหน่ง', LineNo: 'บรรทัด',
+        DoneAt: 'ย้ายเสร็จเมื่อ', DoneBy: 'ผู้ย้าย', FromStockId: 'สต็อกต้นทาง', PalletId: 'LPN', ProductId: 'สินค้า', OwnerId: 'Storer', LotId: 'ล็อต'
     });
 
     // ---------------- Lots + LPN ----------------
@@ -262,19 +263,32 @@
         }));
     };
 
-    // ---------------- Audit log (ประวัติการแก้ไข) ----------------
+    // ---------------- Audit log (ประวัติการแก้ไข): audit.ChangeLog + security.AuditLog, read only ----------------
     window.auditPage = function () {
-        return P.mockPage({ fullKey: 'wms.audit.full', dataUrl: '/System/Audit/Data', getUrl: '/System/Audit/Get/' }, Object.assign({}, flow, {
+        return P.realPage({ fullKey: 'wms.audit.full', base: '/System/Audit', getUrl: '/System/Audit/Get?id=' }, Object.assign({}, flow, {
             range: '7', user: '', FILTERS: ['q', 'user'],
-            USERS: ['System Administrator', 'สมชาย ใจดี', 'วิไล ศรีสุข', 'อรทัย แก้วมณี', 'ธนา รุ่งเรือง', 'ระบบ (งานอัตโนมัติ)', 'API · Shopee'],
-            A: { Update: ['แก้ไข', 'info', 'ti-pencil'], Insert: ['เพิ่ม', 'ok', 'ti-plus'], Delete: ['ลบ', 'error', 'ti-trash'], Approve: ['อนุมัติ', 'acc', 'ti-circle-check'],
-                Login: ['เข้าระบบ', 'mute', 'ti-login'], LoginFail: ['เข้าระบบไม่สำเร็จ', 'warn', 'ti-lock-exclamation'] },
-            init: function () { var self = this; P.mockKeys(); P.ctx = function () { return self.open && self.rec ? { rec: self.rec.head.code } : null; }; self.load(); },
+            A: { Update: ['แก้ไข', 'info', 'ti-pencil'], Insert: ['เพิ่ม', 'ok', 'ti-plus'], Delete: ['ลบ', 'error', 'ti-trash'],
+                LoginSuccess: ['เข้าระบบ', 'mute', 'ti-login'], LoginFailure: ['เข้าระบบไม่สำเร็จ', 'warn', 'ti-lock-exclamation'], AccountLockout: ['บัญชีถูกล็อก', 'error', 'ti-lock'],
+                PasswordChangedSelf: ['เปลี่ยนรหัสผ่าน', 'mute', 'ti-key'], PasswordResetAdmin: ['รีเซ็ตรหัสผ่าน', 'warn', 'ti-key'] },
+            init: function () { var self = this; P.realKeys([]); P.ctx = function () { return self.open && self.rec ? { rec: self.rec.head.code } : null; }; self.load(); },
             params: function () { var p = { tab: this.stage, range: this.range, page: this.page, size: this.size }; if (this.q) p.q = this.q; if (this.user) p.user = this.user; return p; },
             aText: function (a) { return (this.A[a] || [a])[0]; }, aChip: function (a) { return (this.A[a] || ['', 'mute'])[1]; }, aIcon: function (a) { return (this.A[a] || ['', '', 'ti-point'])[2]; },
-            fieldsText: function (r) { return r.action === 'Login' || r.action === 'LoginFail' ? '—' : r.action === 'Update' ? r.fields + ' ฟิลด์' : r.action === 'Insert' ? 'ทั้งเรคคอร์ด' : r.action === 'Delete' ? 'ทั้งเรคคอร์ด' : 'สถานะ'; },
+            who: function (u) { return u || 'ระบบ'; },
+            screen: function (t) { return t === 'security.AuditLog' ? 'เข้าระบบ / รหัสผ่าน' : (P.histEnt || {})[t] || t; },
+            label: function (f) { return (P.histField || {})[f] || f; },
+            fieldsText: function (r) { return r.table === 'security.AuditLog' ? '—' : r.rows > 1 ? r.rows + ' แถวพร้อมกัน' : r.action === 'Update' ? r.fields + ' ฟิลด์' : 'ทั้งเรคคอร์ด'; },
             tabs: function () { return ['สิ่งที่เปลี่ยน', 'ประวัติของรายการนี้']; },
-            add: function () { this.mock('ประวัติการแก้ไขบันทึกอัตโนมัติ เพิ่มหรือแก้เองไม่ได้'); },
+            payload: function () { return null; },
+            fromServer: function (j) { j.code = j.head.code; return j; },
+            add: function () { oms.toast('ประวัติการแก้ไขบันทึกอัตโนมัติ เพิ่มหรือแก้เองไม่ได้'); },
+            openSource: function () {
+                var h = this.rec && this.rec.head; if (!h) return;
+                var map = { 'inventory.Lots': '/Inventory/Lots?q=', 'inventory.Pallets': '/Inventory/Lots?view=lpn&q=', 'inventory.MoveDocs': '/Inventory/Moves?q=', 'master.Locations': '/Master/Locations?q=',
+                    'master.Warehouses': '/Master/Warehouses?q=', 'master.Owners': '/Master/Storers?q=', 'master.Customers': '/Master/Consignees?q=', 'master.Products': '/Master/Skus?q=',
+                    'outbound.SalesOrders': '/Outbound/Orders?q=', 'inbound.PurchaseOrders': '/Inbound/PurchaseOrders?q=' };
+                var u = map[h.table]; if (!u) { oms.toast('หน้านี้ยังเปิดจากประวัติไม่ได้'); return; }
+                location.href = u + encodeURIComponent(h.record || '');
+            },
         }));
     };
 })();

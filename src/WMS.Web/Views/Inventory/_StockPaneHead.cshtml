@@ -1,8 +1,8 @@
 @model string
-@* Shared pane header for the stock mockup pages. Model = Alpine expression for the title. ViewData["Chip"] / ["ChipCls"] / ["Sub"] = Alpine expressions. *@
+@* Shared pane header for the stock mockup pages. Model = Alpine expression for the title. ViewData["Chip"] / ["ChipCls"] / ["Sub"] = Alpine expressions; ["TitleBind"] = extra attribute, e.g. :class to drop mono on names. *@
 <div class="dr-head">
     <button type="button" class="bt dr-bk" x-show="full" title="กลับไปหน้ารายการ (Alt+←)" @@click="back()"><i class="ti ti-arrow-left"></i>รายการ</button>
-    <div><h2 id="drT"><span class="mono" x-text="rec ? (@Html.Raw(Model)) : ''"></span>
+    <div><h2 id="drT"><span class="@(ViewData["TitleCls"] as string ?? "mono")" @Html.Raw(ViewData["TitleBind"] as string ?? "") x-text="rec ? (@Html.Raw(Model)) : ''"></span>
         <template x-if="rec"><span class="chip" style="margin-left:8px;vertical-align:2px" :class="@Html.Raw(ViewData["ChipCls"])" x-text="@Html.Raw(ViewData["Chip"])"></span></template></h2>
         <div class="sub" x-text="rec ? (@Html.Raw(ViewData["Sub"])) : ''"></div></div>
     <div class="acts">
