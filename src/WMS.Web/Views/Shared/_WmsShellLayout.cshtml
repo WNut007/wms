@@ -17,7 +17,7 @@
     var navMap = new Dictionary<string, (string? Group, string Label)>
     {
         ["home"] = (null, "แดชบอร์ด"), ["pack"] = ("งานขาออก", "สถานีแพ็ก"), ["pack-settings"] = ("ตั้งค่าคลัง", "ตั้งค่าสถานีแพ็ก"),
-        ["transfer"] = ("สต็อก", "โอนข้ามคลัง"), ["sku"] = ("ข้อมูลหลัก", "สินค้า (SKU)"), ["packkey"] = ("ข้อมูลหลัก", "Pack Key"),
+        ["transfer"] = ("สต็อก", "โอนข้ามคลัง"), ["sku"] = ("ข้อมูลหลัก", "สินค้า (SKU)"), ["packkey"] = ("ข้อมูลหลัก", "Pack Key"), ["lottpl"] = ("ตั้งค่าคลัง", "แม่แบบข้อมูล Lot"),
         ["boxes"] = ("ตั้งค่าคลัง", "กล่องบรรจุ"), ["stations"] = ("ตั้งค่าคลัง", "โต๊ะแพ็ก"), ["serial"] = ("สต็อก", "ประวัติ Serial"),
         ["po"] = ("งานขาเข้า", "ใบสั่งซื้อ (PO)"), ["gr"] = ("งานขาเข้า", "รับสินค้า"), ["asn"] = ("งานขาเข้า", "แจ้งส่งของ (ASN)"), ["so"] = ("งานขาออก", "ออเดอร์ขาออก"), ["alr"] = ("งานขาออก", "รอบจัดสรร"), ["pick"] = ("งานขาออก", "หยิบสินค้า"), ["load"] = ("งานขาออก", "โหลดขึ้นรถ"), ["ship"] = ("งานขาออก", "จัดส่ง"), ["st-alloc"] = ("ตั้งค่าคลัง", "กลยุทธ์จัดสรร"), ["st-pick"] = ("ตั้งค่าคลัง", "กลยุทธ์การหยิบ"), ["alrule"] = ("ตั้งค่าคลัง", "รอบจัดสรรอัตโนมัติ"), ["docks"] = ("คลังและตำแหน่ง", "ช่องโหลด"), ["layout3d"] = ("คลังและตำแหน่ง", "แถวชั้นวาง → โลเคชัน"), ["floor"] = ("คลังและตำแหน่ง", "ผังคลัง (Layout)"), ["equip"] = ("คลังและตำแหน่ง", "อุปกรณ์ (Equipment)"), ["ctrlroom"] = (null, "Control Room 3D"),
         ["org"] = ("องค์กรและสิทธิ์", "ผังองค์กร"), ["users"] = ("องค์กรและสิทธิ์", "ผู้ใช้"), ["roles"] = ("องค์กรและสิทธิ์", "บทบาทและสิทธิ์"),
@@ -120,8 +120,9 @@
                 @Nav.ItemTag(active, "rep-kpi", "/Report/Kpi", "ti-gauge", "KPI งานคลัง", null, 0, "", "ตัวอย่าง", "old")
             @Nav.GroupClose()
             <div class="sx-cap">ตั้งค่า</div>
-            @Nav.GroupOpen(active, "setup", "ti-settings", "ตั้งค่าคลัง", new[] { "policy", "alrule", "st-alloc", "st-pick", "st-put", "pack-settings", "stations", "boxes" })
-                @Nav.ItemTag(active, "policy", null, "ti-adjustments-horizontal", "นโยบายสต็อก", "FIFO / FEFO · อายุคงเหลือขั้นต่ำ · แบบฟอร์มข้อมูลล็อต", 0, "", "รอทำ", "plan")
+            @Nav.GroupOpen(active, "setup", "ti-settings", "ตั้งค่าคลัง", new[] { "policy", "lottpl", "alrule", "st-alloc", "st-pick", "st-put", "pack-settings", "stations", "boxes" })
+                @Nav.ItemTag(active, "policy", null, "ti-adjustments-horizontal", "นโยบายสต็อก", "FIFO / FEFO · อายุคงเหลือขั้นต่ำ", 0, "", "รอทำ", "plan")
+                @Nav.Item(active, "lottpl", Url.Action("Index", "MasterLotTemplates"), "ti-tags", "แม่แบบข้อมูล Lot", "Lot 1-10 ต่อ Storer · บังคับกรอก · รูปแบบ", 0, "")
                 @Nav.SubOpen(active, "strategy", "ti-chess-knight", "กลยุทธ์", new[] { "st-alloc", "st-pick", "st-put", "alrule" })
                     @Nav.Item(active, "st-alloc", "/Outbound/Strategies/Allocation", "ti-chess-knight", "กลยุทธ์จัดสรร", "Allocation Strategy · FIFO/FEFO · ลำดับออเดอร์", 0, "")
                     @Nav.Item(active, "st-pick", "/Outbound/Strategies/Picking", "ti-route", "กลยุทธ์การหยิบ", "Picking Strategy · รวมงาน · เส้นทาง · ใบหยิบ", 0, "")
