@@ -31,6 +31,16 @@ public sealed class MLot
     public string? Attr06 { get; init; } public string? Attr07 { get; init; } public string? Attr08 { get; init; } public string? Attr09 { get; init; } public string? Attr10 { get; init; }
 }
 
+// Orders waiting at pack in this warehouse: pack task Pending (IX_PackTasks_Status + IX_PackTasks_SalesOrder) or SO picked with no pack
+// task yet (IX_SalesOrders_Warehouse leads WarehouseId, Status).
+public sealed class MPackRow
+{
+    public Guid? Id { get; init; } public string? PackNumber { get; init; } public string SoNumber { get; init; } = "";
+    public string? Customer { get; init; } public string? Channel { get; init; } public string? Carrier { get; init; } public string? Tote { get; init; }
+    public DateTime? ShipBy { get; init; } public DateTime GeneratedAt { get; init; }
+    public int Lines { get; init; } public decimal Pieces { get; init; } public decimal Packed { get; init; } public int Cartons { get; init; } public bool Mine { get; init; }
+}
+
 public sealed record MHomeCounts(int Receipts, int Putaway, int Picks, int Packs, int Counts);
 
 public interface IMobileScanRepository
@@ -41,6 +51,7 @@ public interface IMobileScanRepository
     Task<IReadOnlyList<MSuggest>> SuggestAsync(Guid warehouseId, Guid productId, Guid? excludeLocationId, bool lpn, int take, CancellationToken ct = default);
     Task<MHomeCounts> HomeAsync(Guid warehouseId, CancellationToken ct = default);
     Task<MLot?> LotAsync(Guid productId, string lotNumber, CancellationToken ct = default);
+    Task<IReadOnlyList<MPackRow>> PackQueueAsync(Guid warehouseId, Guid? userId, string? q, CancellationToken ct = default);
 }
 
 public interface IMobileScanRepositoryFactory { IMobileScanRepository For(Guid tenantId); }
@@ -114,7 +125,10 @@ SELECT
  (SELECT COUNT(DISTINCT COALESCE(CAST(s.PalletId AS varchar(36)), CAST(s.Id AS varchar(36)))) FROM inventory.Stock s JOIN master.Locations l ON l.Id = s.LocationId
     JOIN master.Zones z ON z.Id = l.ZoneId WHERE l.WarehouseId = @wh AND s.QuantityOnHand > 0 AND z.Type IN ('Receiving', 'Staging')) Putaway,
  (SELECT COUNT(*) FROM outbound.PickTasks t JOIN outbound.SalesOrders so ON so.Id = t.SalesOrderId WHERE so.WarehouseId = @wh AND t.Status IN ('Pending', 'InProgress')) Picks,
- (SELECT COUNT(*) FROM outbound.PackTasks t JOIN outbound.SalesOrders so ON so.Id = t.SalesOrderId WHERE so.WarehouseId = @wh AND t.Status = 'Pending') Packs,
+ (SELECT COUNT(*) FROM outbound.PackTasks t JOIN outbound.SalesOrders so ON so.Id = t.SalesOrderId WHERE so.WarehouseId = @wh AND t.Status = 'Pending')
+ + (SELECT COUNT(*) FROM outbound.SalesOrders so WHERE so.WarehouseId = @wh AND so.Status IN ('Picked', 'PartiallyPicked')
+    AND NOT EXISTS (SELECT 1 FROM outbound.PackTasks x WHERE x.SalesOrderId = so.Id AND x.Status <> 'Cancelled')
+    AND EXISTS (SELECT 1 FROM outbound.SalesOrderLines x WHERE x.SalesOrderId = so.Id AND x.PickedQuantity > 0)) Packs,
  (SELECT COUNT(*) FROM counts.CycleCounts WHERE WarehouseId = @wh AND Status = 'Counting') Counts;",
             new { wh = warehouseId }, cancellationToken: ct));
 
@@ -125,4 +139,36 @@ SELECT Id, LotNumber, ReceivedDate, Status, ExpiryDate, ManufactureDate, Supplie
        Attr01, Attr02, Attr03, Attr04, Attr05, Attr06, Attr07, Attr08, Attr09, Attr10
 FROM inventory.Lots WHERE ProductId = @productId AND LotNumber = @lotNumber",
             new { productId, lotNumber }, cancellationToken: ct));
+
+    public async Task<IReadOnlyList<MPackRow>> PackQueueAsync(Guid warehouseId, Guid? userId, string? q, CancellationToken ct = default) =>
+        (await _c.QueryAsync<MPackRow>(new CommandDefinition(@"
+WITH w AS (
+    SELECT pt.Id, pt.PackNumber, pt.SalesOrderId, pt.AssignedTo, pt.GeneratedAt
+    FROM outbound.PackTasks pt JOIN outbound.SalesOrders so ON so.Id = pt.SalesOrderId
+    WHERE pt.Status = 'Pending' AND so.WarehouseId = @wh
+    UNION ALL   -- picked orders nobody opened at pack yet (scanning them creates the pack task, as on /PackStation)
+    SELECT NULL, NULL, so.Id, NULL, so.UpdatedAt
+    FROM outbound.SalesOrders so
+    WHERE so.WarehouseId = @wh AND so.Status IN ('Picked', 'PartiallyPicked')
+      AND NOT EXISTS (SELECT 1 FROM outbound.PackTasks x WHERE x.SalesOrderId = so.Id AND x.Status <> 'Cancelled')
+      AND EXISTS (SELECT 1 FROM outbound.SalesOrderLines x WHERE x.SalesOrderId = so.Id AND x.PickedQuantity > 0))
+SELECT TOP 100 w.Id, w.PackNumber, so.SoNumber,
+       COALESCE(co.RecipientName, cu.Name) Customer, ch.Name Channel,
+       COALESCE(fo.CarrierName, co.PlatformCarrierName) Carrier,
+       (SELECT TOP 1 pk.Tote FROM outbound.PickTasks pk WHERE pk.SalesOrderId = so.Id AND pk.Status IN ('Picked','PartiallyPicked') ORDER BY pk.GeneratedAt DESC) Tote,
+       COALESCE(co.ShipByDeadline, so.ShipByDeadline) ShipBy, ISNULL(w.GeneratedAt, so.CreatedAt) GeneratedAt,
+       l.Lines, l.Pieces, ISNULL(c.Packed, 0) Packed, ISNULL(c.Cartons, 0) Cartons,
+       CAST(CASE WHEN w.AssignedTo = @me THEN 1 ELSE 0 END AS bit) Mine
+FROM w
+JOIN outbound.SalesOrders so ON so.Id = w.SalesOrderId
+JOIN master.Customers cu ON cu.Id = so.CustomerId
+OUTER APPLY (SELECT COUNT(*) Lines, SUM(x.PickedQuantity) Pieces FROM outbound.SalesOrderLines x WHERE x.SalesOrderId = so.Id AND x.PickedQuantity > 0) l
+OUTER APPLY (SELECT COUNT(DISTINCT cc.Id) Cartons, SUM(cl.Quantity) Packed FROM outbound.Cartons cc
+             LEFT JOIN outbound.CartonLines cl ON cl.CartonId = cc.Id WHERE cc.PackTaskId = w.Id AND cc.Status <> 'Voided') c
+LEFT JOIN oms.FulfillmentOrders fo ON fo.SalesOrderId = so.Id
+LEFT JOIN oms.ChannelOrders co ON co.Id = fo.ChannelOrderId
+LEFT JOIN master.Channels ch ON ch.Id = co.ChannelId
+WHERE (@q IS NULL OR w.PackNumber LIKE @q + '%' OR so.SoNumber LIKE @q + '%' OR co.ExternalOrderNumber LIKE @q + '%')
+ORDER BY CASE WHEN w.AssignedTo = @me THEN 0 ELSE 1 END, ISNULL(c.Packed, 0) DESC, COALESCE(co.ShipByDeadline, so.ShipByDeadline), ISNULL(w.GeneratedAt, so.CreatedAt);",
+            new { wh = warehouseId, me = userId, q }, cancellationToken: ct))).AsList();
 }

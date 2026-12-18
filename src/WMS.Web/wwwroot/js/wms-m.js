@@ -545,4 +545,127 @@
             jobType: function (t) { return { single: 'ใบเดียว', zone: 'แยกโซน', batch: 'รวมหลายออเดอร์' }[t] || t; },
         };
     };
+
+    // Pack: the queue is /M/Api/Pack, every action is the desk's /PackStation service (cartons, serials, box + weight rules).
+    var PACK_SHORT = ['สินค้าไม่ครบจากการหยิบ', 'ของเสีย / แตก', 'ลูกค้าขอส่งเท่าที่มี', 'หัวหน้าสั่งปิด'];
+    window.mPack = function () {
+        return {
+            view: 'list', rows: [], S: null, fb: { ok: true, kind: 'idle', message: '' }, code: '', loading: false, busy: false, err: '',
+            serialFor: null, serialCode: '', lastHit: null, sh: null, weight: '', reason: '', reasons: PACK_SHORT, pendingScan: '', afterBox: false,
+            init: function () {
+                var self = this;
+                window.addEventListener('keydown', function (e) { self.key(e); });
+                var h = decodeURIComponent(location.hash.replace(/^#/, ''));
+                self.list().then(function () { if (h) self.openSo(h); });
+            },
+            key: function (e) {
+                var self = this;
+                if (self.sh) {
+                    if (e.key === 'Escape') { e.preventDefault(); self.sh = null; self.afterBox = false; M.focus(); }
+                    else if (self.sh === 'box' && /^[1-9]$/.test(e.key)) { var b = self.boxes()[+e.key - 1]; if (b) { e.preventDefault(); self.pickBox(b); } }
+                    else if (self.sh === 'short' && /^[1-4]$/.test(e.key)) { e.preventDefault(); self.reason = PACK_SHORT[+e.key - 1]; }
+                    else if (self.sh === 'short' && e.key === 'Enter' && self.reason) { e.preventDefault(); self.closeOrder(self.reason); }
+                    return;
+                }
+                if (self.view !== 'order') return;
+                if (self.closed()) { if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); self.back(); } return; }
+                if (e.key === 'Escape') { e.preventDefault(); self.back(); }
+                else if (e.key === 'F2') { e.preventDefault(); self.askBox(); }
+                else if (e.key === 'F9' && self.next() === 'carton') { e.preventDefault(); self.askClose(); }
+                else if (e.key === 'F10' && !self.S.isComplete) { e.preventDefault(); self.askShort(); }
+            },
+            list: function () {
+                var self = this; self.loading = true; self.err = '';
+                return M.get('/M/Api/Pack').then(function (j) { self.rows = j.rows || []; })
+                    .catch(function (e) { self.err = e.message; }).finally(function () { self.loading = false; M.focus(); });
+            },
+            back: function () { this.view = 'list'; this.S = null; this.serialFor = null; this.fb = { ok: true, kind: 'idle', message: '' }; history.replaceState(null, '', location.pathname); this.list(); },
+            call: function (u, b) {
+                var self = this; self.busy = true;
+                return M.post(u, b).then(function (s) { self.apply(s); return s; })
+                    .catch(function (e) { self.fb = { ok: false, kind: 'error', message: e.message }; M.beep(false); })
+                    .finally(function () { self.busy = false; M.focus(); });
+            },
+            openSo: function (no) {
+                var self = this; self.err = '';
+                return self.call('/PackStation/Scan', { task: null, carton: null, value: no }).then(function (s) {
+                    if (!s || !s.order) { self.view = 'list'; self.err = s && s.feedback ? s.feedback.message : 'ไม่พบออเดอร์'; return; }
+                    self.view = 'order'; history.replaceState(null, '', '#' + encodeURIComponent(s.order.soNumber));
+                    if (s.feedback && s.feedback.kind === 'order') self.fb = { ok: true, kind: 'order', message: '' };
+                });
+            },
+            apply: function (s) {
+                var self = this, f = s.feedback || { ok: true, kind: 'idle', message: '' };
+                if (s.order) self.S = s;
+                self.fb = f;
+                if (f.kind !== 'idle') M.beep(f.ok);
+                if (f.kind === 'needSerial') { self.serialFor = f.productId; self.serialCode = f.productCode || ''; }
+                else if (f.ok || !self.serialFor) { self.serialFor = null; self.serialCode = ''; }
+                if (f.ok && f.productId) self.lastHit = f.productId;
+                if (f.kind === 'needCarton') { self.pendingScan = self.lastScan || ''; self.sh = 'box'; }
+                if (f.kind === 'needBox') { self.afterBox = true; self.sh = 'box'; }
+                if (f.kind === 'needWeight') { self.weight = ''; self.sh = 'weight'; }
+                if (f.kind === 'short') { self.reason = ''; self.sh = 'short'; }
+                if (f.kind === 'closed' && f.printCartonId && (f.printManifest || f.printCaseMark)) self.print(f.printCartonId, f.printManifest, f.printCaseMark);
+                if (f.kind === 'orderClosed' && s.order) M.log('ti-package', 'แพ็ก ' + s.order.soNumber, s.cartonCount + ' กล่อง');
+            },
+            scan: function () {
+                var self = this, c = self.code.trim(); self.code = '';
+                if (self.view === 'list') { if (c) self.openSo(c); return; }
+                if (!c) { self.primary(); return; }
+                self.lastScan = c;
+                self.call('/PackStation/Scan', { task: self.S.order.packTaskId, carton: null, value: c, serialFor: self.serialFor });
+            },
+            open: function () { return this.S && this.S.carton && this.S.carton.status === 'Open' ? this.S.carton : null; },
+            closed: function () { return !!(this.S && this.S.order && this.S.order.status !== 'Pending'); },
+            lineDone: function () { return this.S ? this.S.lines.filter(function (l) { return l.remaining <= 0; }).length : 0; },
+            next: function () { var o = this.open(); return o && o.pieces > 0 ? 'carton' : this.S && this.S.isComplete ? 'order' : null; },
+            primary: function () { var n = this.next(); if (n === 'carton') this.askClose(); else if (n === 'order') this.closeOrder(null); },
+            boxes: function () { return this.S ? this.S.boxes.filter(function (b) { return b.isActive; }).slice(0, 9) : []; },
+            dims: function (b) { return b.internalLengthCm ? [b.internalLengthCm, b.internalWidthCm, b.internalHeightCm].map(function (x) { return +x; }).join('×') : ''; },
+            askBox: function () { if (!this.boxes().length) { this.fb = { ok: false, kind: 'error', message: 'เจ้าของสินค้านี้ยังไม่มีขนาดกล่องให้เลือก' }; return; } this.sh = 'box'; },
+            pickBox: function (b) {
+                var self = this, o = self.open(); self.sh = null;
+                var p = o ? self.call('/PackStation/ChangeBox', { carton: o.id, box: b.id }) : self.call('/PackStation/OpenCarton', { task: self.S.order.packTaskId, box: b.id });
+                p.then(function (s) {
+                    if (!s || !s.feedback || !s.feedback.ok) return;
+                    if (self.afterBox) { self.afterBox = false; self.askClose(); }
+                    else if (self.pendingScan) { var v = self.pendingScan; self.pendingScan = ''; self.code = v; self.scan(); }
+                });
+            },
+            askClose: function () { if (this.S.settings.requireWeight) { this.weight = ''; this.sh = 'weight'; } else this.closeCarton(); },
+            closeCarton: function () {
+                var self = this, o = self.open(); if (!o) return;
+                if (self.sh === 'weight' && self.S.settings.requireWeight && !(+self.weight > 0)) return;
+                var w = self.weight === '' || self.weight === null ? null : +self.weight; self.sh = null;
+                self.call('/PackStation/CloseCarton', { carton: o.id, weight: w, delta: 0 }).then(function (s) {
+                    // the last carton closed and nothing is left: close the order in the same go
+                    if (s && s.feedback && s.feedback.kind === 'closed' && s.isComplete) self.closeOrder(null);
+                });
+            },
+            askShort: function () { this.reason = ''; this.sh = 'short'; },
+            closeOrder: function (reason) {
+                var self = this; self.sh = null;
+                return self.call('/PackStation/CloseOrder', { task: self.S.order.packTaskId, reason: reason });
+            },
+            fbStyle: function () {
+                var k = this.fb.kind;
+                if (!this.fb.ok && ['needSerial', 'needCarton', 'short', 'needBox', 'needWeight'].indexOf(k) < 0) return { color: 'var(--error)', background: 'var(--error-bg)', borderColor: 'var(--error)' };
+                if (this.fb.ok && k !== 'needSerial') return { color: 'var(--ok)', background: 'var(--ok-bg)', borderColor: 'var(--ok)' };
+                return {};
+            },
+            print: function (cartonId, manifest, casemark) {
+                var jobs = []; if (manifest) jobs.push('manifest'); if (casemark) jobs.push('casemark');
+                var run = function () {
+                    var what = jobs.shift(); if (!what) return;
+                    var f = document.createElement('iframe'); f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0';
+                    f.src = '/PackStation/Print/' + what + '/' + cartonId + '?auto=1';
+                    f.onload = function () { setTimeout(function () { f.remove(); run(); }, 1500); };
+                    document.body.appendChild(f);
+                    M.post('/PackStation/Printed', { carton: cartonId, delta: 0, what: what }).catch(function () { });
+                };
+                run();
+            },
+        };
+    };
 })();
