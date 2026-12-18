@@ -356,7 +356,7 @@
             check: function () {
                 if (this.validate()) return true;
                 this.err = 'กรอกให้ครบ: ' + this.errMsg();
-                var t = this.firstBadTab(); if (t >= 0) this.goTab(t);
+                var t = this.firstBadTab(); if (t >= 0) this.goTab(t); if (this.errStart) this.errStart();
                 return false;
             },
             save: function () {

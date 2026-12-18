@@ -13,6 +13,8 @@ public sealed class MobileMockController : Controller
 {
     [HttpGet("")] public IActionResult Index() => View("~/Views/M/Index.cshtml");
     [HttpGet("Recv")] public IActionResult Recv() => View("~/Views/M/Recv.cshtml");
+    // Lot wizard after scan (lot-attributes mockup 9): ?s=1..6
+    [HttpGet("RecvLot")] public IActionResult RecvLot() => View("~/Views/M/RecvLot.cshtml");
     [HttpGet("Put")] public IActionResult Put() => View("~/Views/M/Put.cshtml");
     [HttpGet("Pick")] public IActionResult Pick() => View("~/Views/M/Pick.cshtml");
     [HttpGet("Pack")] public IActionResult Pack() => View("~/Views/M/Pack.cshtml");

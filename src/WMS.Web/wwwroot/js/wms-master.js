@@ -75,11 +75,66 @@
     }
 
     // Base for both pages: list paging + pane open / close / dirty guard / keyboard.
+        // ---------- error navigator helpers (shared by every list -> pane form) ----------
+    function errText(n) { return n ? String(n.textContent || '').replace(/\s+/g, ' ').replace(/\*/g, '').trim() : ''; }
+    function errCollect(root) {
+        if (!root) return [];
+        var out = [];
+        Array.prototype.forEach.call(root.querySelectorAll('.of-sec'), function (sec) {
+            Array.prototype.forEach.call(sec.querySelectorAll('input.bad, select.bad, textarea.bad, .bad[tabindex]'), function (el) {
+                if (el.disabled) return;
+                var label = '', where = '', td = el.closest('td'), fld = el.closest('.fld');
+                if (td && td.closest('table')) {
+                    var tr = td.parentElement, table = td.closest('table');
+                    var ths = table.querySelectorAll('thead tr:first-child th'), col = 0;
+                    for (var k = 0; k < tr.children.length && tr.children[k] !== td; k++) if (tr.children[k].tagName === 'TD' || tr.children[k].tagName === 'TH') col += tr.children[k].colSpan || 1;
+                    var th = ths[col]; label = th ? errText(th.querySelector('.lbl') || th.firstChild) || errText(th) : '';
+                    where = tr.getAttribute('data-errrow') || ('บรรทัด ' + (Array.prototype.indexOf.call(tr.parentElement.children, tr) + 1));
+                } else if (fld) {
+                    var sp = fld.querySelector(':scope > span'); label = errText(sp);
+                }
+                var secTitle = errText(sec.querySelector('h2 .n')) + ' ' + errText((sec.querySelector('h2') || {}).childNodes ? Array.prototype.find.call(sec.querySelector('h2').childNodes, function (n) { return n.nodeType === 3 && n.textContent.trim(); }) : null);
+                var cell = td || fld;
+                var ovr = cell && cell.querySelector('.ovr, .fe');
+                var msg = el.getAttribute('data-msg') || (ovr && errText(ovr)) || (el.value === '' || el.value == null ? 'ต้องกรอก' : 'ค่าไม่ถูกต้อง');
+                if (!where) where = secTitle.trim();
+                out.push({ el: el, label: label || el.getAttribute('aria-label') || el.placeholder || 'ช่องนี้', where: where, msg: msg, sec: secTitle.trim() });
+            });
+        });
+        return out;
+    }
+    function errShow(it, i, n) {
+        var el = it.el, sec = el.closest('.of-sec');
+        if (sec) sec.classList.remove('col');
+        el.scrollIntoView({ block: 'center', inline: 'nearest' });
+        // a grid with frozen (sticky) left columns: keep the cell right of them
+        var gs = el.closest('.gs'), td = el.closest('td');
+        if (gs && td) {
+            var fz = 0; Array.prototype.forEach.call(td.parentElement.children, function (c) { if (getComputedStyle(c).position === 'sticky' && c !== td && c.offsetLeft < td.offsetLeft) fz = Math.max(fz, c.getBoundingClientRect().right); });
+            var r = el.getBoundingClientRect(), gr = gs.getBoundingClientRect();
+            if (fz && r.left < fz + 8) gs.scrollLeft -= (fz + 8 - r.left);
+            else if (r.right > gr.right - 8) gs.scrollLeft += (r.right - gr.right + 8);
+        }
+        document.querySelectorAll('tr.ejrow').forEach(function (t) { t.classList.remove('ejrow'); });
+        if (td) td.parentElement.classList.add('ejrow');
+        try { el.focus({ preventScroll: true }); } catch (e) { el.focus(); }
+        if (el.tagName === 'INPUT' && el.select && el.type !== 'date') try { el.select(); } catch (e) { }
+        var tip = document.getElementById('ejtip');
+        if (!tip) { tip = document.createElement('div'); tip.id = 'ejtip'; tip.className = 'ejtip'; document.body.appendChild(tip); }
+        tip.textContent = it.msg + (n > 1 ? ' · จุดที่ ' + (i + 1) + ' จาก ' + n : '');
+        var b = el.getBoundingClientRect();
+        tip.style.display = 'block'; tip.style.left = Math.max(4, Math.min(b.left, window.innerWidth - tip.offsetWidth - 8)) + 'px';
+        tip.style.top = (b.bottom + 6 + tip.offsetHeight > window.innerHeight - 70 ? b.top - tip.offsetHeight - 6 : b.bottom + 6) + 'px';
+        var hide = function () { tip.style.display = 'none'; el.removeEventListener('input', hide); el.removeEventListener('change', hide); el.removeEventListener('blur', hide); };
+        el.addEventListener('input', hide); el.addEventListener('change', hide); el.addEventListener('blur', hide);
+    }
+
     function listPane(o) {
         return {
             q: '', status: '', sort: '', sel: [], page: 1, size: 50, rows: [], total: 0, pages: 1, loading: false, slowList: false, selIdx: -1,
             open: false, full: localStorage.getItem(o.fullKey) === '1', tab: 0, rec: null, orig: '', isNew: false,
             recLoading: false, slowRec: false, stale: true, saving: false, err: '', errs: {}, history: [], histLoading: false,
+            errList: [], errI: 0, errOpen: false,
             rangeText: function () {
                 if (!this.total) return 'ไม่มีรายการ';
                 var a = (this.page - 1) * this.size + 1, b = Math.min(this.total, this.page * this.size);
@@ -179,6 +234,39 @@
                     .then(function (y) { if (y && arr.indexOf(r) >= 0) arr.splice(arr.indexOf(r), 1); });
             },
             gridKey: function (ev, arr, i, label) { if ((ev.ctrlKey || ev.metaKey) && ev.key === 'Delete') { ev.preventDefault(); this.gridDel(arr, i, label); } },
+            // ---------- save -> jump to the first field that must be fixed (rule for every form) ----------
+            // Order = DOM order inside the pane: section 1 (header) first, then later sections; inside a grid row by row,
+            // left to right. Each item switches to its section/tab, expands it, scrolls the grid both ways and focuses.
+            errStart: function () {
+                var self = this;
+                self.errOpen = false;
+                self.$nextTick(function () {
+                    self.errList = errCollect(self.$refs.body);
+                    self.errI = 0;
+                    if (self.errList.length) self.errGo(0);
+                });
+            },
+            errGo: function (i) {
+                var self = this, list = self.errList;
+                if (!list.length) return;
+                i = (i + list.length) % list.length; self.errI = i; self.errOpen = false;
+                var it = list[i];
+                if (!it.el.isConnected) { self.errStart(); return; }
+                var secs = self.$refs.body ? Array.prototype.slice.call(self.$refs.body.querySelectorAll('.of-sec')) : [];
+                var si = secs.indexOf(it.el.closest('.of-sec'));
+                if (si >= 0 && si !== self.tab && si < self.tabs().length) self.goTab(si);
+                self.$nextTick(function () { setTimeout(function () { errShow(it, i, list.length); }, self.full ? 260 : 0); });
+            },
+            errNext: function (d) {
+                if (!this.errList.length) return;
+                // fields fixed since the last save drop out of the list; keep the place
+                var cur = this.errList[this.errI], fresh = errCollect(this.$refs.body);
+                if (!fresh.length) { this.errList = []; this.err = ''; return; }
+                var at = cur ? fresh.findIndex(function (x) { return x.el === cur.el; }) : -1;
+                this.errList = fresh;
+                this.errGo(at >= 0 ? at + (d || 1) : (d < 0 ? Math.min(this.errI, fresh.length) - 1 : Math.min(this.errI, fresh.length - 1)));
+            },
+            errLabel: function (it) { return it ? (it.where ? it.where + ' · ' : '') + it.label + ': ' + it.msg : ''; },
             goTab: function (i) {
                 this.tab = i;
                 var self = this;
@@ -241,9 +329,10 @@
                 if (!self.validate()) {
                     self.err = 'กรอกช่องที่มีกรอบแดงให้ครบ';
                     var t = self.firstBadTab(); if (t >= 0) self.goTab(t);
+                    self.errStart();
                     return;
                 }
-                self.saving = true; self.err = '';
+                self.saving = true; self.err = ''; self.errList = [];
                 P.postJson(o.saveUrl, self.payload()).then(function (j) {
                     oms.toast('บันทึก ' + self.rec.code + ' แล้ว');
                     if (andNew) { self.orig = JSON.stringify(self.payload()); self.load(); self.add(self.carry()); }
@@ -255,8 +344,9 @@
                 var self = this;
                 if ((e.ctrlKey || e.metaKey) && (e.key === 's' || e.key === 'S')) { if (self.open) { e.preventDefault(); self.save(e.shiftKey); } return; }
                 if (self.open) {
-                    if (e.key === 'Escape') { e.preventDefault(); self.close(); return; }
+                    if (e.key === 'Escape') { e.preventDefault(); if (self.errOpen) { self.errOpen = false; return; } self.close(); return; }
                     if (e.key === 'F11') { e.preventDefault(); self.toggleFull(); return; }
+                    if (e.key === 'F8' && self.errList.length) { e.preventDefault(); self.errNext(e.shiftKey ? -1 : 1); return; }
                     if (e.altKey && e.key === 'ArrowLeft' && self.full) { e.preventDefault(); self.back(); return; }
                     if (e.altKey && e.key === 'ArrowUp') { e.preventDefault(); if (!self.isNew) self.step(-1); return; }
                     if (e.altKey && e.key === 'ArrowDown') { e.preventDefault(); if (!self.isNew) self.step(1); return; }

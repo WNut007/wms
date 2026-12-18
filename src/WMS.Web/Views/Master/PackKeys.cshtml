@@ -174,7 +174,7 @@
                     </template>
                 </div>
                 <div class="sbar">
-                    <template x-if="err"><span class="err"><i class="ti ti-alert-circle"></i> <span x-text="err"></span></span></template>
+                    <partial name="_ErrNav" />
                     <template x-if="!err && dirty()"><span style="display:contents"><i class="ti ti-pencil" style="color:var(--warn)"></i><small>มีการแก้ไข · ยังไม่บันทึก</small></span></template>
                     <template x-if="!err && !dirty()"><small>ยังไม่มีการแก้ไข</small></template>
                     <span class="sp"></span>

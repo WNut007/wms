@@ -21,4 +21,6 @@ public sealed record CreateSalesOrderLineRequest(
     Guid UomId,
     decimal OrderedQuantity,
     decimal? UnitPrice,
-    string? Notes);
+    string? Notes,
+    // JSON by lot FieldKey (WMS.Common.Inventory.LotCriteria): allocation only takes lots with these values.
+    string? LotCriteria = null);

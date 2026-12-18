@@ -163,7 +163,9 @@ public sealed record NewChannelOrderLine(
     Guid? ChannelItemId = null,
     Guid? SkuMappingId = null,
     // Total weight of the line (quantity × unit weight), when the unit weight is known.
-    decimal? WeightKg = null);
+    decimal? WeightKg = null,
+    // Lot match criteria JSON (see WMS.Common.Inventory.LotCriteria); null = any lot.
+    string? LotCriteria = null);
 
 public sealed record NewChannelOrderHold(string ReasonCode, string? Detail);
 

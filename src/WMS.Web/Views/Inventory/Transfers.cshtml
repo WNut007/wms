@@ -251,7 +251,7 @@
                     </template>
                 </div>
                 <div class="sbar">
-                    <template x-if="err"><span class="err"><i class="ti ti-alert-circle"></i> <span x-text="err"></span></span></template>
+                    <partial name="_ErrNav" />
                     <template x-if="!err && rec && editable()"><small x-text="(dirty() ? 'มีการแก้ไข · ยังไม่บันทึก · ' : '') + sumLines()"></small></template>
                     <template x-if="!err && rec && !editable()"><small x-text="statusLabel(rec.status) + ' · ' + rec.lines.length + ' รายการ'"></small></template>
                     <span class="sp"></span>

@@ -237,7 +237,7 @@
             save: function (andNew) {
                 var self = this;
                 if (self.saving || !self.rec) return;
-                if (!self.validate()) { self.err = 'กรอกช่องที่มีกรอบแดงให้ครบ'; var t = self.firstBadTab(); if (t >= 0) self.goTab(t); return; }
+                if (!self.validate()) { self.err = 'กรอกช่องที่มีกรอบแดงให้ครบ'; var t = self.firstBadTab(); if (t >= 0) self.goTab(t); if (self.errStart) self.errStart(); return; }
                 self.saving = true; self.err = '';
                 var name = self.rec.fullName || self.rec.email;
                 P.postJson('/Org/Users/Save', self.payload()).then(function (j) {

@@ -20,6 +20,8 @@ public interface ISoDocRepository
     Task<PagedResult<SoListRow>> GetPagedAsync(SoFilter filter, CancellationToken ct = default);
     Task<IReadOnlyList<SoStatusCount>> GetStatusCountsAsync(SoFilter filter, CancellationToken ct = default);
     Task<SoDetail?> GetAsync(Guid id, CancellationToken ct = default);
+    // Lots in the order's warehouse whose values match the line's lot criteria (with qty still free).
+    Task<IReadOnlyList<SoLotMatchRow>> GetLotMatchesAsync(Guid lineId, CancellationToken ct = default);
     Task<SoLookups> GetLookupsAsync(CancellationToken ct = default);
     Task<SoBatchPreview> PreviewBatchAsync(SoBatchCriteria c, CancellationToken ct = default);
 }
@@ -81,6 +83,8 @@ public sealed class SoHeadRow : SoListRow
 
 public sealed class SoDetail
 {
+    // Labels of the lot keys used on this order's lines (from the Storer's lot template).
+    public Dictionary<string, string> LotLabels { get; set; } = new();
     public SoListRow Head { get; set; } = new();
     public string? Notes { get; set; }
     public DateTime? RequestedShipDate { get; set; }
@@ -109,6 +113,26 @@ public sealed class SoLineRow
     public decimal Allocated { get; set; }
     public decimal Picked { get; set; }
     public decimal Free { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore] public Guid ProductId { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore] public Guid OwnerId { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore] public string? LotCriteria { get; set; }
+    // Lot match values typed on the order (key -> value); empty = any lot. Free = matching usable qty then.
+    public IReadOnlyDictionary<string, string> Lot { get; set; } = new Dictionary<string, string>();
+    public int? LotMatchCount { get; set; }
+}
+
+public sealed class SoLotMatchRow
+{
+    public string LotNumber { get; set; } = "";
+    public DateTime? ExpiryDate { get; set; }
+    public string? Attr01 { get; set; } public string? Attr02 { get; set; } public string? Attr03 { get; set; } public string? Attr04 { get; set; }
+    public string? Attr05 { get; set; } public string? Attr06 { get; set; } public string? Attr07 { get; set; } public string? Attr08 { get; set; }
+    public string? Attr09 { get; set; } public string? Attr10 { get; set; }
+    public string LocationCode { get; set; } = "";
+    public decimal Available { get; set; }
+    // false = lot on hold / expired status, bin blocked, or quarantine / transit zone: allocation skips it.
+    public bool Usable { get; set; }
+    public string? Why { get; set; }
 }
 
 public sealed class SoAllocRow
@@ -355,7 +379,8 @@ internal sealed class SoDocRepository : ISoDocRepository
                    l.AllocatedQuantity AS Allocated, l.PickedQuantity AS Picked,
                    ISNULL((SELECT SUM(s.QuantityOnHand - s.QuantityAllocated) FROM inventory.Stock s
                            JOIN master.Locations loc ON loc.Id = s.LocationId
-                           WHERE s.ProductId = l.ProductId AND s.OwnerId = l.OwnerId AND loc.WarehouseId = so.WarehouseId), 0) AS Free
+                           WHERE s.ProductId = l.ProductId AND s.OwnerId = l.OwnerId AND loc.WarehouseId = so.WarehouseId), 0) AS Free,
+                   l.ProductId, l.OwnerId, l.LotCriteria
             FROM outbound.SalesOrderLines l
             JOIN outbound.SalesOrders so ON so.Id = l.SalesOrderId
             JOIN master.Products p ON p.Id = l.ProductId
@@ -394,7 +419,47 @@ internal sealed class SoDocRepository : ISoDocRepository
         d.Lines = (await multi.ReadAsync<SoLineRow>()).AsList();
         d.Allocations = (await multi.ReadAsync<SoAllocRow>()).AsList();
         d.Docs = (await multi.ReadAsync<SoDocRef>()).AsList();
+        multi.Dispose();
+        // Lines with lot criteria: free = only lots that match (orders have few such lines; one indexed query each).
+        foreach (var l in d.Lines)
+        {
+            l.Lot = WMS.Common.Inventory.LotCriteria.Parse(l.LotCriteria);
+            if (l.Lot.Count == 0) continue;
+            var lots = await GetLotMatchesAsync(l.Id, ct);
+            l.Free = lots.Where(x => x.Usable).Sum(x => x.Available);
+            l.LotMatchCount = lots.Where(x => x.Usable).Select(x => x.LotNumber).Distinct().Count();
+        }
         return d;
+    }
+
+    public async Task<IReadOnlyList<SoLotMatchRow>> GetLotMatchesAsync(Guid lineId, CancellationToken ct = default)
+    {
+        var json = await _db.ExecuteScalarAsync<string?>(new CommandDefinition(
+            "SELECT LotCriteria FROM outbound.SalesOrderLines WHERE Id = @lineId", new { lineId }, cancellationToken: ct));
+        var (lotSql, lotParams) = WMS.Common.Inventory.LotCriteria.ToSql(WMS.Common.Inventory.LotCriteria.Parse(json));
+        if (lotSql.Length == 0) return Array.Empty<SoLotMatchRow>();
+        // Same pool as allocation (IX_Stock_AllocPool seek on product + owner), lots by PK; filter values are parameters.
+        var p = new DynamicParameters(new { lineId });
+        foreach (var (k, v) in lotParams) p.Add(k, v);
+        var rows = await _db.QueryAsync<SoLotMatchRow>(new CommandDefinition(@"
+            SELECT lot.LotNumber, lot.ExpiryDate, lot.Attr01, lot.Attr02, lot.Attr03, lot.Attr04, lot.Attr05, lot.Attr06, lot.Attr07,
+                   lot.Attr08, lot.Attr09, lot.Attr10, loc.Code AS LocationCode, SUM(s.QuantityOnHand - s.QuantityAllocated) AS Available,
+                   CAST(CASE WHEN lot.Status = 'Active' AND loc.IsActive = 1 AND loc.Status = 'Active' AND z.Type NOT IN ('Quarantine', 'Transit')
+                             THEN 1 ELSE 0 END AS BIT) AS Usable,
+                   CASE WHEN lot.Status <> 'Active' THEN N'Lot ' + lot.Status
+                        WHEN z.Type IN ('Quarantine', 'Transit') THEN N'โซน ' + z.Type
+                        WHEN loc.IsActive = 0 OR loc.Status <> 'Active' THEN N'ตำแหน่งปิด' END AS Why
+            FROM outbound.SalesOrderLines l
+            JOIN outbound.SalesOrders so ON so.Id = l.SalesOrderId
+            JOIN inventory.Stock s ON s.ProductId = l.ProductId AND s.OwnerId = l.OwnerId AND s.QuantityOnHand > 0
+            JOIN master.Locations loc ON loc.Id = s.LocationId AND loc.WarehouseId = so.WarehouseId
+            JOIN master.Zones z ON z.Id = loc.ZoneId
+            JOIN inventory.Lots lot ON lot.Id = s.LotId
+            WHERE l.Id = @lineId AND s.QuantityOnHand > s.QuantityAllocated" + lotSql + @"
+            GROUP BY lot.LotNumber, lot.ExpiryDate, lot.Attr01, lot.Attr02, lot.Attr03, lot.Attr04, lot.Attr05, lot.Attr06, lot.Attr07,
+                     lot.Attr08, lot.Attr09, lot.Attr10, loc.Code, lot.Status, loc.IsActive, loc.Status, z.Type
+            ORDER BY CASE WHEN lot.ExpiryDate IS NULL THEN 1 ELSE 0 END, lot.ExpiryDate, lot.LotNumber, loc.Code", p, cancellationToken: ct));
+        return rows.AsList();
     }
 
     public async Task<SoLookups> GetLookupsAsync(CancellationToken ct = default)

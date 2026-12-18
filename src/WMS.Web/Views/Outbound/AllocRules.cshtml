@@ -179,7 +179,7 @@
                     </template>
                 </div>
                 <div class="sbar">
-                    <template x-if="err"><span class="err"><i class="ti ti-alert-circle"></i> <span x-text="err"></span></span></template>
+                    <partial name="_ErrNav" />
                     <template x-if="rec && !err"><small x-text="!isNew && rec.head.enabled && rec.head.nextRun ? 'รอบถัดไป ' + hm(rec.head.nextRun) + ' · ' + inMin(rec.head.nextRun) : ''"></small></template>
                     <span class="sp"></span>
                     <template x-if="rec && rec.head.mode === 'schedule'"><button type="button" class="bt" :disabled="busy" @@click="preview()"><i class="ti ti-eye"></i>พรีวิวด้วยสต็อกตอนนี้</button></template>

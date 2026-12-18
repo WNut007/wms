@@ -60,6 +60,8 @@ public sealed class StorerHead
     public string Rotation { get; set; } = "FIFO";
     public int MinShelf { get; set; }
     public string Lot { get; set; } = "none";
+    // Storer default lot attribute template (Owner-level master.InventoryPolicies row); null = tenant default.
+    public Guid? LotTpl { get; set; }
     public string Serial { get; set; } = "none";
     public decimal TolPct { get; set; }
     public bool Blind { get; set; }

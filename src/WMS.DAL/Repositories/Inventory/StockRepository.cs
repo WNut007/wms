@@ -487,12 +487,22 @@ ORDER BY loc.Code, s.ProductId;";
         return rows.AsList();
     }
 
-    public async Task<IReadOnlyList<Stock>> GetAllocationCandidatesAsync(
+    public Task<IReadOnlyList<Stock>> GetAllocationCandidatesAsync(
         Guid warehouseId,
         Guid productId,
         Guid ownerId,
         Guid uomId,
         DateOnly? minExpiryDate = null,
+        CancellationToken ct = default) =>
+        GetAllocationCandidatesAsync(warehouseId, productId, ownerId, uomId, minExpiryDate, new Dictionary<string, string>(), ct);
+
+    public async Task<IReadOnlyList<Stock>> GetAllocationCandidatesAsync(
+        Guid warehouseId,
+        Guid productId,
+        Guid ownerId,
+        Guid uomId,
+        DateOnly? minExpiryDate,
+        IReadOnlyDictionary<string, string> lotCriteria,
         CancellationToken ct = default)
     {
         // Available = OnHand - Allocated > 0, and the stock must be allocatable (Phase 1
@@ -500,7 +510,9 @@ ORDER BY loc.Code, s.ProductId;";
         // and not expiring before @minExpiry (today + the policy's min remaining shelf life).
         // Seek on IX_Stock_AllocPool (ProductId, OwnerId, UomId) WHERE OnHand > 0; locations,
         // zones and lots are PK lookups. Sort CreatedAt ASC = FIFO default; FEFO re-sorts.
-        const string sql = @"
+        // Lot criteria (order line Lot1 = x AND Lot2 = y ...): whitelisted column names, values as parameters.
+        var (lotSql, lotParams) = LotCriteria.ToSql(lotCriteria);
+        var sql = @"
 SELECT s.Id, s.LocationId, s.ProductId, s.LotId, s.PalletId, s.OwnerId, s.UomId,
        s.QuantityOnHand, s.QuantityAllocated, s.LastMovementAt,
        s.CreatedAt, s.UpdatedAt, s.CreatedBy, s.UpdatedBy, s.Version
@@ -520,12 +532,13 @@ WHERE loc.WarehouseId = @warehouseId
   AND z.Type NOT IN ('Quarantine', 'Transit')
   AND (s.PalletId IS NULL OR (lpn.Status NOT IN ('Hold', 'Damaged') AND (lpnp.Id IS NULL OR lpnp.Status NOT IN ('Hold', 'Damaged'))))
   AND (s.LotId IS NULL OR (lot.Status = 'Active'
-       AND (lot.ExpiryDate IS NULL OR @minExpiry IS NULL OR lot.ExpiryDate >= @minExpiry)))
+       AND (lot.ExpiryDate IS NULL OR @minExpiry IS NULL OR lot.ExpiryDate >= @minExpiry)))" +
+            (lotSql.Length == 0 ? "" : "\n  AND s.LotId IS NOT NULL" + lotSql) + @"
 ORDER BY s.CreatedAt;";
 
-        var rows = await _connection.QueryAsync<Stock>(new CommandDefinition(
-            sql, new { warehouseId, productId, ownerId, uomId, minExpiry = minExpiryDate },
-            cancellationToken: ct));
+        var p = new DynamicParameters(new { warehouseId, productId, ownerId, uomId, minExpiry = minExpiryDate });
+        foreach (var (k, v) in lotParams) p.Add(k, v);
+        var rows = await _connection.QueryAsync<Stock>(new CommandDefinition(sql, p, cancellationToken: ct));
         return rows.AsList();
     }
 

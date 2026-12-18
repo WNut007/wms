@@ -168,7 +168,7 @@
                 </div>
                 <div class="sbar">
                     <template x-if="rec"><small x-text="sbarText()"></small></template>
-                    <span class="err" x-show="err" x-text="err"></span>
+                    <partial name="_ErrNav" />
                     <span class="sp"></span>
                     <button type="button" class="bt" :disabled="isNew || dirty() || !rec || !rec.head.active || genBusy" :title="isNew || dirty() ? 'บันทึกก่อนจึงจะสร้างโลเคชันได้' : ''" @@click="askGenerate()"><i class="ti ti-grid-3x3"></i>สร้างโลเคชัน</button>
                     <button type="button" class="bt pri" :disabled="(!dirty() && !isNew) || saving" @@click="save()"><i class="ti ti-device-floppy"></i>บันทึก<kbd>Ctrl+S</kbd></button>

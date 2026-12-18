@@ -27,4 +27,6 @@ public sealed class SalesOrderLine : BaseEntity
     public decimal PickedQuantity { get; set; }
     public decimal? UnitPrice { get; set; }
     public string? Notes { get; set; }
+    // JSON by lot FieldKey: allocation only takes lots with these values (WMS.Common.Inventory.LotCriteria).
+    public string? LotCriteria { get; set; }
 }

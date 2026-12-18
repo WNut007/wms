@@ -43,7 +43,8 @@ internal sealed class FulfillmentRepository : IFulfillmentRepository
                      p.Code AS ProductCode,
                      (l.Quantity - l.CancelledQty) *
                         CASE WHEN m.MappingType = 'Bundle' THEN c.Quantity ELSE ISNULL(m.QuantityPerUnit, 0) END AS Quantity,
-                     CASE WHEN m.MappingType = 'Bundle' THEN m.Id END AS FromBundleSkuMappingId
+                     CASE WHEN m.MappingType = 'Bundle' THEN m.Id END AS FromBundleSkuMappingId,
+                     CASE WHEN m.MappingType = 'Bundle' THEN NULL ELSE l.LotCriteria END AS LotCriteria
               FROM oms.ChannelOrderLines l
               JOIN oms.ChannelOrders o ON o.Id = l.ChannelOrderId
               OUTER APPLY (

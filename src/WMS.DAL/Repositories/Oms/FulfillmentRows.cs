@@ -37,6 +37,8 @@ public sealed class RoutingLineRow
     public string? ProductCode { get; set; }
     public decimal Quantity { get; set; }
     public Guid? FromBundleSkuMappingId { get; set; }
+    // Lot match criteria typed on the order line (JSON); not for bundle components.
+    public string? LotCriteria { get; set; }
 }
 
 public sealed class WarehouseQtyRow

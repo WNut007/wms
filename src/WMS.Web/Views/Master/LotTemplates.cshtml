@@ -1,0 +1,179 @@
+@using WMS.DAL.Repositories.Master.Skus
+@{
+    Layout = "_WmsShellLayout";
+    ViewData["Title"] = "แม่แบบข้อมูล Lot";
+    ViewData["WmsNav"] = "lottpl";
+    var jso = new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web);
+    var cfg = System.Text.Json.JsonSerializer.Serialize(new { owners = (IReadOnlyList<SkuLookupItem>)ViewBag.Owners }, jso);
+}
+@section Head {
+    <script defer src="~/js/wms-master.js" asp-append-version="true"></script>
+    <script defer src="~/js/wms-lottpl.js" asp-append-version="true"></script>
+    <style>
+        .lf td { height: 48px; padding: 0 6px; vertical-align: middle; }
+        .lf td .in { width: 100%; height: 34px; border: 1px solid var(--border-bright); border-radius: 2px; background: var(--surface); padding: 0 8px; font: inherit; font-size: 13px; }
+        .lf td .in:focus { border-color: var(--accent); outline: none; }
+        .lf select.in { padding-right: 4px; }
+        .lf .seg button { height: 32px; padding: 0 9px; font-size: 12.5px; }
+        .lf .seg.rq button.on-req[aria-pressed="true"] { background: var(--error); border-color: var(--error); color: #fff; }
+        .lf tr.off td:not(.k):not(.md) { opacity: .45; }
+        .lf td.k b { display: block; font: 600 12.5px 'Roboto Mono', monospace; }
+        .lf td.k small { color: var(--text-muted); font-size: 11px; }
+        .lf .mv { display: inline-flex; flex-direction: column; }
+        .lf .mv .ib { height: 16px; width: 22px; }
+        .lf .na { color: var(--text-muted); font-size: 12px; }
+        .lt-ck { display: flex; align-items: center; gap: 8px; height: 36px; font-size: 13px; }
+    </style>
+}
+<div class="pg" x-data='lotTplPage(@Html.Raw(cfg))' @@keydown.window="listKey($event)">
+    <section class="card" style="display:flex;flex-direction:column">
+        <div class="flts">
+            <input class="f q" placeholder="รหัส / ชื่อแม่แบบ / ชื่อช่อง" x-model="q" x-ref="q" @@keydown.enter.prevent="search()" aria-label="ค้นหา">
+            <select class="f" x-model="ownerF" @@change="search()" aria-label="เจ้าของสินค้า">
+                <option value="">เจ้าของสินค้า: ทั้งหมด</option>
+                <option value="shared">แม่แบบกลาง (ทุก Storer)</option>
+                <template x-for="o in cfg.owners" :key="o.id"><option :value="o.id" x-text="o.code + ' · ' + o.name"></option></template>
+            </select>
+            <select class="f" x-model="status" @@change="search()" aria-label="สถานะ">
+                <option value="">สถานะ: ทั้งหมด</option><option value="Active">ใช้งาน</option><option value="Inactive">ระงับ</option>
+            </select>
+            <button type="button" class="bt" @@click="search()"><i class="ti ti-search"></i>ค้นหา</button>
+            <span class="sp"></span>
+            <span class="hint" x-text="total.toLocaleString() + ' แม่แบบ'"></span>
+            <button type="button" class="bt pri" @@click="add()"><i class="ti ti-plus"></i>เพิ่มแม่แบบ<kbd>N</kbd></button>
+        </div>
+        <div class="gw gfix gfull">
+            <table class="g">
+                <colgroup><col style="width:160px"><col style="width:220px"><col style="width:190px"><col><col style="width:90px"><col style="width:110px"><col style="width:100px"><col style="width:90px"><col style="width:90px"></colgroup>
+                <thead><tr><th>รหัส</th><th>ชื่อ</th><th>เจ้าของสินค้า (Storer)</th><th>ช่องที่ใช้</th><th class="num">จำนวนช่อง</th><th class="num">บังคับตอนรับ</th><th class="num">ใช้ตอนสั่งออก</th><th class="num">SKU ที่ใช้</th><th>สถานะ</th></tr></thead>
+                <tbody>
+                    <template x-for="i in (slowList ? 8 : 0)" :key="'sk' + i"><tr class="skr" x-init="omsSkelRow($el)"></tr></template>
+                    <template x-for="(r, i) in rows" :key="r.id">
+                        <tr :class="{ sel: i === selIdx }" x-show="!slowList" @@click="openRow(i)">
+                            <td class="mono"><b x-text="r.code"></b></td>
+                            <td x-text="r.name"></td>
+                            <td><template x-if="r.ownerId"><span><span class="chip mute mono" x-text="r.ownerCode"></span> <small x-show="r.storerDefaultCount" class="dim">ค่าเริ่มต้น</small></span></template><template x-if="!r.ownerId"><span class="dim">แม่แบบกลาง (ทุกเจ้าของ)</span></template></td>
+                            <td class="dim" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis" x-text="r.fieldSummary || '—'" :title="r.fieldSummary"></td>
+                            <td class="num mono" x-text="r.fieldCount"></td>
+                            <td class="num mono" x-text="r.requiredCount"></td>
+                            <td class="num mono" x-text="r.outboundCount"></td>
+                            <td class="num mono" x-text="r.skuCount"></td>
+                            <td><span class="chip" :class="r.isActive ? 'ok' : 'warn'" x-text="r.isActive ? 'ใช้งาน' : 'ระงับ'"></span></td>
+                        </tr>
+                    </template>
+                    <tr class="emp" x-show="!loading && rows.length === 0" x-cloak><td colspan="9"><div class="empty"><i class="ti ti-box-off" aria-hidden="true"></i><h3 x-text="emptyTitle('แม่แบบข้อมูล Lot')"></h3><p x-text="emptyHint()"></p><button type="button" class="bt" x-show="filtered()" @@click="clearFilters()">ล้างตัวกรอง</button></div></td></tr>
+                </tbody>
+            </table>
+        </div>
+        <nav class="pager" aria-label="เปลี่ยนหน้า">
+            <span class="info mono" x-html="rangeHtml()"></span>
+            <span class="pg-b">
+                <label class="mono pg-sz">แถวต่อหน้า <select class="pb" x-model.number="size" @@change="search()"><option value="25">25</option><option value="50">50</option><option value="100">100</option></select></label>
+                <button type="button" class="pb" :disabled="page <= 1" @@click="go(1)">« หน้าแรก</button>
+                <button type="button" class="pb" :disabled="page <= 1" @@click="go(page - 1)">‹ ก่อนหน้า</button>
+                <button type="button" class="pb" :disabled="page >= pages" @@click="go(page + 1)">ถัดไป ›</button>
+            </span>
+        </nav>
+    </section>
+
+    <template x-if="open">
+        <div>
+            <aside class="dr" :class="{ full, loading: recLoading && slowRec && !stale }" role="complementary" aria-labelledby="drT" :aria-busy="recLoading">
+                <div class="dr-head">
+                    <button type="button" class="bt dr-bk" x-show="full" title="กลับไปหน้ารายการ (Alt+←)" @@click="back()"><i class="ti ti-arrow-left"></i>รายการ</button>
+                    <div><h2 id="drT" x-text="!rec ? '' : isNew ? 'เพิ่มแม่แบบข้อมูล Lot' : rec.code + ' · ' + rec.name"></h2><div class="sub" x-text="subText()"></div></div>
+                    <div class="acts">
+                        <template x-if="!isNew">
+                            <span style="display:flex;gap:4px;align-items:center">
+                                <span class="pos mono" x-text="posText()"></span>
+                                <button type="button" class="ib" title="ก่อนหน้า (Alt+↑)" :disabled="!canStep(-1)" @@click="step(-1)"><i class="ti ti-chevron-up"></i></button>
+                                <button type="button" class="ib" title="ถัดไป (Alt+↓)" :disabled="!canStep(1)" @@click="step(1)"><i class="ti ti-chevron-down"></i></button>
+                            </span>
+                        </template>
+                        <button type="button" class="ib" :title="full ? 'ย่อเป็นแผงข้าง (F11)' : 'เต็มจอ (F11)'" @@click="toggleFull()"><i class="ti" :class="full ? 'ti-arrows-diagonal-minimize-2' : 'ti-arrows-diagonal'"></i></button>
+                        <button type="button" class="ib" title="ปิด (Esc)" @@click="close()"><i class="ti ti-x"></i></button>
+                    </div>
+                </div>
+                <div class="dr-tabs" role="tablist">
+                    <template x-for="(t, i) in tabs()" :key="t">
+                        <a role="tab" :class="{ on: tab === i }" :aria-selected="tab === i" @@click="goTab(i)"><span class="n" x-text="i + 1"></span><span x-text="t"></span><i class="ti" :class="tabIcon(i)"></i></a>
+                    </template>
+                    <span class="sp"></span>
+                    <span class="dr-tools" x-show="full">
+                        <button type="button" class="gb" title="ย่อทุกกล่อง  Alt+−" @@click="wmsPage.collapseAll(true)"><i class="ti ti-chevrons-up"></i></button>
+                        <button type="button" class="gb" title="ขยายทุกกล่อง  Alt+=" @@click="wmsPage.collapseAll(false)"><i class="ti ti-chevrons-down"></i></button>
+                        <span class="dv"></span>
+                    </span>
+                    <button type="button" class="gb" title="คีย์ลัดทั้งหมด  F1" @@click="wmsPage.kbHelp()"><i class="ti ti-keyboard"></i></button>
+                </div>
+                <div class="dr-body" x-ref="body">
+                    <template x-if="stale && slowRec"><div class="dr-sk" aria-busy="true" aria-label="กำลังโหลด"><span class="skel" style="width:45%"></span><span class="skel" style="width:90%"></span><span class="skel" style="width:75%"></span></div></template>
+                    <template x-if="rec && !stale">
+                        <div style="display:contents">
+                            <section class="of-sec" data-sec="lt.info" :class="{ on: tab === 0 }">
+                                <h2><span class="n">1</span>แม่แบบ<small class="sec-sum" x-text="sumInfo()"></small></h2>
+                                <div class="sec-b"><div class="fg">
+                                    <label class="fld"><span>รหัสแม่แบบ <span class="rq">*</span></span><input class="f mono" maxlength="30" x-model.trim="rec.code" :class="{ bad: bad('code') }" style="text-transform:uppercase"></label>
+                                    <label class="fld"><span>ชื่อ <span class="rq">*</span></span><input class="f" maxlength="100" x-model="rec.name" :class="{ bad: bad('name') }"></label>
+                                    <label class="fld"><span>เจ้าของสินค้า (Storer)</span><select class="f" x-model="rec.ownerId">
+                                        <option value="">แม่แบบกลาง · ใช้ได้ทุก Storer</option>
+                                        <template x-for="o in cfg.owners" :key="o.id"><option :value="o.id" x-text="o.code + ' · ' + o.name" :selected="o.id === rec.ownerId"></option></template>
+                                    </select></label>
+                                    <div class="fld"><span>ตั้งเป็นค่าเริ่มต้นของ Storer นี้</span>
+                                        <label class="lt-ck"><input type="checkbox" x-model="rec.ownerDefault" :disabled="!rec.ownerId"><span x-text="rec.ownerId ? 'ใช่ · SKU ของ ' + ((ownerOf(rec.ownerId) || {}).code || '') + ' ที่ไม่ได้ตั้งแยก ใช้แม่แบบนี้' : 'เลือก Storer ก่อน'"></span></label></div>
+                                    <label class="fld w2"><span>คำอธิบาย</span><input class="f" maxlength="400" x-model="rec.description"></label>
+                                    <label class="fld"><span>สถานะ</span><select class="f" x-model="rec.isActive" @@change="rec.isActive = $event.target.value === 'true'"><option value="true" :selected="rec.isActive">ใช้งาน</option><option value="false" :selected="!rec.isActive">ระงับ</option></select></label>
+                                </div></div>
+                            </section>
+                            <section class="of-sec" data-sec="lt.fields" :class="{ on: tab === 1 }">
+                                <h2><span class="n">2</span>ช่องข้อมูล Lot<small class="sec-sum" x-text="sumFields()"></small></h2>
+                                <div class="sec-b"><div class="dg" style="margin:0"><div class="gs dg-s dgx" style="height:auto">
+                                    <table class="g lf" style="table-layout:fixed;min-width:1240px"><colgroup><col style="width:34px"><col style="width:140px"><col style="width:150px"><col style="width:140px"><col style="width:100px"><col style="width:170px"><col style="width:170px"><col><col style="width:76px"><col style="width:70px"></colgroup>
+                                        <thead><tr><th></th><th>ช่อง</th><th>ชื่อแสดง (ไทย)</th><th>ชื่อ (EN)</th><th>ชนิด</th><th>ตอนรับสินค้า</th><th>ตอนสั่งออก (ใช้จับคู่ Lot)</th><th>ตัวเลือก / รูปแบบ</th><th class="num">ยาวสุด</th><th>ค้นหาได้</th></tr></thead>
+                                        <tbody>
+                                            <tr class="off"><td></td><td class="k"><b>LotNumber</b><small>ช่องระบบ</small></td><td colspan="3" class="na">เลข Lot · บังคับเมื่อสินค้าติดตาม Lot หรือมีช่องบังคับ</td><td class="md"><span class="na">ตามการติดตาม Lot ของ SKU</span></td><td class="md"><span class="na">ระบุ Lot ได้ที่บรรทัดออเดอร์</span></td><td colspan="3"></td></tr>
+                                            <template x-for="(x, i) in rec.rows" :key="x.key">
+                                                <tr :class="{ off: x.mode === 'Hidden' }" :data-errrow="keyLabel(x.key)">
+                                                    <td><span class="mv"><button type="button" class="ib" title="ขึ้น" :disabled="i === 0" @@click="move(i, -1)"><i class="ti ti-chevron-up"></i></button><button type="button" class="ib" title="ลง" :disabled="i === rec.rows.length - 1" @@click="move(i, 1)"><i class="ti ti-chevron-down"></i></button></span></td>
+                                                    <td class="k"><b x-text="keyLabel(x.key)"></b><small x-text="x.sys"></small></td>
+                                                    <td><input class="in" maxlength="100" x-model="x.label" :placeholder="x.mode === 'Hidden' ? 'ไม่ใช้' : (x.defLabel || 'ชื่อช่อง')" :class="{ bad: bad('lb' + i) }"></td>
+                                                    <td><input class="in" maxlength="100" x-model="x.labelEn" :placeholder="x.defEn || '—'"></td>
+                                                    <td><template x-if="fixedType(x)"><span class="na">วันที่</span></template>
+                                                        <template x-if="!fixedType(x)"><select class="in" x-model="x.type"><template x-for="t in types" :key="t[0]"><option :value="t[0]" x-text="t[1]" :selected="t[0] === x.type"></option></template></select></template></td>
+                                                    <td class="md"><span class="seg rq" role="group" :aria-label="'ตอนรับ ' + keyLabel(x.key)"><template x-for="m in modes" :key="m[0]"><button type="button" :class="m[0] === 'Required' && 'on-req'" :aria-pressed="x.mode === m[0]" @@click="setMode(x, m[0])" x-text="m[1]"></button></template></span></td>
+                                                    <td class="md"><span class="seg rq" role="group" :aria-label="'ตอนสั่งออก ' + keyLabel(x.key)" :style="x.mode === 'Hidden' ? 'opacity:.4' : ''"><template x-for="m in modes" :key="m[0]"><button type="button" :class="m[0] === 'Required' && 'on-req'" :disabled="x.mode === 'Hidden'" :aria-pressed="x.outMode === m[0]" @@click="setOut(x, m[0])" x-text="m[1]"></button></template></span></td>
+                                                    <td><template x-if="x.type === 'List'"><input class="in mono" maxlength="1000" x-model="x.list" placeholder="TH | CN | JP" :class="{ bad: bad('ls' + i) }"></template>
+                                                        <template x-if="x.type === 'Text'"><input class="in mono" maxlength="50" x-model="x.pattern" placeholder="รูปแบบ เช่น YYMM-NNN"></template>
+                                                        <template x-if="x.type === 'Date'"><span class="na" x-text="x.key === 'ExpiryDate' ? 'ต้องไม่ก่อนวันผลิต' : '—'"></span></template>
+                                                        <template x-if="x.type === 'Number'"><span class="na">ตัวเลขเท่านั้น</span></template></td>
+                                                    <td><template x-if="x.type === 'Text'"><input class="in mono num" inputmode="numeric" maxlength="3" x-model="x.max" placeholder="100" :class="{ bad: bad('mx' + i) }"></template></td>
+                                                    <td style="text-align:center"><input type="checkbox" x-model="x.search" :disabled="x.mode === 'Hidden'" title="ค้นหาสต็อกด้วยช่องนี้ได้"></td>
+                                                </tr>
+                                            </template>
+                                        </tbody></table>
+                                </div><p class="dg-help" style="margin:8px 0 0">ตอนรับสินค้า: "บังคับ" = กรอกไม่ครบรับเข้าไม่ได้ · ทุกช่องที่ไม่ซ่อนแสดงเป็นคอลัมน์กว้างเท่ากันในแถวเดียวของตารางรับสินค้า ตามลำดับนี้ ·
+                                    ตอนสั่งออก: ช่องที่เปิดแสดงในบรรทัดออเดอร์ ค่าที่กรอกใช้จับคู่ตอนจัดสรร (ว่าง = Lot ไหนก็ได้) · รูปแบบ: Y M D N = ตัวเลข, A = ตัวอักษร, # = อะไรก็ได้ · แก้แม่แบบไม่กระทบ Lot ที่รับไปแล้ว</p></div></div>
+                            </section>
+                            <template x-if="!isNew">
+                                <section class="of-sec" data-sec="lt.hist" :class="{ on: tab === 2 }">
+                                    <h2><span class="n">3</span>ประวัติ<small class="sec-sum" x-text="history.length + ' รายการ'"></small></h2>
+                                    <div class="sec-b"><div x-html="historyHtml()"></div></div>
+                                </section>
+                            </template>
+                        </div>
+                    </template>
+                </div>
+                <div class="sbar">
+                    <partial name="_ErrNav" />
+                    <template x-if="!err && dirty()"><span style="display:contents"><i class="ti ti-pencil" style="color:var(--warn)"></i><small>มีการแก้ไข · ยังไม่บันทึก</small></span></template>
+                    <template x-if="!err && !dirty()"><small>ยังไม่มีการแก้ไข</small></template>
+                    <span class="sp"></span>
+                    <template x-if="rec && !isNew && !rec.skuCount && !rec.storerDefaultCount"><button type="button" class="bt" @@click="del()"><i class="ti ti-trash"></i>ลบ</button></template>
+                    <button type="button" class="bt" @@click="close()">ยกเลิก<kbd>Esc</kbd></button>
+                    <template x-if="isNew"><button type="button" class="bt" :disabled="saving" @@click="save(true)">บันทึกแล้วเพิ่มต่อ<kbd>Ctrl+Shift+S</kbd></button></template>
+                    <button type="button" class="bt pri" :disabled="saving" @@click="save(false)"><i class="ti" :class="saving ? 'ti-loader-2' : 'ti-device-floppy'"></i><span x-text="saving ? 'กำลังบันทึก…' : 'บันทึก'"></span><kbd>Ctrl+S</kbd></button>
+                </div>
+            </aside>
+        </div>
+    </template>
+</div>
