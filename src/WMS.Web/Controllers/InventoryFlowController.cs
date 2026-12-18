@@ -11,7 +11,7 @@ using WMS.Web.Filters;
 
 namespace WMS.Web.Controllers;
 
-// Stock flow screens of the signed-in warehouse (approved mockups 3xx, migration 082).
+// Stock flow screens of the signed-in warehouse (approved mockups 3xx, migration 098).
 //   /Inventory/Lots     ล็อต / LPN: lot attributes, hold / release, split LPN, move whole LPN
 //   /Inventory/Moves    ใบย้ายสต็อก (inventory.MoveDocs): item / LPN / replen / consolidate, confirm = real stock move
 //   /Inventory/History  ความเคลื่อนไหว: inventory.StockMovements ledger with balance after

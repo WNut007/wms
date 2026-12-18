@@ -5,8 +5,7 @@ namespace WMS.Web.Controllers;
 
 // MOCKUP (2026-12-17, waiting for Nut007's OK): reports + audit log on the new shell, sample data only.
 //   /Report/Stock /Report/Orders /Report/Kpi   รายงาน (filters, KPI tiles, charts, table, Excel / PDF / schedule)
-//   /System/Audit                              ประวัติการแก้ไข (audit.ChangeLog viewer: who changed what, old -> new)
-// Nothing here reads real data. Real build: report queries per tenant + audit.ChangeLog.
+// Nothing here reads real data. Real build: report queries per tenant. (/System/Audit is real: SystemAuditController.)
 public sealed record ReportTile(string Label, string Value, string Unit, string Sub, string Tone);
 public sealed record ReportBar(string Label, decimal A, decimal B = 0);
 public sealed record ReportChart(string Title, string Sub, string LegendA, string? LegendB, IReadOnlyList<ReportBar> Bars, string Unit);
@@ -77,78 +76,5 @@ public sealed class ReportAuditMockController : Controller
             },
             "ผลงานรายคน · วันนี้", new[] { ("พนักงาน", false), ("งาน", false), ("เวลาทำงาน", true), ("บรรทัด", true), ("ต่อชั่วโมง", true), ("ผิด", true), ("แม่นยำ", true), ("เวลาทำงานจริง", true) },
             rows, null));
-    }
-
-    // ---------------- Audit ----------------
-    private sealed record Au(int Id, DateTime At, string User, string Action, string Screen, string Table, string Record, int Fields, string Ip, string Device);
-    private static List<Au>? _au;
-    private static List<Au> Aus()
-    {
-        if (_au is not null) return _au;
-        var r = new Random(24); var l = new List<Au>();
-        var users = new[] { "System Administrator", "สมชาย ใจดี", "วิไล ศรีสุข", "อรทัย แก้วมณี", "ธนา รุ่งเรือง", "ระบบ (งานอัตโนมัติ)", "API · Shopee" };
-        var acts = new[] { ("Update", "สินค้า (SKU)", "master.Products", "SMP-0"), ("Update", "ออเดอร์ขาออก", "outbound.SalesOrders", "SO-261217-0"), ("Insert", "ใบรับสินค้า", "inbound.ReceivingHeaders", "GR-261217-00"), ("Approve", "ปรับสต็อก", "inventory.Adjustments", "ADJ-261217-000"),
-            ("Update", "ตำแหน่ง", "master.Locations", "03-1"), ("Delete", "Pack Key", "master.PackKeys", "PK-BOX"), ("Login", "เข้าสู่ระบบ", "security.Users", ""), ("Update", "บทบาทและสิทธิ์", "security.RoleFunctionPermissions", "MANAGER"),
-            ("Update", "กลยุทธ์จัดสรร", "outbound.AllocationStrategies", "ALC-FEFO"), ("Insert", "ผู้ใช้", "security.Users", "user"), ("LoginFail", "เข้าสู่ระบบ", "security.Users", ""), ("Update", "ล็อต", "inventory.Lots", "L2612") };
-        for (var i = 1; i <= 260; i++)
-        {
-            var a = acts[r.Next(acts.Length)];
-            var u = a.Item3 == "outbound.SalesOrders" && r.Next(2) == 0 ? "API · Shopee"
-                : a.Item3 is "inventory.Lots" or "master.Locations" && r.Next(3) == 0 ? "ระบบ (งานอัตโนมัติ)" : users[r.Next(5)];
-            var rec = a.Item1 is "Login" or "LoginFail" ? u : a.Item4 is "MANAGER" or "ALC-FEFO" ? a.Item4 : a.Item4 + r.Next(10, 99);
-            l.Add(new Au(i, DateTime.SpecifyKind(DateTime.UtcNow.AddMinutes(-i * 23 - r.Next(20)), DateTimeKind.Utc), u, a.Item1, a.Item2, a.Item3, rec, a.Item1 is "Update" ? 1 + r.Next(4) : a.Item1 is "Insert" ? 8 + r.Next(10) : a.Item1 == "Delete" ? 6 : 1,
-                u.StartsWith("API") ? "52.77.10.4" : u.StartsWith("ระบบ") ? "—" : $"10.0.1.{20 + r.Next(40)}", u.StartsWith("API") ? "API key · shopee-sync" : u.StartsWith("ระบบ") ? "Hangfire" : r.Next(3) == 0 ? "มือถือ HH-0" + (1 + r.Next(6)) : "Chrome · Windows"));
-        }
-        return _au = l;
-    }
-    private static string Grp(string a) => a switch { "Update" or "Insert" => "edit", "Delete" => "del", "Approve" => "appr", _ => "sec" };
-
-    [HttpGet("/System/Audit")] public IActionResult Audit() => View("~/Views/System/Audit.cshtml");
-
-    [HttpGet("/System/Audit/Data")]
-    public IActionResult AuditData(string tab = "all", string? q = null, string? user = null, string range = "7", int page = 1, int size = 50)
-    {
-        var from = range switch { "0" => Today, "30" => Today.AddDays(-30), _ => Today.AddDays(-7) };
-        var all = Aus().Where(x => x.At.AddHours(7) >= from && (user is null or "" || x.User == user)).ToList();
-        var counts = new[] { ("all", all.Count), ("edit", all.Count(x => Grp(x.Action) == "edit")), ("del", all.Count(x => Grp(x.Action) == "del")), ("appr", all.Count(x => Grp(x.Action) == "appr")), ("sec", all.Count(x => Grp(x.Action) == "sec")) };
-        var rows = all.Where(x => tab == "all" || Grp(x.Action) == tab).Where(x => string.IsNullOrWhiteSpace(q) || new[] { x.User, x.Screen, x.Record, x.Table }.Any(f => f.Contains(q.Trim(), StringComparison.OrdinalIgnoreCase))).ToList();
-        size = size <= 0 ? 50 : size; var pages = Math.Max(1, (int)Math.Ceiling(rows.Count / (double)size)); page = Math.Clamp(page, 1, pages);
-        return Json(new
-        {
-            items = rows.Skip((page - 1) * size).Take(size).Select(x => new { id = x.Id, at = x.At, user = x.User, action = x.Action, screen = x.Screen, table = x.Table, record = x.Record, fields = x.Fields, ip = x.Ip, device = x.Device }),
-            total = rows.Count, page, pageSize = size, totalPages = pages, counts = counts.Select(c => new { status = c.Item1, count = c.Item2 }),
-        });
-    }
-
-    [HttpGet("/System/Audit/Get/{id:int}")]
-    public IActionResult AuditGet(int id)
-    {
-        var x = Aus().FirstOrDefault(a => a.Id == id); if (x is null) return NotFound();
-        var r = new Random(id * 17);
-        var pool = x.Table switch
-        {
-            "master.Products" => new[] { ("NameTh", "ชื่อสินค้า (ไทย)", "เซรั่มบำรุงผิว 30ml", "เซรั่มบำรุงผิว 30 ml"), ("Weight", "น้ำหนัก (กก.)", "0.080", "0.085"), ("ShelfLifeDays", "อายุสินค้า (วัน)", "540", "720"), ("Barcode", "บาร์โค้ด", "8851234500011", "8851234500028") },
-            "outbound.SalesOrders" => new[] { ("ShipToAddress", "ที่อยู่จัดส่ง", "99/1 ถ.สุขุมวิท แขวงคลองตัน", "99/1 ถ.สุขุมวิท 21 แขวงคลองเตยเหนือ"), ("Status", "สถานะ", "Open", "Allocated"), ("CarrierCode", "ขนส่ง", "FLASH", "KERRY"), ("RequestedShipDate", "วันที่ต้องส่ง", "18/12/26", "19/12/26") },
-            "master.Locations" => new[] { ("Status", "สถานะ", "Active", "Blocked"), ("BlockReason", "เหตุผลที่บล็อก", "—", "คานชำรุด รอซ่อม"), ("MaxQty", "จำนวนสูงสุด", "960", "720") },
-            "security.RoleFunctionPermissions" => new[] { ("INVENTORY.ADJUSTMENTS.Approve", "อนุมัติปรับสต็อก", "ไม่ได้", "ได้"), ("OUTBOUND.ORDERS.Delete", "ลบออเดอร์", "ได้", "ไม่ได้") },
-            "outbound.AllocationStrategies" => new[] { ("Rotation", "ลำดับการตัดสต็อก", "FIFO", "FEFO"), ("MinShelfDays", "อายุเหลือขั้นต่ำ (วัน)", "0", "30") },
-            "inventory.Lots" => new[] { ("Status", "สถานะล็อต", "Available", "Hold"), ("HoldReason", "เหตุผลที่กัก", "—", "รอผล QC จากผู้ผลิต") },
-            "inbound.ReceivingHeaders" => new[] { ("ReceivingNumber", "เลขที่ใบรับ", "", x.Record), ("PurchaseOrderId", "ใบสั่งซื้อ", "", "PO-2612-00" + r.Next(70, 99)), ("WarehouseId", "คลัง", "", "WH-DM01"), ("Status", "สถานะ", "", "Posted"), ("LineCount", "จำนวนบรรทัด", "", (2 + r.Next(8)).ToString()), ("ReceivedAt", "เวลารับ", "", x.At.AddHours(7).ToString("dd/MM/yy HH:mm")) },
-            "security.Users" => new[] { ("Email", "อีเมล", "", x.Record + "@demo.local"), ("FullName", "ชื่อ", "", "พนักงานใหม่ " + r.Next(10, 99)), ("Roles", "บทบาท", "", "PICKER"), ("MustChangePassword", "ต้องเปลี่ยนรหัสผ่าน", "", "ใช่") },
-            "master.PackKeys" => new[] { ("Code", "รหัส", x.Record, ""), ("Units", "หน่วย", "ชิ้น / ลัง 24 / พาเลท 960", ""), ("ProductCount", "ใช้กับสินค้า", "0 SKU", ""), ("Reason", "เหตุผลที่ลบ", "สร้างซ้ำ", "") },
-            "inventory.Adjustments" => new[] { ("Status", "สถานะ", "Pending", "Applied"), ("ApprovedBy", "ผู้อนุมัติ", "—", x.User) },
-            _ => new[] { ("Status", "สถานะ", "—", "Active"), ("Name", "ชื่อ", "—", x.Record) },
-        };
-        var diffs = x.Action switch
-        {
-            "Login" => new[] { new { field = "—", label = "ผลการเข้าสู่ระบบ", old = "", now = "สำเร็จ · คลัง WH-DM01" } },
-            "LoginFail" => new[] { new { field = "—", label = "ผลการเข้าสู่ระบบ", old = "", now = "รหัสผ่านไม่ถูกต้อง (ครั้งที่ " + (1 + r.Next(4)) + ")" } },
-            "Delete" => pool.Select(p => new { field = p.Item1, label = p.Item2, old = p.Item3, now = "—" }).ToArray(),
-            "Insert" => pool.Select(p => new { field = p.Item1, label = p.Item2, old = "", now = p.Item4 }).ToArray(),
-            _ => pool.Take(Math.Min(pool.Length, x.Fields)).Select(p => new { field = p.Item1, label = p.Item2, old = p.Item3, now = p.Item4 }).ToArray(),
-        };
-        var same = Aus().Where(a => a.Record == x.Record && a.Table == x.Table).OrderByDescending(a => a.At).Take(10)
-            .Select(a => new { id = a.Id, at = a.At, user = a.User, action = a.Action, fields = a.Fields, me = a.Id == id }).ToList();
-        return Json(new { id = x.Id, head = new { code = x.Screen + " · " + x.Record, at = x.At, user = x.User, action = x.Action, screen = x.Screen, table = x.Table, record = x.Record, fields = diffs.Length, ip = x.Ip, device = x.Device, reqId = $"{Guid.NewGuid():N}"[..12] }, diffs, same });
     }
 }

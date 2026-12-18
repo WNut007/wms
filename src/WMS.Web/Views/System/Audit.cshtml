@@ -1,5 +1,6 @@
 @{
-    // MOCKUP (waiting for OK): audit log viewer on the new shell. Sample data: ReportAuditMockController (/System/Audit/*).
+    // ประวัติการแก้ไข: real feed from SystemAuditController (audit.ChangeLog + security.AuditLog), read only.
+    var users = (IEnumerable<WMS.DAL.Repositories.Audit.AuditUser>)(ViewBag.Users ?? Array.Empty<WMS.DAL.Repositories.Audit.AuditUser>());
     Layout = "_WmsShellLayout";
     ViewData["Title"] = "ประวัติการแก้ไข";
     ViewData["WmsNav"] = "audit";
@@ -22,13 +23,13 @@
 
     <section class="card" aria-label="ประวัติการแก้ไข" style="flex: 1 1 auto">
         <div class="flts">
-            <div class="drp" data-label="ช่วงเวลา" data-days="1" data-presets="0,7,30"><input type="hidden" data-role="days" x-model="range" @@change="search()" /></div>
+            <div class="drp" data-label="ช่วงเวลา" data-days="1" data-presets="0,7,30,90"><input type="hidden" data-role="days" x-model="range" @@change="search()" /></div>
             <input class="f q" x-ref="q" placeholder="ผู้ใช้ / หน้าจอ / เลขเอกสาร / ตาราง" x-model="q" @@keydown.enter.prevent="search()" aria-label="ค้นหา">
-            <select class="f" style="width:200px" x-model="user" @@change="search()" aria-label="ผู้ใช้"><option value="">ผู้ใช้: ทั้งหมด</option><template x-for="u in USERS" :key="u"><option :value="u" x-text="u"></option></template></select>
+            <select class="f" style="width:200px" x-model="user" @@change="search()" aria-label="ผู้ใช้"><option value="">ผู้ใช้: ทั้งหมด</option>@foreach (var u in users) { <option value="@u.Id">@u.Name</option> }</select>
             <button type="button" class="bt" @@click="search()"><i class="ti ti-search"></i>ค้นหา</button>
             <span class="sp"></span>
             <span class="hint" x-text="n(total) + ' รายการ'"></span>
-            <button type="button" class="bt" @@click="mock('ดาวน์โหลด Excel ตามตัวกรอง (สำหรับผู้ตรวจสอบ)')"><i class="ti ti-file-spreadsheet"></i>Excel</button>
+            <button type="button" class="bt" @@click="excel()"><i class="ti ti-file-spreadsheet"></i>Excel</button>
         </div>
         <div class="gw gfix gfull">
             <table class="g">
@@ -39,13 +40,13 @@
                     <template x-for="(r, i) in rows" :key="r.id">
                         <tr :class="{ sel: i === selIdx }" x-show="!slowList" @@click="openRow(i)">
                             <td class="mono dim" x-text="dtm(r.at)"></td>
-                            <td :class="{ dim: r.user.startsWith('ระบบ') || r.user.startsWith('API') }" x-text="r.user"></td>
+                            <td :class="{ dim: !r.user }" x-text="who(r.user)"></td>
                             <td><span class="chip" :class="aChip(r.action)"><i class="ti" :class="aIcon(r.action)" style="margin-right:4px"></i><span x-text="aText(r.action)"></span></span></td>
-                            <td x-text="r.screen"></td>
-                            <td><span class="pc"><b class="mono" x-text="r.record || '—'"></b><span class="pn mono" x-text="r.table"></span></span></td>
+                            <td x-text="screen(r.table)"></td>
+                            <td :class="{ mono: r.table !== 'security.AuditLog' }" x-text="r.record || '—'"></td>
                             <td x-text="fieldsText(r)"></td>
-                            <td class="mono dim" x-text="r.ip"></td>
-                            <td class="dim" x-text="r.device"></td>
+                            <td class="mono dim" x-text="r.ip || '—'"></td>
+                            <td class="dim" x-text="r.device || '—'"></td>
                         </tr>
                     </template>
                     <tr class="emp" x-show="!loading && rows.length === 0" x-cloak><td colspan="8"><div class="empty">@EmptyTray.Icon<h3 x-text="emptyTitle('ประวัติการแก้ไข')"></h3><p>ลองขยายช่วงเวลาหรือเปลี่ยนคำค้นหา</p><button type="button" class="bt" x-show="filtered()" @@click="clearFilters()">ล้างตัวกรอง</button></div></td></tr>
@@ -66,17 +67,17 @@
     <template x-if="open">
         <div>
             <aside class="dr" :class="{ full, loading: recLoading && slowRec && !stale }" role="complementary" aria-labelledby="drT" :aria-busy="recLoading">
-                @{ ViewData["Chip"] = "aText(rec.head.action)"; ViewData["ChipCls"] = "aChip(rec.head.action)"; ViewData["Sub"] = "dtm(rec.head.at) + ' · ' + rec.head.user + ' · ' + rec.head.device"; }
+                @{ ViewData["Chip"] = "aText(rec.head.action)"; ViewData["TitleCls"] = ""; ViewData["TitleBind"] = ":class=\"{ mono: rec && rec.head.table !== 'security.AuditLog' }\""; ViewData["ChipCls"] = "aChip(rec.head.action)"; ViewData["Sub"] = "dtm(rec.head.at) + ' · ' + who(rec.head.user) + ' · ' + screen(rec.head.table)"; }
                 <partial name="~/Views/Inventory/_StockPaneHead.cshtml" model="@("rec.head.code")" view-data="ViewData" />
                 <div class="dr-body" x-ref="body">
                     <template x-if="stale && slowRec"><div class="dr-sk" aria-busy="true"><span class="skel" style="width:45%"></span><span class="skel" style="width:90%"></span></div></template>
                     <template x-if="rec && !stale">
                         <div style="display:contents">
                             <div class="bkpis">
-                                <div class="bkpi"><div class="eb">ผู้ใช้</div><div class="val" style="font-size:18px"><span x-text="rec.head.user"></span></div><div class="sub" x-text="rec.head.device"></div></div>
-                                <div class="bkpi"><div class="eb">การกระทำ</div><div class="val" style="font-size:18px"><span x-text="aText(rec.head.action)"></span></div><div class="sub" x-text="rec.head.screen"></div></div>
+                                <div class="bkpi"><div class="eb">ผู้ใช้</div><div class="val" style="font-size:18px"><span x-text="who(rec.head.user)"></span></div><div class="sub" x-text="rec.head.device || '—'"></div></div>
+                                <div class="bkpi"><div class="eb">การกระทำ</div><div class="val" style="font-size:18px"><span x-text="aText(rec.head.action)"></span></div><div class="sub" x-text="screen(rec.head.table)"></div></div>
                                 <div class="bkpi"><div class="eb">ฟิลด์ที่เปลี่ยน</div><div class="val"><span x-text="rec.head.fields"></span><small>ฟิลด์</small></div><div class="sub mono" x-text="rec.head.table"></div></div>
-                                <div class="bkpi"><div class="eb">ที่มา</div><div class="val" style="font-size:18px"><span class="mono" x-text="rec.head.ip"></span></div><div class="sub mono" x-text="'Request ' + rec.head.reqId"></div></div>
+                                <div class="bkpi"><div class="eb">ที่มา</div><div class="val" style="font-size:18px"><span class="mono" x-text="rec.head.ip || '—'"></span></div><div class="sub" x-text="rec.head.reason || (rec.head.corr ? 'Request ' + rec.head.corr.slice(0, 12) : '—')"></div></div>
                             </div>
                             <section class="of-sec" data-sec="aud.d" :class="{ on: tab === 0 }">
                                 <h2><span class="n">1</span>สิ่งที่เปลี่ยน<small class="sec-sum">ค่าเดิม → ค่าใหม่ · บันทึกนี้แก้หรือลบไม่ได้</small></h2>
@@ -84,18 +85,18 @@
                                     <colgroup><col style="width:280px"><col><col></colgroup>
                                     <thead><tr><th>ฟิลด์</th><th>ค่าเดิม</th><th>ค่าใหม่</th></tr></thead>
                                     <tbody><template x-for="(d, k) in rec.diffs" :key="k"><tr>
-                                        <td><span class="pc"><b x-text="d.label"></b><span class="pn mono" x-text="d.field"></span></span></td>
+                                        <td><span class="pc"><b x-text="label(d.field)"></b><span class="pn" x-show="label(d.field) !== d.field" x-text="d.field"></span></span></td>
                                         <td><span class="dold" x-show="d.old" x-text="d.old"></span><span class="dim" x-show="!d.old">—</span></td>
                                         <td><span class="dnew" x-text="d.now"></span></td>
                                     </tr></template></tbody>
                                 </table></div></div></div>
                             </section>
                             <section class="of-sec" data-sec="aud.same" :class="{ on: tab === 1 }">
-                                <h2><span class="n">2</span>ประวัติของรายการนี้<small class="sec-sum" x-text="rec.head.screen + ' ' + rec.head.record + ' · 10 ครั้งล่าสุด'"></small></h2>
+                                <h2><span class="n">2</span>ประวัติของรายการนี้<small class="sec-sum" x-text="screen(rec.head.table) + ' ' + (rec.head.record || '') + ' · 10 ครั้งล่าสุด'"></small></h2>
                                 <div class="sec-b flush"><div class="dg"><div class="gs dg-s dgx" style="height:auto"><table class="g tl-g">
                                     <colgroup><col style="width:110px"><col><col style="width:150px"><col style="width:110px"></colgroup>
                                     <thead><tr><th>เวลา</th><th>ผู้ใช้</th><th>การกระทำ</th><th>สิ่งที่เปลี่ยน</th></tr></thead>
-                                    <tbody><template x-for="m in rec.same" :key="m.id"><tr :class="{ me: m.me }"><td class="mono" x-text="dtm(m.at)"></td><td x-text="m.user"></td>
+                                    <tbody><template x-for="m in rec.same" :key="m.id"><tr :class="{ me: m.me }"><td class="mono" x-text="dtm(m.at)"></td><td x-text="who(m.user)"></td>
                                         <td><span class="chip" :class="aChip(m.action)" x-text="aText(m.action)"></span></td><td x-text="fieldsText(m)"></td></tr></template></tbody>
                                 </table></div></div></div>
                             </section>
@@ -103,9 +104,9 @@
                     </template>
                 </div>
                 <div class="sbar">
-                    <small>ตัวอย่างหน้าจอ · ประวัติการแก้ไขดูได้อย่างเดียว</small>
+                    <small>ประวัติการแก้ไขบันทึกอัตโนมัติ · ดูได้อย่างเดียว แก้หรือลบไม่ได้</small>
                     <span class="sp"></span>
-                    <button type="button" class="bt" @@click="mock('เปิดหน้า ' + rec.head.screen + ' ' + rec.head.record)"><i class="ti ti-external-link"></i>เปิดรายการ</button>
+                    <button type="button" class="bt" @@click="openSource()"><i class="ti ti-external-link"></i>เปิดรายการ</button>
                     <button type="button" class="bt" @@click="close()">ปิด<kbd>Esc</kbd></button>
                 </div>
             </aside>
