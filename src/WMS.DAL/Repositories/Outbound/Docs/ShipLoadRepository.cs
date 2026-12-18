@@ -1,3 +1,4 @@
+using WMS.DAL.Repositories.Inventory.Serials;
 using System.Data;
 using Dapper;
 using WMS.DAL.Common;
@@ -258,7 +259,8 @@ UPDATE outbound.SalesOrders SET Status = 'Shipped', UpdatedAt = SYSUTCDATETIME()
 WHERE Id = @so AND Status = 'Packed';
 UPDATE p SET Status = 'HandedOver', HandedOverAt = SYSUTCDATETIME(), ShipmentId = @s, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @u
 FROM shipping.Parcels p JOIN oms.FulfillmentOrders fo ON fo.Id = p.FulfillmentOrderId
-WHERE fo.SalesOrderId = @so AND p.Status IN ('Created','LabelReady');", new { s = x.Id, so = salesOrderId, memo, u = user }, ct, tx));
+WHERE fo.SalesOrderId = @so AND p.Status IN ('Created','LabelReady');" + SerialShipSql.For("SELECT @so, @s, ShipmentNumber FROM outbound.Shipments WHERE Id = @s"),
+                new { s = x.Id, so = salesOrderId, memo, u = user }, ct, tx));
             return (x.No, null);
         });
     }

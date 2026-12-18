@@ -1,3 +1,4 @@
+using WMS.DAL.Repositories.Inventory.Serials;
 using System.Data;
 using Dapper;
 using WMS.DAL.Common;
@@ -339,7 +340,8 @@ FROM shipping.Parcels p JOIN oms.FulfillmentOrders fo ON fo.Id = p.FulfillmentOr
 JOIN outbound.Shipments s ON s.SalesOrderId = fo.SalesOrderId
 WHERE s.LoadId = @load AND p.Status IN ('Created','LabelReady');
 UPDATE outbound.Loads SET Status = 'Departed', DepartedAt = SYSUTCDATETIME(), DepartedBy = @u, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @u, Version = Version + 1
-WHERE Id = @load;", new { load = loadId, u = user }, ct, tx));
+WHERE Id = @load;" + SerialShipSql.For("SELECT SalesOrderId, Id, ShipmentNumber FROM outbound.Shipments WHERE LoadId = @load AND Status = 'Shipped'"),
+                new { load = loadId, u = user }, ct, tx));
             await ReleaseDockAsync(l.DockId, user, tx, ct);
             return null;
         });

@@ -98,6 +98,10 @@ WHERE Id = @Id AND Status = 'Pending';";
                 UserId = userId,
             },
             cancellationToken: ct));
+        if (rows > 0)
+            await _connection.ExecuteAsync(new CommandDefinition(
+                WMS.DAL.Repositories.Inventory.Serials.SerialShipSql.For("SELECT SalesOrderId, Id, ShipmentNumber FROM outbound.Shipments WHERE Id = @s"),
+                new { s = shipmentId, u = userId }, cancellationToken: ct));
         return rows > 0;
     }
 
