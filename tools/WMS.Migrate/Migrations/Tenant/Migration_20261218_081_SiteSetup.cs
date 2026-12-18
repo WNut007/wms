@@ -16,6 +16,7 @@ namespace WMS.Migrate.Migrations.Tenant;
 //  - UX_WarehouseHours (WarehouseId, DayNo); IX_HolidayCalendar_Wh_Date (WarehouseId, Date) for the warehouse pane.
 //  Stock per location is read through the existing IX_Stock_Location (LocationId INCLUDE qty).
 [Migration(20261218081L)]
+[Tags("Tenant")]
 public sealed class Migration_20261218_081_SiteSetup : Migration
 {
     public override void Up()
