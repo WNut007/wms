@@ -459,3 +459,5 @@ a.lnk{color:var(--accent);text-decoration:none}a.lnk:hover{text-decoration:under
 .dr:not(.full) .g .cmp-x{display:none}.dr:not(.full) .g col.cmp-x{visibility:collapse;width:0!important}
 /* entry-row add button + row action cells never clip (no ellipsis dots after the button) */
 .g td.go,.g td.act{overflow:visible;text-overflow:clip;white-space:nowrap}
+/* product cell written as span.pc>(b.mono + span.pn) inside an OMS-style .dg grid: show like OMS (code line, name below), not side by side */
+.dg .g .pc:has(>.pn){flex-direction:column;align-items:stretch;gap:0;min-width:0}.dg .g .pc>.pn{white-space:normal}
