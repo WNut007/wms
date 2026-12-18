@@ -36,6 +36,7 @@
     };
     var SKIP = { CreatedAt: 1, UpdatedAt: 1, CreatedBy: 1, UpdatedBy: 1, Id: 1, ProductId: 1, PackKeyId_parent: 1, Version: 1, NodePath: 1, Depth: 1, AssignedBy: 1, PasswordHash: 1, PinHash: 1, BadgeCode: 1, PinSetAt: 1, IsSystemRole: 1 };
     var ENT = { 'inventory.TransferOrders': 'ใบโอน', 'inventory.TransferOrderLines': 'รายการ', 'master.Products': 'สินค้า', 'master.ProductBarcodes': 'บาร์โค้ด', 'master.PackKeys': 'Pack Key', 'master.PackKeyLevels': 'ระดับหน่วย', 'master.InventoryPolicies': 'นโยบาย Lot', 'inbound.PurchaseOrders': 'PO', 'inbound.PurchaseOrderLines': 'รายการ', 'inbound.ReceivingHeaders': 'ใบรับ', 'inbound.ReceivingLines': 'รายการ', 'security.Users': 'ผู้ใช้', 'security.UserRoles': 'บทบาทของผู้ใช้', 'security.Roles': 'บทบาท', 'security.RoleFunctionPermissions': 'สิทธิ์', 'security.OrgUnits': 'หน่วยงาน' };
+    P.histTabOf = function (o, self) { return typeof o.histTab === 'function' ? o.histTab.call(self) : o.histTab; };
     P.histField = FIELD; P.histEnt = ENT; P.histSkip = SKIP; // other page scripts add their labels
     var ACT = { I: 'เพิ่ม', U: 'แก้ไข', D: 'ลบ', B: 'หลายแถว' };
 
@@ -161,10 +162,27 @@
             // record position across all pages, e.g. "3 / 120"
             posText: function () { if (this.isNew || this.selIdx < 0 || !this.total) return ''; return ((this.page - 1) * this.size + this.selIdx + 1).toLocaleString() + ' / ' + this.total.toLocaleString(); },
             canStep: function (d) { if (this.isNew || this.selIdx < 0) return false; var at = (this.page - 1) * this.size + this.selIdx + d; return at >= 0 && at < this.total; },
+            // ---- sub-grid rows (same as OMS order grid): entry row on top, Enter adds, hover trash / Ctrl+Delete removes ----
+            // page defines ent: { name: {...} } and entNew(name) -> blank entry
+            gridAdd: function (name, arr, need) {
+                var self = this, e = self.ent[name], miss = (need || []).filter(function (k) { return !String(e[k] == null ? '' : e[k]).trim(); });
+                if (miss.length) { var m = self.$root.querySelector('[data-ent="' + name + '"] [data-f="' + miss[0] + '"]'); if (m) m.focus(); return null; }
+                var row = JSON.parse(JSON.stringify(e)); arr.push(row);
+                self.ent[name] = self.entNew(name, arr);
+                self.$nextTick(function () { var f = self.$root.querySelector('[data-ent="' + name + '"] .in'); if (f) f.focus(); });
+                return row;
+            },
+            entReset: function () { var s = this; if (!s.ent || !s.entNew || !s.rec) return; Object.keys(s.ent).forEach(function (k) { s.ent[k] = s.entNew(k); }); },
+            gridDel: function (arr, i, label) {
+                var self = this, r = arr[i];
+                oms.ask({ title: 'ลบรายการนี้?', message: (label ? label + ' · ' : '') + 'มีผลเมื่อกดบันทึก', ok: 'ลบ', cancel: 'ยกเลิก', danger: true })
+                    .then(function (y) { if (y && arr.indexOf(r) >= 0) arr.splice(arr.indexOf(r), 1); });
+            },
+            gridKey: function (ev, arr, i, label) { if ((ev.ctrlKey || ev.metaKey) && ev.key === 'Delete') { ev.preventDefault(); this.gridDel(arr, i, label); } },
             goTab: function (i) {
                 this.tab = i;
                 var self = this;
-                if (i === o.histTab && !self.isNew) self.loadHistory();
+                if (i === P.histTabOf(o, self) && !self.isNew) self.loadHistory();
                 if (!self.full) return;
                 self.$nextTick(function () {
                     var s = self.$refs.body && self.$refs.body.querySelectorAll('.of-sec')[i];
@@ -198,7 +216,7 @@
                     self.rec = self.fromServer(j); self.isNew = false; self.stale = false;
                     self.orig = JSON.stringify(self.payload());
                     self.afterOpen();
-                    if (self.tab === o.histTab || self.full) self.loadHistory();
+                    if (self.tab === P.histTabOf(o, self) || self.full) self.loadHistory();
                 }).catch(function (e) { if (self.stale) self.open = false; oms.toast(e.message); }).finally(function () { self.recLoading = false; });
             },
             loadHistory: function () {

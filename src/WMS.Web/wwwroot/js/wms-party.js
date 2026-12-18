@@ -59,7 +59,7 @@
             params: function () { var p = { tab: this.stage, page: this.page, size: this.size }; if (this.q) p.q = this.q; if (this.owner) p.owner = this.owner; return p; },
             setTab: function (k) { this.stage = k; this.search(); },
             fromServer: function (j) { j.code = j.head.code; return j; },
-            afterOpen: function () { this.subs = []; },
+            afterOpen: function () { this.subs = []; this.entReset(); },
             carry: function () { return {}; },
             validate: function () { var h = this.rec.head; this.errs = {}; if (!h.code) this.errs.code = 1; if (!h.name) this.errs.name = 1; return !Object.keys(this.errs).length; },
             firstBadTab: function () { return 0; },
@@ -77,6 +77,8 @@
     window.storerPage = function () {
         return page({ fullKey: 'wms.storer.full', base: '/Master/Storers', histTab: 4 }, {
             tabs: function () { return ['บริษัท', 'ผู้ติดต่อ', 'กฎการทำงาน', 'ค่าบริการ', 'ประวัติ']; },
+            ent: { ppl: {} },
+            entNew: function () { return { name: '', role: '', phone: '', email: '', portal: false, notify: '' }; },
             ROT: [['FIFO', 'FIFO · เข้าก่อนออกก่อน'], ['FEFO', 'FEFO · หมดอายุก่อนออกก่อน'], ['LIFO', 'LIFO · เข้าหลังออกก่อน']],
             ALLOC: { instant: 'ทันทีที่ออเดอร์เข้า', schedule: 'ตามรอบ', manual: 'กดเอง' },
             contractCls: function (d) { return d == null ? '' : d < 0 ? 'bad' : d <= 60 ? 'warn' : ''; },
@@ -105,7 +107,9 @@
     window.consigneePage = function () {
         return page({ fullKey: 'wms.cons.full', base: '/Master/Consignees', histTab: 3 }, {
             CTYPE: CTYPE, to: null,
-            afterOpen: function () { this.subs = []; this.to = (this.rec && this.rec.tos && this.rec.tos[0]) || null; },
+            ent: { to: {} },
+            entNew: function () { var n = this.rec.tos.length + 1, c; do { c = 'BR' + ('0' + n).slice(-2); n++; } while (this.rec.tos.some(function (t) { return t.code === c; })); return { code: c, name: '', province: '' }; },
+            afterOpen: function () { this.subs = []; this.entReset(); this.to = (this.rec && this.rec.tos && this.rec.tos[0]) || null; },
             tabs: function () { return ['ข้อมูล', 'สาขาปลายทาง', 'ข้อกำหนดการส่ง', 'ประวัติ']; },
             typeText: function (t) { var x = CTYPE.filter(function (c) { return c[0] === t; })[0]; return x ? x[1] : (t || '—'); },
             idle: function (r) { return !r.last || (Date.now() - new Date(r.last)) / 864e5 > 90; },
@@ -118,9 +122,14 @@
             },
             setDefault: function (t) { this.rec.tos.forEach(function (x) { x.isDefault = x === t; }); },
             addTo: function () {
-                var t = { code: 'BR' + ('0' + (this.rec.tos.length + 1)).slice(-2), name: '', line: '', zip: '', sub: '', district: '', province: '', window: this.rec.head.window, contact: '', phone: '', isDefault: !this.rec.tos.length };
-                this.rec.tos.push(t); this.to = t;
+                var e = this.ent.to; e.code = String(e.code || '').trim().toUpperCase();
+                if (e.code && this.rec.tos.some(function (t) { return t.code === e.code; })) { oms.toast('รหัสสาขา ' + e.code + ' มีแล้ว'); return; }
+                var t = this.gridAdd('to', this.rec.tos, ['code', 'name']); if (!t) return;
+                Object.assign(t, { line: '', zip: '', sub: '', district: '', window: this.rec.head.window, contact: '', phone: '', isDefault: this.rec.tos.length === 1 });
+                this.to = t; this.subs = [];
             },
+            delTo: function (k) { var self = this, t = self.rec.tos[k]; oms.ask({ title: 'เอาสาขา ' + t.code + ' ออก?', message: 'สาขาที่เคยใช้ในออเดอร์จะถูกปิดใช้ ไม่ลบประวัติ · มีผลเมื่อกดบันทึก', ok: 'เอาออก', cancel: 'ยกเลิก', danger: true })
+                .then(function (y) { if (!y) return; var i = self.rec.tos.indexOf(t); if (i < 0) return; self.rec.tos.splice(i, 1); if (t.isDefault && self.rec.tos[0]) self.rec.tos[0].isDefault = true; if (self.to === t) self.to = self.rec.tos[0] || null; }); },
             add: function () {
                 this.startNew({ id: null, code: '', head: { code: '', name: '', owner: this.owner || (OWNERS[0] || [''])[0], type: 'mt', status: 'Active', taxId: '', window: '', appt: false, apptLead: 24, asn: false, minShelfPct: null,
                     label: '', pallet: '', maxHeight: null, carrier: '', pod: 'ลายเซ็น', docs: 'ใบส่งของ 1 ชุด', singleLot: false, note: '', orders30: 0, last: null }, tos: [] });
@@ -151,7 +160,9 @@
                     x.name = m ? m.name : 'ไม่พบ SKU นี้'; if (m) x.sku = m.code;
                 });
             },
-            addSku: function () { this.rec.skus.push({ supSku: '', sku: '', name: '', uom: '', moq: null, lead: this.rec.head.lead, barcode: '' }); },
+            ent: { sku: {} },
+            entNew: function () { return { supSku: '', sku: '', name: '', uom: '', moq: '', lead: this.rec.head.lead, barcode: '' }; },
+            addSku: function () { var e = this.ent.sku, up = function (v) { return String(v || '').trim().toUpperCase(); }; if (e.sku && this.rec.skus.some(function (x) { return up(x.sku) === up(e.sku); })) { oms.toast('SKU ' + e.sku + ' ผูกไว้แล้ว'); return; } if (e.supSku && this.rec.skus.some(function (x) { return up(x.supSku) === up(e.supSku); })) { oms.toast('รหัสผู้ขาย ' + e.supSku + ' มีแล้ว'); return; } this.gridAdd('sku', this.rec.skus, ['supSku', 'sku']); },
             add: function () {
                 this.startNew({ id: null, code: '', head: { code: '', name: '', owner: this.owner || (OWNERS[0] || [''])[0], country: 'TH', status: 'Active', taxId: '', lead: 7, asn: false, asnLead: 24, tol: 0, overRecv: false,
                     qc: 'none', aql: '', lpn: false, labelReq: 'ไม่บังคับ', minShelfPct: null, dock: '', appt: false, incoterm: '', contact: '', phone: '', email: '', line: '', zip: '', sub: '', district: '', province: '',

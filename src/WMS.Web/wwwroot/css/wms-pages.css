@@ -455,3 +455,5 @@ a.lnk{color:var(--accent);text-decoration:none}a.lnk:hover{text-decoration:under
 .sp-sku .nm{display:block;flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12.5px;color:var(--text-dim)}
 .dg .g td.e .in.num{text-align:right}
 .dr:not(.full) .sp-sku .in{flex:1 1 auto;width:auto}.dr:not(.full) .sp-sku .nm{display:none}
+.sp-sku,.sp-sku .in{min-width:0}
+.dr:not(.full) .g .cmp-x{display:none}.dr:not(.full) .g col.cmp-x{visibility:collapse;width:0!important}
