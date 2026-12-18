@@ -26,6 +26,10 @@ public interface ISerialScanService
     Task<int> ReleasePickTaskAsync(Guid tenantId, Guid pickTaskId, Guid userId, CancellationToken ct = default);
     // Serial state of every line of a pick job: only lines whose SKU scans at pick.
     Task<IReadOnlyList<PickSerialNeed>> WaveNeedsAsync(Guid tenantId, Guid waveId, CancellationToken ct = default);
+
+    // Legacy stock (on hand before serials were required, Storer/SKU SerialLegacy = 'Scan'): register serials per slot.
+    Task<SerialScanResult> RegisterScanAsync(Guid tenantId, Guid stockId, IReadOnlyList<string> serials, string? deviceId, Guid userId,
+        CancellationToken ct = default);
 }
 
 public sealed record PickSerialNeed(Guid LineId, Guid PickTaskId, string ProductCode, decimal Expected, int Have, bool AllowPaste, string Check);
@@ -37,10 +41,28 @@ public sealed class SerialScanService : ISerialScanService
     private readonly ISerialScanRepositoryFactory _repo;
     private readonly IInventoryPolicyRepositoryFactory _policies;
 
-    public SerialScanService(ISerialScanRepositoryFactory repo, IInventoryPolicyRepositoryFactory policies)
+    private readonly ISerialRegisterRepositoryFactory? _register;
+
+    public SerialScanService(ISerialScanRepositoryFactory repo, IInventoryPolicyRepositoryFactory policies,
+        ISerialRegisterRepositoryFactory? register = null)
     {
         _repo = repo;
         _policies = policies;
+        _register = register;
+    }
+
+    public async Task<SerialScanResult> RegisterScanAsync(Guid tenantId, Guid stockId, IReadOnlyList<string> serials, string? deviceId,
+        Guid userId, CancellationToken ct = default)
+    {
+        var repo = (_register ?? throw new InvalidOperationException("ยังไม่ได้เปิดใช้การลงทะเบียน Serial")).For(tenantId);
+        var slot = await repo.GetSlotAsync(stockId, ct)
+            ?? throw new InvalidOperationException("ไม่พบสต็อกช่องนี้ หรือสินค้านี้ไม่ได้ตั้งให้ลงทะเบียน Serial ของเดิม");
+        var policy = await PolicyAsync(tenantId, slot.OwnerId, slot.ProductId, ct);
+        var (good, bad) = Clean(policy, serials);
+        var result = good.Count == 0 ? new SerialScanResult { Count = slot.Registered }
+            : await repo.RegisterAsync(slot, good, deviceId, userId, ct);
+        result.Rejected.InsertRange(0, bad);
+        return result;
     }
 
     public Task<IReadOnlyDictionary<Guid, SerialPolicy>> PoliciesAsync(Guid tenantId, Guid ownerId, IEnumerable<Guid> productIds,

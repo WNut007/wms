@@ -1,0 +1,67 @@
+@{
+    Layout = "_WmsShellLayout";
+    ViewData["Title"] = "ลงทะเบียน Serial ของเดิม";
+    ViewData["WmsNav"] = "sn-reg";
+    var cfg = System.Text.Json.JsonSerializer.Serialize(new { wh = (string?)ViewBag.WarehouseCode });
+    var cards = new[]
+    {
+        (Key: "all", Label: "ทั้งหมด", Pill: "รวม", Tone: "acc", Caption: "ช่องที่มีของเดิมต้องลงทะเบียน Serial", Art: "all"),
+        (Key: "missing", Label: "ยังไม่ครบ", Pill: "ต้องยิง", Tone: "warn", Caption: "Serial น้อยกว่าจำนวนคงเหลือ", Art: "run"),
+        (Key: "done", Label: "ครบแล้ว", Pill: "เสร็จ", Tone: "ok", Caption: "Serial ครบตามจำนวนคงเหลือ", Art: "chk"),
+    };
+}
+@section Head {
+    <script defer src="~/js/kpi-stacks.js" asp-append-version="true"></script>
+    <script defer src="~/js/wms-master.js" asp-append-version="true"></script>
+    <script defer src="~/js/wms-serial.js" asp-append-version="true"></script>
+    <script defer src="~/js/wms-snreg.js" asp-append-version="true"></script>
+}
+<div class="pg" x-data='snRegPage(@Html.Raw(cfg))' @@keydown.window="key($event)">
+    <div role="tablist" aria-label="ลงทะเบียน Serial" class="kstrip" style="--kn: @cards.Length">
+        @foreach (var c in cards)
+        {
+            <button type="button" role="tab" class="kc @c.Tone" :class="{ on: stage === '@c.Key' }" :aria-selected="stage === '@c.Key'" @@click="setTab('@c.Key')">
+                <span class="kt">@c.Label<span class="pill">@c.Pill</span></span>
+                <b><span x-text="(counts['@c.Key'] || 0).toLocaleString()">0</span><u>ช่อง</u></b>
+                <small>@c.Caption</small>
+                <partial name="_OmsKpiArt" model="c.Art" />
+            </button>
+        }
+    </div>
+
+    <section class="card" aria-label="ช่องสต็อก" style="flex: 1 1 auto">
+        <div class="flts">
+            <input class="f q" x-ref="q" placeholder="SKU / ช่อง / Storer / ล็อต" x-model="q" @@keydown.enter.prevent="search()" aria-label="ค้นหา">
+            <button type="button" class="bt" @@click="search()"><i class="ti ti-search"></i>ค้นหา</button>
+            <span class="sp"></span>
+            <span class="hint" x-show="units.need" x-text="'Serial ' + units.have.toLocaleString() + ' / ' + units.need.toLocaleString() + ' ชิ้น'"></span>
+            <span class="hint" x-text="total + ' ช่อง'"></span>
+            <a class="bt" href="/Master/Storers"><i class="ti ti-settings"></i>ตั้งค่า Serial ที่ Storer / SKU</a>
+        </div>
+        <div class="gw gfix gfull">
+            <table class="g">
+                <colgroup><col style="width:110px"><col style="width:150px"><col><col style="width:130px"><col style="width:130px"><col style="width:100px"><col style="width:120px"><col style="width:100px"><col style="width:120px"></colgroup>
+                <thead><tr><th>Storer</th><th>SKU</th><th>ชื่อสินค้า</th><th>ช่อง</th><th>ล็อต</th><th class="num">คงเหลือ</th><th class="num">Serial แล้ว</th><th class="num">ขาด</th><th>Serial</th></tr></thead>
+                <tbody>
+                    <template x-for="i in (slowList ? 6 : 0)" :key="'sk' + i"><tr class="skr" x-init="omsSkelRow($el)"></tr></template>
+                    <template x-for="(r, i) in rows" :key="r.id">
+                        <tr :class="{ sel: i === selIdx }" :data-id="r.id" x-show="!slowList" @@click="selIdx = i" @@dblclick="openSn(r)">
+                            <td class="mono" x-text="r.owner"></td>
+                            <td class="mono"><b x-text="r.code"></b></td>
+                            <td x-text="r.name || '—'"></td>
+                            <td class="mono" x-text="r.loc"></td>
+                            <td class="mono" x-text="r.lot || '—'"></td>
+                            <td class="num mono" x-text="fmt(r.onHand)"></td>
+                            <td class="num mono" x-text="r.have.toLocaleString()"></td>
+                            <td class="num mono"><span :class="r.need - r.have > 0 ? 'chip warn' : 'dim'" x-text="r.need - r.have > 0 ? (r.need - r.have).toLocaleString() : '—'"></span></td>
+                            <td><button type="button" class="bt snb" :class="r.have >= r.need ? '' : 'pri'" @@click.stop="selIdx = i; openSn(r)"><i class="ti ti-barcode"></i><span x-text="r.have >= r.need ? 'ดู / แก้' : 'ยิง Serial'"></span></button></td>
+                        </tr>
+                    </template>
+                    <tr class="emp" x-show="!loading && rows.length === 0" x-cloak><td colspan="9"><div class="empty">@EmptyTray.Icon<h3 x-text="q || stage !== 'all' ? 'ไม่พบช่องที่ตรงเงื่อนไข' : 'ไม่มีของเดิมที่ต้องลงทะเบียน Serial'"></h3><p x-text="q || stage !== 'all' ? 'ลองเปลี่ยนการ์ดหรือคำค้นหา' : 'จะมีรายการเมื่อ Storer / SKU ตั้ง Serial ของเดิม = ยิงลงทะเบียน และยังมีสต็อกคงเหลือ'"></p><button type="button" class="bt" x-show="q || stage !== 'all'" @@click="clearFilters()">ล้างตัวกรอง</button></div></td></tr>
+                </tbody>
+            </table>
+        </div>
+        <nav class="pager" aria-label="สรุป"><span class="info" style="font-size:12px;color:var(--tx3)">↑ ↓ เลือกช่อง · Enter ยิง Serial · ในแผง: ยิงทีละตัว หรือ F4 วางทีละหลายตัว · บันทึกทันทีทุกครั้งที่ยิง</span></nav>
+    </section>
+</div>
+@await Html.PartialAsync("_SerialPanel")

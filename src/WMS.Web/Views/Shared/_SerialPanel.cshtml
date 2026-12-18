@@ -14,6 +14,8 @@
     @@keyframes snb { 50% { opacity: .25; } }
     .snp .entry { display: flex; gap: 8px; padding: 12px 18px; align-items: center; }
     .snp .entry input.f { flex: 1; height: 40px; font: 500 16px var(--mono, ui-monospace, monospace); }
+    .snp .entry input.f::placeholder, .snp .entry textarea::placeholder { font-family: 'Roboto','IBM Plex Sans Thai',system-ui,sans-serif; font-weight: 400; }
+    .snp .hnt { margin: -8px 18px 10px; font-size: 12px; color: var(--text-muted); }
     .snp .entry textarea { flex: 1; height: 110px; font: 13px var(--mono, ui-monospace, monospace); padding: 8px; border: 1px solid var(--border); resize: vertical; }
     .snp .msg { margin: 12px 18px 0; padding: 8px 12px; font-size: 13px; border: 1px solid; }
     .snp .msg.amb { background: #fffbeb; border-color: #fcd34d; color: #92400e; }
@@ -61,9 +63,10 @@
                     <div>
                         <div class="entry" x-show="mode === 'scan'">
                             <input class="f" x-ref="snIn" x-model="scan" @@keydown.enter.prevent="add()" autocomplete="off" spellcheck="false"
-                                   :placeholder="'ยิง Serial แล้ว Enter' + (d.hint ? ' · ' + d.hint : '')">
+                                   placeholder="ยิง Serial แล้ว Enter">
                             <template x-if="d.allowPaste !== false"><button type="button" class="bt" title="วางหลาย Serial (F4)" @@click="mode = 'paste'; focus()"><i class="ti ti-clipboard-list"></i>วางรายการ</button></template>
                         </div>
+                        <div class="hnt" x-show="d.hint" x-text="d.hint"></div>
                         <div class="entry" x-show="mode === 'paste'">
                             <textarea x-ref="snPaste" x-model="paste" placeholder="วาง Serial จาก Excel / ไฟล์ บรรทัดละ 1 ตัว (คั่นด้วย , ; หรือ Tab ก็ได้)" @@keydown.ctrl.enter.prevent="addPaste()"></textarea>
                             <div style="display:flex;flex-direction:column;gap:6px">
