@@ -5,7 +5,7 @@
 .pg{display:flex;flex-direction:column;gap:16px}
 .hint{font-size:12px;color:var(--text-muted)}
 .rq{color:var(--error)}
-.mono{font-family:'Roboto Mono',monospace}
+.mono{font-family:'Roboto Mono','Anuphan','IBM Plex Sans Thai',monospace}
 
 /* list toolbar: search + filters + count + Excel / Import / Add on ONE row */
 .flts{display:flex;flex-wrap:nowrap;gap:8px;align-items:center;padding:12px 14px;border-bottom:1px solid var(--border)}
@@ -457,3 +457,5 @@ a.lnk{color:var(--accent);text-decoration:none}a.lnk:hover{text-decoration:under
 .dr:not(.full) .sp-sku .in{flex:1 1 auto;width:auto}.dr:not(.full) .sp-sku .nm{display:none}
 .sp-sku,.sp-sku .in{min-width:0}
 .dr:not(.full) .g .cmp-x{display:none}.dr:not(.full) .g col.cmp-x{visibility:collapse;width:0!important}
+/* entry-row add button + row action cells never clip (no ellipsis dots after the button) */
+.g td.go,.g td.act{overflow:visible;text-overflow:clip;white-space:nowrap}

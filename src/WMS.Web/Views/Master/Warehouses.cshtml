@@ -120,7 +120,7 @@
                                     <tbody><template x-for="(h, k) in rec.hours" :key="k"><tr :class="{ dim: !h.open }">
                                         <td x-text="h.day"></td><td style="text-align:center"><input type="checkbox" x-model="h.open" :aria-label="'เปิด ' + h.day"></td>
                                         <td class="e"><input class="in mono" :class="{ bad: bad('h' + k + 'from') }" x-model="h.from" :disabled="!h.open" placeholder="08:00" aria-label="เริ่ม"></td><td class="e"><input class="in mono" :class="{ bad: bad('h' + k + 'to') }" x-model="h.to" :disabled="!h.open" placeholder="17:00" aria-label="ปิด"></td>
-                                        <td class="e"><input class="in mono" :class="{ bad: bad('h' + k + 'cutoff') }" x-model="h.cutoff" :disabled="!h.open" placeholder="15:00" aria-label="ตัดรอบส่ง"></td><td class="e"><input class="in mono" x-model="h.rounds" :disabled="!h.open" placeholder="เช่น 10:30 · 15:00" aria-label="รอบรถออก"></td></tr></template></tbody>
+                                        <td class="e"><input class="in mono" :class="{ bad: bad('h' + k + 'cutoff') }" x-model="h.cutoff" :disabled="!h.open" placeholder="15:00" aria-label="ตัดรอบส่ง"></td><td class="e"><input class="in" x-model="h.rounds" :disabled="!h.open" placeholder="เช่น 10:30 · 15:00" aria-label="รอบรถออก"></td></tr></template></tbody>
                                 </table></div></div>
                                 <div class="fgh" style="margin:14px 14px 6px"><i class="ti ti-calendar-off"></i>วันหยุดคลัง</div>
                                 <div class="dg"><div class="gs dg-s dgx" style="height:auto"><table class="g tl-g">
@@ -147,7 +147,7 @@
                             <section class="of-sec" data-sec="wh.dock" :class="{ on: tab === 3 }">
                                 <h2><span class="n">4</span>ประตูรับ-ส่ง<small class="sec-sum" x-text="rec.docks.length + ' ประตู'"></small></h2>
                                 <div class="sec-b flush"><div class="dg"><div class="gs dg-s dgx" style="height:auto"><table class="g tl-g">
-                                    <colgroup><col style="width:36px"><col style="width:84px"><col style="width:120px"><col style="width:100px"><col style="width:96px"><col><col style="width:100px"></colgroup>
+                                    <colgroup><col style="width:36px"><col style="width:84px"><col style="width:120px"><col><col style="width:96px"><col style="width:120px"><col style="width:100px"></colgroup>
                                     <thead><tr><th>#</th><th>ประตู</th><th>ใช้สำหรับ</th><th>รถใหญ่สุด</th><th style="text-align:center">แผ่นปรับระดับ</th><th>สถานะ</th><th></th></tr></thead>
                                     <tbody><tr class="ent" data-ent="dock" @@keydown.enter.prevent="addDock()"><td class="mono plus"><i class="ti ti-plus"></i></td>
                                         <td class="e"><input class="in mono" data-f="code" maxlength="10" x-model.trim="ent.dock.code" aria-label="รหัสประตู (แถวเพิ่ม)"></td><td class="e"><select class="in" x-model="ent.dock.kind" aria-label="ใช้สำหรับ (แถวเพิ่ม)"><option value="in">รับเข้า</option><option value="out">ส่งออก</option><option value="both">รับ + ส่ง</option></select></td>

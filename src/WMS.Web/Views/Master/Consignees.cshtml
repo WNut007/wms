@@ -120,7 +120,7 @@
                                     <label class="fld w2"><span>บ้านเลขที่ อาคาร ถนน</span><input class="f" x-model="to.line"></label>
                                     <label class="fld"><span>ผู้ติดต่อ</span><input class="f" x-model="to.contact"></label>
                                     <label class="fld"><span>โทร</span><input class="f mono" x-model="to.phone"></label>
-                                    <label class="fld"><span>ช่วงเวลารับของ</span><input class="f mono" x-model="to.window"></label>
+                                    <label class="fld"><span>ช่วงเวลารับของ</span><input class="f" x-model="to.window"></label>
                                 </div></template>
                                 </div>
                             </section>
@@ -128,7 +128,7 @@
                                 <h2><span class="n">3</span>ข้อกำหนดการส่ง<small class="sec-sum">ใช้ตอนจัดสรร แพ็ก และพิมพ์เอกสารส่ง</small></h2>
                                 <div class="sec-b"><div class="fg">
                                     <div class="fgh"><i class="ti ti-calendar-time"></i>การรับของ</div>
-                                    <label class="fld"><span>ช่วงเวลารับของ</span><input class="f mono" x-model="rec.head.window"></label>
+                                    <label class="fld"><span>ช่วงเวลารับของ</span><input class="f" x-model="rec.head.window"></label>
                                     <label class="fld"><span>นัดล่วงหน้า (ชม.)</span><input class="f mono" style="text-align:right" inputmode="numeric" x-model="rec.head.apptLead" :disabled="!rec.head.appt"></label>
                                     <label class="fld"><span>&nbsp;</span><span class="ck"><input type="checkbox" x-model="rec.head.appt">ต้องนัดส่งก่อน</span></label>
                                     <label class="fld"><span>&nbsp;</span><span class="ck"><input type="checkbox" x-model="rec.head.asn">ส่ง ASN ให้ผู้รับ</span></label>
