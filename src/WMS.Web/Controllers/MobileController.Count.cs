@@ -23,11 +23,10 @@ public sealed partial class MobileController
     [HttpGet("Api/Count")]
     public Task<IActionResult> CountList(CancellationToken ct) => Run(async () =>
     {
-        var wh = Wh;
-        var page = await _counts.For(TenantId).GetPagedAsync(new CycleCountFilter(1, 100, null, "Counting", null, "startedAt", false), ct);
+        var page = await _counts.For(TenantId).GetPagedAsync(new CycleCountFilter(1, 100, null, "Counting", null, "startedAt", false, Wh), ct);
         return new
         {
-            rows = page.Items.Where(r => r.WarehouseId == wh).Select(r => new
+            rows = page.Items.Select(r => new
             {
                 id = r.Id, no = r.CountNumber, scope = r.LocationFilterCode, lines = r.LineCount, counted = r.CountedLineCount, by = r.StartedByName, at = r.StartedAt,
             }),

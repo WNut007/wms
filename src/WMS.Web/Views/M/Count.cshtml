@@ -19,7 +19,7 @@
                         <span class="n" style="display:flex;flex-direction:column;align-items:flex-end;gap:2px"><span x-text="r.counted + ' / ' + r.lines"></span><span class="pill" :class="r.counted ? 'warn' : 'info'" x-text="r.counted ? 'กำลังนับ' : 'รอนับ'"></span></span>
                     </a>
                 </template>
-                <div class="it" x-show="!loading && !rows.length" x-cloak><span class="ico ok"><i class="ti ti-check"></i></span><div class="tx"><b>ไม่มีรอบนับที่เปิดอยู่</b><small>เปิดรอบนับได้ที่หน้า "นับสต็อก" บนคอมพิวเตอร์</small></div></div>
+                <div class="it" x-show="!loading && !rows.length" x-cloak><span class="ico ok"><i class="ti ti-check"></i></span><div class="tx"><b>ไม่มีรอบนับที่เปิดอยู่</b><small>เปิดรอบนับที่หน้า Cycle Counts (/CycleCounts/Create) บนคอมพิวเตอร์</small></div></div>
             </div>
         </div>
     </template>
