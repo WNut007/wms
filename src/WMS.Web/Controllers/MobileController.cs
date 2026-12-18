@@ -32,13 +32,16 @@ public sealed partial class MobileController : Controller
     private readonly WMS.DAL.Repositories.Outbound.Docs.IPickWaveRepositoryFactory _waves;
     private readonly WMS.BLL.Services.Outbound.IPickTaskService _picks;
     private readonly ISerialScanService _serials;
+    private readonly WMS.DAL.Repositories.Counts.ICycleCountRepositoryFactory _counts;
+    private readonly WMS.BLL.Services.Counts.ICycleCountService _countSvc;
     private readonly ITenantContext _tenant;
     private readonly ICurrentUser _user;
 
     public MobileController(IMobileScanRepositoryFactory repo, IStockMoveService moves, IPutawayService put, IReceiptDocRepositoryFactory rcv,
         WMS.DAL.Repositories.Outbound.Docs.IPickWaveRepositoryFactory waves, WMS.BLL.Services.Outbound.IPickTaskService picks, ISerialScanService serials,
+        WMS.DAL.Repositories.Counts.ICycleCountRepositoryFactory counts, WMS.BLL.Services.Counts.ICycleCountService countSvc,
         ITenantContext tenant, ICurrentUser user)
-    { _repo = repo; _moves = moves; _put = put; _rcv = rcv; _waves = waves; _picks = picks; _serials = serials; _tenant = tenant; _user = user; }
+    { _repo = repo; _moves = moves; _put = put; _rcv = rcv; _waves = waves; _picks = picks; _serials = serials; _counts = counts; _countSvc = countSvc; _tenant = tenant; _user = user; }
     private Guid UserId => _user.UserId ?? throw new ArgumentException("ไม่พบผู้ใช้");
 
     private Guid TenantId => _tenant.CurrentTenantId ?? throw new InvalidOperationException("No tenant");

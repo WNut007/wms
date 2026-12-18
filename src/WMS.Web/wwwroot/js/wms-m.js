@@ -668,4 +668,102 @@
             },
         };
     };
+
+    // Cycle count (blind): sessions from /M/Api/Count, each line saved at once (ICycleCountService on the server).
+    window.mCount = function () {
+        return {
+            view: 'list', rows: [], C: null, code: '', loading: false, busy: false, err: '', skip: [], cur: null, locOk: false, sel: null, q: '', ask: null, sent: false,
+            init: function () {
+                var self = this;
+                window.addEventListener('keydown', function (e) { self.key(e); });
+                var h = decodeURIComponent(location.hash.replace(/^#/, ''));
+                self.list().then(function () { var r = self.rows.filter(function (x) { return x.no === h; })[0]; if (r) self.open(r.id); });
+            },
+            key: function (e) {
+                var self = this;
+                if (self.ask) { if (e.key === 'Escape') { e.preventDefault(); self.ask = null; M.focus(); } else if (e.key === 'Enter') { e.preventDefault(); self.empty(); } return; }
+                if (self.view !== 'count') return;
+                if (!self.L) { if (e.key === 'Escape') { e.preventDefault(); self.back(); } else if (e.key === 'Enter' && !self.sent) { e.preventDefault(); self.submit(); } return; }
+                if (self.sel && /^[0-9]$/.test(e.key) && document.activeElement.tagName !== 'INPUT') { e.preventDefault(); self.key2(e.key); }
+                else if (e.key === 'Escape' && !self.sel) { e.preventDefault(); self.back(); }
+                else if (e.key === 'F3' && self.locOk && self.pendingAt().length) { e.preventDefault(); self.ask = 'empty'; }
+                else if (e.key === 'F4' && self.leftLocs().length > 1) { e.preventDefault(); self.skipIt(); }
+            },
+            list: function () {
+                var self = this; self.loading = true; self.err = '';
+                return M.get('/M/Api/Count').then(function (j) { self.rows = j.rows || []; })
+                    .catch(function (e) { self.err = e.message; }).finally(function () { self.loading = false; M.focus(); });
+            },
+            back: function () { this.view = 'list'; this.C = null; this.sel = null; this.err = ''; history.replaceState(null, '', location.pathname); this.list(); },
+            open: function (id) {
+                var self = this; self.loading = true; self.err = '';
+                return M.get('/M/Api/Count/' + id).then(function (j) {
+                    self.C = j; self.view = 'count'; self.skip = []; self.cur = null; self.locOk = false; self.sel = null; self.sent = j.status !== 'Counting';
+                    history.replaceState(null, '', '#' + encodeURIComponent(j.no)); M.beep(true);
+                }).catch(function (e) { self.err = e.message; M.beep(false); }).finally(function () { self.loading = false; M.focus(); });
+            },
+            allLines: function () { return this.C ? [].concat.apply([], this.C.locs.map(function (l) { return l.lines; })) : []; },
+            doneLines: function () { return this.allLines().filter(function (l) { return l.status !== 'Pending'; }).length; },
+            leftLocs: function () {
+                var self = this, ls = self.C ? self.C.locs.filter(function (l) { return l.lines.some(function (x) { return x.status === 'Pending'; }); }) : [];
+                return ls.filter(function (l) { return self.skip.indexOf(l.id) < 0; }).concat(ls.filter(function (l) { return self.skip.indexOf(l.id) >= 0; }));
+            },
+            // the location on screen: one picked by hand (recount) or the next one with lines left
+            get L() { var self = this; if (!self.C) return null; if (self.cur) { var c = self.C.locs.filter(function (l) { return l.id === self.cur; })[0]; if (c) return c; } return self.leftLocs()[0] || null; },
+            get S() { var self = this, L = self.L; return (L && L.lines.filter(function (l) { return l.line === self.sel; })[0]) || { }; },
+            nextLoc: function () { var self = this, L = self.L; return self.leftLocs().filter(function (l) { return !L || l.id !== L.id; })[0] || null; },
+            locIx: function () { var L = this.L; return L ? this.C.locs.indexOf(L) : this.C.locs.length; },
+            pendingAt: function () { return this.L ? this.L.lines.filter(function (l) { return l.status === 'Pending'; }) : []; },
+            goLoc: function (x) { this.cur = x.id; this.locOk = false; this.sel = null; this.err = ''; M.focus(); },
+            skipIt: function () { var L = this.L; if (!L) return; this.skip = this.skip.filter(function (s) { return s !== L.id; }).concat([L.id]); this.cur = null; this.locOk = false; this.sel = null; this.err = ''; M.focus(); },
+            pick: function (l) { if (!this.locOk) { this.err = 'สแกนป้ายตำแหน่งก่อน'; M.beep(false); return; } this.err = ''; this.sel = l.line; this.q = l.status === 'Pending' ? '' : String(+l.qty); this.focusQty(); },
+            focusQty: function () { setTimeout(function () { var i = document.querySelector('.qty input'); if (i) { i.focus(); i.select(); } }, 40); },
+            key2: function (k) { this.q = k === 'C' ? '' : k === '⌫' ? this.q.slice(0, -1) : (this.q === '0' ? '' : this.q) + k; },
+            scan: function () {
+                var self = this, c = self.code.trim(), u = c.toUpperCase(); self.code = ''; self.err = '';
+                if (self.view === 'list') { var r = self.rows.filter(function (x) { return x.no.toUpperCase() === u; })[0]; if (r) self.open(r.id); else { self.err = 'ไม่พบรอบนับ ' + c; M.beep(false); } return; }
+                if (!c) return;
+                var loc = self.C.locs.filter(function (l) { return l.code.toUpperCase() === u; })[0];
+                if (loc) { self.cur = loc.id; self.locOk = true; self.sel = null; M.beep(true); M.focus(); return; }
+                if (!self.locOk) { self.err = 'สแกนป้ายตำแหน่ง ' + self.L.code + ' ก่อน'; M.beep(false); return; }
+                var match = function (ids) {
+                    var ls = self.L.lines.filter(function (l) { return ids.indexOf(l.productId) >= 0 || l.code.toUpperCase() === u || (l.lpn && l.lpn.toUpperCase() === u); });
+                    return ls.filter(function (l) { return l.status === 'Pending'; })[0] || ls[0];
+                };
+                var hit = match([]);
+                var p = hit ? Promise.resolve(hit) : M.get('/M/Api/Scan?code=' + encodeURIComponent(c)).then(function (j) {
+                    var h = match(j.hits.filter(function (x) { return x.kind === 'sku'; }).map(function (x) { return x.id; }));
+                    if (h) return h;
+                    if (j.hits.some(function (x) { return x.kind === 'loc'; })) throw new Error(c + ' ไม่อยู่ในรอบนับนี้');
+                    throw new Error(j.hits.length ? c + ' ไม่อยู่ในรายการที่ตำแหน่งนี้ · แจ้งหัวหน้าเพิ่มในรอบนับ' : 'ไม่รู้จักบาร์โค้ด ' + c);
+                });
+                p.then(function (l) { M.beep(true); self.pick(l); }).catch(function (e) { self.err = e.message; M.beep(false); M.focus(); });
+            },
+            post: function (lines) {
+                var self = this; self.busy = true; self.err = '';
+                var keep = self.cur;
+                return M.post('/M/Api/Count/Save', { id: self.C.id, lines: lines }).then(function (j) {
+                    self.C = j; self.sel = null; self.q = ''; M.beep(true);
+                    // stay on a hand-picked location until it is done, then move on with the walk
+                    var L = j.locs.filter(function (l) { return l.id === keep; })[0];
+                    if (!L || !L.lines.some(function (x) { return x.status === 'Pending'; })) { self.cur = null; self.locOk = false; }
+                }).catch(function (e) { self.err = e.message; M.beep(false); }).finally(function () { self.busy = false; M.focus(); });
+            },
+            save: function () {
+                if (!this.sel || this.q === '' || isNaN(+this.q) || +this.q < 0) { this.err = 'ใส่จำนวนที่นับได้'; return; }
+                var L = this.L; this.cur = L ? L.id : null;
+                this.post([{ line: this.sel, qty: +this.q, status: 'Counted' }]);
+            },
+            empty: function () {
+                this.ask = null; var L = this.L; this.cur = L ? L.id : null;
+                var ls = this.pendingAt().map(function (l) { return { line: l.line, qty: 0, status: 'Counted' }; });
+                if (ls.length) this.post(ls);
+            },
+            submit: function () {
+                var self = this; self.busy = true; self.err = '';
+                M.post('/M/Api/Count/Submit', { id: self.C.id }).then(function () { self.sent = true; M.beep(true); M.log('ti-checklist', 'ส่งรอบนับ ' + self.C.no, self.doneLines() + ' รายการ'); })
+                    .catch(function (e) { self.err = e.message; M.beep(false); }).finally(function () { self.busy = false; });
+            },
+        };
+    };
 })();
