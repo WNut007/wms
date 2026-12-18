@@ -36,7 +36,7 @@ public sealed class PackScreenState
     public IReadOnlyList<ScanLogRow> Log { get; init; } = Array.Empty<ScanLogRow>();
     public IReadOnlyList<BoxOptionRow> Boxes { get; init; } = Array.Empty<BoxOptionRow>();
     public PackSettingsRow Settings { get; init; } = new();
-    public PackFeedback Feedback { get; init; } = new(true, "idle", "");
+    public PackFeedback Feedback { get; set; } = new(true, "idle", "");
     public bool IsComplete => Lines.Count > 0 && Lines.All(l => l.Remaining <= 0);
 }
 

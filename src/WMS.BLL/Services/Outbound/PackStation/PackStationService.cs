@@ -1,3 +1,6 @@
+using WMS.BLL.Services.Inventory;
+using WMS.DAL.Repositories.Inventory.Serials;
+using WMS.DAL.Repositories.Master;
 using WMS.DAL.Repositories.Outbound.PackStation;
 
 namespace WMS.BLL.Services.Outbound.PackStation;
@@ -11,11 +14,25 @@ public sealed partial class PackStationService : IPackStationService
     private const int LogSize = 12;
     private readonly IPackStationRepositoryFactory _repos;
     private readonly IPackTaskService _packTasks;
+    private readonly ISerialScanService? _serials;
+    private readonly ISerialScanRepositoryFactory? _serialRepo;
 
-    public PackStationService(IPackStationRepositoryFactory repos, IPackTaskService packTasks)
+    public PackStationService(IPackStationRepositoryFactory repos, IPackTaskService packTasks,
+        ISerialScanService? serials = null, ISerialScanRepositoryFactory? serialRepo = null)
     {
         _repos = repos;
         _packTasks = packTasks;
+        _serials = serials;
+        _serialRepo = serialRepo;
+    }
+
+    // Serial rule for packing this product: null = no serial scan at pack. Rules come from master.InventoryPolicies
+    // (SKU > Storer > default); without the serial service (tests) the old TrackingMethod flag still applies.
+    private async Task<SerialPolicy?> PackSerialPolicyAsync(Guid tenantId, Guid ownerId, Guid productId, string? trackingMethod, CancellationToken ct)
+    {
+        if (_serials is null) return trackingMethod == "LotAndSerial" ? SerialPolicy.None with { Outbound = "Pack" } : null;
+        var p = (await _serials.PoliciesAsync(tenantId, ownerId, new[] { productId }, ct))[productId];
+        return p.PackScan ? p : null;
     }
 
     public async Task<PackScreenState> LoadAsync(PackContext ctx, Guid packTaskId, Guid? viewCartonId, PackFeedback? feedback = null, CancellationToken ct = default)
@@ -80,7 +97,7 @@ public sealed partial class PackStationService : IPackStationService
             var product = await repo.ResolveProductAsync(owner, scan.Value, ct);
             if (product is null) continue;
             if (!lines.Any(l => l.ProductId == product.ProductId && l.OwnerId == owner)) continue;
-            if (product.TrackingMethod == "LotAndSerial")
+            if (await PackSerialPolicyAsync(ctx.TenantId, owner, product.ProductId, product.TrackingMethod, ct) is not null)
                 return await StateAsync(repo, order.PackTaskId, viewCartonId,
                     new PackFeedback(true, "needSerial", $"{product.ProductCode} ต้องสแกน Serial ต่อ", product.ProductId, product.ProductCode), ct);
             return await PackItemAsync(repo, ctx, order, lines, scan, product.ProductId, product.ProductCode, null, ct);
@@ -204,7 +221,15 @@ public sealed partial class PackStationService : IPackStationService
         IReadOnlyList<PackLineRow> lines, ParsedScan scan, Guid productId, CancellationToken ct)
     {
         var line = lines.First(l => l.ProductId == productId);
-        var serial = await repo.FindSerialAsync(line.OwnerId, scan.Value, productId, ct);
+        var pol = await PackSerialPolicyAsync(ctx.TenantId, line.OwnerId, productId, line.TrackingMethod, ct) ?? SerialPolicy.None;
+        var sn = scan.Value;
+        if (!scan.Remove)
+        {
+            var (clean, err) = pol.Clean(sn);
+            if (clean is null) return await Reject(repo, ctx, order.PackTaskId, null, "ScanItem", scan.Value, err!, ct);
+            sn = clean;
+        }
+        var serial = await repo.FindSerialAsync(line.OwnerId, sn, productId, ct);
 
         if (scan.Remove)
         {
@@ -212,17 +237,34 @@ public sealed partial class PackStationService : IPackStationService
                 return await Reject(repo, ctx, order.PackTaskId, null, "RemoveItem", scan.Value, "Serial นี้ไม่ได้อยู่ในกล่อง", ct);
             return await RemoveSerialCoreAsync(repo, ctx, order, cid, serial, ct);
         }
+
+        // Scanned at pick too (PickPack): only serials picked for this order may go in its cartons.
+        var picked = false;
+        if (pol.PickScan && _serialRepo is not null)
+        {
+            picked = serial is not null && await _serialRepo.For(ctx.TenantId).IsPickedForOrderAsync(order.SalesOrderId, serial.Id, ct);
+            if (!picked && serial?.Status != "Packed")
+                return await Reject(repo, ctx, order.PackTaskId, null, "ScanItem", sn, $"Serial {sn} ไม่ได้ถูกยิงตอนหยิบให้ออเดอร์ {order.SoNumber}", ct);
+        }
+
+        string? warn = null;
         if (serial is null)
         {
+            if (pol.Check == "Strict" && !pol.LegacyExempt)
+                return await Reject(repo, ctx, order.PackTaskId, null, "ScanItem", sn, $"ไม่พบ Serial {sn} ในของที่รับเข้า", ct);
+            if (pol.Check != "None") warn = pol.Check == "Strict" ? "ของเดิมก่อนเปิด Serial · ลงทะเบียนให้แล้ว" : "ไม่เคยรับเข้า · ลงทะเบียนให้แล้ว";
             // first time we see this serial: register it for the order's owner + product (cycle 1)
             await repo.BeginAsync(ct);
-            var sid = await repo.CreateSerialAsync(line.OwnerId, productId, scan.Value, "InStock", ctx.UserId, ct);
+            var sid = await repo.CreateSerialAsync(line.OwnerId, productId, sn, "InStock", ctx.UserId, ct);
             await repo.CommitAsync();
-            serial = new SerialRow { Id = sid, OwnerId = line.OwnerId, ProductId = productId, ProductCode = line.ProductCode, SerialNo = scan.Value, Status = "InStock", CycleNo = 1 };
+            serial = new SerialRow { Id = sid, OwnerId = line.OwnerId, ProductId = productId, ProductCode = line.ProductCode, SerialNo = sn, Status = "InStock", CycleNo = 1 };
         }
         switch (serial.Status)
         {
             case "InStock" or "Allocated": break;
+            case "Picked" when picked: break;
+            case "Picked":
+                return await Reject(repo, ctx, order.PackTaskId, null, "ScanItem", sn, $"Serial {serial.SerialNo} ถูกหยิบไว้ให้ออเดอร์อื่น", ct);
             case "Packed":
                 return await Reject(repo, ctx, order.PackTaskId, null, "ScanItem", scan.Value,
                     $"Serial {serial.SerialNo} อยู่ในกล่อง {serial.CurrentCartonNumber} แล้ว (ซ้ำ)", ct);
@@ -235,7 +277,13 @@ public sealed partial class PackStationService : IPackStationService
                 return await Reject(repo, ctx, order.PackTaskId, null, "ScanItem", scan.Value,
                     $"Serial {serial.SerialNo} สถานะ {serial.Status} แพ็กไม่ได้", ct);
         }
-        return await PackItemAsync(repo, ctx, order, lines, scan with { Quantity = 1 }, productId, line.ProductCode, serial, ct);
+        var res = await PackItemAsync(repo, ctx, order, lines, scan with { Quantity = 1, Value = sn }, productId, line.ProductCode, serial, ct);
+        if (res.Feedback is { Ok: true, Kind: "ok" } fb)
+        {
+            if (picked) await _serialRepo!.For(ctx.TenantId).MarkPickPackedAsync(serial.Id, ct);
+            if (warn is not null) res.Feedback = fb with { Message = fb.Message + " · " + warn };
+        }
+        return res;
     }
 
     private async Task<PackScreenState> Reject(IPackStationRepository repo, PackContext ctx, Guid? packTaskId, Guid? cartonId,

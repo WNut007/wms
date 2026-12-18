@@ -34,6 +34,7 @@
     var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
     var typing = function (e) { var t = e.target; return t && (t.isContentEditable || /^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName)); };
     var low = function (s) { return String(s || '').toUpperCase(); };
+    var newKey = function () { return (window.crypto && crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (c) { var r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3 | 8)).toString(16); })); };
     var today = function () { return new Date().toISOString().slice(0, 10); };
 
     var STATUS = { Draft: ['ร่าง', 'mute'], Posted: ['รับเข้าแล้ว', 'ok'], Cancelled: ['ยกเลิก', 'mute'] };
@@ -69,7 +70,7 @@
                 { h: 'ติดตาม', f: function (r) { return { Lot: 'Lot', LotAndSerial: 'Lot + Serial' }[r.trackingMethod] || ''; } }
             ]
         }), {
-            cfg: cfg, mode: '', owner: '', wh: '', counts: {}, units: {}, rules: {}, rulesV: 0, locs: [], locsFor: '', po: null, poScan: '', lq: '', lineIdx: -1, acting: false,
+            cfg: cfg, mode: '', owner: '', wh: '', counts: {}, units: {}, rules: {}, rulesV: 0, snCount: {}, locs: [], locsFor: '', po: null, poScan: '', lq: '', lineIdx: -1, acting: false,
             ent: { scan: '', pick: null },
             pp: { open: false, q: '', owner: '', wh: '', rows: [], idx: 0, loading: false, slow: false },
             pk: { open: false, q: '', rows: [], idx: 0, loading: false },
@@ -157,7 +158,7 @@
                     var byPl = {}; lines.forEach(function (l) { byPl[l.purchaseOrderLineId] = l; });
                     lines = j.poLines.filter(function (pl) { return pl.received < pl.ordered || byPl[pl.purchaseOrderLineId]; }).map(function (pl) {
                         var fresh = self.poLineToLine(pl, str(d.defaultLocationId)), had = byPl[pl.purchaseOrderLineId];
-                        if (had) ['entryQuantity', 'entryUomId', 'locationId', 'lotNumber', 'manufactureDate', 'expiryDate', 'palletNumber', 'attrs'].forEach(function (k) { fresh[k] = had[k]; });
+                        if (had) ['lineKey', 'entryQuantity', 'entryUomId', 'locationId', 'lotNumber', 'manufactureDate', 'expiryDate', 'palletNumber', 'attrs'].forEach(function (k) { fresh[k] = had[k]; });
                         return fresh;
                     });
                 }
@@ -167,11 +168,12 @@
                     if (d.status === 'Draft') {
                         lines = j.asn.lines.filter(function (al) { return al.receivedQuantity < al.quantity || byAl[al.id]; }).map(function (al) {
                             var fresh = self.asnLineToLine(al, str(d.defaultLocationId)), had = byAl[al.id];
-                            if (had) ['entryQuantity', 'entryUomId', 'locationId', 'lotNumber', 'manufactureDate', 'expiryDate', 'palletNumber', 'attrs'].forEach(function (k) { fresh[k] = had[k]; });
+                            if (had) ['lineKey', 'entryQuantity', 'entryUomId', 'locationId', 'lotNumber', 'manufactureDate', 'expiryDate', 'palletNumber', 'attrs'].forEach(function (k) { fresh[k] = had[k]; });
                             return fresh;
                         });
                     } else lines.forEach(function (l) { var al = j.asn.lines.find(function (a) { return a.id === l.asnLineId; }); if (al) l.lpnType = al.lpnType; });
                 }
+                self.snCount = Object.assign({}, j.serialCounts || {});
                 self.asnScan = j.asn ? j.asn.asnNumber : '';
                 self.poScan = d.poNumber || '';
                 return {
@@ -183,7 +185,7 @@
             },
             mapLine: function (l) {
                 return {
-                    key: l.id || ('n' + Math.random()), id: l.id, poNumber: l.poNumber, purchaseOrderId: l.purchaseOrderId, linkedAt: l.linkedAt, asnLineId: l.asnLineId,
+                    key: l.id || ('n' + Math.random()), id: l.id, lineKey: l.lineKey || newKey(), poNumber: l.poNumber, purchaseOrderId: l.purchaseOrderId, linkedAt: l.linkedAt, asnLineId: l.asnLineId,
                     asnQty: l.asnQuantity, purchaseOrderLineId: l.purchaseOrderLineId, poLineNumber: l.poLineNumber, productId: l.productId,
                     productCode: l.productCode, productName: l.productName, baseUomCode: l.baseUomCode, entryUomId: str(l.entryUomId || l.uomId),
                     entryUomCode: l.entryUomCode, entryQuantity: l.entryQuantity != null ? String(l.entryQuantity) : String(l.receivedQuantity),
@@ -194,7 +196,7 @@
             },
             poLineToLine: function (pl, loc) {
                 return {
-                    key: 'p' + pl.purchaseOrderLineId, purchaseOrderLineId: pl.purchaseOrderLineId, poLineNumber: pl.lineNumber, productId: pl.productId,
+                    key: 'p' + pl.purchaseOrderLineId, lineKey: newKey(), purchaseOrderLineId: pl.purchaseOrderLineId, poLineNumber: pl.lineNumber, productId: pl.productId,
                     productCode: pl.productCode, productName: pl.productName, baseUomCode: pl.baseUomCode, entryUomId: str(pl.orderUomId || pl.uomId),
                     entryQuantity: '', locationId: loc || '', lotNumber: '', manufactureDate: '', expiryDate: '', palletNumber: '', attrs: {},
                     ordered: pl.ordered, receivedBefore: pl.received, expectedLot: pl.expectedLot, expectedExpiry: pl.expectedExpiry
@@ -203,7 +205,7 @@
             asnLineToLine: function (al, loc) {
                 var self = this, left = Math.max(0, r4(al.quantity - (al.receivedQuantity || 0)));
                 return {
-                    key: 'a' + al.id, asnLineId: al.id, asnQty: left, purchaseOrderLineId: al.purchaseOrderLineId, poNumber: al.poNumber, poLineNumber: al.poLineNumber,
+                    key: 'a' + al.id, lineKey: newKey(), asnLineId: al.id, asnQty: left, purchaseOrderLineId: al.purchaseOrderLineId, poNumber: al.poNumber, poLineNumber: al.poLineNumber,
                     productId: al.productId, productCode: al.productCode, productName: al.productName, baseUomCode: al.baseUomCode,
                     entryUomId: str(al.entryUomId || al.uomId), entryQuantity: '', locationId: loc || '', lotNumber: str(al.lotNumber),
                     manufactureDate: day(al.manufactureDate), expiryDate: day(al.expiryDate), palletNumber: str(al.lpnNumber), lpnType: al.lpnType, attrs: {}
@@ -233,7 +235,7 @@
                     asnId: r.mode === 'ASN' ? nul(r.asnId) : null, asnCloseReason: nul(r.asnCloseReason),
                     lines: r.lines.filter(function (l) { return num(l.entryQuantity) !== null; }).map(function (l) {
                         return {
-                            purchaseOrderLineId: l.purchaseOrderLineId || null, asnLineId: l.asnLineId || null, productId: l.productId, entryUomId: nul(l.entryUomId), entryQuantity: num(l.entryQuantity),
+                            lineKey: l.lineKey || (l.lineKey = newKey()), purchaseOrderLineId: l.purchaseOrderLineId || null, asnLineId: l.asnLineId || null, productId: l.productId, entryUomId: nul(l.entryUomId), entryQuantity: num(l.entryQuantity),
                             locationId: nul(l.locationId), lotNumber: nul(l.lotNumber), manufactureDate: nul(l.manufactureDate), expiryDate: nul(l.expiryDate), palletNumber: nul(l.palletNumber),
                             attrs: (function (a) { var o = {}; Object.keys(a || {}).forEach(function (k) { var v = a[k] == null ? '' : String(a[k]).trim(); if (v) o[k] = v; }); return o; })(l.attrs)
                         };
@@ -720,7 +722,7 @@
             addProduct: function (p) {
                 var self = this, top = P.defUnit(self.unitsOf(p.productId), 'receive');
                 self.rec.lines.push({
-                    key: 'n' + Date.now() + Math.random(), purchaseOrderLineId: null, productId: p.productId, productCode: p.code, productName: p.name,
+                    key: 'n' + Date.now() + Math.random(), lineKey: newKey(), purchaseOrderLineId: null, productId: p.productId, productCode: p.code, productName: p.name,
                     baseUomCode: p.baseUomCode, entryUomId: top ? top.uomId : p.baseUomId, entryQuantity: '', locationId: self.rec.defaultLocationId,
                     lotNumber: '', manufactureDate: '', expiryDate: '', palletNumber: '', attrs: {}
                 });
@@ -841,6 +843,55 @@
                 var t = this.firstBadTab(); if (t >= 0) this.goTab(t); if (this.errStart) this.errStart();
                 return false;
             },
+            // ---- serial (per line, saved on the server per scan) ----
+            snRule: function (l) { var r = this.rule(l); return r && r.serial ? r.serial : null; },
+            snCol: function () { var self = this; return !!(self.rec && self.rec.lines.some(function (l) { return self.snRule(l); })); },
+            snNeed: function (l) {
+                var r = this.snRule(l); if (!r) return null;
+                var q = r.perLevel === 'Case' && l.entryUomId && this.unitsOf(l.productId).some(function (u) { return u.uomId === l.entryUomId && u.qtyPerBase !== 1; })
+                    ? num(l.entryQuantity) : this.baseOf(l);
+                return q == null || isNaN(q) ? null : q;
+            },
+            snHave: function (l) { return (this.snCount || {})[String(l.lineKey).toLowerCase()] || (this.snCount || {})[l.lineKey] || 0; },
+            snCls: function (l) {
+                var r = this.snRule(l), n = this.snNeed(l), h = this.snHave(l);
+                if (!r) return '';
+                if (n != null && h > n) return 'red';
+                if (n != null && n > 0 && h === n) return 'grn';
+                return r.inbound === 'Required' ? 'amb' : '';
+            },
+            snText: function (l) { var n = this.snNeed(l), h = this.snHave(l); return 'SN ' + h.toLocaleString() + (n != null ? ' / ' + fmt(n) : ''); },
+            // Serials hang off the saved draft line, so save first when the line is new or changed.
+            openSn: function (l) {
+                var self = this, r = self.snRule(l);
+                if (!r || !self.rec) return;
+                var go = function (line) {
+                    var id = self.rec.id, lk = line.lineKey;
+                    window.dispatchEvent(new CustomEvent('sn-open', { detail: {
+                        key: 'gr:' + id + ':' + lk, title: 'Serial · ' + line.productCode, sub: (self.rec.receivingNumber || '') + ' · รายการ ' + (line.poLineNumber || '') + ' · ' + (line.productName || ''),
+                        need: self.snNeed(line), count: self.snHave(line), canEdit: self.editable(), allowPaste: r.allowPaste,
+                        hint: r.pattern ? 'รูปแบบ ' + r.pattern : (r.minLen || r.maxLen ? 'ยาว ' + (r.minLen || 1) + '-' + (r.maxLen || 100) + ' ตัว' : ''),
+                        url: '/Inbound/Receipts/Serials/' + id + '/' + lk, listUrl: '/Inbound/Receipts/Serials/' + id + '?line=' + lk,
+                        removeUrl: '/Inbound/Receipts/Serials/' + id + '/' + lk + '/Remove',
+                        onCount: function (c) { var m = Object.assign({}, self.snCount || {}); m[String(lk).toLowerCase()] = c; self.snCount = m; },
+                        onClose: function () { var q = self.$refs.body && self.$refs.body.querySelector('tr[data-id="' + line.key + '"] .snb'); if (q) q.focus(); }
+                    } }));
+                };
+                if (!self.editable()) { go(l); return; }
+                if (num(l.entryQuantity) === null || num(l.entryQuantity) <= 0) { oms.toast('ใส่จำนวนรับของบรรทัดนี้ก่อนยิง Serial'); return; }
+                if (self.rec.id && !self.dirty()) { go(l); return; }
+                if (self.acting) return;
+                self.acting = true; self.err = '';
+                var lk = l.lineKey;
+                P.postJson('/Inbound/Receipts/Save', self.payload()).then(function (j) {
+                    self.orig = JSON.stringify(self.payload());
+                    self.load(j.id);
+                    return self.fetchRec(j.id);
+                }).then(function () {
+                    var line = self.rec.lines.find(function (x) { return x.lineKey === lk; });
+                    if (line) go(line);
+                }).catch(function (e) { self.err = e.message; }).finally(function () { self.acting = false; });
+            },
             saveDraft: function () {
                 var self = this;
                 if (!self.editable() || self.acting || !self.check(false)) return;
@@ -900,11 +951,12 @@
             listKey: function (e) {
                 var self = this;
                 if (self.pk.open || self.pp.open || self.ap.open || self.lk.open) return;
-                if (self.open && !document.querySelector('.mdl, .kb')) {
+                if (self.open && !document.querySelector('.mdl, .kb, .snp')) {
                     if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); self.post(); return; }
                     if (e.key === 'F2') { e.preventDefault(); if (self.rec.mode === 'PO') self.openPoPicker(); else if (self.rec.mode === 'ASN') self.openAsnPicker(); else self.openPicker(); return; }
                     if (e.altKey && (e.key === 'l' || e.key === 'L')) { e.preventDefault(); self.openLink(); return; }
                     if (e.altKey && (e.key === 'f' || e.key === 'F')) { e.preventDefault(); self.fillAll(); return; }
+                    if (e.altKey && (e.key === 's' || e.key === 'S')) { e.preventDefault(); var sl = self.rec.lines[self.lineIdx] || self.rec.lines.find(function (l) { return self.snRule(l); }); if (sl) self.openSn(sl); return; }
                     if (e.key === 'Delete' && self.editable() && self.rec.mode === 'Blind' && self.lineIdx >= 0 && !typing(e)) { e.preventDefault(); self.delLine(self.lineIdx); return; }
                 }
                 baseKey.call(self, e);

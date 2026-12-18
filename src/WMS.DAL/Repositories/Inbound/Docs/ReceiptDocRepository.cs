@@ -150,7 +150,7 @@ UNION SELECT h.Id FROM inbound.Asns a JOIN inbound.ReceivingHeaders h ON h.AsnId
             LEFT JOIN master.Owners asp ON asp.Id = asn.SupplierId
             LEFT JOIN security.Users u ON u.Id = h.CreatedBy
             WHERE h.Id = @id;
-            SELECT rl.Id, rl.LineNumber, rl.PurchaseOrderLineId, pl.LineNumber AS PoLineNumber, rl.ProductId, p.Code AS ProductCode,
+            SELECT rl.Id, COALESCE(rl.LineKey, rl.Id) AS LineKey, rl.LineNumber, rl.PurchaseOrderLineId, pl.LineNumber AS PoLineNumber, rl.ProductId, p.Code AS ProductCode,
                    p.Name AS ProductName, p.TrackingMethod, rl.UomId, bu.Code AS BaseUomCode, rl.EntryUomId, eu.Code AS EntryUomCode,
                    rl.EntryQuantity, rl.ReceivedQuantity, rl.LocationId, l.Code AS LocationCode, rl.LotNumber, rl.ManufactureDate,
                    COALESCE(rl.ExpiryDate, lot.ExpiryDate) AS ExpiryDate, rl.PalletNumber, rl.LotAttrs,
@@ -407,14 +407,14 @@ UNION SELECT h.Id FROM inbound.Asns a JOIN inbound.ReceivingHeaders h ON h.AsnId
         foreach (var l in d.Lines)
             await _db.ExecuteAsync(new CommandDefinition(@"
                 INSERT INTO inbound.ReceivingLines (Id, ReceivingHeaderId, LineNumber, PurchaseOrderLineId, ProductId, UomId, OwnerId, LocationId,
-                    ReceivedQuantity, LotNumber, PalletNumber, EntryUomId, EntryQuantity, ManufactureDate, ExpiryDate, AsnLineId, LotAttrs, CreatedAt, CreatedBy)
+                    ReceivedQuantity, LotNumber, PalletNumber, EntryUomId, EntryQuantity, ManufactureDate, ExpiryDate, AsnLineId, LotAttrs, LineKey, CreatedAt, CreatedBy)
                 VALUES (NEWID(), @id, @LineNumber, @PurchaseOrderLineId, @ProductId, @UomId, @OwnerId, @LocationId,
-                    @ReceivedQuantity, @LotNumber, @PalletNumber, @EntryUomId, @EntryQuantity, @ManufactureDate, @ExpiryDate, @AsnLineId, @LotAttrs, SYSUTCDATETIME(), @userId)",
+                    @ReceivedQuantity, @LotNumber, @PalletNumber, @EntryUomId, @EntryQuantity, @ManufactureDate, @ExpiryDate, @AsnLineId, @LotAttrs, @LineKey, SYSUTCDATETIME(), @userId)",
                 new
                 {
                     id, l.LineNumber, l.PurchaseOrderLineId, l.ProductId, l.UomId, OwnerId = d.OwnerId!.Value, l.LocationId, l.ReceivedQuantity,
                     l.LotNumber, l.PalletNumber, l.EntryUomId, l.EntryQuantity, ManufactureDate = l.ManufactureDate?.Date,
-                    ExpiryDate = l.ExpiryDate?.Date, l.AsnLineId, l.LotAttrs, userId,
+                    ExpiryDate = l.ExpiryDate?.Date, l.AsnLineId, l.LotAttrs, LineKey = l.LineKey ?? Guid.NewGuid(), userId,
                 }, cancellationToken: ct));
         if (d.AsnId is { } draftAsn)
             await _db.ExecuteAsync(new CommandDefinition(

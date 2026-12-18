@@ -152,6 +152,8 @@ public sealed class ReceiptEdit
 public sealed class ReceiptLine
 {
     public Guid? Id { get; set; }
+    // Stable key the screen keeps for the line across draft saves; serial scans hang off (receipt id, LineKey).
+    public Guid? LineKey { get; set; }
     public int LineNumber { get; set; }
     public Guid? PurchaseOrderLineId { get; set; }
     public int? PoLineNumber { get; set; }

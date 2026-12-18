@@ -1,10 +1,12 @@
 using WMS.Web.Services.Wms;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using WMS.BLL.Services.Inventory;
 using WMS.BLL.Services.Outbound.Picking;
 using WMS.BLL.Strategies.Outbound;
 using WMS.Common.Auth;
 using WMS.Common.Multitenancy;
+using WMS.DAL.Repositories.Inventory.Serials;
 using WMS.DAL.Repositories.Outbound.Docs;
 using WMS.Web.Filters;
 
@@ -21,16 +23,19 @@ namespace WMS.Web.Controllers;
 [Authorize]
 [Route("Outbound/Picks")]
 [RequirePermission("OUTBOUND.ORDERS", PermissionAction.View)]
-public sealed class OutboundPicksController : Controller
+public sealed partial class OutboundPicksController : Controller
 {
     private readonly IPickWaveRepositoryFactory _repo;
     private readonly IPickWaveService _svc;
     private readonly ITenantContext _tenant;
     private readonly ICurrentUser _user;
+    private readonly ISerialScanService _serials;
+    private readonly ISerialScanRepositoryFactory _serialRepo;
 
-    public OutboundPicksController(IPickWaveRepositoryFactory repo, IPickWaveService svc, ITenantContext tenant, ICurrentUser user)
+    public OutboundPicksController(IPickWaveRepositoryFactory repo, IPickWaveService svc, ITenantContext tenant, ICurrentUser user,
+        ISerialScanService serials, ISerialScanRepositoryFactory serialRepo)
     {
-        _repo = repo; _svc = svc; _tenant = tenant; _user = user;
+        _repo = repo; _svc = svc; _tenant = tenant; _user = user; _serials = serials; _serialRepo = serialRepo;
     }
 
     private Guid TenantId => _tenant.CurrentTenantId ?? throw new InvalidOperationException("No tenant");
@@ -89,6 +94,7 @@ public sealed class OutboundPicksController : Controller
         var tasks = await repo.GetTasksAsync(id, ct);
         var lines = WaveBuilder.Route(await repo.GetLinesAsync(id, ct), w.Route).ToList();
         var merged = Merge(lines);
+        var sn = (await _serials.WaveNeedsAsync(TenantId, id, ct)).ToDictionary(n => n.LineId);
 
         var ev = new List<(DateTime At, string? Who, string What)>
         {
@@ -107,7 +113,11 @@ public sealed class OutboundPicksController : Controller
             {
                 seq = m.Seq, loc = m.Loc, zone = m.Zone, code = m.Code, name = m.Name, unit = m.Unit, lot = m.Lot, exp = m.Exp,
                 qty = m.Qty, picked = m.Picked, status = m.Status, reason = m.Reason,
-                splits = m.Rows.Select(l => new { tote = l.Tote ?? "", so = l.SoNumber, qty = l.ExpectedQuantity, picked = l.PickedQuantity ?? 0 }),
+                splits = m.Rows.Select(l => new
+                {
+                    tote = l.Tote ?? "", so = l.SoNumber, qty = l.ExpectedQuantity, picked = l.PickedQuantity ?? 0, lineId = l.LineId,
+                    sn = sn.TryGetValue(l.LineId, out var x) ? new { have = x.Have, need = x.Expected, paste = x.AllowPaste, check = x.Check } : null,
+                }),
             }),
             orders = tasks.Select(t => new
             {
@@ -245,6 +255,11 @@ public sealed class OutboundPicksController : Controller
     [RequirePermission("OUTBOUND.ORDERS", PermissionAction.Edit)]
     public async Task<IActionResult> Confirm([FromBody] IdBody b, CancellationToken ct)
     {
+        // Serial SKUs: every unit needs its serial before the whole job is confirmed as picked.
+        var miss = (await _serials.WaveNeedsAsync(TenantId, b.Id, ct)).Where(n => n.Have < n.Expected).ToList();
+        if (miss.Count > 0)
+            return BadRequest(new { error = "ยังยิง Serial ไม่ครบ: " + string.Join(", ", miss.Take(5).Select(n => $"{n.ProductCode} {n.Have}/{n.Expected:0.##}"))
+                + (miss.Count > 5 ? $" และอีก {miss.Count - 5} รายการ" : "") });
         try { return Json(new { n = await _svc.ConfirmAllAsync(TenantId, Wh, b.Id, UserId, ct) }); }
         catch (InvalidOperationException e) { return BadRequest(new { error = e.Message }); }
     }
