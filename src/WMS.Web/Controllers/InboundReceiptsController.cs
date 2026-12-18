@@ -254,7 +254,12 @@ public sealed class InboundReceiptsController : Controller
 
     // ---------- lot rules ----------
 
-    public sealed record LotRule(Guid ProductId, string Tracking, bool Lot, string? Exp, string? Mfg, string? SupplierLot);
+    // Fields = every visible lot field of the product's template (ExpiryDate / ManufactureDate / SupplierLotNumber /
+    // Attr01..10) in template order; the receive grid makes one equal-width column per key used by any line.
+    public sealed record LotRule(Guid ProductId, string Tracking, bool Lot, string? Exp, string? Mfg, string? SupplierLot,
+        string? Template, IReadOnlyList<LotFieldDto> Fields);
+    public sealed record LotFieldDto(string Key, string Label, string? LabelEn, string Type, string Mode, string[]? List,
+        string? Pattern, int? Max, int Sort);
 
     private async Task<IReadOnlyList<LotRule>> RulesAsync(Guid? ownerId, IEnumerable<Guid> productIds,
         IEnumerable<(Guid ProductId, string Tracking)> tracking, CancellationToken ct)
@@ -264,14 +269,17 @@ public sealed class InboundReceiptsController : Controller
         if (ownerId is not { } owner) return list;
         foreach (var pid in productIds.Distinct())
         {
-            var fields = await _lotRules.GetFieldsAsync(TenantId, owner, pid, ct);
+            var (tplCode, fields) = await _lotRules.GetTemplateAsync(TenantId, owner, pid, ct);
             string? Mode(string key) => fields.FirstOrDefault(f => f.FieldKey == key)?.Mode;
             var t = tr.GetValueOrDefault(pid, "None");
             var exp = Mode("ExpiryDate");
             var mfg = Mode("ManufactureDate");
             var sup = Mode("SupplierLotNumber");
             var lot = t != "None" || fields.Any(f => f.Mode == "Required");
-            list.Add(new LotRule(pid, t, lot, exp, mfg, sup));
+            var dto = fields.Select(f => new LotFieldDto(f.FieldKey, f.Label, f.LabelEn, f.DataType, f.Mode,
+                string.IsNullOrEmpty(f.ListValues) ? null : f.ListValues.Split('|', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries),
+                f.Pattern, f.MaxLength, f.SortOrder)).ToList();
+            list.Add(new LotRule(pid, t, lot, exp, mfg, sup, tplCode, dto));
         }
         return list;
     }
@@ -294,11 +302,15 @@ public sealed class InboundReceiptsController : Controller
             if (string.IsNullOrWhiteSpace(l.LotNumber))
             {
                 if (rule.Lot) throw new InvalidOperationException($"{who}: ใส่เลข Lot");
-                if (exp is not null || mfg is not null) throw new InvalidOperationException($"{who}: ใส่เลข Lot ก่อนใส่วันผลิต / วันหมดอายุ");
+                if (exp is not null || mfg is not null || l.Attrs.Values.Any(v => !string.IsNullOrWhiteSpace(v)))
+                    throw new InvalidOperationException($"{who}: ใส่เลข Lot ก่อนใส่ข้อมูล Lot อื่น");
                 result.Add(null);
                 continue;
             }
-            var values = new LotAttributeValues(ExpiryDate: exp, ManufactureDate: mfg);
+            string? A(string k) => l.Attrs.TryGetValue(k, out var v) && !string.IsNullOrWhiteSpace(v) ? v.Trim() : null;
+            var values = new LotAttributeValues(ExpiryDate: exp, ManufactureDate: mfg, SupplierLotNumber: A("SupplierLotNumber"),
+                Attr01: A("Attr01"), Attr02: A("Attr02"), Attr03: A("Attr03"), Attr04: A("Attr04"), Attr05: A("Attr05"),
+                Attr06: A("Attr06"), Attr07: A("Attr07"), Attr08: A("Attr08"), Attr09: A("Attr09"), Attr10: A("Attr10"));
             try { await _lotRules.EnsureValidAsync(TenantId, d.OwnerId!.Value, l.ProductId, values, ct); }
             catch (LotAttributeValidationException ex)
             {
@@ -311,8 +323,18 @@ public sealed class InboundReceiptsController : Controller
         string Tracking(Guid pid) => d.Lines.First(x => x.ProductId == pid).TrackingMethod ?? "None";
     }
 
-    private static string ThaiLot(string p) =>
-        p.EndsWith(" is required", StringComparison.Ordinal) ? "ต้องกรอก " + p[..^" is required".Length] : p;
+    private static string ThaiLot(string p)
+    {
+        var m = System.Text.RegularExpressions.Regex.Match(p, "^(.*) (is required|must be a number|must be a date \\(yyyy-MM-dd\\)|must be one of: (.*)|must match (.*)|is longer than (\\d+) characters)$");
+        if (!m.Success) return p;
+        var label = m.Groups[1].Value; var rule = m.Groups[2].Value;
+        return rule == "is required" ? "ต้องกรอก " + label
+            : rule.StartsWith("must be a number") ? label + " ต้องเป็นตัวเลข"
+            : rule.StartsWith("must be a date") ? label + " ต้องเป็นวันที่"
+            : rule.StartsWith("must be one of") ? label + " ต้องเป็นค่าใดค่าหนึ่ง: " + m.Groups[3].Value
+            : rule.StartsWith("must match") ? label + " รูปแบบต้องเป็น " + m.Groups[4].Value
+            : label + " ยาวเกิน " + m.Groups[5].Value + " ตัวอักษร";
+    }
 
     private async Task<IActionResult> Run(Func<Task<object>> work)
     {

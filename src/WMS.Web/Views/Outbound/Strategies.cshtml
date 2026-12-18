@@ -233,7 +233,7 @@
                 </div>
                 <div class="sbar">
                     <template x-if="rec"><small x-text="isNew ? 'กลยุทธ์ใหม่' : 'แก้ไขล่าสุด ' + ago(rec.head.updatedAt) + ' · ' + rec.head.updatedBy"></small></template>
-                    <span class="err" x-show="err" x-text="err"></span>
+                    <partial name="_ErrNav" />
                     <span class="sp"></span>
                     <template x-if="rec && !isNew"><button type="button" class="bt" @@click="copy()"><i class="ti ti-copy"></i>คัดลอกเป็นกลยุทธ์ใหม่</button></template>
                     <button type="button" class="bt pri" :disabled="!dirty() && !isNew" @@click="save()"><i class="ti ti-device-floppy"></i>บันทึก<kbd>Ctrl+S</kbd></button>

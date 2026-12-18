@@ -260,7 +260,7 @@
                     </template>
                 </div>
                 <div class="sbar">
-                    <template x-if="err"><span class="err"><i class="ti ti-alert-circle"></i> <span x-text="err"></span></span></template>
+                    <partial name="_ErrNav" />
                     <template x-if="!err && rec"><small x-text="footText()"></small></template>
                     <span class="sp"></span>
                     <template x-if="rec && !isNew && rec.status === 'Draft'"><button type="button" class="bt" :disabled="acting" @@click="discard()">ทิ้งใบร่าง</button></template>

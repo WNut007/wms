@@ -147,9 +147,9 @@ END;
 
 DECLARE @newLot UNIQUEIDENTIFIER = NEWID();
 INSERT INTO inventory.Lots (Id, ProductId, LotNumber, ReceivedDate, ExpiryDate, ManufactureDate, SupplierLotNumber, Status, StatusReason,
-    Attr01, Attr02, Attr03, Attr04, Attr05, Attr06, Attr07, Attr08, ParentLotId, CreatedAt, CreatedBy)
+    Attr01, Attr02, Attr03, Attr04, Attr05, Attr06, Attr07, Attr08, Attr09, Attr10, ParentLotId, CreatedAt, CreatedBy)
 SELECT @newLot, ProductId, @newNo, ReceivedDate, ExpiryDate, ManufactureDate, SupplierLotNumber, @NewLotStatus, @StatusReason,
-    Attr01, Attr02, Attr03, Attr04, Attr05, Attr06, Attr07, Attr08, Id, SYSUTCDATETIME(), @PerformedBy
+    Attr01, Attr02, Attr03, Attr04, Attr05, Attr06, Attr07, Attr08, Attr09, Attr10, Id, SYSUTCDATETIME(), @PerformedBy
 FROM inventory.Lots WHERE Id = @srcLot;
 
 DECLARE @dLoc UNIQUEIDENTIFIER = @srcLoc, @dPallet UNIQUEIDENTIFIER = @srcPallet, @dLot UNIQUEIDENTIFIER = @newLot;

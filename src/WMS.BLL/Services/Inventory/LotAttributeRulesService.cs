@@ -15,6 +15,10 @@ public interface ILotAttributeRulesService
     Task<IReadOnlyList<LotAttributeFieldRow>> GetFieldsAsync(
         Guid tenantId, Guid ownerId, Guid productId, CancellationToken ct = default);
 
+    // Template that applies (code null = none) + its visible fields, 2 queries.
+    Task<(string? Code, IReadOnlyList<LotAttributeFieldRow> Fields)> GetTemplateAsync(
+        Guid tenantId, Guid ownerId, Guid productId, CancellationToken ct = default);
+
     // Throws LotAttributeValidationException listing every Required field that is empty
     // and every value that doesn't fit its type (Number / Date / List).
     Task EnsureValidAsync(
@@ -57,6 +61,15 @@ public sealed class LotAttributeRulesService : ILotAttributeRulesService
         return await _templates.For(tenantId).GetFieldsAsync(templateId, ct);
     }
 
+    public async Task<(string? Code, IReadOnlyList<LotAttributeFieldRow> Fields)> GetTemplateAsync(
+        Guid tenantId, Guid ownerId, Guid productId, CancellationToken ct = default)
+    {
+        var policy = await _policies.For(tenantId).ResolveAsync(ownerId, productId, ct);
+        if (policy.LotAttributeTemplateId is not { } templateId) return (null, Array.Empty<LotAttributeFieldRow>());
+        var t = await _templates.For(tenantId).GetTemplateAsync(templateId, ct);
+        return t is null ? (null, Array.Empty<LotAttributeFieldRow>()) : (t.Code, t.Fields.Where(f => f.Mode != "Hidden").ToList());
+    }
+
     public async Task EnsureValidAsync(
         Guid tenantId, Guid ownerId, Guid productId, LotAttributeValues values, CancellationToken ct = default)
     {
@@ -77,6 +90,10 @@ public sealed class LotAttributeRulesService : ILotAttributeRulesService
                 if (f.Mode == "Required") problems.Add($"{f.Label} is required");
                 continue;
             }
+            if (f.MaxLength is { } max && v.Trim().Length > max)
+                problems.Add($"{f.Label} is longer than {max} characters");
+            if (!string.IsNullOrEmpty(f.Pattern) && !MatchesPattern(v.Trim(), f.Pattern))
+                problems.Add($"{f.Label} must match {f.Pattern}");
             switch (f.DataType)
             {
                 case "Number" when !decimal.TryParse(v, NumberStyles.Number, CultureInfo.InvariantCulture, out _):
@@ -94,6 +111,26 @@ public sealed class LotAttributeRulesService : ILotAttributeRulesService
         if (values.ExpiryDate is { } exp && values.ManufactureDate is { } mfg && exp < mfg)
             problems.Add("Expiry date cannot be before manufacture date");
         return problems;
+    }
+
+    // Pattern mask (template setup): Y M D N = digit, A = letter, # = letter or digit, anything else literal.
+    // e.g. YYMM-NNN matches 2703-001. Same rule as patOk() in wms-receipt.js on the receive screen.
+    public static bool MatchesPattern(string value, string pattern)
+    {
+        if (value.Length != pattern.Length) return false;
+        for (var i = 0; i < pattern.Length; i++)
+        {
+            var p = pattern[i]; var c = value[i];
+            var ok = p switch
+            {
+                'Y' or 'M' or 'D' or 'N' => char.IsAsciiDigit(c),
+                'A' => char.IsAsciiLetter(c),
+                '#' => char.IsAsciiLetterOrDigit(c),
+                _ => c == p,
+            };
+            if (!ok) return false;
+        }
+        return true;
     }
 
     public async Task<bool> SetLotStatusAsync(
