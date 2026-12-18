@@ -4,6 +4,7 @@
     var whCode = User.FindFirst(WMS.Common.Auth.WmsClaimTypes.WarehouseCode)?.Value ?? "WH-DM01";
     var userName = User.FindFirst(ClaimTypes.Name)?.Value ?? User.Identity?.Name ?? "";
     var back = ViewData["Back"] as string;
+    var csrf = Context.RequestServices.GetRequiredService<Microsoft.AspNetCore.Antiforgery.IAntiforgery>().GetAndStoreTokens(Context).RequestToken;
 }
 <!DOCTYPE html>
 <html lang="th" data-theme="light">
@@ -11,12 +12,14 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#1f4d2b" />
+    <meta name="csrf" content="@csrf" />
     <title>@ViewData["Title"] · WMS Scan</title>
     <script>(function () { try { var t = localStorage.getItem('wms.theme'); if (t === 'light' || t === 'midnight' || t === 'slate' || t === 'purple') document.documentElement.setAttribute('data-theme', t); } catch (e) { } })();</script>
     <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@@400;500;700&family=Roboto+Mono:wght@@400;500;600&family=IBM+Plex+Sans+Thai:wght@@400;500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@@tabler/icons-webfont@@3.19.0/dist/tabler-icons.min.css" />
     <link rel="stylesheet" href="~/css/oms.css" asp-append-version="true" />
     <link rel="stylesheet" href="~/css/wms-mobile.css" asp-append-version="true" />
+    @RenderSection("Head", required: false)
     <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@@3.14.1/dist/cdn.min.js"></script>
 </head>
 <body class="mb">
