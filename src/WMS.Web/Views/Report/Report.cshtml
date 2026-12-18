@@ -19,7 +19,7 @@
                     <a role="tab" href="@l.Item2" aria-selected="@(l.Item1 == Model.Kind ? "true" : "false")" class="sg @(l.Item1 == Model.Kind ? "on" : "")"><i class="ti @l.Item3"></i>@l.Item4</a>
                 }
             </span>
-            <select class="f" style="width:150px" x-model="range" aria-label="ช่วงเวลา"><option value="0">วันนี้</option><option value="7">7 วันล่าสุด</option><option value="14">14 วันล่าสุด</option><option value="30">30 วันล่าสุด</option><option value="m">เดือนนี้</option><option value="c">กำหนดเอง…</option></select>
+            <div class="drp" data-label="ช่วงเวลา" data-days="1" data-presets="0,7,14,30,m"><input type="hidden" data-role="days" x-model="range" /></div>
             <select class="f" style="width:130px" aria-label="คลัง"><option>WH-DM01</option><option>ทุกคลัง</option></select>
             <select class="f" style="width:150px" aria-label="Storer"><option>Storer: ทั้งหมด</option><option>SAMPLE</option><option>BEA</option><option>GRN</option><option>SELF</option></select>
             <button type="button" class="bt" @@click="refresh()"><i class="ti ti-refresh"></i>ดูรายงาน</button>

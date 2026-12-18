@@ -11,7 +11,19 @@
 
     window.pickPage = function (cfg) {
         var base = P.listPane({ fullKey: 'wms.pick.full', dataUrl: '/Outbound/Picks/Data', getUrl: '/Outbound/Picks/Get/', histUrl: '', saveUrl: '', histTab: -1 });
+        var baseKey = base.listKey;
         return Object.assign(base, {
+            listKey: function (e) {
+                var self = this;
+                if (self.open && self.rec && e.altKey && (e.key === 's' || e.key === 'S') && !document.querySelector('.mdl, .kb, .snp')) {
+                    e.preventDefault();
+                    var pick = null, first = null;
+                    self.rec.lines.forEach(function (l) { l.splits.forEach(function (sp) { if (!sp.sn) return; if (!first) first = [l, sp]; if (!pick && (self.lineIdx === l.seq || sp.sn.have < sp.sn.need)) pick = [l, sp]; }); });
+                    pick = pick || first; if (pick) self.openSn(pick[0], pick[1]);
+                    return;
+                }
+                baseKey.call(self, e);
+            },
             cfg: cfg, stage: 'open', other: '', type: '', picker: '', zone: '', counts: {}, pickers: cfg.pickers || [], lf: 'all', lineIdx: -1,
             FILTERS: ['q', 'type', 'picker', 'zone'],
             gen: { open: false, c: {}, p: null, slow: false, busy: false }, src: { channels: [], carriers: [] }, asg: { open: false, ids: [], picker: '' },
@@ -89,8 +101,34 @@
                         }).catch(function (e) { oms.toast(e.message); });
                     });
             },
+            // ---- serial scan per order line (SKUs set to scan at pick) ----
+            snCol: function () { return !!(this.rec && this.rec.lines.some(function (l) { return l.splits.some(function (s) { return s.sn; }); })); },
+            snCls: function (s) { return s.sn.have >= s.sn.need ? 'grn' : 'amb'; },
+            snSum: function () {
+                if (!this.snCol()) return '';
+                var have = 0, need = 0;
+                this.rec.lines.forEach(function (l) { l.splits.forEach(function (s) { if (s.sn) { have += s.sn.have; need += s.sn.need; } }); });
+                return 'Serial ' + have.toLocaleString() + ' / ' + need.toLocaleString();
+            },
+            snMissing: function () {
+                var n = 0; if (!this.rec) return 0;
+                this.rec.lines.forEach(function (l) { l.splits.forEach(function (s) { if (s.sn && s.sn.have < s.sn.need) n++; }); });
+                return n;
+            },
+            openSn: function (l, s) {
+                var self = this, h = self.rec.head, lid = s.lineId;
+                window.dispatchEvent(new CustomEvent('sn-open', { detail: {
+                    key: 'pk:' + lid, title: 'Serial · ' + l.code, sub: h.no + ' · ' + s.so + (s.tote ? ' · ตะกร้า ' + s.tote : '') + ' · ช่อง ' + l.loc + ' · ' + l.name,
+                    need: s.sn.need, count: s.sn.have, canEdit: self.canEdit(), allowPaste: s.sn.paste, oneByOne: true,
+                    hint: ({ Strict: 'ต้องเป็น Serial ที่รับเข้าและอยู่ในคลัง', Warn: 'Serial ที่ไม่เคยรับเข้าจะเตือน', None: '' })[s.sn.check] || '',
+                    url: '/Outbound/Picks/Serials/' + lid, listUrl: '/Outbound/Picks/Serials/' + lid, removeUrl: '/Outbound/Picks/Serials/' + lid + '/Remove',
+                    onCount: function (c) { s.sn.have = c; },
+                    onClose: function () { var q = self.$refs.body && self.$refs.body.querySelector('tr[data-id="' + l.seq + '"] .snb'); if (q) q.focus(); }
+                } }));
+            },
             confirmAll: function () {
                 var self = this, h = self.rec.head;
+                if (self.snMissing()) { oms.toast('ยังยิง Serial ไม่ครบ ' + self.snMissing() + ' รายการ · กดปุ่ม Serial ในแท็บรายการหยิบ'); self.goTab && self.goTab(1); return; }
                 oms.ask({ title: 'ยืนยันหยิบครบทั้งงาน ' + h.no + '?', message: 'ใช้เมื่อหยิบด้วยใบหยิบกระดาษ (ไม่ได้สแกนมือถือ) ทุกรายการจะถูกบันทึกว่าหยิบครบตามจำนวน สต็อกจะถูกตัดทันที', ok: 'ยืนยันหยิบครบ', cancel: 'ยังก่อน' })
                     .then(function (y) {
                         if (!y) return;

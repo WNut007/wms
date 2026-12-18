@@ -46,10 +46,12 @@
     <link rel="stylesheet" href="~/css/oms-shell.css" asp-append-version="true" />
     <link rel="stylesheet" href="~/css/wms-shell.css" asp-append-version="true" />
     <link rel="stylesheet" href="~/css/wms-pages.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/filter-bar.css" asp-append-version="true" />
     @await RenderSectionAsync("Head", required: false)
     <script defer src="https://cdn.jsdelivr.net/npm/htmx.org@@2.0.4/dist/htmx.min.js"></script>
     <script defer src="~/js/oms.js" asp-append-version="true"></script>
     <script defer src="~/js/wms-pages.js" asp-append-version="true"></script>
+    <script defer src="~/js/filter-bar.js" asp-append-version="true"></script>
     <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@@3.14.1/dist/cdn.min.js"></script>
     <meta name="csrf" content="@csrf" />
 </head>
@@ -87,15 +89,16 @@
                 @Nav.Item(active, "ship", "/Outbound/Shipments", "ti-truck-delivery", "จัดส่ง", "ป้ายจ่าหน้า · เลขพัสดุ · ส่งมอบ · ติดตาม", 0, "")
                 @Nav.Item(active, "load", "/Outbound/Loads", "ti-truck-loading", "โหลดขึ้นรถ", "รอบรถ · ช่องโหลด · สแกนกล่องขึ้นรถ", 0, "")
             @Nav.GroupClose()
-            @Nav.GroupOpen(active, "stock", "ti-stack-2", "สต็อก", new[] { "balance", "lots", "move", "transfer", "adjust", "count", "moves", "serial" })
+            @Nav.GroupOpen(active, "stock", "ti-stack-2", "สต็อก", new[] { "balance", "lots", "move", "transfer", "adjust", "count", "moves", "serial", "sn-reg" })
                 @Nav.ItemTag(active, "balance", "/Inventory/Balance", "ti-map-search", "ยอดคงเหลือ", "ค้นหาสต็อกตาม SKU / ตำแหน่ง / ล็อต / เจ้าของ", 0, "", "ตัวอย่าง", "old")
-                @Nav.ItemTag(active, "lots", "/Inventory/Lots", "ti-tags", "ล็อต / LPN", "สถานะล็อต · กัก / ปล่อย · แยกล็อต · LPN", 0, "", "ตัวอย่าง", "old")
-                @Nav.ItemTag(active, "move", "/Inventory/Moves", "ti-arrows-move", "ย้ายสต็อก", "ย้ายในคลัง ทีละรายการ / ทั้ง LPN", 0, "", "ตัวอย่าง", "old")
+                @Nav.Item(active, "lots", "/Inventory/Lots", "ti-tags", "ล็อต / LPN", "สถานะล็อต · กัก / ปล่อย · แยกล็อต · LPN", 0, "")
+                @Nav.Item(active, "move", "/Inventory/Moves", "ti-arrows-move", "ย้ายสต็อก", "ย้ายในคลัง ทีละรายการ / ทั้ง LPN", 0, "")
                 @Nav.Item(active, "transfer", Url.Action("Index", "InventoryTransfers"), "ti-arrows-exchange", "โอนข้ามคลัง", "ใบโอน + เลือกสต็อก F2", 0, "")
                 @Nav.ItemTag(active, "adjust", "/Inventory/Adjust", "ti-adjustments", "ปรับสต็อก", "ขอปรับ + อนุมัติ", 0, "", "ตัวอย่าง", "old")
                 @Nav.ItemTag(active, "count", "/Inventory/Counts", "ti-checklist", "ตรวจนับ", "รอบนับ + อนุมัติผลต่าง", 0, "", "ตัวอย่าง", "old")
-                @Nav.ItemTag(active, "moves", "/Inventory/History", "ti-history", "ความเคลื่อนไหว", "ประวัติเข้า-ออกของสต็อกทุกรายการ", 0, "", "ตัวอย่าง", "old")
+                @Nav.Item(active, "moves", "/Inventory/History", "ti-history", "ความเคลื่อนไหว", "ประวัติเข้า-ออกของสต็อกทุกรายการ", 0, "")
                 @Nav.Item(active, "serial", Url.Action("Serial", "PackStation"), "ti-barcode", "ประวัติ Serial", null, 0, "")
+                @Nav.Item(active, "sn-reg", "/Inventory/SerialRegister", "ti-barcode", "ลงทะเบียน Serial ของเดิม", "สต็อกที่มีอยู่ก่อนเปิดใช้ Serial · ยิงทีละช่อง", 0, "")
             @Nav.GroupClose()
             <div class="sx-cap">ข้อมูลหลัก</div>
             @Nav.GroupOpen(active, "master", "ti-database", "สินค้าและคู่ค้า", new[] { "sku", "packkey", "storer", "consignee", "supplier" })

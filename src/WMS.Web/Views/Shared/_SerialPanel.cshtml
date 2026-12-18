@@ -1,0 +1,115 @@
+@* Serial scan panel (receive / pick). Needs ~/js/wms-serial.js. Opened by window event 'sn-open' (see wms-serial.js). *@
+<style>
+    .snp .box { width: min(860px, calc(100vw - 48px)); overflow: hidden; }
+    .snp .bar { display: flex; align-items: center; gap: 14px; padding: 12px 18px; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+    .snp .big { font: 600 26px/1 var(--mono, ui-monospace, monospace); }
+    .snp .big small { font-size: 14px; color: var(--text-muted); font-weight: 400; }
+    .snp .meter { flex: 1; min-width: 160px; height: 6px; background: var(--border); position: relative; }
+    .snp .meter i { position: absolute; inset: 0 auto 0 0; background: var(--ok); }
+    .snp .chip { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; padding: 2px 8px; border: 1px solid var(--border); }
+    .snp .chip.amb { color: #92400e; background: #fffbeb; border-color: #fcd34d; }
+    .snp .chip.red { color: #991b1b; background: #fef2f2; border-color: #fca5a5; }
+    .snp .chip.grn { color: #166534; background: #f0fdf4; border-color: #86efac; }
+    .snp .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; animation: snb 1s infinite; }
+    @@keyframes snb { 50% { opacity: .25; } }
+    .snp .entry { display: flex; gap: 8px; padding: 12px 18px; align-items: center; }
+    .snp .entry input.f { flex: 1; height: 40px; font: 500 16px var(--mono, ui-monospace, monospace); }
+    .snp .entry input.f::placeholder, .snp .entry textarea::placeholder { font-family: 'Roboto','IBM Plex Sans Thai',system-ui,sans-serif; font-weight: 400; }
+    .snp .hnt { margin: -8px 18px 10px; font-size: 12px; color: var(--text-muted); }
+    .snp .entry textarea { flex: 1; height: 110px; font: 13px var(--mono, ui-monospace, monospace); padding: 8px; border: 1px solid var(--border); resize: vertical; }
+    .snp .msg { margin: 12px 18px 0; padding: 8px 12px; font-size: 13px; border: 1px solid; }
+    .snp .msg.amb { background: #fffbeb; border-color: #fcd34d; color: #92400e; }
+    .snp .msg.red { background: #fef2f2; border-color: #fca5a5; color: #991b1b; }
+    .snp .cols { display: grid; grid-template-columns: minmax(0,1fr) 300px; gap: 0; border-top: 1px solid var(--border); flex: 1 1 auto; min-height: 200px; overflow: hidden; }
+    .snp .cols > div { overflow: auto; min-height: 0; }
+    .snp .cols table.g { width: 100%; table-layout: fixed; }
+    .snp .bar, .snp .entry, .snp .msg, .snp .ft { flex: 0 0 auto; }
+    .snp .cols > div + div { border-left: 1px solid var(--border); background: var(--surface-2, #fafafa); }
+    .snp .lh { display: flex; align-items: center; gap: 8px; padding: 8px 12px; font-size: 12px; color: var(--text-muted); position: sticky; top: 0; background: inherit; border-bottom: 1px solid var(--border); }
+    .snp .lh input { height: 28px; width: 160px; }
+    .snp table.g td { height: 30px; padding: 0 10px; }
+    .snp table.g td.snx { padding: 0 4px; text-align: center; overflow: visible; }
+    .snp .rj { padding: 6px 12px; border-bottom: 1px solid var(--border); font-size: 12px; }
+    .snp .rj b { font-family: var(--mono, ui-monospace, monospace); display: block; }
+    .snp .ft { display: flex; gap: 8px; align-items: center; padding: 10px 18px; border-top: 1px solid var(--border); font-size: 12px; color: var(--text-muted); }
+</style>
+<div x-data="snPanel()">
+    <template x-if="open">
+        <div class="pkm snp" @@click.self="close()">
+            <div class="box" role="dialog" aria-modal="true" aria-labelledby="snT">
+                <div class="hd"><i class="ti ti-barcode" style="font-size:20px"></i>
+                    <h3 id="snT" x-text="d.title || 'Serial'"></h3>
+                    <small x-text="d.sub || ''"></small>
+                    <span style="flex:1"></span>
+                    <button type="button" class="ib" title="ปิด (Esc)" @@click="close()"><i class="ti ti-x"></i></button>
+                </div>
+                <div class="bar">
+                    <div class="big"><span x-text="(st.count || 0).toLocaleString()"></span><template x-if="need() != null"><small x-text="' / ' + need().toLocaleString() + ' ชิ้น'"></small></template></div>
+                    <template x-if="need() != null"><div class="meter" :title="pct() + '%'"><i :style="'width:' + pct() + '%'"></i></div></template>
+                    <span class="chip grn" title="บันทึกบน server แล้ว"><i class="ti ti-cloud-check"></i>บันทึกแล้ว</span>
+                    <template x-if="st.pending"><span class="chip amb" title="อยู่ในคิวบนเครื่อง จะส่งอัตโนมัติ"><span class="dot"></span><span x-text="'รอส่ง ' + st.pending.toLocaleString()"></span></span></template>
+                    <template x-if="st.offline && !st.auth"><span class="chip red"><span class="dot"></span>เน็ตหลุด กำลังลองใหม่</span></template>
+                    <template x-if="left() === 0 && need() && over() === 0"><span class="chip grn"><i class="ti ti-check"></i>ครบ</span></template>
+                    <template x-if="over() > 0"><span class="chip red" :title="'ยิงเกินจำนวนรับ · ลบออก หรือแก้จำนวนรับให้ตรง'"><i class="ti ti-alert-triangle"></i><span x-text="'เกิน ' + over().toLocaleString()"></span></span></template>
+                </div>
+                <template x-if="st.auth">
+                    <div class="msg amb"><b>เซสชันหมดอายุ</b> · Serial ที่ยิงแล้วยังอยู่ครบ (บันทึกแล้ว <span x-text="st.count || 0"></span> · รอส่ง <span x-text="st.pending || 0"></span>).
+                        ล็อกอินใหม่ในแท็บใหม่ แล้วกด "ส่งต่อ"
+                        <button type="button" class="bt sm" style="margin-left:8px" @@click="relogin()"><i class="ti ti-login"></i>ล็อกอินใหม่</button>
+                        <button type="button" class="bt sm pri" @@click="resume()"><i class="ti ti-send"></i>ส่งต่อ</button></div>
+                </template>
+                <template x-if="st.error"><div class="msg red" x-text="st.error"></div></template>
+                <template x-if="d.canEdit">
+                    <div>
+                        <div class="entry" x-show="mode === 'scan'">
+                            <input class="f" x-ref="snIn" x-model="scan" @@keydown.enter.prevent="add()" autocomplete="off" spellcheck="false"
+                                   placeholder="ยิง Serial แล้ว Enter">
+                            <template x-if="d.allowPaste !== false"><button type="button" class="bt" title="วางหลาย Serial (F4)" @@click="mode = 'paste'; focus()"><i class="ti ti-clipboard-list"></i>วางรายการ</button></template>
+                        </div>
+                        <div class="hnt" x-show="d.hint" x-text="d.hint"></div>
+                        <div class="entry" x-show="mode === 'paste'">
+                            <textarea x-ref="snPaste" x-model="paste" placeholder="วาง Serial จาก Excel / ไฟล์ บรรทัดละ 1 ตัว (คั่นด้วย , ; หรือ Tab ก็ได้)" @@keydown.ctrl.enter.prevent="addPaste()"></textarea>
+                            <div style="display:flex;flex-direction:column;gap:6px">
+                                <button type="button" class="bt pri" @@click="addPaste()"><i class="ti ti-upload"></i>ส่ง (Ctrl+Enter)</button>
+                                <button type="button" class="bt" @@click="mode = 'scan'; focus()">กลับไปยิง (F4)</button>
+                            </div>
+                        </div>
+                    </div>
+                </template>
+                <div class="cols">
+                    <div>
+                        <div class="lh"><b x-text="'Serial ' + rows.length.toLocaleString()"></b><span style="flex:1"></span>
+                            <input class="f" x-model="filter" placeholder="ค้นหา Serial">
+                            <template x-if="d.canEdit && rows.length && !d.oneByOne"><button type="button" class="bt sm" @@click="removeAll()"><i class="ti ti-trash"></i>ลบทั้งหมด</button></template>
+                        </div>
+                        <table class="g">
+                            <colgroup><col style="width:42%"><col><col style="width:52px"></colgroup>
+                            <tbody>
+                                <template x-for="i in (loading ? 6 : 0)" :key="'sk' + i"><tr class="skr" x-init="omsSkelRow($el)"></tr></template>
+                                <template x-for="p in pendingRows()" :key="'p' + p"><tr><td class="mono" x-text="p"></td><td><span class="chip amb"><span class="dot"></span>รอส่ง</span></td><td></td></tr></template>
+                                <template x-for="r in (loading ? [] : shown())" :key="r.sn">
+                                    <tr><td class="mono" x-text="r.sn"></td>
+                                        <td class="dim" style="font-size:12px" x-text="(r.w ? '⚠ ' + r.w + ' · ' : '') + when(r.at) + (r.by ? ' · ' + r.by : '')"></td>
+                                        <td class="snx"><template x-if="d.canEdit"><button type="button" class="ib del" title="ลบ Serial นี้" @@click="askRemove(r.sn)"><i class="ti ti-x"></i></button></template></td></tr>
+                                </template>
+                                <template x-if="!loading && !rows.length && !st.pending"><tr><td colspan="3" class="dim" style="padding:24px;text-align:center">ยังไม่มี Serial · ยิงที่ช่องด้านบน</td></tr></template>
+                            </tbody>
+                        </table>
+                    </div>
+                    <div>
+                        <div class="lh"><b>ไม่ผ่าน / เตือน</b></div>
+                        <template x-for="(x, i) in (st.rejects || [])" :key="'r' + i"><div class="rj" style="color:#991b1b"><b x-text="x.sn"></b><span x-text="x.err"></span></div></template>
+                        <template x-for="(w, i) in (st.warnings || [])" :key="'w' + i"><div class="rj" style="color:#92400e" x-text="'⚠ ' + w"></div></template>
+                        <template x-if="!(st.rejects || []).length && !(st.warnings || []).length"><div class="rj dim">ยังไม่มี</div></template>
+                    </div>
+                </div>
+                <div class="ft"><i class="ti ti-info-circle"></i>
+                    <span>ยิงแล้วบันทึกบน server ทันที · ปิดหน้าต่าง เน็ตหลุด หรือหมดเวลาล็อกอิน Serial ไม่หาย</span>
+                    <span style="flex:1"></span>
+                    <template x-if="st.pending && (st.error || st.auth)"><button type="button" class="bt sm" @@click="dropPending()">ทิ้งที่รอส่ง</button></template>
+                    <button type="button" class="bt" @@click="close()">ปิด (Esc)</button>
+                </div>
+            </div>
+        </div>
+    </template>
+</div>

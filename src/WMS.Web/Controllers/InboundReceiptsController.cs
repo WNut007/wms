@@ -21,7 +21,7 @@ namespace WMS.Web.Controllers;
 [Route("Inbound/Receipts")]
 [RequirePermission("INBOUND.RECEIVING", PermissionAction.View)]
 [AutoValidateAntiforgeryToken]
-public sealed class InboundReceiptsController : Controller
+public sealed partial class InboundReceiptsController : Controller
 {
     public static readonly string[] BlindReasons =
     {
@@ -36,10 +36,15 @@ public sealed class InboundReceiptsController : Controller
     private readonly IChangeLogRepositoryFactory _audit;
     private readonly ITenantContext _tenant;
     private readonly ICurrentUser _user;
+    private readonly ISerialScanService _serials;
+    private readonly WMS.DAL.Repositories.Inventory.Serials.ISerialScanRepositoryFactory _serialRepo;
 
     public InboundReceiptsController(IReceiptDocRepositoryFactory docs, IPoDocRepositoryFactory po, IAsnDocRepositoryFactory asn, IReceivingHeaderService svc,
-        ILotAttributeRulesService lotRules, IChangeLogRepositoryFactory audit, ITenantContext tenant, ICurrentUser user)
+        ILotAttributeRulesService lotRules, IChangeLogRepositoryFactory audit, ITenantContext tenant, ICurrentUser user,
+        ISerialScanService serials, WMS.DAL.Repositories.Inventory.Serials.ISerialScanRepositoryFactory serialRepo)
     {
+        _serials = serials;
+        _serialRepo = serialRepo;
         _docs = docs;
         _po = po;
         _asn = asn;
@@ -94,7 +99,10 @@ public sealed class InboundReceiptsController : Controller
         var units = await repo.GetUnitsAsync(pids, ct);
         var rules = await RulesAsync(doc.OwnerId, pids, doc.Lines.Select(l => (l.ProductId, l.TrackingMethod))
             .Concat(poLines.Select(l => (l.ProductId, l.TrackingMethod))).Concat(asnLines.Select(l => (l.ProductId, l.TrackingMethod))), ct);
-        return Json(new { doc, po, poLines, asn, units, rules });
+        var serialCounts = doc.Status == "Draft"
+            ? (await _serialRepo.For(TenantId).CountReceiveDraftsAsync(id, ct)).ToDictionary(kv => kv.Key.ToString(), kv => kv.Value)
+            : (await _serialRepo.For(TenantId).ListPostedReceiveAsync(id, ct)).GroupBy(r => r.LineKey).ToDictionary(g => g.Key.ToString(), g => g.Count());
+        return Json(new { doc, po, poLines, asn, units, rules, serialCounts });
     }
 
     [HttpGet("Locations/{warehouseId:guid}")]
@@ -152,7 +160,13 @@ public sealed class InboundReceiptsController : Controller
     [HttpPost("Save")]
     [RequirePermission("INBOUND.RECEIVING", PermissionAction.Add)]
     public Task<IActionResult> Save([FromBody] ReceiptEdit body, CancellationToken ct) =>
-        Run(async () => new { id = await _docs.For(TenantId).SaveDraftAsync(body, UserId, ct) });
+        Run(async () =>
+        {
+            foreach (var l in body.Lines) l.LineKey ??= Guid.NewGuid();
+            var id = await _docs.For(TenantId).SaveDraftAsync(body, UserId, ct);
+            await _serialRepo.For(TenantId).PruneReceiptAsync(id, body.Lines.Select(l => (l.LineKey!.Value, l.ProductId)).ToList(), ct);
+            return new { id, lineKeys = body.Lines.Select(l => l.LineKey) };
+        });
 
     [HttpPost("Post")]
     [RequirePermission("INBOUND.RECEIVING", PermissionAction.Add)]
@@ -162,6 +176,7 @@ public sealed class InboundReceiptsController : Controller
             var repo = _docs.For(TenantId);
             await repo.NormalizeAsync(body, ct);
             var lots = await LotsAsync(body, ct);
+            await CheckSerialsAsync(body, ct);
             if (body.AsnId is { } asnId)
             {
                 // the receipt closes the ASN: anything short needs a reason
@@ -191,6 +206,10 @@ public sealed class InboundReceiptsController : Controller
             var detail = await _svc.PostReceivingAsync(TenantId,
                 new PostReceivingRequest(number, body.PurchaseOrderId, body.WarehouseId, body.ReceivedAt, body.Notes, lines), UserId, ct);
             await repo.AfterPostAsync(detail.Header.Id, body, UserId, ct);
+            if (body.Id is { } receiptKey)
+                await _serialRepo.For(TenantId).ConfirmReceiveAsync(receiptKey, detail.Header.Id, number,
+                    body.Lines.Where(l => l.LineKey is not null).Select(l => new WMS.DAL.Repositories.Inventory.Serials.ReceiveConfirmLine(l.LineKey!.Value, l.LineNumber)).ToList(),
+                    UserId, ct);
             scope.Complete();
             return new { id = detail.Header.Id, number };
         });
@@ -200,7 +219,12 @@ public sealed class InboundReceiptsController : Controller
     [HttpPost("Discard/{id:guid}")]
     [RequirePermission("INBOUND.RECEIVING", PermissionAction.Edit)]
     public Task<IActionResult> Discard(Guid id, CancellationToken ct) =>
-        Run(async () => { await _docs.For(TenantId).DeleteDraftAsync(id, ct); return new { id }; });
+        Run(async () =>
+        {
+            await _docs.For(TenantId).DeleteDraftAsync(id, ct);
+            await _serialRepo.For(TenantId).DiscardReceiptAsync(id, ct);
+            return new { id };
+        });
 
     // Reverse a posted receipt (stock back out, PO quantities back) — existing service.
     [HttpPost("Cancel/{id:guid}")]
@@ -257,7 +281,9 @@ public sealed class InboundReceiptsController : Controller
     // Fields = every visible lot field of the product's template (ExpiryDate / ManufactureDate / SupplierLotNumber /
     // Attr01..10) in template order; the receive grid makes one equal-width column per key used by any line.
     public sealed record LotRule(Guid ProductId, string Tracking, bool Lot, string? Exp, string? Mfg, string? SupplierLot,
-        string? Template, IReadOnlyList<LotFieldDto> Fields);
+        string? Template, IReadOnlyList<LotFieldDto> Fields, SerialRuleDto? Serial = null);
+    // Serial at receive: Inbound None/Optional/Required, PerLevel Base/Case, hint = pattern / length for the scan box.
+    public sealed record SerialRuleDto(string Inbound, string PerLevel, string? Pattern, int? MinLen, int? MaxLen, bool AllowPaste);
     public sealed record LotFieldDto(string Key, string Label, string? LabelEn, string Type, string Mode, string[]? List,
         string? Pattern, int? Max, int Sort);
 
@@ -267,7 +293,9 @@ public sealed class InboundReceiptsController : Controller
         var tr = tracking.GroupBy(x => x.ProductId).ToDictionary(g => g.Key, g => g.First().Tracking ?? "None");
         var list = new List<LotRule>();
         if (ownerId is not { } owner) return list;
-        foreach (var pid in productIds.Distinct())
+        var pidList = productIds.Distinct().ToList();
+        var serial = await _serials.PoliciesAsync(TenantId, owner, pidList, ct);
+        foreach (var pid in pidList)
         {
             var (tplCode, fields) = await _lotRules.GetTemplateAsync(TenantId, owner, pid, ct);
             string? Mode(string key) => fields.FirstOrDefault(f => f.FieldKey == key)?.Mode;
@@ -279,7 +307,9 @@ public sealed class InboundReceiptsController : Controller
             var dto = fields.Select(f => new LotFieldDto(f.FieldKey, f.Label, f.LabelEn, f.DataType, f.Mode,
                 string.IsNullOrEmpty(f.ListValues) ? null : f.ListValues.Split('|', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries),
                 f.Pattern, f.MaxLength, f.SortOrder)).ToList();
-            list.Add(new LotRule(pid, t, lot, exp, mfg, sup, tplCode, dto));
+            var sp = serial[pid];
+            list.Add(new LotRule(pid, t, lot, exp, mfg, sup, tplCode, dto,
+                sp.InboundOn ? new SerialRuleDto(sp.Inbound, sp.PerLevel, sp.Pattern, sp.MinLen, sp.MaxLen, sp.AllowPaste) : null));
         }
         return list;
     }
@@ -296,7 +326,6 @@ public sealed class InboundReceiptsController : Controller
         {
             var rule = rules[l.ProductId];
             var who = $"รายการ {l.LineNumber}" + (string.IsNullOrEmpty(codes[l.LineNumber]) ? "" : $" ({codes[l.LineNumber]})");
-            if (rule.Tracking == "LotAndSerial") throw new InvalidOperationException($"{who}: สินค้ามี Serial ยังรับผ่านหน้านี้ไม่ได้");
             var exp = l.ExpiryDate is { } e ? DateOnly.FromDateTime(e) : (DateOnly?)null;
             var mfg = l.ManufactureDate is { } m ? DateOnly.FromDateTime(m) : (DateOnly?)null;
             if (string.IsNullOrWhiteSpace(l.LotNumber))

@@ -127,7 +127,10 @@
             body: JSON.stringify(body)
         }).then(function (r) {
             return r.json().catch(function () { return {}; }).then(function (j) {
-                if (!r.ok) throw new Error(j.error || (r.status === 403 ? 'ไม่มีสิทธิ์ทำรายการนี้' : 'บันทึกไม่สำเร็จ (' + r.status + ')'));
+                if (!r.ok) {
+                    var e = new Error(j.error || (j.confirm ? 'ต้องยืนยันก่อนบันทึก' : r.status === 403 ? 'ไม่มีสิทธิ์ทำรายการนี้' : 'บันทึกไม่สำเร็จ (' + r.status + ')'));
+                    e.status = r.status; e.data = j; throw e;
+                }
                 return j;
             });
         });
@@ -138,6 +141,29 @@
         var done = function () { clearTimeout(t); fn(false); };
         promise.then(done, done);
         return promise;
+    };
+    // Serial rules got stricter while stock without serials is on hand: ask what to do with those units.
+    // Resolves 'Exempt' | 'Scan' | null (back to editing). In-app dialog, never confirm().
+    page.askSerialLegacy = function (qty) {
+        return new Promise(function (done) {
+            var back = document.activeElement, wrap = document.createElement('div');
+            wrap.className = 'mdl';
+            wrap.innerHTML = '<div class="mdl-box" role="alertdialog" aria-modal="true" style="width:520px">' +
+                '<div class="mdl-h"><i class="ti ti-barcode" aria-hidden="true"></i><b>มีสต็อกเดิมที่ยังไม่มี Serial</b></div>' +
+                '<div class="mdl-b"><p>ตอนนี้มีของในคลัง <b>' + esc(Number(qty).toLocaleString()) + '</b> ชิ้นที่รับเข้ามาก่อนเปิดบังคับ Serial จะจัดการของชุดนี้อย่างไร</p>' +
+                '<div style="display:grid;gap:8px;margin-top:10px">' +
+                '<button type="button" class="bt" style="height:auto;padding:8px 10px;text-align:left;justify-content:flex-start" data-v="Exempt"><span><b>ยกเว้นของเดิม</b> <small class="mut">(แนะนำ)</small><br><small class="mut">ตอนหยิบ ถ้ายิงเจอ Serial ที่ไม่เคยรับเข้า ระบบเตือนแล้วลงทะเบียนให้ ไม่บล็อกงาน</small></span></button>' +
+                '<button type="button" class="bt" style="height:auto;padding:8px 10px;text-align:left;justify-content:flex-start" data-v="Scan"><span><b>ยิง Serial ของเดิมให้ครบก่อน</b><br><small class="mut">ตรวจเข้มทันที ของเดิมจะหยิบไม่ได้จนกว่าจะยิงลงทะเบียน Serial ครบ</small></span></button>' +
+                '</div></div><div class="mdl-f"><button type="button" class="bt" data-x>กลับไปแก้</button></div></div>';
+            document.body.appendChild(wrap);
+            var finish = function (v) { document.removeEventListener('keydown', key, true); wrap.remove(); if (back && back.focus) back.focus(); done(v); };
+            var key = function (e) { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(null); } };
+            document.addEventListener('keydown', key, true);
+            wrap.querySelectorAll('[data-v]').forEach(function (b) { b.onclick = function () { finish(b.getAttribute('data-v')); }; });
+            wrap.querySelector('[data-x]').onclick = function () { finish(null); };
+            wrap.addEventListener('mousedown', function (e) { if (e.target === wrap) finish(null); });
+            wrap.querySelector('[data-v]').focus();
+        });
     };
     page.esc = esc;
 })();

@@ -99,10 +99,13 @@ internal sealed class SkuRepository : ISkuRepository
                    p.Status, p.TrackingMethod, p.UseCatchWeight, p.ShelfLifeDays, p.PackKeyId, p.KitType,
                    (SELECT COALESCE(SUM(s.QuantityOnHand - s.QuantityAllocated), 0) FROM inventory.Stock s WHERE s.ProductId = p.Id) AS Available,
                    pol.LotAttributeTemplateId AS LotTemplateId, pol.MinRemainingShelfLifeDays,
+                   pol.SerialInbound, pol.SerialOutbound, pol.SerialCheck, pol.SerialCheckLocation, pol.SerialCheckLot,
+                   pol.SerialPerLevel, pol.SerialPattern, pol.SerialMinLen, pol.SerialMaxLen, pol.SerialLegacy,
                    COALESCE(p.UpdatedAt, p.CreatedAt) AS UpdatedAt,
                    COALESCE(uu.FullName, uu.Email, cu.FullName, cu.Email) AS UpdatedByName,
                    CAST(CASE WHEN EXISTS (SELECT 1 FROM inventory.Stock s WHERE s.ProductId = p.Id AND s.QuantityOnHand <> 0)
-                        THEN 1 ELSE 0 END AS BIT) AS HasStock
+                        THEN 1 ELSE 0 END AS BIT) AS HasStock,
+                   COALESCE((SELECT SUM(s.QuantityOnHand) FROM inventory.Stock s WHERE s.ProductId = p.Id), 0) AS StockQty
             FROM master.Products p
             LEFT JOIN master.InventoryPolicies pol ON pol.ProductId = p.Id AND pol.OwnerId IS NULL
             LEFT JOIN security.Users uu ON uu.Id = p.UpdatedBy
@@ -230,7 +233,10 @@ internal sealed class SkuRepository : ISkuRepository
                 IF @lot IS NULL AND @MinRemainingShelfLifeDays IS NULL
                 BEGIN
                     DELETE master.InventoryPolicies
-                    WHERE ProductId = @id AND OwnerId IS NULL AND AllocationStrategy IS NULL;
+                    WHERE ProductId = @id AND OwnerId IS NULL AND AllocationStrategy IS NULL
+                      AND SerialInbound IS NULL AND SerialOutbound IS NULL AND SerialCheck IS NULL AND SerialCheckLocation IS NULL
+                      AND SerialCheckLot IS NULL AND SerialPerLevel IS NULL AND SerialPattern IS NULL AND SerialMinLen IS NULL
+                      AND SerialMaxLen IS NULL AND SerialLegacy IS NULL;
                     UPDATE master.InventoryPolicies SET LotAttributeTemplateId = NULL, MinRemainingShelfLifeDays = NULL
                     WHERE ProductId = @id AND OwnerId IS NULL;
                 END

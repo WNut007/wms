@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Mvc;
 using WMS.Common.Auth;
 using WMS.Common.Multitenancy;
 using WMS.DAL.Repositories.Audit;
+using WMS.DAL.Repositories.Master;
 using WMS.DAL.Repositories.Master.PackKeys;
 using WMS.DAL.Repositories.Master.Skus;
 using WMS.Web.Filters;
@@ -23,10 +24,12 @@ public sealed class MasterSkusController : Controller
     private readonly IChangeLogRepositoryFactory _audit;
     private readonly ITenantContext _tenant;
     private readonly ICurrentUser _user;
+    private readonly IInventoryPolicyRepositoryFactory _policies;
 
     public MasterSkusController(ISkuRepositoryFactory skus, IPackKeyRepositoryFactory packKeys,
-        IChangeLogRepositoryFactory audit, ITenantContext tenant, ICurrentUser user)
+        IChangeLogRepositoryFactory audit, ITenantContext tenant, ICurrentUser user, IInventoryPolicyRepositoryFactory policies)
     {
+        _policies = policies;
         _skus = skus;
         _packKeys = packKeys;
         _audit = audit;
@@ -53,7 +56,29 @@ public sealed class MasterSkusController : Controller
     public async Task<IActionResult> Get(Guid id, CancellationToken ct)
     {
         var sku = await _skus.For(TenantId).GetAsync(id, ct);
-        return sku is null ? NotFound() : Json(sku);
+        if (sku is null) return NotFound();
+        sku.SerialInherit = await InheritAsync(sku.OwnerId, ct);
+        return Json(sku);
+    }
+
+    // Serial rules a SKU gets from its Storer / the warehouse default when it leaves a field blank.
+    [HttpGet("SerialInherit/{ownerId:guid}")]
+    public async Task<IActionResult> SerialInherit(Guid ownerId, CancellationToken ct) => Json(await InheritAsync(ownerId, ct));
+
+    private async Task<SerialPolicy> InheritAsync(Guid ownerId, CancellationToken ct)
+    {
+        var repo = _policies.For(TenantId);
+        var rows = new List<InventoryPolicyRow>();
+        if (await repo.GetScopeAsync(ownerId, null, ct) is { IsActive: true } o) rows.Add(o);
+        if (await repo.GetScopeAsync(null, null, ct) is { IsActive: true } d) rows.Add(d);
+        return EffectiveInventoryPolicy.MergeSerial(rows);
+    }
+
+    private static string? Pick(string? v, params string[] ok)
+    {
+        if (string.IsNullOrWhiteSpace(v)) return null;
+        if (!ok.Contains(v)) throw new ArgumentException("ค่า Serial ไม่ถูกต้อง: " + v);
+        return v;
     }
 
     // BOM tab entry row: the Storer's active SKUs (not the kit itself) + their Pack Key units.
@@ -75,7 +100,40 @@ public sealed class MasterSkusController : Controller
     {
         try
         {
+            var sIn = Pick(body.SerialInbound, "None", "Optional", "Required");
+            var sOut = Pick(body.SerialOutbound, "None", "Pick", "Pack", "PickPack");
+            var sChk = Pick(body.SerialCheck, "None", "Warn", "Strict");
+            var sLvl = Pick(body.SerialPerLevel, "Base", "Case");
+            var sLeg = Pick(body.SerialLegacy, "Scan", "Exempt");
+            if (body.SerialMinLen is { } mn && body.SerialMaxLen is { } mx && mn > mx)
+                throw new ArgumentException("ความยาว Serial ต่ำสุดมากกว่าสูงสุด");
+            if (!string.IsNullOrWhiteSpace(body.SerialPattern))
+            {
+                try { _ = new System.Text.RegularExpressions.Regex(body.SerialPattern); }
+                catch (ArgumentException) { throw new ArgumentException("รูปแบบ Serial (regex) ไม่ถูกต้อง"); }
+            }
+
+            // Turning on Required receive or Strict check while stock is on hand: those units have no serial yet,
+            // so ask each time what to do with them (scan them later, or let them pass as old stock).
+            var inherit = await InheritAsync(body.OwnerId, ct);
+            var cur = body.Id is { } cid ? await _skus.For(TenantId).GetAsync(cid, ct) : null;
+            var wasIn = cur?.SerialInbound ?? inherit.Inbound;
+            var wasChk = cur?.SerialCheck ?? inherit.Check;
+            var nowIn = sIn ?? inherit.Inbound;
+            var nowChk = sChk ?? inherit.Check;
+            var tightened = (nowIn == "Required" && wasIn != "Required") || (nowChk == "Strict" && wasChk != "Strict");
+            if (cur is { StockQty: > 0 } && tightened && sLeg is null)
+                return Conflict(new { confirm = "serialLegacy", qty = cur.StockQty });
+            sLeg ??= cur?.SerialLegacy;
+
             var id = await _skus.For(TenantId).SaveAsync(body, _user.UserId, ct);
+            await _policies.For(TenantId).SaveSerialAsync(null, id, new InventoryPolicyRow
+            {
+                SerialInbound = sIn, SerialOutbound = sOut, SerialCheck = sChk,
+                SerialCheckLocation = body.SerialCheckLocation, SerialCheckLot = body.SerialCheckLot, SerialPerLevel = sLvl,
+                SerialPattern = body.SerialPattern, SerialMinLen = body.SerialMinLen, SerialMaxLen = body.SerialMaxLen,
+                SerialLegacy = (nowIn == "Required" || nowChk == "Strict") ? sLeg : null,
+            }, _user.UserId, ct);
             return Json(new { id });
         }
         catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)

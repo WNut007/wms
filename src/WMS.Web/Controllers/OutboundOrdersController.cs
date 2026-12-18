@@ -120,6 +120,24 @@ public sealed partial class OutboundOrdersController : Controller
         return r.IsFullyAllocated ? "จัดสรรครบ" : $"จัดสรรได้ {r.FullyAllocatedLineCount}/{r.LineCount} รายการ";
     });
 
+    public sealed record ReleaseBody(Guid Id, List<Guid> AllocationIds, string? Reason);
+
+    // Delete chosen allocations (allocation tab): frees the stock and recomputes the order status.
+    [HttpPost("ReleaseAllocations")]
+    [RequirePermission("OUTBOUND.ORDERS", PermissionAction.Edit)]
+    public async Task<IActionResult> ReleaseAllocations([FromBody] ReleaseBody b, [FromServices] IAllocationReleaseService svc, CancellationToken ct)
+    {
+        try
+        {
+            var r = await svc.ReleaseAsync(TenantId, b.Id, b.AllocationIds ?? new(), b.Reason, UserId, ct);
+            return Json(new { ok = true, released = r.Released, quantity = r.ReleasedQuantity, status = r.Status });
+        }
+        catch (Exception e) when (e is InvalidOperationException or ArgumentException)
+        {
+            return BadRequest(new { ok = false, error = e.Message });
+        }
+    }
+
     [HttpPost("GeneratePick")]
     [RequirePermission("OUTBOUND.ORDERS", PermissionAction.Edit)]
     public Task<IActionResult> GeneratePick([FromBody] IdsBody b, CancellationToken ct) => Each(b.Ids, async id =>
