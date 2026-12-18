@@ -65,10 +65,18 @@
             @if (h.CancelReason is not null) { <dt>เหตุผลยกเลิก</dt><dd>@h.CancelReason</dd> }
         </dl>
         <div style="display: flex; flex-direction: column; gap: 6px">
-            <span style="font-size: 12px; font-weight: 600; color: var(--text-dim)">สินค้า @Model.Lines.Sum(l => l.Quantity).ToString("0.##") ชิ้น · @Model.Lines.Count รายการ</span>
+            @{ var sold = Model.Lines.Where(l => l.LineKind != "Component").ToList(); }
+            <span style="font-size: 12px; font-weight: 600; color: var(--text-dim)">สินค้า @sold.Sum(l => l.Quantity).ToString("0.##") ชิ้น · @sold.Count รายการ</span>
             @foreach (var l in Model.Lines)
             {
-                <span class="item"><span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap"><span class="mono" style="color: var(--text-dim)">@l.ProductCode</span> @l.ItemName</span>
+                @if (l.LineKind == "Component")
+                {
+                    @* virtual kit part: shown under its kit, qty only (the price sits on the kit line) *@
+                    <span class="item kit-part"><span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap"><i class="ti ti-corner-down-right" aria-hidden="true"></i> <span class="mono" style="color: var(--text-dim)">@l.ProductCode</span> @l.ItemName</span>
+                        <span class="mono" style="flex: none; color: var(--text-dim)">@l.Quantity.ToString("0.##") @l.UomCode</span></span>
+                    continue;
+                }
+                <span class="item"><span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap"><span class="mono" style="color: var(--text-dim)">@l.ProductCode</span> @l.ItemName@if (l.LineKind == "Kit") {<span class="kit-chip">ชุดเสมือน</span>}</span>
                     <span class="mono" style="flex: none">@l.Quantity.ToString("0.##") @l.UomCode × @l.UnitPrice.ToString("N2")</span></span>
             }
         </div>

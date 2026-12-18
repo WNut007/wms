@@ -84,6 +84,18 @@ public sealed class OrderDraftService : IOrderDraftService
             var p = await ProductAsync(tenantId, ownerId, productId, ct) ?? throw new DraftInputException("ไม่พบสินค้านี้ของเจ้าของสินค้า");
             var uom = input.UomId is { } uomId ? p.Uoms.FirstOrDefault(u => u.UomId == uomId) : p.Uoms.FirstOrDefault(u => u.IsBase) ?? p.Uoms.FirstOrDefault();
             if (uom is null) throw new DraftInputException("หน่วยนี้ใช้กับสินค้านี้ไม่ได้");
+            beforeLineId = await GroupStartAsync(repo, ownerId, draftId, beforeLineId, ct);
+            if (await repo.GetVirtualKitAsync(ownerId, productId, ct) is { } bom)
+            {
+                // Virtual kit (BOM): one Kit line (price) + its components, each in its base unit.
+                if (Clean(input.Lot).Count > 0) throw new DraftInputException("ชุดเสมือนระบุ Lot ที่บรรทัดชุดไม่ได้ ระบุที่บรรทัดชิ้นส่วนแทน");
+                var kitLine = new NewOrderDraftLine(productId, p.Code, p.Name, uom.UomId, uom.Code, input.Quantity,
+                    input.UnitPrice ?? uom.Price, input.LineDiscount, null, input.DeliveryPointId);
+                var parts = await ExplodeAsync(tenantId, ownerId, bom, input.Quantity * uom.Factor, ct);
+                var kitId = await repo.AddKitAsync(ownerId, draftId, kitLine, bom.BomId, parts, beforeLineId, userId, ct) ?? throw new DraftClosedException();
+                var ids = (await repo.GetLinesAsync(ownerId, draftId, null, ct)).Where(l => l.Id == kitId || l.ParentLineId == kitId).Select(l => l.Id).ToArray();
+                return await ChangeAsync(repo, ownerId, draftId, ids, ct);
+            }
             var lot = await CheckLotAsync(tenantId, ownerId, productId, Clean(input.Lot), ct);
             line = new NewOrderDraftLine(productId, p.Code, p.Name, uom.UomId, uom.Code, input.Quantity,
                 input.UnitPrice ?? uom.Price, input.LineDiscount, uom.WeightKg, input.DeliveryPointId, LotCriteria.ToJson(lot));
@@ -97,6 +109,7 @@ public sealed class OrderDraftService : IOrderDraftService
             if (Clean(input.Lot).Count > 0) throw new DraftInputException("ระบุ Lot ได้เฉพาะสินค้าเดี่ยว ไม่ใช่แพ็ก/ชุด");
             line = new NewOrderDraftLine(null, sku.SellerSku, sku.ItemName, null, sku.MappingType == "Bundle" ? "ชุด" : "แพ็ก",
                 input.Quantity, input.UnitPrice ?? sku.Price, input.LineDiscount, null, input.DeliveryPointId);
+            beforeLineId = await GroupStartAsync(repo, ownerId, draftId, beforeLineId, ct);
         }
 
         var id = await repo.AddLineAsync(ownerId, draftId, line, beforeLineId, userId, ct) ?? throw new DraftClosedException();
@@ -121,6 +134,11 @@ public sealed class OrderDraftService : IOrderDraftService
         foreach (var l in current)
         {
             var v = Values(l);
+            var component = l.LineKind == "Component";
+            if (component && (patch.Quantity is not null || patch.UomId is not null || patch.UomCode is not null || patch.UnitPrice is not null
+                              || patch.LineDiscount is not null || patch.DeliveryPointId is not null || patch.ClearDeliveryPoint))
+            { skipped++; continue; }   // a kit component follows its kit line: change the kit instead
+            if (l.LineKind == "Kit" && patch.Lot is { Count: > 0 }) { skipped++; continue; }
             var next = v with
             {
                 Quantity = patch.Quantity ?? v.Quantity,
@@ -194,6 +212,13 @@ public sealed class OrderDraftService : IOrderDraftService
         Guid? userId, CancellationToken ct = default)
     {
         var repo = _repos.OrderDrafts(tenantId);
+        if (deleted)
+        {
+            var set = ids.ToHashSet();
+            var lines = await repo.GetLinesAsync(ownerId, draftId, ids, ct);
+            if (lines.Any(l => l.LineKind == "Component" && !set.Contains(l.ParentLineId!.Value)))
+                throw new DraftInputException("ลบชิ้นส่วนออกจากชุดเสมือนไม่ได้ ลบทั้งชุดที่บรรทัดหลัก (บรรทัดชุด)");
+        }
         await repo.SetDeletedAsync(ownerId, draftId, ids, deleted, userId, ct);
         return await ChangeAsync(repo, ownerId, draftId, deleted ? Array.Empty<long>() : ids, ct);
     }
@@ -201,14 +226,66 @@ public sealed class OrderDraftService : IOrderDraftService
     public async Task<DraftChange> MoveAsync(Guid tenantId, Guid ownerId, Guid draftId, long lineId, long? beforeLineId, Guid? userId, CancellationToken ct = default)
     {
         var repo = _repos.OrderDrafts(tenantId);
-        if (!await repo.MoveAsync(ownerId, draftId, lineId, beforeLineId, userId, ct)) throw new DraftClosedException();
-        return await ChangeAsync(repo, ownerId, draftId, new[] { lineId }, ct);
+        var all = await repo.GetLinesAsync(ownerId, draftId, null, ct);
+        var me = all.FirstOrDefault(l => l.Id == lineId) ?? throw new DraftClosedException();
+        if (me.LineKind == "Component") throw new DraftInputException("ย้ายชิ้นส่วนแยกจากชุดไม่ได้ ย้ายที่บรรทัดชุด");
+        var before = beforeLineId is { } b ? all.FirstOrDefault(l => l.Id == b) : null;
+        if (before?.LineKind == "Component") before = all.FirstOrDefault(l => l.Id == before.ParentLineId);
+        if (before is not null && (before.Id == lineId || before.ParentLineId == lineId)) return await ChangeAsync(repo, ownerId, draftId, new[] { lineId }, ct);
+        var group = new[] { me }.Concat(all.Where(l => l.ParentLineId == lineId)).ToList();
+        foreach (var l in group)
+            if (!await repo.MoveAsync(ownerId, draftId, l.Id, before?.Id, userId, ct)) throw new DraftClosedException();
+        return await ChangeAsync(repo, ownerId, draftId, group.Select(l => l.Id).ToArray(), ct);
     }
 
     private static async Task<DraftChange> ChangeAsync(IOrderDraftRepository repo, Guid ownerId, Guid draftId, IReadOnlyCollection<long> ids, CancellationToken ct)
     {
-        var rows = ids.Count == 0 ? Array.Empty<OrderDraftLineRow>() : await repo.GetLinesAsync(ownerId, draftId, ids, ct);
+        var rows = ids.Count == 0 ? Array.Empty<OrderDraftLineRow>() : await repo.GetLinesAsync(ownerId, draftId, ids, ct, withKitParts: true);   // a kit's parts follow it
         return new DraftChange(rows, await repo.GetTotalsAsync(ownerId, draftId, ct));
+    }
+
+    // Insert above a kit component = insert above its kit, so a group is never split.
+    private static async Task<long?> GroupStartAsync(IOrderDraftRepository repo, Guid ownerId, Guid draftId, long? beforeLineId, CancellationToken ct)
+    {
+        if (beforeLineId is not { } b) return null;
+        var l = (await repo.GetLinesAsync(ownerId, draftId, new[] { b }, ct)).FirstOrDefault();
+        return l?.LineKind == "Component" ? l.ParentLineId : beforeLineId;
+    }
+
+    // Component lines of a virtual kit for kitQtyBase kits (kit quantity in the kit's base unit). Each component
+    // is ordered in its own base unit; PriceShare splits the kit price (ByCost / ByPrice / Equal / Manual, gifts 0).
+    private async Task<IReadOnlyList<NewKitComponentLine>> ExplodeAsync(Guid tenantId, Guid ownerId, KitBom bom, decimal kitQtyBase, CancellationToken ct)
+    {
+        var shares = PriceShares(bom);
+        var parts = new List<NewKitComponentLine>(bom.Lines.Count);
+        for (var i = 0; i < bom.Lines.Count; i++)
+        {
+            var c = bom.Lines[i];
+            var cp = await ProductAsync(tenantId, ownerId, c.ComponentProductId, ct) ?? throw new DraftInputException("ชิ้นส่วนของชุดนี้ใช้งานไม่ได้ ตรวจ BOM ที่หน้า SKU");
+            var baseUom = cp.Uoms.FirstOrDefault(u => u.IsBase) ?? cp.Uoms[0];
+            parts.Add(new NewKitComponentLine(
+                new NewOrderDraftLine(c.ComponentProductId, cp.Code, cp.Name, baseUom.UomId, baseUom.Code, kitQtyBase * c.QtyBase, 0, 0, baseUom.WeightKg, null),
+                c.QtyBase, shares[i]));
+        }
+        return parts;
+    }
+
+    public static decimal[] PriceShares(KitBom bom)
+    {
+        var w = bom.Lines.Select(l => l.IsGift ? 0m : bom.PriceSplit switch
+        {
+            "Manual" => l.PricePct ?? 0m,
+            "Equal" => 1m,
+            "ByPrice" => (l.SellPrice ?? 0m) * l.QtyBase,
+            _ => (l.CostPrice ?? 0m) * l.QtyBase,
+        }).ToArray();
+        var paid = Enumerable.Range(0, w.Length).Where(i => !bom.Lines[i].IsGift).ToList();
+        var tot = w.Sum();
+        var r = new decimal[w.Length];
+        if (paid.Count == 0) return r;
+        foreach (var i in paid) r[i] = Math.Round(tot > 0 ? w[i] / tot * 100m : 100m / paid.Count, 4);
+        r[paid[^1]] = 100m - paid.Take(paid.Count - 1).Sum(i => r[i]);   // rounding remainder: always adds up to 100
+        return r;
     }
 
     private static OrderDraftLineValues Values(OrderDraftLineRow l) =>
@@ -297,13 +374,13 @@ public sealed class OrderDraftService : IOrderDraftService
             DeliveryPointRow? point = null;
             if (g.Key is { } pid && (!points.TryGetValue(pid, out point) || !point.IsActive))
                 return DraftSubmitResult.Fail(g.Select(l => new DraftProblem("DeliveryPointId", "จุดส่งนี้ถูกปิดใช้งาน เลือกจุดส่งใหม่", l.Id, l.LineNo)).ToList());
-            var groupLines = g.OrderBy(l => l.LineNo).ToList();
+            var groupLines = g.OrderBy(l => l.LineNo).ThenBy(l => l.SubNo ?? 0).ToList();
             requests.Add((groupLines, ToRequest(header, groupLines, point), point));
         }
 
         // Lot match values: Required fields of each product's template (OutboundMode) must be given.
         var lotProblems = new List<DraftProblem>();
-        foreach (var l in lines.Where(l => l.ProductId is not null).OrderBy(l => l.LineNo))
+        foreach (var l in lines.Where(l => l.ProductId is not null && l.LineKind != "Kit").OrderBy(l => l.LineNo).ThenBy(l => l.SubNo ?? 0))
         {
             var fields = await LotFieldsAsync(tenantId, ownerId, l.ProductId!.Value, ct);
             foreach (var (key, message) in LotAttributeRulesService.ValidateCriteria(fields, LotCriteria.Parse(l.LotCriteria), checkRequired: true))
@@ -371,6 +448,8 @@ public sealed class OrderDraftService : IOrderDraftService
                 UomCode = null,
                 Quantity = l.Quantity, UnitPrice = l.UnitPrice, LineDiscount = l.LineDiscount,
                 LotCriteria = l.LotCriteria,
+                LineKind = l.LineKind, BomId = l.BomId, QtyPerKit = l.QtyPerKit, PriceShare = l.PriceShare,
+                ParentIndex = l.ParentLineId is { } pid ? IndexOf(lines, pid) : null,
             }).ToList(),
         };
         if (point is not null)
@@ -384,6 +463,12 @@ public sealed class OrderDraftService : IOrderDraftService
             r.Note = string.IsNullOrWhiteSpace(header.Note) ? drop : $"{drop} · {header.Note}";
         }
         return r;
+    }
+
+    private static int? IndexOf(IReadOnlyList<OrderDraftLineRow> lines, long id)
+    {
+        for (var i = 0; i < lines.Count; i++) if (lines[i].Id == id) return i;
+        return null;
     }
 
     // ── Delivery points ─────────────────────────────────────────────────

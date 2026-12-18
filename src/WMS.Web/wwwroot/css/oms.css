@@ -439,3 +439,14 @@ tr.skr td{height:40px;vertical-align:middle}tr.skr:hover td{background:none}
 .dg .g th.lot-h .req{color:var(--error);margin-left:2px}
 .dg .g .lotv{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dg .g .lotv.bad{color:var(--error);font-weight:500;outline:none}.dg .g .lotv.bad:focus{box-shadow:0 0 0 1px var(--error)}
+/* virtual kit (BOM) lines on the order grid: kit row = master group, components indented under it */
+.dg tr.kitk td{background:color-mix(in srgb,var(--accent) 4%,transparent)}
+.dg tr.kitc td{background:color-mix(in srgb,var(--accent) 2%,transparent)}
+.dg tr.kitc .pc{padding-left:14px}
+.dg tr.kitc .pn{padding-left:30px}
+.dg .kit-arr{font-size:13px;color:var(--text-dim);margin-right:3px;vertical-align:-1px}
+.dg .kit-chip{display:inline-block;margin-left:6px;padding:0 6px;border-radius:3px;font-size:10.5px;line-height:16px;font-weight:600;color:var(--accent);background:var(--accent-bg);vertical-align:1px}
+.dg .kit-per{margin-left:6px;font-size:11px;color:var(--text-dim);font-weight:400}
+.item.kit-part{margin-top:-7px;border-top-style:dashed;padding-left:22px;font-size:12.5px}
+.item.kit-part .ti{color:var(--text-dim);font-size:13px}
+.item .kit-chip,.dg .kit-chip{display:inline-block;margin-left:6px;padding:0 6px;border-radius:3px;font-size:10.5px;line-height:16px;font-weight:600;color:var(--accent);background:var(--accent-bg);vertical-align:1px}

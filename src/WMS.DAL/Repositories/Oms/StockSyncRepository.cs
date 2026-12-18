@@ -110,7 +110,7 @@ internal sealed class StockSyncRepository : IStockSyncRepository
                   SELECT l.Id, l.Quantity - l.CancelledQty AS Qty, l.SkuMappingId
                   FROM oms.ChannelOrderLines l
                   JOIN oms.ChannelOrders co ON co.Id = l.ChannelOrderId
-                  WHERE co.OwnerId = @ownerId AND l.Status = 'Active' AND l.SkuMappingId IS NOT NULL
+                  WHERE co.OwnerId = @ownerId AND l.Status = 'Active' AND l.SkuMappingId IS NOT NULL AND l.LineKind <> 'Kit'
                     AND co.Status IN ('Received', 'OnHold', 'Routed', 'InFulfillment', 'PartiallyShipped')
                     AND NOT EXISTS (SELECT 1 FROM oms.FulfillmentOrderLines x
                                     JOIN oms.FulfillmentOrders xf ON xf.Id = x.FulfillmentOrderId

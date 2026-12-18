@@ -89,6 +89,7 @@
             },
             footText: function () { var h = this.rec.head; return h.lineCount + ' รายการ · จัดสรร ' + this.pct(h.allocated, h.ordered) + '% · หยิบ ' + this.pct(h.picked, h.ordered) + '%'; },
             baseCodes: function () { var s = {}; (this.rec ? this.rec.lines : []).forEach(function (l) { s[l.baseUomCode] = 1; }); var k = Object.keys(s); return k.length === 1 ? k[0] : 'หน่วยฐาน'; },
+            kitHead: function (i) { var v = this.viewLines(), l = v[i]; return !!(l && l.kitGroupNo) && (i === 0 || v[i - 1].kitGroupNo !== l.kitGroupNo); },
             viewLines: function () {
                 var q = (this.lq || '').trim().toLowerCase();
                 return q ? this.rec.lines.filter(function (l) { return (l.productCode + ' ' + l.productName).toLowerCase().indexOf(q) >= 0; }) : this.rec.lines;

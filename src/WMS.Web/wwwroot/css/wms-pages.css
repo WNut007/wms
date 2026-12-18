@@ -584,3 +584,12 @@ tbody.lxo>tr:first-child>td{background:var(--accent-bg)}
 .g.al-tb th,.g.al-tb td{padding:0 8px}
 .g.al-tb td.ck,.g.al-tb th.ck,.g.al-tb td.act{padding:0}
 .g.al-tb tr.sn-row>td{padding:6px 8px}
+/* SO detail: virtual kit group header + indented components */
+.dg tr.kit-h td{background:var(--accent-bg);font-size:12px;padding:5px 10px;height:auto}
+.dg tr.kit-h td > *{margin-right:8px;vertical-align:middle}
+.dg tr.kit-h .ti{color:var(--accent);font-size:14px}
+.dg tbody.kitc tr:not(.kit-h):not(.lx-row) td:nth-child(2) .pc{padding-left:12px}
+.dg tbody.kitc tr:not(.kit-h):not(.lx-row) td:nth-child(2) .pn,.dg tbody.kitc tr:not(.kit-h):not(.lx-row) td:nth-child(2) .p2{padding-left:30px}
+.dg .kit-arr{font-size:13px;color:var(--text-dim);margin-right:3px;vertical-align:-1px}
+.dg .kit-chip{display:inline-block;padding:0 6px;border-radius:3px;font-size:10.5px;line-height:16px;font-weight:600;color:var(--accent);background:var(--accent-bg)}
+.dg .kit-per{margin-left:6px;font-size:11px;color:var(--text-dim);font-weight:400}

@@ -85,9 +85,11 @@ public sealed class OffPlatformOrderResolver
     private async Task ResolveLinesAsync(OffPlatformOrderRequest r, Resolved res, CancellationToken ct)
     {
         await PrefetchAsync(r, ct);
+        var lineNoOf = new Dictionary<int, int>();   // request index -> resolved line number (kit components point at their kit)
         for (var i = 0; i < r.Lines.Count; i++)
         {
             var l = r.Lines[i];
+            lineNoOf[i] = res.Lines.Count + 1;
             var code = (l.ProductCode ?? "").Trim();
             var hit = code.Length == 0 ? null : await FindProductAsync(r.OwnerId, code, ct);
             if (hit is null && l.ProductId is null && code.Length > 0 && await FindSellerSkuAsync(r.OwnerId, code, ct) is { } sku)
@@ -124,8 +126,15 @@ public sealed class OffPlatformOrderResolver
             res.Lines.Add(new NewChannelOrderLine(
                 res.Lines.Count + 1, hit.ProductId, hit.Code, hit.Name, uom.UomId, uom.Code,
                 l.Quantity, Math.Round(price ?? 0m, 2, MidpointRounding.AwayFromZero), l.LineDiscount,
-                WeightKg: uom.WeightKg is { } kg ? Math.Round(kg * l.Quantity, 3, MidpointRounding.AwayFromZero) : null,
-                LotCriteria: WMS.Common.Inventory.LotCriteria.ToJson(WMS.Common.Inventory.LotCriteria.Parse(l.LotCriteria))));
+                WeightKg: l.LineKind != "Kit" && uom.WeightKg is { } kg ? Math.Round(kg * l.Quantity, 3, MidpointRounding.AwayFromZero) : null,
+                LotCriteria: l.LineKind == "Kit" ? null : WMS.Common.Inventory.LotCriteria.ToJson(WMS.Common.Inventory.LotCriteria.Parse(l.LotCriteria)),
+                LineKind: l.LineKind is "Kit" or "Component" ? l.LineKind : "Item",
+                ParentLineNumber: l.LineKind == "Component" && l.ParentIndex is { } pi && lineNoOf.TryGetValue(pi, out var pn) ? pn : null,
+                BomId: l.LineKind is "Kit" or "Component" ? l.BomId : null,
+                QtyPerKit: l.LineKind == "Component" ? l.QtyPerKit : null,
+                PriceShare: l.LineKind == "Component" ? l.PriceShare : null));
+            if (l.LineKind == "Component" && res.Lines[^1].ParentLineNumber is null)
+                res.Problems.Add(new("Product", $"ชิ้นส่วน {hit.Code} ไม่มีบรรทัดชุด", LineIndex: i));
         }
     }
 

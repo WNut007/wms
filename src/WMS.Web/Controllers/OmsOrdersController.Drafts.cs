@@ -203,6 +203,7 @@ public sealed partial class OmsOrdersController
         id = r.Id, no = r.LineNo, seq = r.Seq, productId = r.ProductId, code = r.ProductCode, name = r.ItemName,
         uomId = r.UomId, uom = r.UomCode, qty = r.Quantity, price = r.UnitPrice, disc = r.LineDiscount, kg = r.WeightKg, point = r.DeliveryPointId,
         lot = WMS.Common.Inventory.LotCriteria.Parse(r.LotCriteria),
+        kind = r.LineKind, parent = r.ParentLineId, sub = r.SubNo, per = r.QtyPerKit, share = r.PriceShare,
     };
 
     private static object TotalsJson(OrderDraftTotals t) => new { lines = t.Lines, qty = t.Quantity, kg = t.WeightKg, noKg = t.NoWeight, amount = t.Amount };

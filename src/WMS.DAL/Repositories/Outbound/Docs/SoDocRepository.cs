@@ -133,6 +133,12 @@ public sealed class SoLineRow
     // Lot match values typed on the order (key -> value); empty = any lot. Free = matching usable qty then.
     public IReadOnlyDictionary<string, string> Lot { get; set; } = new Dictionary<string, string>();
     public int? LotMatchCount { get; set; }
+    // Virtual kit component: which kit (group = OMS kit line number) and how many kits.
+    public int? KitGroupNo { get; set; }
+    public string? KitCode { get; set; }
+    public string? KitName { get; set; }
+    public decimal? KitQuantity { get; set; }
+    public decimal? QtyPerKit { get; set; }
 }
 
 public sealed class SoLotMatchRow
@@ -407,10 +413,12 @@ internal sealed class SoDocRepository : ISoDocRepository
                    ISNULL((SELECT SUM(s.QuantityOnHand - s.QuantityAllocated) FROM inventory.Stock s
                            JOIN master.Locations loc ON loc.Id = s.LocationId
                            WHERE s.ProductId = l.ProductId AND s.OwnerId = l.OwnerId AND loc.WarehouseId = so.WarehouseId), 0) AS Free,
-                   l.ProductId, l.OwnerId, l.LotCriteria
+                   l.ProductId, l.OwnerId, l.LotCriteria,
+                   l.KitGroupNo, kp.Code AS KitCode, kp.Name AS KitName, l.KitQuantity, l.QtyPerKit
             FROM outbound.SalesOrderLines l
             JOIN outbound.SalesOrders so ON so.Id = l.SalesOrderId
             JOIN master.Products p ON p.Id = l.ProductId
+            LEFT JOIN master.Products kp ON kp.Id = l.KitProductId
             LEFT JOIN master.Owners o ON o.Id = l.OwnerId
             LEFT JOIN master.UnitsOfMeasure ou ON ou.Id = l.OrderUomId
             JOIN master.UnitsOfMeasure bu ON bu.Id = l.UomId

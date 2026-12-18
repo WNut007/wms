@@ -214,10 +214,11 @@
                                             <template x-for="k in lotKeys()" :key="'h' + k"><th class="lot-h" title="ค่าที่สั่ง: จัดสรรเฉพาะ Lot ที่ตรง (ว่าง = Lot ไหนก็ได้)"><span x-text="rec.lotLabels[k]"></span><small x-text="lotKeyName(k)"></small></th></template>
                                             <th class="num">= ฐาน</th><th class="num">จัดสรร</th><th class="num">หยิบแล้ว</th><th class="num" x-text="lotKeys().length ? 'ว่าง (ตรง Lot)' : 'ว่างในคลัง'"></th><th>สถานะ</th></tr></thead>
                                         <template x-for="(l, i) in viewLines()" :key="l.id">
-                                            <tbody class="so-ln" :class="{ lxo: isLx(l) }">
+                                            <tbody class="so-ln" :class="{ lxo: isLx(l), kitc: l.kitGroupNo }">
+                                                <tr class="kit-h" x-show="kitHead(i)"><td :colspan="9 + lotKeys().length"><i class="ti ti-packages" aria-hidden="true"></i><span class="kit-chip">ชุดเสมือน</span><b class="mono" x-text="l.kitCode"></b><span x-text="l.kitName"></span><span class="dim mono" x-text="'× ' + fmt(l.kitQuantity) + ' ชุด · แตกเป็นชิ้นส่วนด้านล่าง'"></span></td></tr>
                                                 <tr :data-id="l.id" :class="{ lsel: lineIdx === i }" @@click="lineIdx = i">
                                                     <td class="mono dim lx-c"><button type="button" class="lx-b" x-show="allocsOf(l).length" @@click.stop="lineIdx = i; togLx(l)" :aria-expanded="isLx(l)" :title="isLx(l) ? 'หุบ (Space)' : 'ดูพาเลท / ตำแหน่งที่จัดสรร (Space)'"><i class="ti ti-chevron-right" aria-hidden="true"></i></button><span x-text="l.lineNumber"></span></td>
-                                                    <td><span class="pc"><b class="mono" x-text="l.productCode"></b></span><span class="pn" x-text="l.productName" :title="l.productName"></span>
+                                                    <td><span class="pc"><i class="ti ti-corner-down-right kit-arr" x-show="l.kitGroupNo" aria-hidden="true"></i><b class="mono" x-text="l.productCode"></b><span class="kit-per mono" x-show="l.kitGroupNo" x-text="'×' + (+l.qtyPerKit) + ' / ชุด'"></span></span><span class="pn" x-text="l.productName" :title="l.productName"></span>
                                                         <div class="p2" x-text="(l.ownerCode || '') + ' · หน่วยฐาน ' + l.baseUomCode"></div></td>
                                                     <td class="num mono" x-text="fmt(l.orderQuantity != null ? l.orderQuantity : l.ordered)"></td>
                                                     <td class="mono" x-text="l.orderUomCode || l.baseUomCode"></td>

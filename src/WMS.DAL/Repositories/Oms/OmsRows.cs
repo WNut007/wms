@@ -124,6 +124,8 @@ public sealed class ChannelOrderLineRow
     public string? ProductCode { get; set; }
     public Guid? UomId { get; set; }
     public string? UomCode { get; set; }
+    public string LineKind { get; set; } = "Item";
+    public int? ParentLineNumber { get; set; }
 }
 
 public sealed class ChannelOrderHoldRow
@@ -165,7 +167,13 @@ public sealed record NewChannelOrderLine(
     // Total weight of the line (quantity × unit weight), when the unit weight is known.
     decimal? WeightKg = null,
     // Lot match criteria JSON (see WMS.Common.Inventory.LotCriteria); null = any lot.
-    string? LotCriteria = null);
+    string? LotCriteria = null,
+    // Virtual kit: Kit line (price, never shipped as such) + Component lines pointing at it by line number.
+    string LineKind = "Item",
+    int? ParentLineNumber = null,
+    Guid? BomId = null,
+    decimal? QtyPerKit = null,
+    decimal? PriceShare = null);
 
 public sealed record NewChannelOrderHold(string ReasonCode, string? Detail);
 

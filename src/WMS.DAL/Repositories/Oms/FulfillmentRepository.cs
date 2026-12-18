@@ -59,7 +59,7 @@ internal sealed class FulfillmentRepository : IFulfillmentRepository
               LEFT JOIN oms.SkuMappingComponents c ON c.SkuMappingId = m.Id AND m.MappingType = 'Bundle'
               LEFT JOIN master.Products p ON p.Id = COALESCE(c.ProductId, m.ProductId)
               WHERE l.ChannelOrderId = @orderId AND o.OwnerId = @ownerId
-                AND l.Status = 'Active' AND l.Quantity > l.CancelledQty
+                AND l.Status = 'Active' AND l.Quantity > l.CancelledQty AND l.LineKind <> 'Kit'
               ORDER BY l.LineNumber, p.Code",
             new { ownerId, orderId }, cancellationToken: ct));
         return rows.ToList();
@@ -299,6 +299,17 @@ internal sealed class FulfillmentRepository : IFulfillmentRepository
                   FROM oms.FulfillmentOrderLines fol
                   JOIN outbound.SalesOrderLines sol
                     ON sol.SalesOrderId = @salesOrderId AND sol.LineNumber = fol.LineNumber
+                  WHERE fol.FulfillmentOrderId = @fulfillmentOrderId;
+
+                  -- Virtual kit components: stamp the kit they belong to (group = kit order line number).
+                  UPDATE sol SET LineKind = 'Component', KitProductId = ksm.ProductId, KitGroupNo = k.LineNumber,
+                         KitQuantity = (k.Quantity - k.CancelledQty) * ISNULL(kf.Factor, 1), QtyPerKit = c.QtyPerKit
+                  FROM oms.FulfillmentOrderLines fol
+                  JOIN outbound.SalesOrderLines sol ON sol.Id = fol.SalesOrderLineId
+                  JOIN oms.ChannelOrderLines c ON c.Id = fol.ChannelOrderLineId AND c.LineKind = 'Component'
+                  JOIN oms.ChannelOrderLines k ON k.Id = c.ParentLineId
+                  JOIN oms.SkuMappings ksm ON ksm.Id = k.SkuMappingId
+                  OUTER APPLY master.tvf_UomFactor(ksm.ProductId, ksm.UomId) kf
                   WHERE fol.FulfillmentOrderId = @fulfillmentOrderId;
 
                   UPDATE outbound.SalesOrders SET ShipByDeadline = @shipByDeadline WHERE Id = @salesOrderId;

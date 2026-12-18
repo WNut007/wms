@@ -202,7 +202,7 @@ internal sealed class VerificationRepository : IVerificationRepository
         (await _db.QueryAsync<VerifyLineRow>(new CommandDefinition(
             @"SELECT l.SellerSku, l.ItemName, l.Quantity - l.CancelledQty AS Quantity, l.UnitPrice FROM oms.ChannelOrderLines l
               JOIN oms.ChannelOrders o ON o.Id = l.ChannelOrderId AND o.OwnerId = @ownerId
-              WHERE l.ChannelOrderId = @orderId AND l.Status = 'Active' AND l.Quantity - l.CancelledQty > 0
+              WHERE l.ChannelOrderId = @orderId AND l.Status = 'Active' AND l.Quantity - l.CancelledQty > 0 AND l.LineKind <> 'Component'
               ORDER BY l.LineNumber", new { ownerId, orderId }, cancellationToken: ct))).AsList();
 
     // Parcels that came back to sender (RTS) on the Owner's other orders to the same phone.

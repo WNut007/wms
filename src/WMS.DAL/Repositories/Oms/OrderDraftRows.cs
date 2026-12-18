@@ -19,7 +19,15 @@ public sealed record OrderDraftSummary(Guid Id, int LineCount, string? Recipient
 public sealed record OrderDraftLineRow(
     long Id, int LineNo, int Seq, Guid? ProductId, string ProductCode, string ItemName, Guid? UomId, string? UomCode,
     decimal Quantity, decimal? UnitPrice, decimal LineDiscount, decimal? WeightKg, Guid? DeliveryPointId,
-    string? LotCriteria = null);
+    string? LotCriteria = null, string LineKind = "Item", long? ParentLineId = null, Guid? BomId = null,
+    decimal? QtyPerKit = null, decimal? PriceShare = null, int? SubNo = null);
+
+// Virtual kit (BOM) explode: the active BOM of a kit product, read when the kit is keyed into an order.
+public sealed record KitBomLine(Guid ComponentProductId, decimal QtyBase, bool IsGift, decimal? PricePct, decimal? CostPrice, decimal? SellPrice);
+public sealed record KitBom(Guid BomId, string PriceSplit, IReadOnlyList<KitBomLine> Lines);
+
+// One component line of an exploded kit: same shape as a line + its share of the kit.
+public sealed record NewKitComponentLine(NewOrderDraftLine Line, decimal QtyPerKit, decimal PriceShare);
 
 public sealed record OrderDraftTotals(int Lines, decimal Quantity, decimal WeightKg, int NoWeight, decimal Amount);
 

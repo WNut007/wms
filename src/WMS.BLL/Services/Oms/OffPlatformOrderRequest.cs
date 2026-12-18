@@ -33,6 +33,12 @@ public sealed class OffPlatformOrderLineRequest
     public decimal LineDiscount { get; set; }
     // Lot match criteria (JSON {"Attr01":"x"}): allocation only takes lots with these values. Blank = any lot.
     public string? LotCriteria { get; set; }
+    // Virtual kit (order entry grid): Kit = the kit line, Component = one of its parts; ParentIndex = index of the Kit line.
+    public string LineKind { get; set; } = "Item";
+    public int? ParentIndex { get; set; }
+    public Guid? BomId { get; set; }
+    public decimal? QtyPerKit { get; set; }
+    public decimal? PriceShare { get; set; }
 }
 
 public sealed record OrderProblem(string Field, string Message, bool IsWarning = false, int? LineIndex = null);

@@ -405,13 +405,18 @@ public interface IOrderDraftRepository
 
     Task<OrderDraftLinePage> GetLinesPageAsync(Guid ownerId, Guid draftId, string? search, bool newestFirst, int skip, int take, CancellationToken ct = default);
     // ids null = every line not deleted, in line-number order.
-    Task<IReadOnlyList<OrderDraftLineRow>> GetLinesAsync(Guid ownerId, Guid draftId, IReadOnlyCollection<long>? ids, CancellationToken ct = default);
+    Task<IReadOnlyList<OrderDraftLineRow>> GetLinesAsync(Guid ownerId, Guid draftId, IReadOnlyCollection<long>? ids, CancellationToken ct = default, bool withKitParts = false);
     Task<OrderDraftTotals> GetTotalsAsync(Guid ownerId, Guid draftId, CancellationToken ct = default);
     Task<long?> AddLineAsync(Guid ownerId, Guid draftId, NewOrderDraftLine line, long? beforeLineId, Guid? userId, CancellationToken ct = default);
     Task<int> SetValuesAsync(Guid ownerId, Guid draftId, IReadOnlyList<OrderDraftLineValues> values, Guid? userId, CancellationToken ct = default);
     Task<IReadOnlyList<long>> DuplicateAsync(Guid ownerId, Guid draftId, IReadOnlyCollection<long> ids, Guid? userId, CancellationToken ct = default);
     Task<int> SetDeletedAsync(Guid ownerId, Guid draftId, IReadOnlyCollection<long> ids, bool deleted, Guid? userId, CancellationToken ct = default);
     Task<bool> MoveAsync(Guid ownerId, Guid draftId, long lineId, long? beforeLineId, Guid? userId, CancellationToken ct = default);
+    // Virtual kit: Kit line + its component lines (right below it) in one statement. Kit line id; null when the draft is not Open.
+    Task<long?> AddKitAsync(Guid ownerId, Guid draftId, NewOrderDraftLine kit, Guid bomId, IReadOnlyList<NewKitComponentLine> components,
+        long? beforeLineId, Guid? userId, CancellationToken ct = default);
+    // Active BOM of a virtual kit product of this Owner; null when the product is not a virtual kit.
+    Task<KitBom?> GetVirtualKitAsync(Guid ownerId, Guid productId, CancellationToken ct = default);
 
     // Code and name of a product; ownership is checked by the caller through the Owner's unit list.
     Task<ProductCodeName?> GetProductInfoAsync(Guid productId, CancellationToken ct = default);

@@ -71,7 +71,7 @@ JOIN oms.Shops s         ON s.Id = o.ShopId
 JOIN master.Channels c   ON c.Id = o.ChannelId
 JOIN master.Owners ow    ON ow.Id = o.OwnerId
 OUTER APPLY (SELECT SUM(x.Quantity - x.CancelledQty) AS Pieces FROM oms.ChannelOrderLines x
-             WHERE x.ChannelOrderId = o.Id AND x.Status = 'Active') l
+             WHERE x.ChannelOrderId = o.Id AND x.Status = 'Active' AND x.LineKind <> 'Component') l
 OUTER APPLY (SELECT TOP (1) y.ReasonCode, y.Detail FROM oms.ChannelOrderHolds y
              WHERE y.ChannelOrderId = o.Id AND y.Status = 'Open' ORDER BY y.CreatedAt) h
 ORDER BY page.SortKey {dir}, o.Id {idDir};
@@ -206,9 +206,11 @@ WHERE o.Id = @orderId AND o.OwnerId = @ownerId;
 
 SELECT l.Id, l.LineNumber, l.SellerSku, l.ItemName, l.Quantity, l.UnitPrice, l.LineDiscount, l.LineTotal, l.Status,
        sm.ProductId, COALESCE(p.Code, l.SellerSku) AS ProductCode, sm.UomId,
-       CASE WHEN sm.MappingType = 'Bundle' THEN N'ชุด' ELSE u.Code END AS UomCode
+       CASE WHEN sm.MappingType = 'Bundle' OR l.LineKind = 'Kit' THEN N'ชุด' ELSE u.Code END AS UomCode,
+       l.LineKind, pl.LineNumber AS ParentLineNumber
 FROM oms.ChannelOrderLines l
 JOIN oms.ChannelOrders o ON o.Id = l.ChannelOrderId AND o.OwnerId = @ownerId
+LEFT JOIN oms.ChannelOrderLines pl ON pl.Id = l.ParentLineId
 LEFT JOIN oms.SkuMappings sm ON sm.Id = l.SkuMappingId
 LEFT JOIN master.Products p ON p.Id = sm.ProductId
 LEFT JOIN master.UnitsOfMeasure u ON u.Id = sm.UomId
@@ -315,6 +317,7 @@ ORDER BY x.ChangedAt, x.Id;";
                     qty = line.Quantity, price = line.UnitPrice, disc = line.LineDiscount,
                     total = Math.Round(line.Quantity * line.UnitPrice - line.LineDiscount, 2, MidpointRounding.AwayFromZero),
                     map = link.MappingId, kg = line.WeightKg, lc = line.LotCriteria,
+                    kind = line.LineKind, pn = line.ParentLineNumber, bom = line.BomId, per = line.QtyPerKit, share = line.PriceShare,
                 });
             }
 
@@ -323,12 +326,21 @@ ORDER BY x.ChangedAt, x.Id;";
                 await _db.ExecuteAsync(new CommandDefinition(
                     @"INSERT INTO oms.ChannelOrderLines
                         (ChannelOrderId, LineNumber, ChannelItemId, ExternalItemId, ExternalVariationId, SellerSku,
-                         ItemName, Quantity, UnitPrice, LineDiscount, LineTotal, SkuMappingId, WeightKg, LotCriteria, Status, CreatedBy)
-                      SELECT @orderId, j.n, j.item, j.code, j.uom, j.code, j.name, j.qty, j.price, j.disc, j.total, j.map, j.kg, j.lc, 'Active', @userId
+                         ItemName, Quantity, UnitPrice, LineDiscount, LineTotal, SkuMappingId, WeightKg, LotCriteria, Status, CreatedBy,
+                         LineKind, BomId, QtyPerKit, PriceShare)
+                      SELECT @orderId, j.n, j.item, j.code, j.uom, j.code, j.name, j.qty, j.price, j.disc, j.total, j.map, j.kg, j.lc, 'Active', @userId,
+                             ISNULL(j.kind, 'Item'), j.bom, j.per, j.share
                       FROM OPENJSON(@rows) WITH (
                           n INT, item UNIQUEIDENTIFIER, code VARCHAR(100), uom VARCHAR(100), name NVARCHAR(500),
                           qty DECIMAL(18,4), price DECIMAL(18,2), disc DECIMAL(18,2), total DECIMAL(18,2),
-                          map UNIQUEIDENTIFIER, kg DECIMAL(10,3), lc NVARCHAR(1000)) j;",
+                          map UNIQUEIDENTIFIER, kg DECIMAL(10,3), lc NVARCHAR(1000),
+                          kind VARCHAR(10), bom UNIQUEIDENTIFIER, per DECIMAL(18,6), share DECIMAL(9,4)) j;
+                      -- kit components -> their kit line (the master group)
+                      UPDATE c SET ParentLineId = k.Id
+                      FROM oms.ChannelOrderLines c
+                      JOIN OPENJSON(@rows) WITH (n INT, pn INT) j ON j.n = c.LineNumber AND j.pn IS NOT NULL
+                      JOIN oms.ChannelOrderLines k ON k.ChannelOrderId = c.ChannelOrderId AND k.LineNumber = j.pn
+                      WHERE c.ChannelOrderId = @orderId;",
                     new { orderId = order.Id, rows = System.Text.Json.JsonSerializer.Serialize(rows), userId },
                     tx, cancellationToken: ct));
 

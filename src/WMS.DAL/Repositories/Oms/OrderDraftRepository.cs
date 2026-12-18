@@ -18,24 +18,47 @@ internal sealed class OrderDraftRepository : IOrderDraftRepository
     private const string OpenDraft =
         "EXISTS (SELECT 1 FROM oms.OrderDrafts d WHERE d.Id = @draftId AND d.OwnerId = @ownerId AND d.Status = 'Open')";
 
+    // [LineNo] = rank among lines that are not kit components; a component shows its kit's number and
+    // SubNo (2.1, 2.2...). GroupSeq = the kit's Seq for its components, so "newest first" keeps a kit together.
     private const string Numbered = @"
-        WITH a AS (
-            SELECT l.*, CAST(ROW_NUMBER() OVER (ORDER BY l.Position, l.Id) AS INT) AS [LineNo]
-            FROM oms.OrderDraftLines l
+        WITH b AS (
+            SELECT l.* FROM oms.OrderDraftLines l
             WHERE l.DraftId = @draftId AND l.IsDeleted = 0
-              AND EXISTS (SELECT 1 FROM oms.OrderDrafts d WHERE d.Id = @draftId AND d.OwnerId = @ownerId))";
+              AND EXISTS (SELECT 1 FROM oms.OrderDrafts d WHERE d.Id = @draftId AND d.OwnerId = @ownerId)),
+        m AS (SELECT Id, CAST(ROW_NUMBER() OVER (ORDER BY Position, Id) AS INT) AS Rk FROM b WHERE LineKind <> 'Component'),
+        a AS (
+            SELECT b.*, COALESCE(m.Rk, pm.Rk) AS [LineNo],
+                   CASE WHEN b.LineKind = 'Component' THEN CAST(ROW_NUMBER() OVER (PARTITION BY b.ParentLineId ORDER BY b.Position, b.Id) AS INT) END AS SubNo,
+                   COALESCE(p.Seq, b.Seq) AS GroupSeq
+            FROM b
+            LEFT JOIN m ON m.Id = b.Id
+            LEFT JOIN m pm ON pm.Id = b.ParentLineId
+            LEFT JOIN b p ON p.Id = b.ParentLineId)";
 
     private const string LineCols =
-        "Id, [LineNo], Seq, ProductId, ProductCode, ItemName, UomId, UomCode, Quantity, UnitPrice, LineDiscount, WeightKg, DeliveryPointId, LotCriteria";
+        "Id, [LineNo], Seq, ProductId, ProductCode, ItemName, UomId, UomCode, Quantity, UnitPrice, LineDiscount, WeightKg, DeliveryPointId, LotCriteria, " +
+        "LineKind, ParentLineId, BomId, QtyPerKit, PriceShare, SubNo";
 
+    // Lines / Quantity count a kit once (its components are not extra lines); weight comes from components (a kit has none).
     private const string TotalsSql = @"
-        SELECT COUNT(*) AS Lines, ISNULL(SUM(Quantity), 0) AS Quantity, ISNULL(SUM(Quantity * WeightKg), 0) AS WeightKg,
-               SUM(CASE WHEN WeightKg IS NULL THEN 1 ELSE 0 END) AS NoWeight,
+        SELECT SUM(CASE WHEN LineKind <> 'Component' THEN 1 ELSE 0 END) AS Lines,
+               ISNULL(SUM(CASE WHEN LineKind <> 'Component' THEN Quantity END), 0) AS Quantity,
+               ISNULL(SUM(CASE WHEN LineKind <> 'Kit' THEN Quantity * WeightKg END), 0) AS WeightKg,
+               SUM(CASE WHEN WeightKg IS NULL AND LineKind <> 'Kit' THEN 1 ELSE 0 END) AS NoWeight,
                ISNULL(SUM(CASE WHEN Quantity * ISNULL(UnitPrice, 0) - LineDiscount > 0
                                THEN ROUND(Quantity * ISNULL(UnitPrice, 0) - LineDiscount, 2) ELSE 0 END), 0) AS Amount
         FROM oms.OrderDraftLines
         WHERE DraftId = @draftId AND IsDeleted = 0
           AND EXISTS (SELECT 1 FROM oms.OrderDrafts d WHERE d.Id = @draftId AND d.OwnerId = @ownerId);";
+
+    // After any edit: components follow their kit (quantity = kit qty in base units x QtyPerKit, same delivery point).
+    private const string FollowKits = @"
+              UPDATE c SET Quantity = k.Quantity * f.Factor * c.QtyPerKit, DeliveryPointId = k.DeliveryPointId, UpdatedAt = SYSUTCDATETIME()
+              FROM oms.OrderDraftLines c
+              JOIN oms.OrderDraftLines k ON k.Id = c.ParentLineId
+              CROSS APPLY master.tvf_UomFactor(k.ProductId, k.UomId) f
+              WHERE c.DraftId = @draftId AND c.LineKind = 'Component' AND k.IsDeleted = 0
+                AND (c.Quantity <> k.Quantity * f.Factor * c.QtyPerKit OR ISNULL(CAST(c.DeliveryPointId AS VARCHAR(36)), '') <> ISNULL(CAST(k.DeliveryPointId AS VARCHAR(36)), ''));";
 
     // ── Drafts ──────────────────────────────────────────────────────────
 
@@ -97,7 +120,7 @@ internal sealed class OrderDraftRepository : IOrderDraftRepository
         using var multi = await _db.QueryMultipleAsync(new CommandDefinition(
             Numbered + @", f AS (SELECT * FROM a WHERE @like IS NULL OR ProductCode LIKE @like OR ItemName LIKE @like)
             SELECT " + LineCols + @" FROM f
-            ORDER BY CASE WHEN @newestFirst = 1 THEN -Seq ELSE [LineNo] END
+            ORDER BY CASE WHEN @newestFirst = 1 THEN -GroupSeq ELSE [LineNo] END, ISNULL(SubNo, 0)
             OFFSET @skip ROWS FETCH NEXT @take ROWS ONLY;" +
             Numbered + @" SELECT COUNT(*) FROM a WHERE @like IS NULL OR ProductCode LIKE @like OR ItemName LIKE @like;" + TotalsSql,
             new { ownerId, draftId, like, newestFirst, skip = Math.Max(0, skip), take = Math.Clamp(take, 1, 500) }, cancellationToken: ct));
@@ -108,12 +131,13 @@ internal sealed class OrderDraftRepository : IOrderDraftRepository
     }
 
     public async Task<IReadOnlyList<OrderDraftLineRow>> GetLinesAsync(
-        Guid ownerId, Guid draftId, IReadOnlyCollection<long>? ids, CancellationToken ct = default) =>
+        Guid ownerId, Guid draftId, IReadOnlyCollection<long>? ids, CancellationToken ct = default, bool withKitParts = false) =>
         (await _db.QueryAsync<OrderDraftLineRow>(new CommandDefinition(
             Numbered + " SELECT " + LineCols + @" FROM a
             WHERE @ids IS NULL OR Id IN (SELECT value FROM OPENJSON(@ids) WITH (value BIGINT '$'))
-            ORDER BY [LineNo]",
-            new { ownerId, draftId, ids = ids is null ? null : JsonSerializer.Serialize(ids) }, cancellationToken: ct))).ToList();
+               OR (@parts = 1 AND ParentLineId IN (SELECT value FROM OPENJSON(@ids) WITH (value BIGINT '$')))
+            ORDER BY [LineNo], ISNULL(SubNo, 0)",
+            new { ownerId, draftId, ids = ids is null ? null : JsonSerializer.Serialize(ids), parts = withKitParts }, cancellationToken: ct))).ToList();
 
     public Task<OrderDraftTotals> GetTotalsAsync(Guid ownerId, Guid draftId, CancellationToken ct = default) =>
         _db.QuerySingleAsync<OrderDraftTotals>(new CommandDefinition(TotalsSql, new { ownerId, draftId }, cancellationToken: ct));
@@ -145,15 +169,17 @@ internal sealed class OrderDraftRepository : IOrderDraftRepository
 
     // Writes the full values of many lines in one statement (single edit, bulk edit, undo of an edit).
     public Task<int> SetValuesAsync(Guid ownerId, Guid draftId, IReadOnlyList<OrderDraftLineValues> values, Guid? userId, CancellationToken ct = default) =>
-        values.Count == 0 ? Task.FromResult(0) : InTxAsync(async tx => await _db.ExecuteAsync(new CommandDefinition(
-            @"IF NOT " + OpenDraft + @" RETURN;
+        values.Count == 0 ? Task.FromResult(0) : InTxAsync(async tx => await _db.ExecuteScalarAsync<int>(new CommandDefinition(
+            @"IF NOT " + OpenDraft + @" BEGIN SELECT 0; RETURN; END;
               UPDATE l SET UomId = j.UomId, UomCode = j.UomCode, Quantity = j.Quantity, UnitPrice = j.UnitPrice,
                      LineDiscount = j.LineDiscount, WeightKg = j.WeightKg, DeliveryPointId = j.DeliveryPointId, LotCriteria = j.LotCriteria, UpdatedAt = SYSUTCDATETIME()
               FROM oms.OrderDraftLines l
               JOIN OPENJSON(@json) WITH (Id BIGINT, UomId UNIQUEIDENTIFIER, UomCode NVARCHAR(20), Quantity DECIMAL(18,4),
                      UnitPrice DECIMAL(18,2), LineDiscount DECIMAL(18,2), WeightKg DECIMAL(10,3), DeliveryPointId UNIQUEIDENTIFIER, LotCriteria NVARCHAR(1000)) j ON j.Id = l.Id
               WHERE l.DraftId = @draftId AND l.IsDeleted = 0;
-              UPDATE oms.OrderDrafts SET UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId WHERE Id = @draftId;",
+              DECLARE @n INT = @@ROWCOUNT;" + FollowKits + @"
+              UPDATE oms.OrderDrafts SET UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId WHERE Id = @draftId;
+              SELECT @n;",
             new { ownerId, draftId, userId, json = JsonSerializer.Serialize(values) }, tx, cancellationToken: ct)), ct);
 
     // Copies each line right below itself. Returns the new line ids.
@@ -163,21 +189,33 @@ internal sealed class OrderDraftRepository : IOrderDraftRepository
               DECLARE @src TABLE (Id BIGINT PRIMARY KEY, Position INT, Rn INT);
               INSERT INTO @src SELECT l.Id, l.Position, ROW_NUMBER() OVER (ORDER BY l.Position DESC, l.Id DESC)
               FROM oms.OrderDraftLines l JOIN OPENJSON(@ids) WITH (value BIGINT '$') j ON j.value = l.Id
-              WHERE l.DraftId = @draftId AND l.IsDeleted = 0;
+              WHERE l.DraftId = @draftId AND l.IsDeleted = 0 AND l.LineKind <> 'Component';
               DECLARE @new TABLE (Id BIGINT);
-              DECLARE @i INT = 1, @n INT = (SELECT COUNT(*) FROM @src), @id BIGINT, @pos INT, @seq INT;
+              DECLARE @one TABLE (Id BIGINT);
+              DECLARE @i INT = 1, @n INT = (SELECT COUNT(*) FROM @src), @id BIGINT, @pos INT, @seq INT, @cnt INT, @kid BIGINT;
               WHILE @i <= @n
               BEGIN
-                  -- bottom-up, so a shift never moves a line still to be copied
-                  SELECT @id = Id, @pos = Position FROM @src WHERE Rn = @i;
-                  UPDATE oms.OrderDraftLines SET Position = Position + 1 WHERE DraftId = @draftId AND Position > @pos;
-                  UPDATE oms.OrderDrafts SET @seq = LastSeq = LastSeq + 1 WHERE Id = @draftId;
+                  -- bottom-up, so a shift never moves a line still to be copied; a kit is copied below its last component
+                  SELECT @id = Id FROM @src WHERE Rn = @i;
+                  SELECT @pos = MAX(Position), @cnt = COUNT(*) - 1 FROM oms.OrderDraftLines
+                  WHERE DraftId = @draftId AND IsDeleted = 0 AND (Id = @id OR ParentLineId = @id);
+                  UPDATE oms.OrderDraftLines SET Position = Position + 1 + @cnt WHERE DraftId = @draftId AND Position > @pos;
+                  UPDATE oms.OrderDrafts SET @seq = LastSeq = LastSeq + 1 + @cnt WHERE Id = @draftId;
+                  DELETE FROM @one;
                   INSERT INTO oms.OrderDraftLines (DraftId, Seq, Position, ProductId, ProductCode, ItemName, UomId, UomCode,
-                         Quantity, UnitPrice, LineDiscount, WeightKg, DeliveryPointId, LotCriteria)
-                  OUTPUT inserted.Id INTO @new
-                  SELECT DraftId, @seq, @pos + 1, ProductId, ProductCode, ItemName, UomId, UomCode,
-                         Quantity, UnitPrice, LineDiscount, WeightKg, DeliveryPointId, LotCriteria
+                         Quantity, UnitPrice, LineDiscount, WeightKg, DeliveryPointId, LotCriteria, LineKind, BomId)
+                  OUTPUT inserted.Id INTO @one
+                  SELECT DraftId, @seq - @cnt, @pos + 1, ProductId, ProductCode, ItemName, UomId, UomCode,
+                         Quantity, UnitPrice, LineDiscount, WeightKg, DeliveryPointId, LotCriteria, LineKind, BomId
                   FROM oms.OrderDraftLines WHERE Id = @id;
+                  SELECT @kid = Id FROM @one;
+                  INSERT INTO @new SELECT Id FROM @one;
+                  INSERT INTO oms.OrderDraftLines (DraftId, Seq, Position, ProductId, ProductCode, ItemName, UomId, UomCode,
+                         Quantity, UnitPrice, LineDiscount, WeightKg, DeliveryPointId, LotCriteria, LineKind, ParentLineId, BomId, QtyPerKit, PriceShare)
+                  SELECT DraftId, @seq - @cnt + x.Rn, @pos + 1 + x.Rn, ProductId, ProductCode, ItemName, UomId, UomCode,
+                         Quantity, UnitPrice, LineDiscount, WeightKg, DeliveryPointId, LotCriteria, LineKind, @kid, BomId, QtyPerKit, PriceShare
+                  FROM (SELECT c.*, CAST(ROW_NUMBER() OVER (ORDER BY c.Position, c.Id) AS INT) AS Rn
+                        FROM oms.OrderDraftLines c WHERE c.ParentLineId = @id AND c.IsDeleted = 0) x;
                   SET @i += 1;
               END;
               UPDATE oms.OrderDrafts SET UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId WHERE Id = @draftId;
@@ -188,8 +226,14 @@ internal sealed class OrderDraftRepository : IOrderDraftRepository
     public Task<int> SetDeletedAsync(Guid ownerId, Guid draftId, IReadOnlyCollection<long> ids, bool deleted, Guid? userId, CancellationToken ct = default) =>
         InTxAsync(async tx => await _db.ExecuteScalarAsync<int>(new CommandDefinition(
             @"IF NOT " + OpenDraft + @" BEGIN SELECT 0; RETURN; END;
+              DECLARE @t TABLE (Id BIGINT PRIMARY KEY);
+              INSERT INTO @t SELECT DISTINCT l.Id FROM oms.OrderDraftLines l JOIN OPENJSON(@ids) WITH (value BIGINT '$') j ON j.value = l.Id
+              WHERE l.DraftId = @draftId;
+              -- a kit takes its components along (delete and undo alike)
+              INSERT INTO @t SELECT c.Id FROM oms.OrderDraftLines c JOIN @t k ON k.Id = c.ParentLineId
+              WHERE c.DraftId = @draftId AND NOT EXISTS (SELECT 1 FROM @t x WHERE x.Id = c.Id);
               UPDATE l SET IsDeleted = @deleted, UpdatedAt = SYSUTCDATETIME()
-              FROM oms.OrderDraftLines l JOIN OPENJSON(@ids) WITH (value BIGINT '$') j ON j.value = l.Id
+              FROM oms.OrderDraftLines l JOIN @t j ON j.Id = l.Id
               WHERE l.DraftId = @draftId AND l.IsDeleted <> @deleted;
               DECLARE @n INT = @@ROWCOUNT;
               UPDATE oms.OrderDrafts SET UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId WHERE Id = @draftId;
@@ -211,6 +255,59 @@ internal sealed class OrderDraftRepository : IOrderDraftRepository
               UPDATE oms.OrderDrafts SET UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId WHERE Id = @draftId;
               SELECT 1;",
             new { ownerId, draftId, lineId, beforeLineId, userId }, tx, cancellationToken: ct)) == 1, ct);
+
+    public Task<long?> AddKitAsync(Guid ownerId, Guid draftId, NewOrderDraftLine kit, Guid bomId, IReadOnlyList<NewKitComponentLine> components,
+        long? beforeLineId, Guid? userId, CancellationToken ct = default) =>
+        InTxAsync(async tx => await _db.ExecuteScalarAsync<long?>(new CommandDefinition(
+            @"IF NOT " + OpenDraft + @" BEGIN SELECT CAST(NULL AS BIGINT); RETURN; END;
+              DECLARE @seq INT, @pos INT, @cnt INT = (SELECT COUNT(*) FROM OPENJSON(@parts)), @kid BIGINT;
+              UPDATE oms.OrderDrafts SET @seq = LastSeq = LastSeq + 1 + @cnt, UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId
+              WHERE Id = @draftId;
+              SELECT @pos = Position FROM oms.OrderDraftLines WHERE Id = @beforeLineId AND DraftId = @draftId;
+              IF @pos IS NOT NULL
+                  UPDATE oms.OrderDraftLines SET Position = Position + 1 + @cnt WHERE DraftId = @draftId AND Position >= @pos;
+              ELSE
+                  SELECT @pos = ISNULL(MAX(Position), 0) + 1 FROM oms.OrderDraftLines WHERE DraftId = @draftId;
+              INSERT INTO oms.OrderDraftLines (DraftId, Seq, Position, ProductId, ProductCode, ItemName, UomId, UomCode,
+                     Quantity, UnitPrice, LineDiscount, WeightKg, DeliveryPointId, LotCriteria, LineKind, BomId)
+              VALUES (@draftId, @seq - @cnt, @pos, @ProductId, @ProductCode, @ItemName, @UomId, @UomCode,
+                     @Quantity, @UnitPrice, @LineDiscount, NULL, @DeliveryPointId, NULL, 'Kit', @bomId);
+              SET @kid = SCOPE_IDENTITY();
+              INSERT INTO oms.OrderDraftLines (DraftId, Seq, Position, ProductId, ProductCode, ItemName, UomId, UomCode,
+                     Quantity, UnitPrice, LineDiscount, WeightKg, DeliveryPointId, LineKind, ParentLineId, BomId, QtyPerKit, PriceShare)
+              SELECT @draftId, @seq - @cnt + j.n, @pos + j.n, j.pid, j.code, j.name, j.uom, j.uomCode,
+                     j.qty, 0, 0, j.kg, @DeliveryPointId, 'Component', @kid, @bomId, j.per, j.share
+              FROM OPENJSON(@parts) WITH (n INT, pid UNIQUEIDENTIFIER, code VARCHAR(50), name NVARCHAR(500), uom UNIQUEIDENTIFIER,
+                     uomCode NVARCHAR(20), qty DECIMAL(18,4), kg DECIMAL(10,3), per DECIMAL(18,6), share DECIMAL(9,4)) j;
+              SELECT @kid;",
+            new
+            {
+                ownerId, draftId, beforeLineId, userId, bomId, kit.ProductId, kit.ProductCode, kit.ItemName, kit.UomId, kit.UomCode,
+                kit.Quantity, kit.UnitPrice, kit.LineDiscount, kit.DeliveryPointId,
+                parts = JsonSerializer.Serialize(components.Select((c, i) => new
+                {
+                    n = i + 1, pid = c.Line.ProductId, code = c.Line.ProductCode, name = c.Line.ItemName, uom = c.Line.UomId,
+                    uomCode = c.Line.UomCode, qty = c.Line.Quantity, kg = c.Line.WeightKg, per = c.QtyPerKit, share = c.PriceShare,
+                })),
+            }, tx, cancellationToken: ct)), ct);
+
+    public async Task<KitBom?> GetVirtualKitAsync(Guid ownerId, Guid productId, CancellationToken ct = default)
+    {
+        using var multi = await _db.QueryMultipleAsync(new CommandDefinition(
+            @"SELECT b.Id, b.PriceSplit FROM master.ProductBoms b
+              JOIN master.Products p ON p.Id = b.KitProductId AND p.KitType = 'Virtual' AND p.OwnerId = @ownerId
+              WHERE b.KitProductId = @productId AND b.Status = 'Active';
+              SELECT bl.ComponentProductId, bl.QtyBase, bl.IsGift, bl.PricePct, c.CostPrice, c.SellPrice
+              FROM master.ProductBoms b
+              JOIN master.ProductBomLines bl ON bl.BomId = b.Id
+              JOIN master.Products c ON c.Id = bl.ComponentProductId
+              WHERE b.KitProductId = @productId AND b.Status = 'Active' AND b.OwnerId = @ownerId
+              ORDER BY bl.LineNumber;",
+            new { ownerId, productId }, cancellationToken: ct));
+        var head = await multi.ReadSingleOrDefaultAsync<KitHead>();
+        var lines = (await multi.ReadAsync<KitBomLine>()).ToList();
+        return head is not null && lines.Count > 0 ? new KitBom(head.Id, head.PriceSplit, lines) : null;
+    }
 
     public Task<ProductCodeName?> GetProductInfoAsync(Guid productId, CancellationToken ct = default) =>
         _db.QuerySingleOrDefaultAsync<ProductCodeName?>(new CommandDefinition(
@@ -267,6 +364,8 @@ internal sealed class OrderDraftRepository : IOrderDraftRepository
             return null;
         }
     }
+
+    private sealed record KitHead(Guid Id, string PriceSplit);
 
     private async Task<T> InTxAsync<T>(Func<IDbTransaction?, Task<T>> work, CancellationToken ct)
     {

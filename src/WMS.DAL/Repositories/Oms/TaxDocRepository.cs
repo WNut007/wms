@@ -77,7 +77,7 @@ internal sealed class TaxDocRepository : ITaxDocRepository
               WHERE o.Id = @orderId AND o.OwnerId = @ownerId;
               SELECT l.LineNumber, l.SellerSku, l.ItemName, l.Quantity - l.CancelledQty AS Quantity, l.UnitPrice, l.LineDiscount
               FROM oms.ChannelOrderLines l JOIN oms.ChannelOrders o ON o.Id = l.ChannelOrderId
-              WHERE l.ChannelOrderId = @orderId AND o.OwnerId = @ownerId AND l.Status = 'Active' AND l.Quantity - l.CancelledQty > 0
+              WHERE l.ChannelOrderId = @orderId AND o.OwnerId = @ownerId AND l.Status = 'Active' AND l.Quantity - l.CancelledQty > 0 AND l.LineKind <> 'Component'
               ORDER BY l.LineNumber;",
             new { ownerId, orderId }, cancellationToken: ct));
         var h = await grid.ReadSingleOrDefaultAsync<DocOrderHeader>();

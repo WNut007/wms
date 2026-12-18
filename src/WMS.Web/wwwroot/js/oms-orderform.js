@@ -419,7 +419,7 @@
                 return this.post(D(this.draftId, 'Edit'), patch).then(function (r) {
                     self.patch(r.rows, r.totals);
                     ids.forEach(function (id) { delete self.lineErr[id]; });
-                    var msg = label + ' ' + r.rows.length + ' รายการ' + (r.skipped ? ' · ข้าม ' + r.skipped + ' รายการที่ไม่มีหน่วยนี้' : '');
+                    var msg = label + ' ' + (r.before ? r.before.length : r.rows.length) + ' รายการ' + (r.skipped ? ' · ข้าม ' + r.skipped + ' รายการ (ชิ้นส่วนชุดแก้ที่บรรทัดชุด หรือไม่มีหน่วยนี้)' : '');
                     if (r.before && r.before.length) self.offerUndo(msg, function () {
                         return self.post(D(self.draftId, 'Restore'), r.before).then(function (x) { self.patch(x.rows, x.totals); });
                     });
@@ -455,6 +455,7 @@
                 }, function (x) { self.fail(x); });
             },
             insertAbove: function (r) {
+                if (r.kind === 'Component' && this.kitOf(r)) r = this.kitOf(r);
                 this.e.before = r.id; this.e.beforeNo = r.no;
                 var self = this; this.$nextTick(function () { self.$refs.esearch.focus(); });
             },
@@ -521,9 +522,16 @@
 
             // ── in-cell edit (double-click a cell, or แก้ไข on the hover bar) ──
             isEdit: function (r, f) { return this.edit && this.edit.id === r.id && this.edit.f === f; },
+            // Virtual kit: components follow their kit line; only lot can be set on a component, never on the kit.
+            locked: function (r, f) {
+                if (r.kind === 'Component') return f.indexOf('lot:') !== 0;
+                return r.kind === 'Kit' && f.indexOf('lot:') === 0;
+            },
+            kitOf: function (r) { var p = r.parent; return this.rows.find(function (x) { return x.id === p; }); },
             startEdit: function (r, f) {
                 var self = this;
                 if (this.isEdit(r, f)) return;   // click inside the open editor
+                if (this.locked(r, f)) { if (r.kind === 'Component' && f !== 'point') oms.toast('ชิ้นส่วนของชุดเสมือน แก้ที่บรรทัดชุดแทน'); return; }
                 this.edit = { id: r.id, f: f, units: [] };
                 this.editVal = f.indexOf('lot:') === 0 ? this.lotOf(r, f.slice(4)) : f === 'qty' ? r.qty : f === 'price' ? (r.price == null ? '' : r.price) : f === 'disc' ? r.disc : f === 'uom' ? (r.uomId || '') : (r.point || '');
                 if (f === 'uom' && r.productId) this.unitsOf(r.productId).then(function (l) { if (self.edit && self.edit.id === r.id) self.edit.units = l; });
@@ -545,6 +553,7 @@
                     if (fi < 0) { fi = F.length - 1; ri--; } else if (fi >= F.length) { fi = 0; ri++; }
                     if (ri < 0 || ri >= rows.length) break;
                     if ((F[fi] === 'uom' || F[fi].indexOf('lot:') === 0) && !rows[ri].productId) continue;
+                    if (this.locked(rows[ri], F[fi])) continue;
                     nr = rows[ri]; nf = F[fi]; break;
                 }
                 this.commitEdit(r.id, f, !!nr);

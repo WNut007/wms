@@ -248,22 +248,22 @@
 
                         <template x-for="r in rows" :key="r.id">
                             <tr :data-id="r.id" tabindex="0" :aria-selected="isSel(r.id)" @@keydown="rowKey($event, r)"
-                                :class="{ 'bad': lineErr[r.id], 'drag-over': dragOverId === r.id, 'flash': flash === r.id }"
+                                :class="{ 'kitc': r.kind === 'Component', 'kitk': r.kind === 'Kit', 'bad': lineErr[r.id], 'drag-over': dragOverId === r.id, 'flash': flash === r.id }"
                                 :draggable="canDrag() && !edit" @@dragstart="dragStart($event, r)" @@dragend="dragId = dragOverId = null"
                                 @@dragover.prevent="dragOverId = r.id" @@dragleave="dragOverId = null" @@drop.prevent="drop(r)">
                                 <td><span class="grip" :class="canDrag() ? '' : 'off'" :title="canDrag() ? 'ลากเพื่อย้าย (Alt+↑/↓)' : 'ล้างคำค้นก่อนจึงย้ายแถวได้'"><i class="ti ti-grip-vertical" aria-hidden="true"></i></span></td>
                                 <td><input type="checkbox" :checked="isSel(r.id)" @@change="toggleSel(r.id, $event.target.checked)" :aria-label="'เลือกบรรทัด ' + r.no" /></td>
-                                <td class="mono dim" x-text="r.no"></td>
+                                <td class="mono dim" x-text="r.kind === 'Component' ? r.no + '.' + r.sub : r.no"></td>
                                 <td :title="lineErr[r.id] || (r.code + ' ' + r.name)">
-                                    <span class="pc"><b class="mono" x-text="r.code"></b></span>
+                                    <span class="pc"><i class="ti ti-corner-down-right kit-arr" x-show="r.kind === 'Component'" aria-hidden="true"></i><b class="mono" x-text="r.code"></b><span class="kit-chip" x-show="r.kind === 'Kit'">ชุดเสมือน</span><span class="kit-per mono" x-show="r.kind === 'Component'" x-text="'×' + (+r.per) + ' / ชุด'"></span></span>
                                     <span class="pn" x-text="r.name" :title="r.name"></span>
                                     <span class="lerr" x-show="lineErr[r.id]" x-text="lineErr[r.id]"></span>
                                 </td>
-                                <td class="num" :class="isEdit(r, 'qty') ? 'ce e' : 'ce'" @@click="startEdit(r, 'qty')">
+                                <td class="num" :class="isEdit(r, 'qty') ? 'ce e' : (locked(r, 'qty') ? '' : 'ce')" @@click="startEdit(r, 'qty')">
                                     <template x-if="isEdit(r, 'qty')"><input class="in mono num" data-edit type="number" min="0" step="1" x-model="editVal" @@keydown.enter.prevent.stop="commitEdit()" @@keydown.escape.prevent.stop="cancelEdit()" @@blur="commitEdit(r.id, 'qty')" @@keydown.tab.prevent.stop="tabEdit(r, 'qty', $event.shiftKey)" aria-label="จำนวน" /></template>
                                     <span class="mono" x-show="!isEdit(r, 'qty')" x-text="n0(r.qty)"></span>
                                 </td>
-                                <td :class="isEdit(r, 'uom') ? 'ce e' : 'ce'" @@click="if (r.productId) startEdit(r, 'uom')">
+                                <td :class="isEdit(r, 'uom') ? 'ce e' : (locked(r, 'uom') ? '' : 'ce')" @@click="if (r.productId) startEdit(r, 'uom')">
                                     <template x-if="isEdit(r, 'uom')">
                                         <select class="in" data-edit x-model="editVal" @@keydown.enter.prevent.stop="commitEdit()" @@keydown.escape.prevent.stop="cancelEdit()" @@change="commitEdit()" @@blur="commitEdit(r.id, 'uom')" @@keydown.tab.prevent.stop="tabEdit(r, 'uom', $event.shiftKey)" aria-label="หน่วย">
                                             <option :value="r.uomId" x-text="r.uom"></option>
@@ -273,7 +273,7 @@
                                     <span x-show="!isEdit(r, 'uom')" x-text="r.uom || '—'"></span>
                                 </td>
                                 <template x-for="c in lotCols" :key="'l' + c.key">
-                                    <td :class="isEdit(r, 'lot:' + c.key) ? 'ce e' : (r.productId ? 'ce' : '')" @@click="if (r.productId) startEdit(r, 'lot:' + c.key)">
+                                    <td :class="isEdit(r, 'lot:' + c.key) ? 'ce e' : (r.productId && !locked(r, 'lot:' + c.key) ? 'ce' : '')" @@click="if (r.productId) startEdit(r, 'lot:' + c.key)">
                                         <template x-if="isEdit(r, 'lot:' + c.key) && c.list.length">
                                             <select class="in" data-edit x-model="editVal" @@keydown.enter.prevent.stop="commitEdit()" @@keydown.escape.prevent.stop="cancelEdit()" @@change="commitEdit()" @@blur="commitEdit(r.id, 'lot:' + c.key)" @@keydown.tab.prevent.stop="tabEdit(r, 'lot:' + c.key, $event.shiftKey)" :aria-label="c.label">
                                                 <option value="">ทุกค่า</option><template x-for="o in c.list" :key="o"><option :value="o" x-text="o" :selected="o === editVal"></option></template>
@@ -285,19 +285,19 @@
                                         <span x-show="!isEdit(r, 'lot:' + c.key)" class="lotv" :class="{ mono: lotOf(r, c.key), dim: !lotOf(r, c.key), bad: cellErr[r.id + '|lot:' + c.key] }"
                                               :tabindex="cellErr[r.id + '|lot:' + c.key] ? 0 : null" :aria-invalid="cellErr[r.id + '|lot:' + c.key] ? 'true' : null" :title="cellErr[r.id + '|lot:' + c.key] || ''"
                                               @@keydown.enter.prevent.stop="startEdit(r, 'lot:' + c.key)"
-                                              x-text="!r.productId ? '—' : (lotOf(r, c.key) || (c.required ? 'ต้องระบุ' : c.list.length ? 'ทุกค่า' : 'ทุก Lot'))"></span>
+                                              x-text="!r.productId || r.kind === 'Kit' ? '—' : (lotOf(r, c.key) || (c.required ? 'ต้องระบุ' : c.list.length ? 'ทุกค่า' : 'ทุก Lot'))"></span>
                                     </td>
                                 </template>
-                                <td class="num" :class="isEdit(r, 'price') ? 'ce e' : 'ce'" @@click="startEdit(r, 'price')">
+                                <td class="num" :class="isEdit(r, 'price') ? 'ce e' : (locked(r, 'price') ? '' : 'ce')" @@click="startEdit(r, 'price')" :title="r.kind === 'Component' ? 'สัดส่วนราคาในชุด ' + (+r.share) + '%' : ''">
                                     <template x-if="isEdit(r, 'price')"><input class="in mono num" data-edit type="number" min="0" step="0.01" x-model="editVal" @@keydown.enter.prevent.stop="commitEdit()" @@keydown.escape.prevent.stop="cancelEdit()" @@blur="commitEdit(r.id, 'price')" @@keydown.tab.prevent.stop="tabEdit(r, 'price', $event.shiftKey)" aria-label="ราคาต่อหน่วย" /></template>
-                                    <span class="mono" x-show="!isEdit(r, 'price')" x-text="r.price == null ? '—' : fmt(r.price)"></span>
+                                    <span class="mono" x-show="!isEdit(r, 'price')" x-text="r.kind === 'Component' ? (Math.round(r.share * 10) / 10) + '%' : r.price == null ? '—' : fmt(r.price)" :class="r.kind === 'Component' ? 'dim' : ''"></span>
                                 </td>
-                                <td class="num" :class="isEdit(r, 'disc') ? 'ce e' : 'ce'" @@click="startEdit(r, 'disc')">
+                                <td class="num" :class="isEdit(r, 'disc') ? 'ce e' : (locked(r, 'disc') ? '' : 'ce')" @@click="startEdit(r, 'disc')">
                                     <template x-if="isEdit(r, 'disc')"><input class="in mono num" data-edit type="number" min="0" step="0.01" x-model="editVal" @@keydown.enter.prevent.stop="commitEdit()" @@keydown.escape.prevent.stop="cancelEdit()" @@blur="commitEdit(r.id, 'disc')" @@keydown.tab.prevent.stop="tabEdit(r, 'disc', $event.shiftKey)" aria-label="ส่วนลด" /></template>
                                     <span class="mono" :class="r.disc ? '' : 'dim'" x-show="!isEdit(r, 'disc')" x-text="r.disc ? fmt(r.disc) : '—'"></span>
                                 </td>
-                                <td class="num mono tot" x-text="fmt(total(r))"></td>
-                                <td :class="isEdit(r, 'point') ? 'ce e' : 'ce'" @@click="startEdit(r, 'point')" :title="pointName(r.point)">
+                                <td class="num mono tot" :class="r.kind === 'Component' ? 'dim' : ''" x-text="r.kind === 'Component' ? '—' : fmt(total(r))"></td>
+                                <td :class="isEdit(r, 'point') ? 'ce e' : (locked(r, 'point') ? '' : 'ce')" @@click="startEdit(r, 'point')" :title="pointName(r.point)">
                                     <template x-if="isEdit(r, 'point')">
                                         <select class="in" data-edit x-model="editVal" @@keydown.enter.prevent.stop="commitEdit()" @@keydown.escape.prevent.stop="cancelEdit()" @@change="commitEdit()" @@blur="commitEdit(r.id, 'point')" @@keydown.tab.prevent.stop="tabEdit(r, 'point', $event.shiftKey)" aria-label="จุดส่ง">
                                             <option value="">ที่อยู่ผู้รับ</option>
@@ -308,10 +308,10 @@
                                 </td>
                                 <td class="act">
                                     <span class="hbar" role="group" :aria-label="'จัดการบรรทัด ' + r.no">
-                                        <button type="button" class="ib" title="แก้ไขจำนวน (Enter)" @@click="startEdit(r, 'qty')"><i class="ti ti-pencil" aria-hidden="true"></i></button>
-                                        <button type="button" class="ib" title="ทำซ้ำ (Ctrl+D)" @@click="dup([r.id])"><i class="ti ti-copy" aria-hidden="true"></i></button>
+                                        <button type="button" class="ib" title="แก้ไขจำนวน (Enter)" @@click="startEdit(r.kind === 'Component' ? kitOf(r) || r : r, 'qty')"><i class="ti ti-pencil" aria-hidden="true"></i></button>
+                                        <button type="button" class="ib" title="ทำซ้ำ (Ctrl+D)" @@click="dup([r.kind === 'Component' && r.parent ? r.parent : r.id])"><i class="ti ti-copy" aria-hidden="true"></i></button>
                                         <button type="button" class="ib" title="แทรกบรรทัดใหม่เหนือบรรทัดนี้" @@click="insertAbove(r)"><i class="ti ti-row-insert-top" aria-hidden="true"></i></button>
-                                        <button type="button" class="ib del" title="ลบ (Delete)" @@click="del([r.id])"><i class="ti ti-trash" aria-hidden="true"></i></button>
+                                        <button type="button" class="ib del" :title="r.kind === 'Component' ? 'ลบทั้งชุด (Delete)' : 'ลบ (Delete)'" @@click="del([r.kind === 'Component' && r.parent ? r.parent : r.id])"><i class="ti ti-trash" aria-hidden="true"></i></button>
                                     </span>
                                 </td>
                             </tr>
