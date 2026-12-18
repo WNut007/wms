@@ -213,17 +213,17 @@
                                         <thead><tr><th>#</th><th>สินค้า · Storer</th><th class="num">สั่ง</th><th>หน่วย</th>
                                             <template x-for="k in lotKeys()" :key="'h' + k"><th class="lot-h" title="ค่าที่สั่ง: จัดสรรเฉพาะ Lot ที่ตรง (ว่าง = Lot ไหนก็ได้)"><span x-text="rec.lotLabels[k]"></span><small x-text="lotKeyName(k)"></small></th></template>
                                             <th class="num">= ฐาน</th><th class="num">จัดสรร</th><th class="num">หยิบแล้ว</th><th class="num" x-text="lotKeys().length ? 'ว่าง (ตรง Lot)' : 'ว่างในคลัง'"></th><th>สถานะ</th></tr></thead>
-                                        <tbody>
-                                            <template x-for="(l, i) in viewLines()" :key="l.id">
+                                        <template x-for="(l, i) in viewLines()" :key="l.id">
+                                            <tbody class="so-ln" :class="{ lxo: isLx(l) }">
                                                 <tr :data-id="l.id" :class="{ lsel: lineIdx === i }" @@click="lineIdx = i">
-                                                    <td class="mono dim" x-text="l.lineNumber"></td>
+                                                    <td class="mono dim lx-c"><button type="button" class="lx-b" x-show="allocsOf(l).length" @@click.stop="lineIdx = i; togLx(l)" :aria-expanded="isLx(l)" :title="isLx(l) ? 'หุบ (Space)' : 'ดูพาเลท / ตำแหน่งที่จัดสรร (Space)'"><i class="ti ti-chevron-right" aria-hidden="true"></i></button><span x-text="l.lineNumber"></span></td>
                                                     <td><span class="pc"><b class="mono" x-text="l.productCode"></b></span><span class="pn" x-text="l.productName" :title="l.productName"></span>
                                                         <div class="p2" x-text="(l.ownerCode || '') + ' · หน่วยฐาน ' + l.baseUomCode"></div></td>
                                                     <td class="num mono" x-text="fmt(l.orderQuantity != null ? l.orderQuantity : l.ordered)"></td>
                                                     <td class="mono" x-text="l.orderUomCode || l.baseUomCode"></td>
                                                     <template x-for="k in lotKeys()" :key="'v' + k"><td :class="(l.lot || {})[k] ? 'mono lot-on' : 'dim'" x-text="(l.lot || {})[k] || 'ทุก Lot'"></td></template>
                                                     <td class="num mono" x-text="fmt(l.ordered)"></td>
-                                                    <td class="num mono" :style="l.allocated < l.ordered ? 'color:var(--warn)' : ''" x-text="fmt(l.allocated)"></td>
+                                                    <td class="num mono al-c" :style="l.allocated < l.ordered ? 'color:var(--warn)' : ''"><button type="button" class="al-t" x-show="allocTag(l)" @@click.stop="lineIdx = i; togLx(l)" x-text="allocTag(l)"></button><span x-text="fmt(l.allocated)"></span></td>
                                                     <td class="num mono" x-text="fmt(l.picked)"></td>
                                                     <td class="num mono" :style="l.free < l.ordered - l.allocated ? 'color:var(--error)' : 'color:var(--text-dim)'">
                                                         <span x-show="!hasLot(l)" x-text="fmt(l.free)"></span>
@@ -231,9 +231,29 @@
                                                             <span x-text="fmt(l.free)"></span><small x-text="(l.lotMatchCount || 0) + ' Lot'"></small></button></td>
                                                     <td><span class="chip" :class="lineChip(l)" x-text="lineLabel(l)"></span></td>
                                                 </tr>
-                                            </template>
-                                            <tr class="emp" x-show="!viewLines().length"><td :colspan="9 + lotKeys().length"><div class="empty">@EmptyTray.Icon<h3>ไม่พบรายการ</h3></div></td></tr>
-                                        </tbody>
+                                                <!-- one sub-row block per order line: where the allocated qty sits (location / LPN / lot) -->
+                                                <tr class="lx-row" x-show="isLx(l)" x-cloak>
+                                                    <td></td>
+                                                    <td :colspan="8 + lotKeys().length" class="lx-cell">
+                                                        <table class="lx-t">
+                                                            <colgroup><col style="width:56px"><col style="width:110px"><col style="width:140px"><col style="width:110px"><col style="width:104px"><template x-for="k in lotKeys()" :key="'sc' + k"><col style="width:110px"></template><col style="width:80px"><col style="width:80px"><col style="width:72px"><col></colgroup>
+                                                            <thead><tr><th>#</th><th>ตำแหน่ง</th><th>LPN / พาเลท</th><th>Lot</th><th>หมดอายุ</th><template x-for="k in lotKeys()" :key="'sh' + k"><th x-text="rec.lotLabels[k]"></th></template><th class="num">จัดสรร</th><th class="num">หยิบแล้ว</th><th>Serial</th><th>สถานะ</th></tr></thead>
+                                                            <tbody>
+                                                                <template x-for="a in allocsOf(l)" :key="a.id">
+                                                                    <tr><td class="mono dim" x-text="allocNo(a)"></td><td class="mono" x-text="a.locationCode"></td><td class="mono" x-text="a.palletNumber || '—'"></td>
+                                                                        <td class="mono" x-text="a.lotNumber || '—'"></td><td class="mono" x-text="a.expiryDate ? dloc(a.expiryDate) : '—'"></td>
+                                                                        <template x-for="k in lotKeys()" :key="'sv' + k"><td class="mono" x-text="lotVal(a, k)"></td></template>
+                                                                        <td class="num mono" x-text="fmt(a.quantity)"></td><td class="num mono" x-text="a.status === 'Picked' ? fmt(a.quantity) : '0'"></td>
+                                                                        <td><button type="button" class="sn-b" x-show="serOf(a).length" @@click="tab = 2; togSx(a.id)" :title="serTip(serOf(a))"><i class="ti ti-barcode" aria-hidden="true"></i><span x-text="serOf(a).length"></span></button><span class="dim" x-show="!serOf(a).length">—</span></td>
+                                                                        <td><span class="chip" :class="a.status === 'Picked' ? 'ok' : 'info'" x-text="a.status === 'Picked' ? 'หยิบแล้ว' : 'ล็อกไว้'"></span></td></tr>
+                                                                </template>
+                                                            </tbody>
+                                                        </table>
+                                                    </td>
+                                                </tr>
+                                            </tbody>
+                                        </template>
+                                        <tbody x-show="!viewLines().length"><tr class="emp"><td :colspan="9 + lotKeys().length"><div class="empty">@EmptyTray.Icon<h3>ไม่พบรายการ</h3></div></td></tr></tbody>
                                         <tfoot><tr><td></td><td class="dim" x-text="'รวม ' + rec.lines.length + ' รายการ'"></td><td></td><td></td><template x-for="k in lotKeys()" :key="'f' + k"><td></td></template>
                                             <td class="num"><b class="mono" x-text="fmt(rec.head.ordered)"></b></td><td class="num"><b class="mono" x-text="fmt(rec.head.allocated)"></b></td>
                                             <td class="num"><b class="mono" x-text="fmt(rec.head.picked)"></b></td><td></td><td></td></tr></tfoot>
@@ -267,18 +287,43 @@
                             </section>
 
                             <section class="of-sec" data-sec="so.alloc" :class="{ on: tab === 2 }">
-                                <h2><span class="n">3</span>การจัดสรรสต็อก<small class="sec-sum" x-text="rec.allocations.length ? rec.allocations.length + ' ตำแหน่ง · FIFO/FEFO ตามนโยบาย Storer' : 'ยังไม่ได้จัดสรร'"></small></h2>
-                                <div class="sec-b flush"><div class="dg"><div class="gs dg-s dgx"><table class="g tl-g">
-                                    <colgroup><col style="width:36px"><col style="width:96px"><col style="width:96px"><col style="width:48px"><col style="width:96px"><col style="width:76px"><col><col style="width:64px"><col style="width:76px"></colgroup>
-                                    <thead><tr><th>#</th><th>SKU</th><th>ตำแหน่ง</th><th>โซน</th><th>Lot</th><th>หมดอายุ</th><th>LPN</th><th class="num">จำนวน</th><th>สถานะ</th></tr></thead>
-                                    <tbody>
-                                        <template x-for="a in rec.allocations" :key="a.id">
-                                            <tr><td class="mono dim" x-text="a.lineNumber"></td><td class="mono"><b x-text="a.productCode"></b></td><td class="mono" x-text="a.locationCode"></td><td class="mono dim" x-text="a.zoneCode || ''"></td>
-                                                <td class="mono" x-text="a.lotNumber || '—'"></td><td class="mono" x-text="a.expiryDate ? dt(a.expiryDate) : '—'"></td><td class="mono dim" x-text="a.palletNumber || '—'"></td>
-                                                <td class="num mono" x-text="fmt(a.quantity)"></td><td><span class="chip" :class="a.status === 'Picked' ? 'ok' : 'info'" x-text="a.status === 'Picked' ? 'หยิบแล้ว' : 'ล็อกไว้'"></span></td></tr>
-                                        </template>
-                                        <tr class="emp" x-show="!rec.allocations.length"><td colspan="9"><div class="empty">@EmptyTray.Icon<h3>ยังไม่ได้จัดสรรสต็อก</h3><p>กด "จัดสรรสต็อก" ด้านล่าง หรือใช้จัดสรรแบบกลุ่มจากหน้ารายการ</p></div></td></tr>
-                                    </tbody>
+                                <h2><span class="n">3</span>การจัดสรรสต็อก<small class="sec-sum" x-text="!rec.allocations.length ? 'ยังไม่ได้จัดสรร' : (aq ? allocShown() + ' จาก ' : '') + rec.allocations.length + ' รายการจัดสรร · FIFO/FEFO ตามนโยบาย Storer'"></small><span class="sec-sp"></span>
+                                    </h2>
+                                <div class="al-bar" x-show="rec.allocations.length">
+                                    <label class="al-q"><i class="ti ti-search" aria-hidden="true"></i><input class="f" placeholder="ค้นหา SKU / LPN / ตำแหน่ง / Lot…" x-model="aq" aria-label="ค้นหาในการจัดสรร" @@keydown.escape.stop="aq = ''"></label>
+                                    <span class="sec-sp"></span>
+                                    <template x-if="aSelIds().length"><span class="al-sel"><b x-text="aSelIds().length"></b> รายการที่เลือก
+                                        <button type="button" class="bt" @@click="asel = {}">ล้าง</button>
+                                        <button type="button" class="bt dan" :disabled="aBusy" @@click="delSel()"><i class="ti ti-trash" aria-hidden="true"></i>ลบการจัดสรร</button></span></template>
+                                    <small class="dim" x-show="!canDelAlloc()">ลบการจัดสรรได้ก่อนสร้างใบหยิบ</small>
+                                </div>
+                                <div class="sec-b flush"><div class="dg"><div class="gs dg-s dgx"><table class="g tl-g al-tb">
+                                    <colgroup><col style="width:28px"><col style="width:40px"><col><col style="width:112px"><col style="width:76px"><col style="width:100px"><col style="width:56px"><col style="width:112px"><col style="width:30px"></colgroup>
+                                    <thead><tr><th class="ck"><input type="checkbox" aria-label="เลือกทั้งหมด" x-show="canDelAlloc()" :disabled="!aVisible().length" :checked="aAllOn()" @@change="togAAll()"></th>
+                                        <th>#</th><th>ตำแหน่ง</th><th>LPN / พาเลท</th><th>Lot</th><th>หมดอายุ</th><th class="num">จำนวน</th><th>สถานะ</th><th></th></tr></thead>
+                                    <!-- one tbody per row (x-for needs a single root): line header, its pack-scanned serials, allocation, its serials -->
+                                    <template x-for="e in allocRows()" :key="e.k">
+                                        <tbody :class="'al-' + e.t">
+                                            <template x-if="e.t === 'h'"><tr class="al-h"><td class="ck"><input type="checkbox" :aria-label="'เลือกทั้งรายการ ' + e.l.lineNumber" x-show="canDelAlloc()" :checked="lineSelAll(e.l)" @@change="togLineSel(e.l)"></td>
+                                                <td class="mono dim" x-text="e.l.lineNumber"></td>
+                                                <td colspan="4"><b class="mono" x-text="e.l.productCode"></b><span class="dim" x-text="' · ' + e.l.productName"></span><span class="dim" x-text="' · ' + allocTag(e.l)"></span>
+                                                    <button type="button" class="sn-b" x-show="serPack(e.l).length" @@click="togSx('l' + e.l.id)" :title="serTip(serPack(e.l))"><i class="ti ti-barcode" aria-hidden="true"></i><span x-text="'แพ็ก ' + serPack(e.l).length"></span></button></td>
+                                                <td class="num mono"><b x-text="fmt(e.l.allocated)"></b></td><td class="dim mono" x-text="e.l.baseUomCode"></td><td></td></tr></template>
+                                            <template x-if="e.t === 'p'"><tr class="sn-row"><td></td><td></td><td colspan="7"><div class="sn-l"><span class="dim">Serial ที่ยิงตอนแพ็ก:</span>
+                                                <template x-for="x in serPack(e.l)" :key="'p' + x.serialNo"><span class="sn" :title="serStage(x) + (x.cartonNumber ? ' · ' + x.cartonNumber : '')" x-text="x.serialNo"></span></template></div></td></tr></template>
+                                            <template x-if="e.t === 'a'"><tr :class="{ lsel: isASel(e.a) }"><td class="ck"><input type="checkbox" :aria-label="'เลือก ' + allocNo(e.a)" x-show="aCan(e.a)" :checked="isASel(e.a)" @@change="togASel(e.a)"></td>
+                                                    <td class="mono dim" x-text="allocNo(e.a)"></td><td class="mono" :title="e.a.zoneCode ? 'โซน ' + e.a.zoneCode : ''" x-text="e.a.locationCode"></td>
+                                                    <td class="mono" x-text="e.a.palletNumber || '—'"></td><td class="mono" x-text="e.a.lotNumber || '—'"></td><td class="mono" x-text="e.a.expiryDate ? dloc(e.a.expiryDate) : '—'"></td>
+                                                    <td class="num mono" x-text="fmt(e.a.quantity)"></td>
+                                                    <td><span class="chip" :class="e.a.status === 'Picked' ? 'ok' : 'info'" x-text="e.a.status === 'Picked' ? 'หยิบแล้ว' : 'ล็อกไว้'"></span>
+                                                        <button type="button" class="sn-b" x-show="serOf(e.a).length" @@click="togSx(e.a.id)" :title="serTip(serOf(e.a))"><i class="ti ti-barcode" aria-hidden="true"></i><span x-text="serOf(e.a).length"></span></button></td>
+                                                    <td class="act"><button type="button" class="ib del" x-show="aCan(e.a)" :disabled="aBusy" title="ลบการจัดสรรนี้" :aria-label="'ลบการจัดสรร ' + allocNo(e.a)" @@click="delAllocs([e.a])"><i class="ti ti-trash" aria-hidden="true"></i></button></td></tr></template>
+                                            <template x-if="e.t === 's'"><tr class="sn-row"><td></td><td></td><td colspan="7"><div class="sn-l"><span class="dim" x-text="'Serial ' + serOf(e.a).length + ':'"></span>
+                                                    <template x-for="x in serOf(e.a)" :key="x.serialNo"><span class="sn" :class="'st-' + x.stage.toLowerCase()" :title="serStage(x) + (x.cartonNumber ? ' · ' + x.cartonNumber : '')" x-text="x.serialNo"></span></template></div></td></tr></template>
+                                        </tbody>
+                                    </template>
+                                    <tbody x-show="rec.allocations.length && !allocLines().length"><tr class="emp"><td colspan="9"><div class="empty">@EmptyTray.Icon<h3>ไม่พบรายการที่ค้นหา</h3><p>ลองค้นด้วย SKU, LPN, ตำแหน่ง หรือ Lot</p></div></td></tr></tbody>
+                                    <tbody x-show="!rec.allocations.length"><tr class="emp"><td colspan="9"><div class="empty">@EmptyTray.Icon<h3>ยังไม่ได้จัดสรรสต็อก</h3><p>กด "จัดสรรสต็อก" ด้านล่าง หรือใช้จัดสรรแบบกลุ่มจากหน้ารายการ</p></div></td></tr></tbody>
                                 </table></div></div></div>
                             </section>
 

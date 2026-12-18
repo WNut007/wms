@@ -33,9 +33,13 @@ public sealed partial class OutboundPicksController
     [RequirePermission("OUTBOUND.ORDERS", PermissionAction.Edit)]
     public async Task<IActionResult> SerialRemove(Guid lineId, [FromBody] SerialBody body, CancellationToken ct)
     {
+        // Nut007 2026-12-18: outbound serials are removed one at a time (with a confirm on screen), never in bulk.
+        if (body.Serials is not { Count: 1 } || string.IsNullOrWhiteSpace(body.Serials[0]))
+            return BadRequest(new { error = "ลบ Serial ได้ทีละตัว" });
         try
         {
             var n = await _serials.PickRemoveAsync(TenantId, lineId, body.Serials, UserId, ct);
+            if (n == 0) return BadRequest(new { error = $"ลบ {body.Serials[0]} ไม่ได้ · ไม่อยู่ในรายการหยิบนี้ หรือแพ็ก / ส่งของไปแล้ว" });
             var line = await _serialRepo.For(TenantId).GetPickLineAsync(lineId, ct);
             return Json(new { removed = n, count = line?.SerialCount ?? 0 });
         }

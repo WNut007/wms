@@ -38,7 +38,7 @@
         var q = {
             key: opt.key, listeners: [opt.onState], timer: null, wait: 1000, csrfTried: false,
             state: { count: opt.count || 0, pending: box.items.length, sending: false, offline: false, auth: false, error: '', rejects: [], warnings: [], saved: 0 },
-            emit: function (ev) { var s = this.state; this.listeners.forEach(function (f) { if (f) f(s, ev); }); },
+            emit: function (ev, info) { var s = this.state; this.listeners.forEach(function (f) { if (f) f(s, ev, info); }); },
             add: function (list) {
                 var seen = {}; box.items.forEach(function (x) { seen[x] = 1; });
                 list.forEach(function (s) { s = String(s || '').trim(); if (s && !seen[s]) { seen[s] = 1; box.items.push(s); } });
@@ -110,7 +110,7 @@
                 var self = this;
                 window.addEventListener('sn-open', function (e) { self.show(e.detail); });
                 window.addEventListener('keydown', function (e) {
-                    if (!self.open) return;
+                    if (!self.open || document.querySelector('.mdl')) return;   // a confirm dialog on top handles its own keys
                     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); self.close(); }
                     if (e.key === 'F4') { e.preventDefault(); self.mode = self.mode === 'scan' ? 'paste' : 'scan'; self.focus(); }
                 }, true);
@@ -159,6 +159,11 @@
                     body: JSON.stringify({ serials: sn ? [sn] : null })
                 }).then(function (r) { return r.json(); }).then(function (j) { if (j.error) throw new Error(j.error); self.q.state.count = j.count; self.reload(true); })
                     .catch(function (e) { if (window.oms) oms.toast(e.message || 'ลบไม่สำเร็จ'); });
+            },
+            askRemove: function (sn) {
+                var self = this; if (!self.d.canEdit) return;
+                oms.ask({ title: 'ลบ Serial ' + sn + '?', message: 'Serial นี้จะถูกเอาออกจาก' + (self.d.oneByOne ? 'รายการหยิบ และกลับไปอยู่ในสต็อก' : 'บรรทัดนี้'), ok: 'ลบ', cancel: 'ไม่ลบ', danger: true })
+                    .then(function (y) { if (y) self.remove(sn); self.focus(); });
             },
             removeAll: function () {
                 var self = this;

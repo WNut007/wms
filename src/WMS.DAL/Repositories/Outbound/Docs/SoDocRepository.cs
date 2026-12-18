@@ -97,6 +97,20 @@ public sealed class SoDetail
     public List<SoLineRow> Lines { get; set; } = new();
     public List<SoAllocRow> Allocations { get; set; } = new();
     public List<SoDocRef> Docs { get; set; } = new();
+    // Serials scanned for this order (read-only here; scanning happens at pick and at the pack station).
+    public List<SoSerialRow> Serials { get; set; } = new();
+}
+
+public sealed class SoSerialRow
+{
+    public Guid SalesOrderLineId { get; set; }
+    // Set when scanned while picking (ties the serial to its allocation / LPN); null = scanned at the pack station.
+    public Guid? AllocationId { get; set; }
+    public string SerialNo { get; set; } = "";
+    // Picked | Packed | Shipped
+    public string Stage { get; set; } = "";
+    public string? CartonNumber { get; set; }
+    public DateTime At { get; set; }
 }
 
 public sealed class SoLineRow
@@ -138,6 +152,7 @@ public sealed class SoLotMatchRow
 public sealed class SoAllocRow
 {
     public Guid Id { get; set; }
+    public Guid SalesOrderLineId { get; set; }
     public int LineNumber { get; set; }
     public string ProductCode { get; set; } = "";
     public string LocationCode { get; set; } = "";
@@ -148,6 +163,18 @@ public sealed class SoAllocRow
     public decimal Quantity { get; set; }
     public string Status { get; set; } = "";
     public DateTime AllocatedAt { get; set; }
+    // lot attribute values of the allocated lot (shown under the order line, per lot column)
+    public string? Attr01 { get; set; }
+    public string? Attr02 { get; set; }
+    public string? Attr03 { get; set; }
+    public string? Attr04 { get; set; }
+    public string? Attr05 { get; set; }
+    public string? Attr06 { get; set; }
+    public string? Attr07 { get; set; }
+    public string? Attr08 { get; set; }
+    public string? Attr09 { get; set; }
+    public string? Attr10 { get; set; }
+    public string? SupplierLotNumber { get; set; }
 }
 
 public sealed record SoDocRef(string Kind, Guid Id, string Number, string Status, DateTime At, string? Extra);
@@ -388,8 +415,10 @@ internal sealed class SoDocRepository : ISoDocRepository
             LEFT JOIN master.UnitsOfMeasure ou ON ou.Id = l.OrderUomId
             JOIN master.UnitsOfMeasure bu ON bu.Id = l.UomId
             WHERE l.SalesOrderId = @id ORDER BY l.LineNumber;
-            SELECT oa.Id, l.LineNumber, p.Code AS ProductCode, loc.Code AS LocationCode, z.Code AS ZoneCode,
-                   lot.LotNumber, lot.ExpiryDate, pl.PalletNumber, oa.AllocatedQuantity AS Quantity, oa.Status, oa.AllocatedAt
+            SELECT oa.Id, l.Id AS SalesOrderLineId, l.LineNumber, p.Code AS ProductCode, loc.Code AS LocationCode, z.Code AS ZoneCode,
+                   lot.LotNumber, lot.ExpiryDate, pl.PalletNumber, oa.AllocatedQuantity AS Quantity, oa.Status, oa.AllocatedAt,
+                   lot.SupplierLotNumber, lot.Attr01, lot.Attr02, lot.Attr03, lot.Attr04, lot.Attr05,
+                   lot.Attr06, lot.Attr07, lot.Attr08, lot.Attr09, lot.Attr10
             FROM outbound.OrderAllocations oa
             JOIN outbound.SalesOrderLines l ON l.Id = oa.SalesOrderLineId
             JOIN master.Products p ON p.Id = l.ProductId
@@ -399,7 +428,7 @@ internal sealed class SoDocRepository : ISoDocRepository
             LEFT JOIN inventory.Lots lot ON lot.Id = s.LotId
             LEFT JOIN inventory.Pallets pl ON pl.Id = s.PalletId
             WHERE l.SalesOrderId = @id AND oa.Status <> 'Released'
-            ORDER BY l.LineNumber, loc.Code;
+            ORDER BY l.LineNumber, oa.AllocatedAt, loc.Code;
             SELECT 'pick' AS Kind, t.Id, t.PickNumber AS Number, t.Status, t.GeneratedAt AS At, CAST(NULL AS NVARCHAR(200)) AS Extra
               FROM outbound.PickTasks t WHERE t.SalesOrderId = @id
             UNION ALL
@@ -407,6 +436,27 @@ internal sealed class SoDocRepository : ISoDocRepository
             UNION ALL
             SELECT 'ship', s.Id, s.ShipmentNumber, s.Status, s.GeneratedAt, CONCAT_WS(' · ', s.CarrierName, s.TrackingNumber)
               FROM outbound.Shipments s WHERE s.SalesOrderId = @id
+            ORDER BY At;
+            -- serials: pick scans via the allocation (IX_OrderAllocations_Line, IX_PickTaskLines_Allocation,
+            -- PK_PickTaskLineSerials), pack scans via the line (IX_PackTaskLines_SalesOrderLine,
+            -- IX_CartonLines_PackTaskLine, PK_CartonLineSerials); serial / carton by PK.
+            SELECT l.Id AS SalesOrderLineId, oa.Id AS AllocationId, sn.SerialNo, pts.Status AS Stage,
+                   CAST(NULL AS VARCHAR(50)) AS CartonNumber, pts.ScannedAt AS At
+            FROM outbound.SalesOrderLines l
+            JOIN outbound.OrderAllocations oa ON oa.SalesOrderLineId = l.Id
+            JOIN outbound.PickTaskLines ptl ON ptl.OrderAllocationId = oa.Id
+            JOIN outbound.PickTaskLineSerials pts ON pts.PickTaskLineId = ptl.Id AND pts.Status <> 'Removed'
+            JOIN inventory.SerialNumbers sn ON sn.Id = pts.SerialId
+            WHERE l.SalesOrderId = @id
+            UNION ALL
+            SELECT l.Id, NULL, sn.SerialNo, 'Packed', c.CartonNumber, cls.At
+            FROM outbound.SalesOrderLines l
+            JOIN outbound.PackTaskLines pkl ON pkl.SalesOrderLineId = l.Id
+            JOIN outbound.CartonLines cl ON cl.PackTaskLineId = pkl.Id
+            JOIN outbound.CartonLineSerials cls ON cls.CartonLineId = cl.Id
+            JOIN outbound.Cartons c ON c.Id = cl.CartonId
+            JOIN inventory.SerialNumbers sn ON sn.Id = cls.SerialId
+            WHERE l.SalesOrderId = @id
             ORDER BY At;", new { id }, cancellationToken: ct));
         var head = await multi.ReadSingleOrDefaultAsync<SoHeadRow>();
         if (head is null) return null;
@@ -419,6 +469,15 @@ internal sealed class SoDocRepository : ISoDocRepository
         d.Lines = (await multi.ReadAsync<SoLineRow>()).AsList();
         d.Allocations = (await multi.ReadAsync<SoAllocRow>()).AsList();
         d.Docs = (await multi.ReadAsync<SoDocRef>()).AsList();
+        // A serial picked then packed shows once: keep the pick row (it knows the LPN), stage / carton from the pack row.
+        var serials = new Dictionary<(Guid, string), SoSerialRow>();
+        foreach (var r in await multi.ReadAsync<SoSerialRow>())
+        {
+            if (!serials.TryGetValue((r.SalesOrderLineId, r.SerialNo), out var have)) { serials[(r.SalesOrderLineId, r.SerialNo)] = r; continue; }
+            if (r.AllocationId is null) { have.CartonNumber = r.CartonNumber; if (have.Stage == "Picked") have.Stage = "Packed"; }
+            else { r.CartonNumber = have.CartonNumber; if (r.Stage == "Picked") r.Stage = have.Stage; serials[(r.SalesOrderLineId, r.SerialNo)] = r; }
+        }
+        d.Serials = serials.Values.ToList();
         multi.Dispose();
         // Lines with lot criteria: free = only lots that match (orders have few such lines; one indexed query each).
         foreach (var l in d.Lines)

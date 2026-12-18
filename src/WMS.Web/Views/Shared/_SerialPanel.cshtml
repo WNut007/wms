@@ -14,6 +14,8 @@
     @@keyframes snb { 50% { opacity: .25; } }
     .snp .entry { display: flex; gap: 8px; padding: 12px 18px; align-items: center; }
     .snp .entry input.f { flex: 1; height: 40px; font: 500 16px var(--mono, ui-monospace, monospace); }
+    .snp .entry input.f::placeholder, .snp .entry textarea::placeholder { font-family: 'Roboto','IBM Plex Sans Thai',system-ui,sans-serif; font-weight: 400; }
+    .snp .hnt { margin: -8px 18px 10px; font-size: 12px; color: var(--text-muted); }
     .snp .entry textarea { flex: 1; height: 110px; font: 13px var(--mono, ui-monospace, monospace); padding: 8px; border: 1px solid var(--border); resize: vertical; }
     .snp .msg { margin: 12px 18px 0; padding: 8px 12px; font-size: 13px; border: 1px solid; }
     .snp .msg.amb { background: #fffbeb; border-color: #fcd34d; color: #92400e; }
@@ -61,9 +63,10 @@
                     <div>
                         <div class="entry" x-show="mode === 'scan'">
                             <input class="f" x-ref="snIn" x-model="scan" @@keydown.enter.prevent="add()" autocomplete="off" spellcheck="false"
-                                   :placeholder="'ยิง Serial แล้ว Enter' + (d.hint ? ' · ' + d.hint : '')">
+                                   placeholder="ยิง Serial แล้ว Enter">
                             <template x-if="d.allowPaste !== false"><button type="button" class="bt" title="วางหลาย Serial (F4)" @@click="mode = 'paste'; focus()"><i class="ti ti-clipboard-list"></i>วางรายการ</button></template>
                         </div>
+                        <div class="hnt" x-show="d.hint" x-text="d.hint"></div>
                         <div class="entry" x-show="mode === 'paste'">
                             <textarea x-ref="snPaste" x-model="paste" placeholder="วาง Serial จาก Excel / ไฟล์ บรรทัดละ 1 ตัว (คั่นด้วย , ; หรือ Tab ก็ได้)" @@keydown.ctrl.enter.prevent="addPaste()"></textarea>
                             <div style="display:flex;flex-direction:column;gap:6px">
@@ -77,7 +80,7 @@
                     <div>
                         <div class="lh"><b x-text="'Serial ' + rows.length.toLocaleString()"></b><span style="flex:1"></span>
                             <input class="f" x-model="filter" placeholder="ค้นหา Serial">
-                            <template x-if="d.canEdit && rows.length"><button type="button" class="bt sm" @@click="removeAll()"><i class="ti ti-trash"></i>ลบทั้งหมด</button></template>
+                            <template x-if="d.canEdit && rows.length && !d.oneByOne"><button type="button" class="bt sm" @@click="removeAll()"><i class="ti ti-trash"></i>ลบทั้งหมด</button></template>
                         </div>
                         <table class="g">
                             <colgroup><col style="width:42%"><col><col style="width:52px"></colgroup>
@@ -87,7 +90,7 @@
                                 <template x-for="r in (loading ? [] : shown())" :key="r.sn">
                                     <tr><td class="mono" x-text="r.sn"></td>
                                         <td class="dim" style="font-size:12px" x-text="(r.w ? '⚠ ' + r.w + ' · ' : '') + when(r.at) + (r.by ? ' · ' + r.by : '')"></td>
-                                        <td class="snx"><template x-if="d.canEdit"><button type="button" class="ib del" title="ลบ Serial นี้" @@click="remove(r.sn)"><i class="ti ti-x"></i></button></template></td></tr>
+                                        <td class="snx"><template x-if="d.canEdit"><button type="button" class="ib del" title="ลบ Serial นี้" @@click="askRemove(r.sn)"><i class="ti ti-x"></i></button></template></td></tr>
                                 </template>
                                 <template x-if="!loading && !rows.length && !st.pending"><tr><td colspan="3" class="dim" style="padding:24px;text-align:center">ยังไม่มี Serial · ยิงที่ช่องด้านบน</td></tr></template>
                             </tbody>

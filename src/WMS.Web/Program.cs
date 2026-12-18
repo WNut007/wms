@@ -158,6 +158,8 @@ builder.Services.AddScoped<WMS.DAL.Repositories.Audit.IChangeLogRepositoryFactor
 builder.Services.AddScoped<WMS.DAL.Repositories.Audit.IAuditViewRepositoryFactory, WMS.DAL.Repositories.Audit.AuditViewRepositoryFactory>();
 builder.Services.AddScoped<WMS.BLL.Services.Inventory.ILotAttributeRulesService, WMS.BLL.Services.Inventory.LotAttributeRulesService>();
 builder.Services.AddScoped<WMS.DAL.Repositories.Inventory.Serials.ISerialScanRepositoryFactory, WMS.DAL.Repositories.Inventory.Serials.SerialScanRepositoryFactory>();
+builder.Services.AddScoped<WMS.DAL.Repositories.Inventory.Serials.ISerialRegisterRepositoryFactory, WMS.DAL.Repositories.Inventory.Serials.SerialRegisterRepositoryFactory>();
+builder.Services.AddScoped<WMS.DAL.Repositories.Inventory.Serials.IMobileSerialRepositoryFactory, WMS.DAL.Repositories.Inventory.Serials.MobileSerialRepositoryFactory>();
 builder.Services.AddScoped<WMS.BLL.Services.Inventory.ISerialScanService, WMS.BLL.Services.Inventory.SerialScanService>();
 builder.Services.AddScoped<WMS.BLL.Services.Inventory.IStockMoveService, WMS.BLL.Services.Inventory.StockMoveService>();
 builder.Services.AddScoped<IPalletRepositoryFactory, PalletRepositoryFactory>();
@@ -210,6 +212,7 @@ builder.Services.AddScoped<ISalesOrderService, SalesOrderService>();
 // Phase 14B — Allocation primitive (ADR-005).
 builder.Services.AddScoped<IOrderAllocationRepositoryFactory, OrderAllocationRepositoryFactory>();
 builder.Services.AddScoped<IAllocationService, AllocationService>();
+builder.Services.AddScoped<IAllocationReleaseService, AllocationReleaseService>();
 builder.Services.AddScoped<WMS.DAL.Repositories.Outbound.Docs.IAllocRoundRepositoryFactory, WMS.DAL.Repositories.Outbound.Docs.AllocRoundRepositoryFactory>();
 builder.Services.AddSingleton<IAllocationRoundQueue, WMS.Web.Services.Outbound.HangfireAllocationRoundQueue>();
 builder.Services.AddScoped<IAllocationRoundService, AllocationRoundService>();
