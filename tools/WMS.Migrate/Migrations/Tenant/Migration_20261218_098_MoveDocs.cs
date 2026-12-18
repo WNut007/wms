@@ -23,9 +23,9 @@ namespace WMS.Migrate.Migrations.Tenant;
 //                             per-lot / per-LPN aggregates stay index-only.
 //   IX_Stock_Lot              lot pane: stock rows of one lot (filtered: rows with a lot).
 //   IX_Pallets_Warehouse      LPN list of the signed-in warehouse (filtered: placed LPNs).
-[Migration(20261218082L)]
+[Migration(20261218098L)]
 [Tags("Tenant")]
-public sealed class Migration_20261218_082_MoveDocs : Migration
+public sealed class Migration_20261218_098_MoveDocs : Migration
 {
     public override void Up()
     {
