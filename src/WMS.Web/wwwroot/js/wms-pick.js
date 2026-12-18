@@ -119,7 +119,7 @@
                 var self = this, h = self.rec.head, lid = s.lineId;
                 window.dispatchEvent(new CustomEvent('sn-open', { detail: {
                     key: 'pk:' + lid, title: 'Serial · ' + l.code, sub: h.no + ' · ' + s.so + (s.tote ? ' · ตะกร้า ' + s.tote : '') + ' · ช่อง ' + l.loc + ' · ' + l.name,
-                    need: s.sn.need, count: s.sn.have, canEdit: self.canEdit(), allowPaste: s.sn.paste,
+                    need: s.sn.need, count: s.sn.have, canEdit: self.canEdit(), allowPaste: s.sn.paste, oneByOne: true,
                     hint: ({ Strict: 'ต้องเป็น Serial ที่รับเข้าและอยู่ในคลัง', Warn: 'Serial ที่ไม่เคยรับเข้าจะเตือน', None: '' })[s.sn.check] || '',
                     url: '/Outbound/Picks/Serials/' + lid, listUrl: '/Outbound/Picks/Serials/' + lid, removeUrl: '/Outbound/Picks/Serials/' + lid + '/Remove',
                     onCount: function (c) { s.sn.have = c; },

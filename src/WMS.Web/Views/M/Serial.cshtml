@@ -34,6 +34,15 @@
         .mser .emp { padding: 28px 14px; text-align: center; color: var(--text-dim); font-size: 14px; }
         .mser .emp i { display: block; font-size: 36px; margin-bottom: 6px; }
         .mb-bar button:disabled { opacity: .45 }
+        .msheet { position: fixed; inset: 0; z-index: 30; background: rgba(0,0,0,.45); display: flex; align-items: flex-end; justify-content: center; }
+        .msheet .box { width: 100%; max-width: 520px; background: var(--surface); border-top: 1px solid var(--border); padding: 18px 16px calc(16px + env(safe-area-inset-bottom)); }
+        .msheet .box b { font-size: 18px; }
+        .msheet .sn { font-family: 'Roboto Mono', monospace; font-size: 24px; font-weight: 600; margin: 8px 0 4px; }
+        .msheet p { margin: 0 0 14px; color: var(--text-dim); font-size: 14px; }
+        .msheet .bt2 { display: flex; gap: 8px; }
+        .msheet .bt2 button { flex: 1; height: 60px; border: 1px solid var(--border-bright); background: var(--surface); color: var(--text); font: inherit; font-size: 16px; font-weight: 600; display: flex; align-items: center; justify-content: center; gap: 6px; }
+        .msheet .bt2 .dan { background: var(--error); border-color: var(--error); color: #fff; }
+        .msheet kbd { font-family: 'Roboto Mono', monospace; font-size: 11px; border: 1px solid currentColor; padding: 0 4px; opacity: .8; }
     </style>
 }
 <div class="mser" x-data="mSerial()" style="display:contents">
@@ -102,7 +111,7 @@
 
             <template x-if="last">
                 <div class="res" :class="last.bad ? 'bad' : last.undo ? 'info' : 'ok'">
-                    <b x-text="last.bad ? 'ไม่ผ่าน' : last.undo ? 'ลบ Serial ล่าสุดแล้ว' : 'บันทึกแล้ว'"></b>
+                    <b x-text="last.bad ? 'ไม่ผ่าน' : last.undo ? 'เอาออกแล้ว' : 'บันทึกแล้ว'"></b>
                     <span class="sn" x-text="last.sn"></span><div x-show="last.msg" x-text="last.msg"></div>
                 </div>
             </template>
@@ -115,10 +124,10 @@
             </div>
 
             <div class="ml">
-                <div class="hd mrow"><span>ยิงล่าสุด</span><span class="sp"></span><span x-text="rows.length + ' ตัว'"></span></div>
+                <div class="hd mrow"><span>ยิงล่าสุด · แตะเพื่อเอาออก</span><span class="sp"></span><span x-text="rows.length + ' ตัว'"></span></div>
                 <template x-for="p in (q ? q.pendingList().slice().reverse() : [])" :key="'p' + p"><div class="snrow"><span class="i">…</span><span class="s" x-text="p"></span><i class="ti ti-clock pd"></i></div></template>
                 <template x-for="(r, i) in rows.slice(0, 30)" :key="r.sn">
-                    <div class="snrow" :class="{ top: i === 0 && last && !last.bad && !last.undo }">
+                    <div class="snrow" :class="{ top: i === 0 && last && !last.bad && !last.undo }" @@click="askDel(r.sn)" style="cursor:pointer">
                         <span class="i" x-text="rows.length - i"></span>
                         <span class="s"><span x-text="r.sn"></span><small x-show="r.w" x-text="r.w"></small></span>
                         <span class="dim" style="font-size:12px" x-text="when(r.at)"></span><i class="ti ti-circle-check ok"></i>
@@ -130,6 +139,17 @@
     </template>
 
     <div class="mb-toast" x-show="toastMsg" x-cloak x-text="toastMsg"></div>
+
+    <template x-if="del">
+        <div class="msheet" @@click.self="cancelDel()">
+            <div class="box" role="alertdialog" aria-modal="true" aria-labelledby="delT">
+                <b id="delT">เอา Serial นี้ออก?</b>
+                <div class="sn" x-text="del.sn"></div>
+                <p x-text="doc.kind === 'W' ? 'Serial จะออกจากรายการหยิบและกลับไปอยู่ในสต็อก' : 'Serial จะออกจากใบรับนี้'"></p>
+                <div class="bt2"><button type="button" @@click="cancelDel()">ไม่ลบ<kbd>Esc</kbd></button><button type="button" class="dan" :disabled="del.busy" @@click="doDel()">เอาออก<kbd>Enter</kbd></button></div>
+            </div>
+        </div>
+    </template>
 
     <div class="mb-bar">
         <button type="button" @@click="back()"><i class="ti ti-arrow-left"></i><span><span x-text="view === 'scan' ? 'รายการ' : view === 'doc' ? 'งานทั้งหมด' : 'เมนู'"></span><kbd>F3</kbd></span></button>

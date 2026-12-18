@@ -17,7 +17,7 @@
     window.mSerial = function () {
         return {
             view: 'list', docs: [], doc: null, line: null, loading: false, err: '', toastMsg: '', code: '',
-            rows: [], st: {}, q: null, listen: null, last: null, timer: null,
+            rows: [], st: {}, q: null, del: null, listen: null, last: null, timer: null,
             init: function () {
                 var self = this;
                 window.addEventListener('hashchange', function () { self.route(); });
@@ -89,6 +89,7 @@
                 var v = this.code.trim(); this.code = '';
                 if (this.view === 'list') { if (v) this.find(v); return; }
                 if (this.view === 'doc') { if (v) this.findLine(v); return; }
+                if (this.del) return;
                 if (!v) { this.next(); return; }
                 if (this.full()) { this.last = { bad: true, sn: v, msg: 'ครบจำนวนแล้ว ' + this.line.need + ' ตัว · ไม่ได้ส่ง' }; if (navigator.vibrate) navigator.vibrate([120, 60, 120]); return; }
                 this.q.add([v]);
@@ -114,12 +115,18 @@
                 if (n) { this.toast('บรรทัด ' + this.line.code + ' ครบแล้ว'); this.openLine(n); }
                 else { this.toast('ยิง Serial ครบทุกบรรทัดของ ' + this.doc.no + ' แล้ว'); this.back(); }
             },
-            undo: function () {
-                var self = this, r = self.rows[0]; if (!r) return;
-                postJson(self.line.removeUrl, { serials: [r.sn] }).then(function (j) {
+            // Nut007 2026-12-18: remove one serial at a time, always after a confirm (in-app sheet, not confirm()).
+            undo: function () { if (this.rows[0]) this.askDel(this.rows[0].sn); },
+            askDel: function (sn) { this.del = { sn: sn, busy: false }; },
+            cancelDel: function () { this.del = null; this.focus(); },
+            doDel: function () {
+                var self = this, d = self.del; if (!d || d.busy) return;
+                d.busy = true;
+                postJson(self.line.removeUrl, { serials: [d.sn] }).then(function (j) {
                     self.q.state.count = j.count; self.st.count = j.count; self.line.have = j.count;
-                    self.last = { bad: false, undo: true, sn: r.sn, msg: 'ลบออกแล้ว' }; self.loadRows();
-                }).catch(function (e) { self.toast(e.message); });
+                    self.last = { bad: false, undo: true, sn: d.sn, msg: '' }; self.loadRows();
+                }).catch(function (e) { self.last = { bad: true, sn: d.sn, msg: e.message }; })
+                    .finally(function () { self.del = null; self.focus(); });
             },
             resume: function () { if (this.q) this.q.resume(); },
             // ---------- doc totals ----------
@@ -134,6 +141,11 @@
             toast: function (m) { var self = this; self.toastMsg = m; clearTimeout(self.tt); self.tt = setTimeout(function () { self.toastMsg = ''; }, 2600); },
             focus: function () { var self = this; self.$nextTick(function () { if (self.$refs.scan) self.$refs.scan.focus(); }); },
             key: function (e) {
+                if (this.del) {
+                    if (e.key === 'Enter') { e.preventDefault(); this.doDel(); }
+                    else if (e.key === 'Escape' || e.key === 'F3') { e.preventDefault(); this.cancelDel(); }
+                    return;
+                }
                 if (e.key === 'F3') { e.preventDefault(); this.back(); }
                 else if (e.key === 'F4' && this.view === 'scan') { e.preventDefault(); this.undo(); }
                 else if (e.key === 'F5') { e.preventDefault(); if (this.view === 'list') this.showList(); else if (this.view === 'doc') this.refreshDoc(); else this.loadRows(); }

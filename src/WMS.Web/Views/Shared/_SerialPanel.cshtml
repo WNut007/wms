@@ -80,7 +80,7 @@
                     <div>
                         <div class="lh"><b x-text="'Serial ' + rows.length.toLocaleString()"></b><span style="flex:1"></span>
                             <input class="f" x-model="filter" placeholder="ค้นหา Serial">
-                            <template x-if="d.canEdit && rows.length"><button type="button" class="bt sm" @@click="removeAll()"><i class="ti ti-trash"></i>ลบทั้งหมด</button></template>
+                            <template x-if="d.canEdit && rows.length && !d.oneByOne"><button type="button" class="bt sm" @@click="removeAll()"><i class="ti ti-trash"></i>ลบทั้งหมด</button></template>
                         </div>
                         <table class="g">
                             <colgroup><col style="width:42%"><col><col style="width:52px"></colgroup>
@@ -90,7 +90,7 @@
                                 <template x-for="r in (loading ? [] : shown())" :key="r.sn">
                                     <tr><td class="mono" x-text="r.sn"></td>
                                         <td class="dim" style="font-size:12px" x-text="(r.w ? '⚠ ' + r.w + ' · ' : '') + when(r.at) + (r.by ? ' · ' + r.by : '')"></td>
-                                        <td class="snx"><template x-if="d.canEdit"><button type="button" class="ib del" title="ลบ Serial นี้" @@click="remove(r.sn)"><i class="ti ti-x"></i></button></template></td></tr>
+                                        <td class="snx"><template x-if="d.canEdit"><button type="button" class="ib del" title="ลบ Serial นี้" @@click="askRemove(r.sn)"><i class="ti ti-x"></i></button></template></td></tr>
                                 </template>
                                 <template x-if="!loading && !rows.length && !st.pending"><tr><td colspan="3" class="dim" style="padding:24px;text-align:center">ยังไม่มี Serial · ยิงที่ช่องด้านบน</td></tr></template>
                             </tbody>
