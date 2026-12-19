@@ -616,3 +616,12 @@ tbody.lxo>tr:first-child>td{background:var(--accent-bg)}
 .pa-opt.on { border-color: var(--acc, #534AB7); background: var(--acc-50, #f4f2ff); }
 .pa-opt > i { font-size: 18px; color: var(--acc, #534AB7); }
 .pa-opt > b { font-size: 14px; min-width: 120px; }
+/* Pane grids line up with the form fields (Nut007 2026-12-19): the OMS .dg 14px side margin is for edge-to-edge
+   sections; inside a pane section the table's left/right edges must match the field grid above it. */
+.dr-body .of-sec>.sec-b>.dg{margin-left:0;margin-right:0}
+.dr.full .dr-body .of-sec>.sec-b.flush>.dg{margin-left:16px;margin-right:16px}
+.dr-body .of-sec>.sec-b.flush>.fgh{margin-left:0!important;margin-right:0!important}
+.dr.full .dr-body .of-sec>.sec-b.flush>.fgh{margin-left:16px!important;margin-right:16px!important}
+/* A field grid under a grid inside a flush pane section (e.g. Consignee branch edit) keeps the same edges. */
+.dr-body .of-sec>.sec-b.flush .fg.fl{padding:12px 0 2px}
+.dr.full .dr-body .of-sec>.sec-b.flush .fg.fl{padding:12px 16px 14px}
