@@ -33,10 +33,12 @@ public sealed partial class OutboundPicksController : Controller
     private readonly ISerialScanRepositoryFactory _serialRepo;
 
     public OutboundPicksController(IPickWaveRepositoryFactory repo, IPickWaveService svc, ITenantContext tenant, ICurrentUser user,
-        ISerialScanService serials, ISerialScanRepositoryFactory serialRepo)
+        ISerialScanService serials, ISerialScanRepositoryFactory serialRepo, WMS.Web.Services.Printing.PrintDocService print)
     {
-        _repo = repo; _svc = svc; _tenant = tenant; _user = user; _serials = serials; _serialRepo = serialRepo;
+        _repo = repo; _svc = svc; _tenant = tenant; _user = user; _serials = serials; _serialRepo = serialRepo; _print = print;
     }
+
+    private readonly WMS.Web.Services.Printing.PrintDocService _print;
 
     private Guid TenantId => _tenant.CurrentTenantId ?? throw new InvalidOperationException("No tenant");
     private Guid Wh => _user.WarehouseId ?? Guid.Empty;
@@ -151,10 +153,11 @@ public sealed partial class OutboundPicksController : Controller
         return res;
     }
 
-    // Printable pick sheet. mode=batch: whole job in location sequence (brk -> a heading per order);
-    // mode=order: one page per order, each in location sequence.
+    // Printable pick sheet on the shared print form (ตั้งค่า › แบบฟอร์มพิมพ์ · default compact half A4).
+    // mode=batch: whole job in location sequence (brk -> a heading per order); mode=order: one page per order.
+    // paper / density override the saved form for this print only. Per-Storer form when the job has one Storer.
     [HttpGet("Print/{id:guid}")]
-    public async Task<IActionResult> Print(Guid id, string? mode, bool? brk, string? lang, CancellationToken ct)
+    public async Task<IActionResult> Print(Guid id, string? mode, bool? brk, string? lang, string? paper, string? density, bool? auto, CancellationToken ct)
     {
         var repo = _repo.For(TenantId);
         var w = await repo.GetAsync(id, Wh, ct);
@@ -173,7 +176,11 @@ public sealed partial class OutboundPicksController : Controller
             merged.Select(m => new PickSheetMerged(m.Seq, m.Loc, m.Zone, m.Code, m.Name, m.Unit, m.Lot, m.Exp, m.Qty,
                 string.Join("  ", m.Rows.Select(r => (string.IsNullOrEmpty(r.Tote) ? "" : r.Tote + " ×") + r.ExpectedQuantity.ToString("0.##"))))).ToList(),
             lines, User.FindFirst(WmsClaimTypes.WarehouseCode)?.Value, forced);
-        return View("~/Views/Outbound/PickSheet.cshtml", sheet);
+        var owners = raw.Select(r => r.OwnerId).Distinct().ToList();
+        var form = await _print.FormAsync(WMS.Web.Services.Printing.PrintForms.Pick, owners.Count == 1 ? owners[0] : null,
+            WMS.Web.Services.Printing.PrintDocService.FromQuery(paper, density), ct);
+        var head = await _print.HeaderAsync(Wh == Guid.Empty ? null : Wh, null, forced, false, auto == true, ct);
+        return View("~/Views/Print/Pick.cshtml", new WMS.Web.Services.Printing.PickPrintModel(form, head, sheet));
     }
 
     [HttpGet("Sources")]

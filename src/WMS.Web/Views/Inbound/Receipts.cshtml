@@ -342,7 +342,7 @@
                     <template x-if="rec && rec.status === 'Posted'"><button type="button" class="bt" :disabled="acting" @@click="cancelGr()">ยกเลิกใบรับ</button></template>
                     <template x-if="rec && rec.status === 'Posted' && linkedCount() > 0"><button type="button" class="bt" :disabled="acting" @@click="unlink()"><i class="ti ti-unlink"></i>ยกเลิกการผูก PO</button></template>
                     <template x-if="rec && rec.status === 'Posted' && unlinkedCount() > 0"><button type="button" class="bt" :disabled="acting" @@click="openLink()"><i class="ti ti-link"></i>ผูก PO<kbd>Alt+L</kbd></button></template>
-                    <template x-if="rec && rec.status === 'Posted'"><a class="bt" target="_blank" :href="'/Receiving/Print/' + rec.receivingNumber"><i class="ti ti-printer"></i>พิมพ์ GRN</a></template>
+                    <template x-if="rec && rec.id && !isNew"><a class="bt" target="_blank" :href="'/Print/Grn/' + rec.id"><i class="ti ti-printer"></i><span x-text="rec.status === 'Posted' ? 'พิมพ์ GRN' : 'พิมพ์ใบร่าง'"></span></a></template>
                     <template x-if="rec && editable()"><button type="button" class="bt" :disabled="acting" @@click="saveDraft()"><i class="ti ti-device-floppy"></i>บันทึกร่าง<kbd>Ctrl+S</kbd></button></template>
                     <template x-if="rec && editable()"><button type="button" class="bt pri" :disabled="acting" @@click="post()"><i class="ti" :class="acting ? 'ti-loader-2' : 'ti-package-import'"></i><span x-text="acting ? 'กำลังรับเข้า…' : 'รับเข้าสต็อก'"></span><kbd>Ctrl+Enter</kbd></button></template>
                     <template x-if="rec && !editable()"><button type="button" class="bt" @@click="close()">ปิด<kbd>Esc</kbd></button></template>

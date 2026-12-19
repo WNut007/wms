@@ -1,0 +1,165 @@
+using System.Text.Json;
+
+namespace WMS.Web.Services.Printing;
+
+// Shared print form template (vault pattern patterns/shipcode-print-document.md, model from ShipCode Account
+// Printing/DocTemplate.cs). Each document type declares its parts; users toggle parts, rename captions, pick
+// paper (A4 / A4 landscape / half A4) and density (full = external docs, compact = internal docs).
+// Settings JSON: { "paper":"a5l", "density":"compact", "show":{"po":false}, "captions":{"title":"..."}, "note":"..." }
+// Resolve: Storer override -> warehouse standard -> defaults. Unknown keys / values are dropped (whitelist).
+public sealed record PrintPart(string Key, string Group, string Label, bool On = true, string? Caption = null, bool Toggle = true);
+
+public sealed record PrintDocDef(string Key, string Name, string Kind, string Paper, string Density, IReadOnlyList<PrintPart> Parts)
+{
+    public PrintPart? Part(string key) => Parts.FirstOrDefault(p => p.Key == key);
+}
+
+public sealed class PrintSettings
+{
+    public string? Paper { get; set; }
+    public string? Density { get; set; }
+    public Dictionary<string, bool>? Show { get; set; }
+    public Dictionary<string, string?>? Captions { get; set; }
+    public string? Note { get; set; }
+}
+
+// The resolved form a print view renders with.
+public sealed class PrintForm
+{
+    public PrintDocDef Def { get; }
+    public string Paper { get; }
+    public string Density { get; }
+    public string? Note { get; }
+    public string Source { get; }   // default | standard | owner
+    private readonly Dictionary<string, bool> _show;
+    private readonly Dictionary<string, string> _cap;
+
+    internal PrintForm(PrintDocDef def, string paper, string density, Dictionary<string, bool> show, Dictionary<string, string> cap, string? note, string source)
+    { Def = def; Paper = paper; Density = density; _show = show; _cap = cap; Note = note; Source = source; }
+
+    public bool Show(string key) => _show.TryGetValue(key, out var v) ? v : Def.Part(key)?.On ?? true;
+    public string Cap(string key) => _cap.TryGetValue(key, out var v) && !string.IsNullOrWhiteSpace(v) ? v : Def.Part(key)?.Caption ?? Def.Part(key)?.Label ?? key;
+    public bool Compact => Density == "compact";
+    public string PaperClass => Paper switch { "a4l" => "a4l", "a5l" => "a5", "a5p" => "a5p", _ => "" };
+    public string PageSize => Paper switch { "a4l" => "A4 landscape", "a5l" => "A5 landscape", "a5p" => "A5 portrait", _ => "A4 portrait" };
+    public string PaperLabel => PrintForms.PaperLabel(Paper);
+    public PrintSettings ToSettings() => new() { Paper = Paper, Density = Density, Show = new(_show), Captions = _cap.ToDictionary(k => k.Key, k => (string?)k.Value), Note = Note };
+}
+
+public static class PrintForms
+{
+    public static readonly string[] Papers = { "a4", "a4l", "a5l", "a5p" };
+    public static readonly string[] Densities = { "full", "compact" };
+    public static string PaperLabel(string p) => p switch { "a4l" => "A4 นอน", "a5l" => "½ A4 นอน", "a5p" => "½ A4 ตั้ง", _ => "A4 ตั้ง" };
+
+    private const string Head = "หัวเอกสาร", Ref = "ข้อมูลอ้างอิง", Cols = "คอลัมน์ในตาราง", Foot = "ท้ายเอกสาร", Sign = "ช่องเซ็น";
+
+    public static readonly PrintDocDef Grn = new("grn", "ใบรับสินค้า (GRN)", "external", "a4", "full", new PrintPart[]
+    {
+        new("title", Head, "ชื่อเอกสาร", Caption: "ใบรับสินค้า", Toggle: false),
+        new("subtitle", Head, "ชื่อรอง", Caption: "GOODS RECEIPT NOTE"),
+        new("brand", Head, "โลโก้ + ชื่อบริษัท"),
+        new("copy", Head, "คำว่า ต้นฉบับ", Caption: "ต้นฉบับ"),
+        new("storer", Ref, "ผู้ฝากสินค้า", Caption: "ผู้ฝาก"),
+        new("supplier", Ref, "ผู้ส่งสินค้า", Caption: "ผู้ส่ง"),
+        new("warehouse", Ref, "คลังที่รับ", Caption: "คลังรับ"),
+        new("contact", Ref, "ที่อยู่ / โทร / เลขภาษี", On: true),
+        new("po", Ref, "เลขที่ PO", Caption: "PO"),
+        new("asn", Ref, "เลขที่ ASN", Caption: "ASN"),
+        new("ref", Ref, "เลขอ้างอิงผู้ส่ง", Caption: "อ้างอิง"),
+        new("vehicle", Ref, "ทะเบียนรถ", Caption: "ทะเบียนรถ"),
+        new("mode", Ref, "ประเภทการรับ", Caption: "ประเภท"),
+        new("loc", Cols, "โลเคชัน", Caption: "โลเคชัน"),
+        new("lot", Cols, "Lot", Caption: "Lot"),
+        new("exp", Cols, "วันหมดอายุ", Caption: "หมดอายุ"),
+        new("pallet", Cols, "พาเลท", On: false, Caption: "พาเลท"),
+        new("ordered", Cols, "จำนวนสั่ง / ส่วนต่าง", Caption: "สั่ง"),
+        new("summary", Foot, "สรุปจำนวน", Caption: "สรุป"),
+        new("notes", Foot, "หมายเหตุ", Caption: "หมายเหตุ"),
+        new("qr", Foot, "QR เปิดเอกสาร"),
+        new("sReceiver", Sign, "ผู้รับสินค้า", Caption: "ผู้รับสินค้า"),
+        new("sChecker", Sign, "ผู้ตรวจนับ", Caption: "ผู้ตรวจนับ"),
+        new("sDriver", Sign, "ผู้ส่ง / คนขับ", Caption: "ผู้ส่ง / คนขับ"),
+        new("sApprover", Sign, "ผู้อนุมัติ", On: false, Caption: "ผู้อนุมัติ"),
+        new("stamp", Sign, "ช่องตราประทับ"),
+        new("pageFoot", Foot, "ท้ายกระดาษ (พิมพ์โดย / หน้า)"),
+    });
+
+    public static readonly PrintDocDef Pick = new("pick", "ใบหยิบสินค้า", "internal", "a5l", "compact", new PrintPart[]
+    {
+        new("title", Head, "ชื่อเอกสาร", Caption: "ใบหยิบสินค้า", Toggle: false),
+        new("subtitle", Head, "ชื่อรอง", Caption: "PICK LIST"),
+        new("brand", Head, "โลโก้", On: false),
+        new("qr", Head, "QR / บาร์โค้ดงาน"),
+        new("wh", Ref, "คลัง", Caption: "คลัง"),
+        new("picker", Ref, "คนหยิบ", Caption: "คนหยิบ"),
+        new("method", Ref, "วิธีหยิบ", Caption: "วิธี"),
+        new("strategy", Ref, "กลยุทธ์หยิบ", On: false, Caption: "กลยุทธ์"),
+        new("orders", Ref, "จำนวนออเดอร์ / จุดหยิบ", Caption: "ออเดอร์"),
+        new("customer", Ref, "ผู้รับ / ขนส่ง (ใบต่อออเดอร์)", Caption: "ผู้รับ"),
+        new("created", Ref, "วันที่สร้าง", Caption: "สร้าง"),
+        new("zone", Cols, "โซน", Caption: "โซน"),
+        new("lot", Cols, "Lot / หมดอายุ", Caption: "Lot"),
+        new("tote", Cols, "ลงตะกร้า (งานรวม)", Caption: "ลงตะกร้า"),
+        new("picked", Cols, "ช่องเขียนจำนวนที่หยิบได้", Caption: "หยิบได้"),
+        new("check", Cols, "ช่องติ๊ก", Caption: "✓"),
+        new("total", Foot, "รวมจำนวน", Caption: "รวม"),
+        new("note", Foot, "ข้อความท้ายใบ", On: false),
+        new("sPicker", Sign, "ผู้หยิบ", Caption: "ผู้หยิบ"),
+        new("sChecker", Sign, "ผู้ตรวจ", Caption: "ผู้ตรวจ"),
+        new("sTime", Sign, "เวลาเสร็จ", Caption: "เวลาเสร็จ"),
+        new("pageFoot", Foot, "ท้ายกระดาษ (พิมพ์เมื่อ / หน้า)"),
+    });
+
+    public static readonly IReadOnlyList<PrintDocDef> All = new[] { Grn, Pick };
+    public static PrintDocDef? Find(string? key) => All.FirstOrDefault(d => d.Key == key);
+
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
+    public static PrintSettings? Parse(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return null;
+        try { return JsonSerializer.Deserialize<PrintSettings>(json, Json); } catch (JsonException) { return null; }
+    }
+
+    // Layers applied in order (later wins). Whitelists keys against the document definition.
+    public static PrintForm Resolve(PrintDocDef def, string? standardJson, string? ownerJson, PrintSettings? live = null)
+    {
+        string paper = def.Paper, density = def.Density; string? note = null; var source = "default";
+        var show = new Dictionary<string, bool>();
+        var cap = new Dictionary<string, string>();
+        void Apply(PrintSettings? s, string src)
+        {
+            if (s is null) return;
+            source = src;
+            if (s.Paper is { } p && Papers.Contains(p)) paper = p;
+            if (s.Density is { } d && Densities.Contains(d)) density = d;
+            foreach (var kv in s.Show ?? new())
+                if (def.Part(kv.Key) is { Toggle: true }) show[kv.Key] = kv.Value;
+            foreach (var kv in s.Captions ?? new())
+            {
+                if (def.Part(kv.Key) is null) continue;
+                var v = (kv.Value ?? "").Trim();
+                if (v.Length == 0) cap.Remove(kv.Key); else cap[kv.Key] = v.Length > 60 ? v[..60] : v;
+            }
+            if (s.Note is not null) note = s.Note.Trim() is { Length: > 0 } n ? (n.Length > 300 ? n[..300] : n) : null;
+        }
+        Apply(Parse(standardJson), "standard");
+        Apply(Parse(ownerJson), "owner");
+        Apply(live, source);
+        return new PrintForm(def, paper, density, show, cap, note, source);
+    }
+
+    // Clean JSON to store: only values that differ from the definition defaults.
+    public static string ToJson(PrintDocDef def, PrintSettings s)
+    {
+        var f = Resolve(def, null, null, s);
+        var outp = new PrintSettings
+        {
+            Paper = f.Paper, Density = f.Density, Note = f.Note,
+            Show = def.Parts.Where(p => p.Toggle && f.Show(p.Key) != p.On).ToDictionary(p => p.Key, p => f.Show(p.Key)),
+            Captions = def.Parts.Where(p => f.Cap(p.Key) != (p.Caption ?? p.Label)).ToDictionary(p => p.Key, p => (string?)f.Cap(p.Key)),
+        };
+        return JsonSerializer.Serialize(outp, Json);
+    }
+}

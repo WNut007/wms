@@ -1,0 +1,70 @@
+using WMS.DAL.Repositories.Inbound.Docs;
+using WMS.DAL.Repositories.Printing;
+using WMS.Web.Controllers;
+
+namespace WMS.Web.Services.Printing;
+
+// Sample documents for the print form preview (no real data needed to design a form).
+public static class PrintSamples
+{
+    public static PrintParty Storer() => new()
+    {
+        Code = "SAMPLE", Name = "บริษัท ตัวอย่าง ฟู้ดส์ จำกัด", TaxId = "0105559876543", Branch = "สำนักงานใหญ่",
+        Address = "88/12 ถ.บางนา-ตราด ต.บางพลีใหญ่ อ.บางพลี จ.สมุทรปราการ 10540", Phone = "02-118-4400", Email = "wh@sample.co.th",
+    };
+
+    public static PrintParty Supplier() => new()
+    {
+        Code = "SUP-001", Name = "บริษัท ไทยแพ็ค อินดัสทรี จำกัด", TaxId = "0115547001122",
+        Address = "99 หมู่ 4 นิคมอุตสาหกรรมบางปู ต.แพรกษา อ.เมือง จ.สมุทรปราการ 10280", Phone = "02-709-3300", Email = "sales@thaipack.co.th",
+    };
+
+    public static ReceiptEdit Receipt()
+    {
+        var d = new ReceiptEdit
+        {
+            ReceivingNumber = "GR-2612-0042", Status = "Posted", Mode = "PO", PoNumber = "PO-2612-0031", AsnNumber = "ASN-2612-0017",
+            ExternalRef = "INV-889120", VehicleRef = "70-1234 กทม.", ReceivedAt = DateTime.UtcNow, SupplierName = "บริษัท ไทยแพ็ค อินดัสทรี จำกัด",
+            Notes = "ถุงขาด 12 ถุง ส่งคืนกับรถ",
+        };
+        (string Code, string Name, string Uom, decimal Ord, decimal Rec, string Loc, string? Lot, int? ExpDays, string? Pal)[] rows =
+        {
+            ("SMP-001", "ข้าวหอมมะลิ 5 กก.", "ถุง", 400, 388, "A-01-02-01", "L2612A", 365, "P-0091"),
+            ("SMP-002", "น้ำปลาแท้ 700 มล.", "ขวด", 480, 492, "A-01-03-02", "L2611C", 540, "P-0092"),
+            ("SMP-003", "ซอสหอยนางรม 300 มล.", "ขวด", 360, 360, "A-02-01-01", "L2612B", 300, "P-0093"),
+            ("SMP-004", "น้ำมันพืช 1 ลิตร", "ขวด", 240, 240, "B-01-01-01", null, null, "P-0094"),
+            ("SMP-005", "แป้งสาลีอเนกประสงค์ 1 กก.", "ถุง", 240, 240, "B-01-02-03", "L2612D", 180, "P-0095"),
+        };
+        var n = 0;
+        foreach (var r in rows)
+            d.Lines.Add(new ReceiptLine
+            {
+                LineNumber = ++n, ProductCode = r.Code, ProductName = r.Name, BaseUomCode = r.Uom, Ordered = r.Ord, ReceivedQuantity = r.Rec,
+                LocationCode = r.Loc, LotNumber = r.Lot, ExpiryDate = r.ExpDays is null ? null : DateTime.Today.AddDays(r.ExpDays.Value), PalletNumber = r.Pal,
+            });
+        return d;
+    }
+
+    public static PickSheet Pick(string? wh)
+    {
+        var orders = new List<PickSheetOrder>
+        {
+            new("T01", "SO-2612-0101", "Shopee", "คุณสมหญิง ใจดี", "Flash", DateTime.UtcNow.AddHours(5)),
+            new("T02", "SO-2612-0102", "Lazada", "คุณวิชัย มีสุข", "Kerry", DateTime.UtcNow.AddHours(6)),
+        };
+        (int Seq, string Loc, string Zone, string Code, string Name, string Unit, string? Lot, int? Exp, string Tote, string So, decimal Qty)[] l =
+        {
+            (1, "A-01-02-01", "A", "SMP-001", "ข้าวหอมมะลิ 5 กก.", "ถุง", "L2612A", 365, "T01", "SO-2612-0101", 2),
+            (2, "A-01-03-02", "A", "SMP-002", "น้ำปลาแท้ 700 มล.", "ขวด", null, null, "T01", "SO-2612-0101", 3),
+            (2, "A-01-03-02", "A", "SMP-002", "น้ำปลาแท้ 700 มล.", "ขวด", null, null, "T02", "SO-2612-0102", 1),
+            (3, "A-02-01-01", "A", "SMP-003", "ซอสหอยนางรม 300 มล.", "ขวด", "L2612B", 300, "T02", "SO-2612-0102", 4),
+            (4, "B-01-01-01", "B", "SMP-004", "น้ำมันพืช 1 ลิตร", "ขวด", null, null, "T01", "SO-2612-0101", 6),
+            (5, "B-01-02-03", "B", "SMP-005", "แป้งสาลีอเนกประสงค์ 1 กก.", "ถุง", "L2612D", 180, "T02", "SO-2612-0102", 2),
+        };
+        var lines = l.Select(x => new PickSheetLine(x.Seq, x.Loc, x.Zone, x.Code, x.Name, x.Unit, x.Lot, x.Exp is null ? null : DateTime.Today.AddDays(x.Exp.Value), x.Tote, x.So, x.Qty)).ToList();
+        var merged = lines.GroupBy(x => (x.Seq, x.Loc, x.Code)).Select(g => new PickSheetMerged(g.Key.Seq, g.Key.Loc, g.First().Zone, g.Key.Code, g.First().Name,
+            g.First().Unit, g.First().Lot, g.First().Exp, g.Sum(x => x.Qty), string.Join("  ", g.Select(x => x.Tote + " ×" + x.Qty.ToString("0.##"))))).ToList();
+        return new PickSheet("PW-2612-0007", "batch", false, "รวมงาน (Batch)", "STD-BATCH · หยิบรวมมาตรฐาน", "สมชาย", DateTime.UtcNow.AddMinutes(-20),
+            orders, merged, lines, wh ?? "WH-DM01");
+    }
+}

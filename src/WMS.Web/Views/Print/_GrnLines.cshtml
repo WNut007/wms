@@ -1,0 +1,41 @@
+@model WMS.Web.Services.Printing.GrnPrintModel
+@{
+    var f = Model.Form; var d = Model.Doc;
+    string Q(decimal v) => v.ToString("#,0.##");
+    string D(DateTime? x) => x is null ? "" : x.Value.ToString("dd/MM/yy");
+    var hasRef = d.Lines.Any(l => (l.AsnQuantity ?? l.Ordered) is not null);
+    var showOrdered = f.Show("ordered") && hasRef;
+    var showLot = (f.Show("lot") || f.Show("exp")) && d.Lines.Any(l => !string.IsNullOrEmpty(l.LotNumber) || l.ExpiryDate is not null);
+    var showPallet = f.Show("pallet") && d.Lines.Any(l => !string.IsNullOrEmpty(l.PalletNumber));
+    var lotCap = f.Show("lot") && f.Show("exp") ? f.Cap("lot") + " / " + f.Cap("exp") : f.Show("lot") ? f.Cap("lot") : f.Cap("exp");
+}
+<table class="lines">
+    <thead><tr><th>#</th><th>สินค้า</th>
+        @if (showLot) { <th>@lotCap</th> }
+        @if (f.Show("loc")) { <th>@f.Cap("loc")</th> }
+        @if (showPallet) { <th>@f.Cap("pallet")</th> }
+        @if (showOrdered) { <th class="r">@f.Cap("ordered")</th> }
+        <th class="r">รับจริง</th><th>หน่วย</th>
+        @if (showOrdered) { <th class="r">ต่าง</th> }
+    </tr></thead>
+    <tbody>
+    @foreach (var l in d.Lines.OrderBy(x => x.LineNumber))
+    {
+        var r = l.AsnQuantity ?? l.Ordered;
+        var diff = r is null ? (decimal?)null : l.ReceivedQuantity - r.Value;
+        <tr><td>@(l.LineNumber).</td>
+            <td><span class="code">@l.ProductCode</span><span>@l.ProductName</span>
+                @if (l.EntryUomCode is not null && l.EntryUomCode != l.BaseUomCode && l.EntryQuantity is not null) { <span class="sub">รับเป็น @Q(l.EntryQuantity.Value) @l.EntryUomCode</span> }</td>
+            @if (showLot)
+            {
+                <td>@(f.Show("lot") ? l.LotNumber : "")@if (f.Show("exp") && l.ExpiryDate is not null) { <span class="sub">หมด @D(l.ExpiryDate)</span> }</td>
+            }
+            @if (f.Show("loc")) { <td class="code">@l.LocationCode</td> }
+            @if (showPallet) { <td class="code">@l.PalletNumber</td> }
+            @if (showOrdered) { <td class="r">@(r is null ? "—" : Q(r.Value))</td> }
+            <td class="r"><b>@Q(l.ReceivedQuantity)</b></td><td>@l.BaseUomCode</td>
+            @if (showOrdered) { <td class="r @(diff < 0 ? "neg" : diff > 0 ? "ok" : "")">@(diff is null || diff == 0 ? "—" : (diff > 0 ? "+" : "−") + Q(Math.Abs(diff.Value)))</td> }
+        </tr>
+    }
+    </tbody>
+</table>

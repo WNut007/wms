@@ -1,0 +1,134 @@
+@model WMS.Web.Services.Printing.PickPrintModel
+@using Microsoft.AspNetCore.Html
+@using WMS.Web.Controllers
+@{
+    Layout = null;
+    var f = Model.Form; var m = Model.Sheet; var h = Model.H;
+    string Q(decimal v) => v.ToString("#,0.##");
+    string T(DateTime? x) => x is null ? "—" : x.Value.AddHours(7).ToString("dd/MM/yy HH:mm");   // stored UTC, shown Thai time
+    string Exp(DateTime? x) => x is null ? "" : "หมด " + x.Value.ToString("dd/MM/yy");
+    var logo = "<svg viewBox=\"0 0 32 32\"><path d=\"M4 2h20l6 6v22H4z\" fill=\"#0B1F3A\"/><path d=\"M24 2l6 6h-6z\" fill=\"var(--doc-accent)\"/><text x=\"16\" y=\"23\" text-anchor=\"middle\" font-family=\"Anuphan\" font-weight=\"800\" font-size=\"17\" fill=\"#fff\">S</text></svg>";
+    var q = Context.Request.Query;
+    string Link(params (string K, string? V)[] set)
+    {
+        var d = q.Where(kv => kv.Key != "auto").ToDictionary(kv => kv.Key, kv => (string?)kv.Value.ToString());
+        foreach (var (k, v) in set) d[k] = v;
+        return Context.Request.Path + "?" + string.Join("&", d.Where(kv => !string.IsNullOrEmpty(kv.Value)).Select(kv => Uri.EscapeDataString(kv.Key) + "=" + Uri.EscapeDataString(kv.Value!)));
+    }
+    ViewData["PrintTitle"] = "ใบหยิบ " + m.No;
+    ViewData["PrintBarExtra"] = new HtmlString(
+        $"<span class=\"seg\"><a href=\"{Link(("mode", "batch"), ("brk", null))}\" class=\"{(m.Mode == "batch" && !m.Break ? "on" : "")}\">รวมทั้งงาน</a>" +
+        $"<a href=\"{Link(("mode", "batch"), ("brk", "true"))}\" class=\"{(m.Mode == "batch" && m.Break ? "on" : "")}\">รวม + แยกหัวข้อออเดอร์</a>" +
+        $"<a href=\"{Link(("mode", "order"), ("brk", null))}\" class=\"{(m.Mode == "order" ? "on" : "")}\">แยกใบต่อออเดอร์</a></span>" +
+        "<span class=\"lbl\">ชื่อสินค้า</span><span class=\"seg\">" +
+        $"<a href=\"{Link(("lang", null))}\" class=\"{(m.Lang is null ? "on" : "")}\">ตาม Storer</a>" +
+        $"<a href=\"{Link(("lang", "th"))}\" class=\"{(m.Lang == "th" ? "on" : "")}\">ไทย</a>" +
+        $"<a href=\"{Link(("lang", "en"))}\" class=\"{(m.Lang == "en" ? "on" : "")}\">อังกฤษ</a>" +
+        $"<a href=\"{Link(("lang", "both"))}\" class=\"{(m.Lang == "both" ? "on" : "")}\">ไทย+อังกฤษ</a></span>");
+    var signs = new[] { "sPicker", "sChecker", "sTime" }.Where(f.Show).ToList();
+}
+<!DOCTYPE html>
+<html lang="th" class="@(h.Preview ? "preview" : "")">
+<head>
+    <title>@m.No · @f.Cap("title")</title>
+    <partial name="~/Views/Print/_PrintHead.cshtml" model="f" />
+</head>
+<body>
+<partial name="~/Views/Print/_PrintBar.cshtml" model="f" />
+@{
+    void Top(string? so, string qrText)
+    {
+        <div class="c-top">
+            @if (f.Show("brand")) { @Html.Raw(logo) }
+            <h1>@f.Cap("title")@if (f.Show("subtitle")) { <small>@f.Cap("subtitle")</small> }</h1>
+            <div class="no"><b>@m.No@(so is null ? "" : " · " + so)</b><span>@(m.Mode == "order" ? "แยกใบต่อออเดอร์" : m.Break ? "รวมงาน · แยกหัวข้อออเดอร์" : "รวมงาน ตามลำดับช่อง")</span></div>
+            @if (f.Show("qr")) { <div class="qr">@Html.Raw(WMS.Web.Services.Barcode.Code128Svg.QrSvg(qrText, 2))</div> }
+        </div>
+    }
+    void Meta(PickSheetOrder? o)
+    {
+        <dl class="c-meta">
+            @if (f.Show("wh") && !string.IsNullOrEmpty(m.Wh)) { <div><dt>@f.Cap("wh")</dt><dd>@m.Wh</dd></div> }
+            @if (f.Show("picker")) { <div><dt>@f.Cap("picker")</dt><dd>@(m.Picker ?? "________________")</dd></div> }
+            @if (f.Show("method")) { <div><dt>@f.Cap("method")</dt><dd>@m.Method</dd></div> }
+            @if (f.Show("strategy")) { <div><dt>@f.Cap("strategy")</dt><dd>@m.Strategy</dd></div> }
+            @if (o is null && f.Show("orders")) { <div><dt>@f.Cap("orders")</dt><dd>@m.Orders.Count ใบ · @m.Merged.Count จุด</dd></div> }
+            @if (o is not null)
+            {
+                if (!string.IsNullOrEmpty(o.Tote)) { <div><dt>ตะกร้า</dt><dd class="m">@o.Tote</dd></div> }
+                if (f.Show("customer")) { <div><dt>@f.Cap("customer")</dt><dd>@o.Customer@(string.IsNullOrEmpty(o.Channel) ? "" : " · " + o.Channel)</dd></div>
+                                          <div><dt>ขนส่ง</dt><dd>@(string.IsNullOrEmpty(o.Carrier) ? "—" : o.Carrier) · ส่งภายใน @T(o.ShipBy)</dd></div> }
+            }
+            @if (f.Show("created")) { <div><dt>@f.Cap("created")</dt><dd class="m">@T(m.CreatedAt)</dd></div> }
+        </dl>
+    }
+    void Head(bool tote)
+    {
+        <thead><tr><th style="width:22px">#</th><th>ตำแหน่ง</th><th>สินค้า</th><th class="r">จำนวน</th>
+            @if (tote && f.Show("tote")) { <th>@f.Cap("tote")</th> }
+            @if (f.Show("picked")) { <th class="c">@f.Cap("picked")</th> }
+            @if (f.Show("check")) { <th class="c">@f.Cap("check")</th> }
+        </tr></thead>
+    }
+    void Row(int seq, string loc, string zone, string code, string name, string? lot, DateTime? exp, decimal qty, string unit, string? totes)
+    {
+        <tr><td>@seq</td>
+            <td><span class="code" style="font-size:11.5px;font-weight:600">@loc</span>@if (f.Show("zone") && !string.IsNullOrEmpty(zone)) { <span class="sub">@f.Cap("zone") @zone</span> }</td>
+            <td><span class="code">@code</span><span>@name</span>@if (f.Show("lot") && (lot is not null || exp is not null)) { <span class="sub">@(lot is null ? "" : "Lot " + lot) @Exp(exp)</span> }</td>
+            <td class="r"><b style="font-size:1.15em">@Q(qty)</b> @unit</td>
+            @if (totes is not null && f.Show("tote")) { <td class="code">@totes.Replace(" ×", "\u00A0×")</td> }
+            @if (f.Show("picked")) { <td class="c"><span class="box"></span></td> }
+            @if (f.Show("check")) { <td class="c"><span class="tick"></span></td> }
+        </tr>
+    }
+    void Bot(decimal qty, int lines)
+    {
+        <div class="spacer" style="min-height:2mm"></div>
+        <div class="c-bot">
+            @if (f.Show("total")) { <div class="tot">@f.Cap("total")<b>@Q(qty)</b> ชิ้น · @lines รายการ</div> }
+            <div class="note">@(f.Show("note") ? f.Note : "")</div>
+            @foreach (var k in signs) { <div class="sg"><div class="ln"></div>@f.Cap(k)</div> }
+        </div>
+        @if (f.Show("pageFoot")) { <div class="c-foot"><span>พิมพ์โดย @h.PrintedBy · @T(h.PrintedAt)</span><span>Ship Code WMS</span></div> }
+    }
+}
+@if (m.Mode == "order")
+{
+    foreach (var o in m.Orders)
+    {
+        var ls = m.Lines.Where(x => x.So == o.So).OrderBy(x => x.Seq).ToList();
+        <div class="doc @(f.Compact ? "compact" : "") @f.PaperClass">
+            @{ Top(o.So, o.So); Meta(o); }
+            <table class="lines">@{ Head(false); }<tbody>
+                @foreach (var l in ls) { Row(l.Seq, l.Loc, l.Zone, l.Code, l.Name, l.Lot, l.Exp, l.Qty, l.Unit, null); }
+            </tbody></table>
+            @{ Bot(ls.Sum(x => x.Qty), ls.Count); }
+        </div>
+    }
+}
+else
+{
+    <div class="doc @(f.Compact ? "compact" : "") @f.PaperClass">
+        @{ Top(null, m.No); Meta(null); }
+        @if (!m.Break)
+        {
+            <table class="lines">@{ Head(true); }<tbody>
+                @foreach (var l in m.Merged.OrderBy(x => x.Seq)) { Row(l.Seq, l.Loc, l.Zone, l.Code, l.Name, l.Lot, l.Exp, l.Qty, l.Unit, l.Totes); }
+            </tbody></table>
+        }
+        else
+        {
+            foreach (var o in m.Orders)
+            {
+                <div class="ord-h">@(o.Tote == "" ? "" : o.Tote + " · ")@o.So <span>@o.Customer · @o.Carrier · ส่งภายใน @T(o.ShipBy)</span></div>
+                <table class="lines">@{ Head(false); }<tbody>
+                    @foreach (var l in m.Lines.Where(x => x.So == o.So).OrderBy(x => x.Seq)) { Row(l.Seq, l.Loc, l.Zone, l.Code, l.Name, l.Lot, l.Exp, l.Qty, l.Unit, null); }
+                </tbody></table>
+            }
+        }
+        @{ Bot(m.Merged.Sum(x => x.Qty), m.Merged.Count); }
+    </div>
+}
+@if (h.AutoPrint) { <script>window.addEventListener('load', function () { setTimeout(function () { window.print(); }, 300); });</script> }
+</body>
+</html>

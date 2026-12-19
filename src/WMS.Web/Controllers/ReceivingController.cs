@@ -256,9 +256,10 @@ public sealed class ReceivingController : Controller
     [HttpGet("Print/{number}")]
     public async Task<IActionResult> Print(string number, CancellationToken ct)
     {
+        // Old GRN page -> shared print form (ตั้งค่า › แบบฟอร์มพิมพ์).
         var detail = await _repos.For(_tenant.RequireTenantId()).GetByNumberAsync(number, ct);
         if (detail is null) return NotFound();
-        return View(detail);
+        return Redirect("/Print/Grn/" + detail.Header.Id);
     }
 
     // Phase 10B (TD-023) — POST /Receiving/Cancel/{id}. Idempotent

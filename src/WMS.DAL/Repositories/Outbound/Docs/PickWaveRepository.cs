@@ -140,6 +140,7 @@ public sealed class WaveLineRow
     public int? Level { get; set; }
     public string? ZoneCode { get; set; }
     public Guid ProductId { get; set; }
+    public Guid? OwnerId { get; set; }                // Storer of the product (per-Storer print form)
     public string ProductCode { get; set; } = "";
     public string ProductName { get; set; } = "";
     public string? ProductNameEn { get; set; }
@@ -407,7 +408,7 @@ ORDER BY CASE WHEN t.Tote IS NULL THEN 1 ELSE 0 END, t.Tote, so.SoNumber;", new 
     public async Task<IReadOnlyList<WaveLineRow>> GetLinesAsync(Guid waveId, CancellationToken ct = default) =>
         (await _db.QueryAsync<WaveLineRow>(new CommandDefinition(@"
 SELECT l.Id AS LineId, l.PickTaskId, l.LineNumber, t.SalesOrderId, so.SoNumber, t.Tote, l.LocationId, lc.Code AS LocationCode, lc.PickSequence,
-       lc.Aisle, lc.Bay, lc.Level, z.Code AS ZoneCode, l.ProductId, p.Code AS ProductCode, p.Name AS ProductName, p.NameEn AS ProductNameEn, ISNULL(os.DocLanguage, 'th') AS DocLanguage,
+       lc.Aisle, lc.Bay, lc.Level, z.Code AS ZoneCode, l.ProductId, p.OwnerId, p.Code AS ProductCode, p.Name AS ProductName, p.NameEn AS ProductNameEn, ISNULL(os.DocLanguage, 'th') AS DocLanguage,
        u.Code AS UomCode, l.LotId, lot.LotNumber, CAST(lot.ExpiryDate AS DATETIME2) AS ExpiryDate, l.ExpectedQuantity, l.PickedQuantity, l.LineStatus, l.ShortPickReason
 FROM outbound.PickTasks t
 JOIN outbound.SalesOrders so ON so.Id = t.SalesOrderId
