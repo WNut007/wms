@@ -598,3 +598,11 @@ tbody.lxo>tr:first-child>td{background:var(--accent-bg)}
 .dg tr.kit-h .kh .kq{display:inline-flex;align-items:center;gap:6px;margin-left:6px}
 .dg tr.kit-h .kh .kq .in{width:72px;height:24px;padding:0 6px}
 .dg tr.kit-h .kh .ib{margin-left:auto}
+
+/* putaway: suggested-bin choices (1px line, accent when chosen) */
+.pa-opt { display: flex; align-items: center; gap: 12px; padding: 0 12px; height: 40px; border: 1px solid var(--line, #e5e7eb); background: var(--card, #fff); cursor: pointer; border-radius: 6px; }
+.pa-opt:hover { border-color: var(--acc, #534AB7); }
+.pa-opt:focus-visible { outline: 1px solid var(--acc, #534AB7); outline-offset: 0; }
+.pa-opt.on { border-color: var(--acc, #534AB7); background: var(--acc-50, #f4f2ff); }
+.pa-opt > i { font-size: 18px; color: var(--acc, #534AB7); }
+.pa-opt > b { font-size: 14px; min-width: 120px; }

@@ -5,113 +5,134 @@
     var cfg = System.Text.Json.JsonSerializer.Serialize(new { wh = (string?)ViewBag.WarehouseCode });
     var cards = new[]
     {
-        (Key: "wait", Label: "รอเก็บ", Pill: "ทั้งหมด", Tone: "acc", Caption: "ของรับแล้ว ยังอยู่ที่ลานรับ", Art: "all", Unit: "LPN"),
-        (Key: "late", Label: "ค้างนาน", Pill: "เกิน 4 ชม.", Tone: "bad", Caption: "ขายไม่ได้จนกว่าจะเก็บเข้าช่อง", Art: "run", Unit: "LPN"),
-        (Key: "asg", Label: "มอบหมายแล้ว", Pill: "กำลังเก็บ", Tone: "info", Caption: "ส่งงานไปแอปมือถือแล้ว", Art: "chk", Unit: "LPN"),
-        (Key: "done", Label: "เก็บแล้ววันนี้", Pill: "ผ่าน", Tone: "ok", Caption: "พร้อมขายแล้ว", Art: "ship", Unit: "LPN"),
+        (Key: "wait", Label: "รอเก็บ", Pill: "ทั้งหมด", Tone: "acc", Caption: "ของรับแล้ว ยังอยู่ที่โซนรับเข้า", Art: "all", Unit: "รายการ"),
+        (Key: "late", Label: "ค้างนาน", Pill: "เกิน 4 ชม.", Tone: "bad", Caption: "ขายไม่ได้จนกว่าจะเก็บเข้าช่อง", Art: "run", Unit: "รายการ"),
+        (Key: "done", Label: "เก็บแล้ววันนี้", Pill: "พร้อมขาย", Tone: "ok", Caption: "ทั้งจากหน้านี้และแอปสแกน", Art: "ship", Unit: "รายการ"),
+        (Key: "over", Label: "ไม่ตรงช่องแนะนำ", Pill: "วันนี้", Tone: "info", Caption: "เก็บช่องอื่น · มีเหตุผลบันทึกไว้", Art: "chk", Unit: "รายการ"),
     };
+
 }
 @section Head {
     <script defer src="~/js/kpi-stacks.js" asp-append-version="true"></script>
     <script defer src="~/js/wms-master.js" asp-append-version="true"></script>
+    <script defer src="~/js/wms-site.js" asp-append-version="true"></script>
     <script defer src="~/js/wms-stock.js" asp-append-version="true"></script>
 }
-<div class="pg" x-data='putawayPage(@Html.Raw(cfg))' @@keydown.window="listKey($event)">
+<div class="pg" x-data='putawayPage(@Html.Raw(cfg))' @@keydown.window="paKey($event)">
     <partial name="~/Views/Inventory/_StockKpis.cshtml" model="cards" />
 
     <section class="card" aria-label="คิวจัดเก็บ" style="flex: 1 1 auto">
         <div class="flts">
-            <input class="f q" x-ref="q" placeholder="LPN / SKU / ใบรับ / ช่อง" x-model="q" @@keydown.enter.prevent="search()" aria-label="ค้นหา">
+            <input class="f q" x-ref="q" placeholder="LPN / SKU / ชื่อสินค้า / ช่อง" x-model="q" @@keydown.enter.prevent="search()" aria-label="ค้นหา">
             <button type="button" class="bt" @@click="search()"><i class="ti ti-search"></i>ค้นหา</button>
             <span class="sp"></span>
-            <span class="hint" x-text="total + ' LPN'"></span>
-            <button type="button" class="bt" @@click="mock('ตั้งค่ากลยุทธ์จัดเก็บ (Putaway Strategy)')"><i class="ti ti-adjustments"></i>กลยุทธ์จัดเก็บ</button>
+            <span class="hint" x-text="total.toLocaleString() + ' รายการ'"></span>
+            <a class="bt" href="/M/Put" target="_blank" rel="noopener"><i class="ti ti-device-mobile"></i>แอปสแกนจัดเก็บ</a>
+            <button type="button" class="bt" @@click="excel()"><i class="ti ti-file-spreadsheet"></i>Excel</button>
         </div>
         <div role="toolbar" aria-label="คำสั่งกับแถวที่เลือก" class="rbbar" x-show="sel.length" x-cloak>
-            <span class="selc"><b x-text="sel.length"></b> LPN ที่เลือก</span>
+            <span class="selc"><b x-text="sel.length"></b> รายการที่เลือก</span>
             <span class="div" aria-hidden="true"></span>
-            <button type="button" class="rb" @@click="mock('มอบหมาย ' + sel.length + ' LPN ให้ อรุณ · ส่งไปแอปมือถือ')"><i class="ti ti-user-check"></i>มอบหมายคนเก็บ</button>
-            <button type="button" class="rb" @@click="mock('พิมพ์ใบจัดเก็บ ' + sel.length + ' LPN เรียงตามเส้นทางเดิน')"><i class="ti ti-printer"></i>พิมพ์ใบจัดเก็บ</button>
-            <button type="button" class="rb" @@click="mock('ยืนยันเก็บตามช่องแนะนำ ' + sel.length + ' LPN')"><i class="ti ti-check"></i>ยืนยันตามช่องแนะนำ</button>
+            <button type="button" class="rb" :disabled="busy" @@click="bulk()"><i class="ti ti-check"></i>เก็บตามช่องแนะนำ</button>
             <span class="sp" style="flex:1"></span>
             <button type="button" class="rb" @@click="clearSel()"><i class="ti ti-x"></i>ล้างที่เลือก</button>
         </div>
         <div class="gw gfix gfull">
             <table class="g">
-                <colgroup><col style="width:36px"><col style="width:150px"><col><col style="width:80px"><col style="width:90px"><col style="width:110px"><col style="width:170px"><col style="width:150px"><col style="width:100px"><col style="width:110px"></colgroup>
-                <thead><tr><th class="ck"><input type="checkbox" aria-label="เลือกทั้งหน้า" :checked="pageSel()" :indeterminate.prop="pageSome()" @@change="selectPage($event.target.checked)"></th>
-                    <th>LPN / ใบรับ</th><th>สินค้า</th><th class="num">จำนวน</th><th>จาก</th><th>รอมา</th><th>ช่องแนะนำ</th><th>เหตุผล</th><th>คนเก็บ</th><th>สถานะ</th></tr></thead>
+                <colgroup><col style="width:36px"><col style="width:150px"><col><col style="width:100px"><col style="width:100px"><col style="width:130px"><col style="width:130px"><col style="width:170px"><col style="width:100px"></colgroup>
+                <thead><tr><th class="ck"><input type="checkbox" aria-label="เลือกทั้งหน้า" :disabled="stage === 'done' || stage === 'over'" :checked="pageSel()" :indeterminate.prop="pageSome()" @@change="selectPage($event.target.checked)"></th>
+                    <th>LPN / ใบรับ</th><th>สินค้า</th><th class="num">จำนวน</th><th>จาก</th><th x-text="stage === 'done' || stage === 'over' ? 'เก็บเมื่อ' : 'รอมา'"></th><th x-text="stage === 'done' || stage === 'over' ? 'เก็บที่' : 'ช่องแนะนำ'"></th><th>เหตุผล</th><th>สถานะ</th></tr></thead>
                 <tbody>
                     <template x-for="i in (slowList ? 6 : 0)" :key="'sk' + i"><tr class="skr" x-init="omsSkelRow($el)"></tr></template>
                     <template x-for="(r, i) in rows" :key="r.id">
                         <tr :class="{ sel: i === selIdx, chk: isSel(r.id) }" x-show="!slowList" @@click="openRow(i)">
-                            <td class="ck" @@click.stop><input type="checkbox" :aria-label="'เลือก ' + r.lpn" :checked="isSel(r.id)" @@change="toggleSel(r.id, $event.target.checked)"></td>
-                            <td class="mono"><b x-text="r.lpn"></b><div class="p2 mono dim" style="font-size:11px" x-text="r.gr"></div></td>
-                            <td><span class="pc"><b class="mono" x-text="r.sku"></b><span class="pn" x-text="r.name"></span></span><div class="dim mono" style="font-size:11px" x-show="r.lot" x-text="'ล็อต ' + r.lot + ' · หมด ' + dt(r.exp)"></div></td>
+                            <td class="ck" @@click.stop><input type="checkbox" :aria-label="'เลือก ' + (r.lpn || r.sku)" :disabled="r.status === 'Done'" :checked="isSel(r.id)" @@change="toggleSel(r.id, $event.target.checked)"></td>
+                            <td><b class="mono" x-show="r.lpn" x-text="r.lpn"></b><span class="dim" x-show="!r.lpn">ของหลวม</span><div class="p2 dim" style="font-size:11px" x-show="r.gr || r.by" :class="{ mono: !!r.gr }" x-text="r.gr || r.by"></div></td>
+                            <td><span class="pc"><b class="mono" x-text="r.sku + (r.skus > 1 ? ' +' + (r.skus - 1) : '')"></b><span class="pn" x-text="r.skus > 1 ? r.skus + ' SKU ใน LPN นี้' : r.name"></span></span></td>
                             <td class="num mono" x-text="n(r.qty) + ' ' + r.uom"></td>
-                            <td class="mono" x-text="r.from"></td>
-                            <td><span class="mono" :style="r.age > 240 && r.status !== 'Done' ? 'color:var(--error);font-weight:600' : r.age > 120 ? 'color:var(--warn,#b45309)' : ''" x-text="r.status === 'Done' ? '—' : ago(r.age)"></span></td>
-                            <td class="mono"><b x-text="r.to"></b><span class="dim" style="font-size:11px" x-text="' · ว่าง ' + r.toFree + '%'"></span></td>
-                            <td class="dim" x-text="ruleText(r.rule)"></td>
-                            <td x-text="r.assignee || '—'"></td>
+                            <td class="mono" x-text="r.from || '—'"></td>
+                            <td><span :class="{ mono: r.status === 'Done' }" :style="r.status === 'Done' ? {} : ageStyle(r.age)" x-text="r.status === 'Done' ? tm(r.at) : ago(r.age)"></span></td>
+                            <td class="mono"><b x-text="r.to || '—'"></b></td>
+                            <td :class="r.rule === 'none' || r.rule === 'over' ? '' : 'dim'" :style="r.rule === 'none' || r.rule === 'over' ? { color: 'var(--warn, #b45309)' } : {}" x-text="ruleText(r.rule)"></td>
                             <td><span class="chip" :class="psChip(r.status)" x-text="psText(r.status)"></span></td>
                         </tr>
                     </template>
-                    <tr class="emp" x-show="!loading && rows.length === 0" x-cloak><td colspan="10"><div class="empty">@EmptyTray.Icon<h3 x-text="emptyTitle('ของรอเก็บ')"></h3><p>ลองเปลี่ยนการ์ดหรือคำค้นหา</p><button type="button" class="bt" x-show="filtered()" @@click="clearFilters()">ล้างตัวกรอง</button></div></td></tr>
+                    <tr class="emp" x-show="!loading && rows.length === 0" x-cloak><td colspan="9"><div class="empty">@EmptyTray.Icon<h3 x-text="emptyTitle(stage === 'done' || stage === 'over' ? 'รายการที่เก็บวันนี้' : 'ของรอเก็บ')"></h3><p>ลองเปลี่ยนการ์ดหรือคำค้นหา</p><button type="button" class="bt" x-show="filtered()" @@click="clearFilters()">ล้างตัวกรอง</button></div></td></tr>
                 </tbody>
             </table>
         </div>
-        <nav class="pager" aria-label="เปลี่ยนหน้า"><span class="info mono" x-html="rangeHtml()"></span></nav>
+        <nav class="pager" aria-label="เปลี่ยนหน้า">
+            <span class="info mono" x-html="rangeHtml()"></span>
+            <span class="pg-b">
+                <label class="mono pg-sz">แถวต่อหน้า <select class="pb" x-model.number="size" @@change="search()"><option value="25">25</option><option value="50">50</option><option value="100">100</option></select></label>
+                <button type="button" class="pb" :disabled="page <= 1" @@click="go(1)">« หน้าแรก</button>
+                <button type="button" class="pb" :disabled="page <= 1" @@click="go(page - 1)">‹ ก่อนหน้า</button>
+                <button type="button" class="pb" :disabled="page >= pages" @@click="go(page + 1)">ถัดไป ›</button>
+            </span>
+        </nav>
     </section>
 
     <template x-if="open">
         <div>
             <aside class="dr" :class="{ full, loading: recLoading && slowRec && !stale }" role="complementary" aria-labelledby="drT" :aria-busy="recLoading">
-                @{ ViewData["Chip"] = "psText(rec.head.status)"; ViewData["ChipCls"] = "psChip(rec.head.status)"; ViewData["Sub"] = "rec.head.sku + ' · ' + n(rec.head.qty) + ' ' + rec.head.uom + ' · จาก ' + rec.head.from + ' · คลัง ' + (cfg.wh || '')"; }
-                <partial name="~/Views/Inventory/_StockPaneHead.cshtml" model="@("rec.head.lpn")" view-data="ViewData" />
+                @{ ViewData["Chip"] = "psText(rec.head.status)"; ViewData["ChipCls"] = "psChip(rec.head.status)"; ViewData["Sub"] = "rec.head.sku + (rec.head.skus > 1 ? ' +' + (rec.head.skus - 1) + ' SKU' : '') + ' · ' + n(rec.head.qty) + ' ' + rec.head.uom + ' · จาก ' + (rec.head.from || '—') + ' · คลัง ' + (cfg.wh || '')"; }
+                <partial name="~/Views/Inventory/_StockPaneHead.cshtml" model="@("(rec.head.lpn || rec.head.sku)")" view-data="ViewData" />
                 <div class="dr-body" x-ref="body">
                     <template x-if="stale && slowRec"><div class="dr-sk" aria-busy="true"><span class="skel" style="width:45%"></span><span class="skel" style="width:90%"></span></div></template>
                     <template x-if="rec && !stale">
                         <div style="display:contents">
                             <section class="of-sec" data-sec="pa.item" :class="{ on: tab === 0 }">
-                                <h2><span class="n">1</span>ของที่ต้องเก็บ<small class="sec-sum" x-text="rec.head.gr + ' · รับเมื่อ ' + dtm(rec.head.received)"></small></h2>
-                                <div class="sec-b"><div class="fg">
-                                    <label class="fld"><span>สินค้า</span><span class="f lnkf"><b class="mono" x-text="rec.head.sku"></b>&nbsp;<span x-text="rec.head.name"></span></span></label>
-                                    <label class="fld"><span>จำนวน</span><span class="f lnkf mono" x-text="n(rec.head.qty) + ' ' + rec.head.uom"></span></label>
-                                    <label class="fld"><span>ล็อต / หมดอายุ</span><span class="f lnkf mono" x-text="rec.head.lot ? rec.head.lot + ' · ' + dt(rec.head.exp) : 'ไม่คุมล็อต'"></span></label>
-                                    <label class="fld"><span>Storer</span><span class="f lnkf mono" x-text="rec.head.owner"></span></label>
-                                    <label class="fld"><span>อยู่ที่</span><span class="f lnkf mono" x-text="rec.head.from"></span></label>
-                                    <label class="fld"><span>รอมาแล้ว</span><span class="f lnkf" :style="rec.head.age > 240 && rec.head.status !== 'Done' ? 'color:var(--error)' : ''" x-text="rec.head.status === 'Done' ? 'เก็บแล้ว ' + dtm(rec.head.done) : ago(rec.head.age)"></span></label>
-                                </div></div>
-                            </section>
-                            <section class="of-sec" data-sec="pa.bins" :class="{ on: tab === 1 }">
-                                <h2><span class="n">2</span>ช่องที่แนะนำ<small class="sec-sum" x-text="'ระบบแนะนำ ' + rec.head.to + ' · ' + ruleText(rec.head.rule)"></small></h2>
+                                <h2><span class="n">1</span>ของที่ต้องเก็บ<small class="sec-sum" x-text="(rec.head.gr ? rec.head.gr + ' · ' : '') + (done() ? 'เก็บแล้ว ' + tm(rec.head.at) + (rec.head.by ? ' โดย ' + rec.head.by : '') : 'รอมา ' + ago(rec.head.age))"></small></h2>
                                 <div class="sec-b">
-                                    <div style="display:flex;flex-direction:column;gap:8px">
-                                        <template x-for="(a, k) in rec.head.alts" :key="a.loc">
-                                            <div role="radio" :aria-checked="pick === a.loc" style="display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:8px;cursor:pointer" :style="{ border: '1px solid ' + (pick === a.loc ? 'var(--acc,#534AB7)' : 'var(--line,#e5e7eb)'), background: pick === a.loc ? 'var(--acc-50,#f4f2ff)' : '#fff' }" @@click="if (rec.head.status !== 'Done') { pick = a.loc; scan = '' }">
-                                                <i class="ti" :class="pick === a.loc ? 'ti-circle-dot' : 'ti-circle'" style="font-size:18px"></i>
-                                                <b class="mono" style="font-size:15px;min-width:120px" x-text="a.loc"></b>
+                                    <div class="fg">
+                                        <label class="fld"><span>LPN</span><span class="f lnkf" :class="{ mono: !!rec.head.lpn }" x-text="rec.head.lpn || 'ไม่มี LPN (ของหลวม)'"></span></label>
+                                        <label class="fld"><span>Storer</span><span class="f lnkf mono" x-text="rec.head.owner"></span></label>
+                                        <label class="fld"><span x-text="done() ? 'มาจาก' : 'อยู่ที่'"></span><span class="f lnkf mono" x-text="rec.head.from || '—'"></span></label>
+                                        <label class="fld"><span x-text="done() ? 'เก็บที่' : 'รอมาแล้ว'"></span><span class="f lnkf" :class="{ mono: done() }" :style="done() ? {} : ageStyle(rec.head.age)" x-text="done() ? rec.head.to : ago(rec.head.age)"></span></label>
+                                    </div>
+                                    <div class="dg" style="margin-top:12px;flex:none"><div class="gs dg-s dgx" style="flex:none"><table class="g tl-g">
+                                        <colgroup><col><col style="width:150px"><col style="width:100px"><col style="width:120px"></colgroup>
+                                        <thead><tr><th>สินค้า</th><th>ล็อต</th><th>หมดอายุ</th><th class="num">จำนวน</th></tr></thead>
+                                        <tbody>
+                                            <template x-for="(l, k) in rec.rows" :key="k"><tr>
+                                                <td><span class="pc"><b class="mono" x-text="l.sku"></b><span class="pn" x-text="l.name"></span></span></td>
+                                                <td class="mono" x-text="l.lot || '—'"></td><td class="mono" x-text="dt(l.exp)"></td>
+                                                <td class="num mono"><span x-text="n(l.qty) + ' ' + l.uom"></span><span class="chip warn" x-show="l.hold" style="margin-left:6px">กัก</span></td>
+                                            </tr></template>
+                                        </tbody>
+                                    </table></div></div>
+                                    <p class="dim" style="margin:10px 0 0" x-show="done() && rec.head.notes" x-text="'หมายเหตุ: ' + rec.head.notes"></p>
+                                </div>
+                            </section>
+                            <section class="of-sec" data-sec="pa.bins" :class="{ on: tab === 1 }" x-show="!done()">
+                                <h2><span class="n">2</span>ช่องที่จะเก็บ<small class="sec-sum" x-text="rec.head.to ? 'ระบบแนะนำ ' + rec.head.to : 'ไม่มีช่องว่างที่รับได้ · สแกนช่องเอง'"></small></h2>
+                                <div class="sec-b">
+                                    <div role="radiogroup" aria-label="ช่องที่แนะนำ" style="display:flex;flex-direction:column;gap:8px">
+                                        <template x-for="(a, k) in rec.suggest" :key="a.loc">
+                                            <div role="radio" tabindex="0" :aria-checked="pick === a.loc && !scan" class="pa-opt" :class="{ on: pick === a.loc && !scan }" @@click="choose(a.loc)" @@keydown.enter.prevent="choose(a.loc)" @@keydown.space.prevent="choose(a.loc)">
+                                                <i class="ti" :class="pick === a.loc && !scan ? 'ti-circle-dot' : 'ti-circle'"></i>
+                                                <b class="mono" x-text="a.loc"></b>
+                                                <span class="dim" x-text="a.zone || ''"></span>
                                                 <span style="flex:1" x-text="a.why"></span>
                                                 <span class="chip" :class="k === 0 ? 'ok' : 'mute'" x-text="k === 0 ? 'แนะนำ' : 'ทางเลือก ' + k"></span>
-                                                <span class="dim mono" style="width:80px;text-align:right" x-text="'ว่าง ' + a.free + '%'"></span>
-                                                <span class="dim mono" style="width:70px;text-align:right" x-text="a.dist + ' ม.'"></span>
                                             </div>
                                         </template>
+                                        <p class="dim" x-show="!rec.suggest.length" style="margin:0">ไม่มีช่องในโซนจัดเก็บที่รับได้ (เต็ม / จำกัด LPN / ห้ามปน SKU) · สแกนช่องที่วางจริงด้านล่าง</p>
                                     </div>
-                                    <template x-if="rec.head.status !== 'Done'"><label class="fld" style="margin-top:12px;max-width:420px"><span>หรือสแกนช่องที่วางจริง</span>
-                                        <input class="f mono" x-model="scan" placeholder="สแกน / พิมพ์รหัสช่อง" @@keydown.enter.prevent="confirm()"></label></template>
-                                    <p class="dim" style="margin:10px 0 0">ลำดับกติกา (ตั้งค่าได้ใน กลยุทธ์จัดเก็บ): ช่องที่มี SKU + ล็อตเดียวกัน → ช่องว่างในโซนของ SKU → ช่องว่างใกล้สุด · ไม่วางปนล็อต/Storer · ไม่เกินน้ำหนักและขนาดช่อง</p>
+                                    <div class="fg" style="margin-top:12px">
+                                        <label class="fld"><span>หรือสแกนช่องที่วางจริง</span><input class="f mono" x-ref="scan" x-model="scan" placeholder="สแกน / พิมพ์รหัสช่อง" @@keydown.enter.prevent="confirm()"></label>
+                                        <label class="fld" x-show="rec.head.loose"><span x-text="'จำนวนที่เก็บ (สูงสุด ' + n(rec.head.max) + ' ' + rec.head.uom + ')'"></span><input class="f mono" x-ref="qty" x-model="qty" inputmode="decimal" @@keydown.enter.prevent="confirm()"></label>
+                                    </div>
+                                    <p class="dim" style="margin:10px 0 0">ลำดับกติกา: ช่องที่มี SKU เดียวกันอยู่แล้ว → ช่องว่าง → ช่องที่ปนสินค้าได้ · ไม่ใช้หน้าหยิบก่อน · เคารพจำนวน LPN สูงสุดของช่อง · เลือกช่องอื่นต้องใส่เหตุผล</p>
                                 </div>
                             </section>
                         </div>
                     </template>
                 </div>
                 <div class="sbar">
-                    <template x-if="rec"><small x-text="(scan || pick) && (scan || pick).toUpperCase() !== rec.head.to ? 'ไม่ตรงช่องแนะนำ · ระบบจะถามเหตุผล' : ''"></small></template>
+                    <template x-if="rec"><small :style="off() ? { color: 'var(--warn, #b45309)' } : {}" x-text="done() ? '' : off() ? target() + ' ไม่ตรงช่องแนะนำ · ระบบจะถามเหตุผล' : (target() ? 'จะเก็บเข้า ' + target() : '')"></small></template>
                     <span class="sp"></span>
-                    <template x-if="rec && rec.head.status !== 'Done'"><span style="display:contents"><button type="button" class="bt" @@click="mock('มอบหมาย ' + rec.head.lpn + ' ให้คนเก็บ')"><i class="ti ti-user-check"></i>มอบหมาย</button>
-                        <button type="button" class="bt pri" @@click="confirm()"><i class="ti ti-check"></i>ยืนยันเก็บเข้าช่อง<kbd>Ctrl+Enter</kbd></button></span></template>
+                    <template x-if="rec && !done()"><button type="button" class="bt pri" :disabled="busy" @@click="confirm()"><i class="ti ti-check"></i>ยืนยันเก็บเข้าช่อง<kbd>Ctrl+Enter</kbd></button></template>
                 </div>
             </aside>
         </div>
