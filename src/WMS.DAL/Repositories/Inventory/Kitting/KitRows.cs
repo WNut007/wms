@@ -61,6 +61,7 @@ public sealed class KitWoLine
 {
     public Guid Id { get; set; }
     public int LineNo { get; set; }
+    public decimal ScrapPct { get; set; }
     public Guid ProductId { get; set; }
     public string Sku { get; set; } = "";
     public string Name { get; set; } = "";
@@ -131,10 +132,22 @@ public sealed class KitComponent
     public Guid UomId { get; set; }
     public string? Uom { get; set; }
     public decimal Per { get; set; }
+    /// <summary>BOM scrap allowance (%) reserved on top of Per x planned; sub-kit lines combine both levels.</summary>
+    public decimal ScrapPct { get; set; }
     public bool IsPackaging { get; set; }
     public Guid? FromKitProductId { get; set; }
     public string? SubKit { get; set; }
     public decimal Avail { get; set; }
+
+    /// <summary>Quantity to reserve for <paramref name="planned"/> kits: Per x planned plus the scrap allowance.
+    /// Whole-unit needs stay whole (a 2% allowance on 5 pieces reserves 6, not 5.1).</summary>
+    public static decimal Required(decimal per, decimal scrapPct, decimal planned)
+    {
+        var bom = Math.Round(per * planned, 4, MidpointRounding.AwayFromZero);
+        if (scrapPct <= 0) return bom;
+        var total = bom * (1 + scrapPct / 100m);
+        return bom == Math.Floor(bom) ? Math.Ceiling(total) : Math.Round(total, 4, MidpointRounding.AwayFromZero);
+    }
 }
 
 public sealed record KitWoSave(Guid? KitProductId, decimal Planned, string? Station, string? OutputLoc, string? LotNo,

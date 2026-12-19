@@ -63,7 +63,7 @@ DELETE FROM inventory.KitWorkOrderLines WHERE WorkOrderId = @id;", p, tx, cancel
             await _db.ExecuteAsync(new CommandDefinition(@"
 INSERT inventory.KitWorkOrderLines (Id, WorkOrderId, [LineNo], ProductId, UomId, FromKitProductId, QtyPerKit, RequiredQty, IsPackaging, CreatedBy)
 VALUES (NEWID(), @wo, @no, @pid, @uom, @sub, @per, @req, @pkg, @user);",
-                new { wo = p.id, no = ++no, pid = c.ProductId, uom = c.UomId, sub = c.FromKitProductId, per = c.Per, req = Math.Round(c.Per * s.Planned, 4, MidpointRounding.AwayFromZero), pkg = c.IsPackaging, user = userId },
+                new { wo = p.id, no = ++no, pid = c.ProductId, uom = c.UomId, sub = c.FromKitProductId, per = c.Per, req = KitComponent.Required(c.Per, c.ScrapPct, s.Planned), pkg = c.IsPackaging, user = userId },
                 tx, cancellationToken: ct));
         tx.Commit();
         return p.id;

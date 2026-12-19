@@ -75,12 +75,21 @@
                 if (!h.planned && x.buildable > 0) h.planned = String(x.buildable);
                 self.kits.open = false;
                 P.getJson('/Inventory/Kitting/Components/' + x.id).then(function (r) {
-                    self.rec.lines = (r || []).map(function (c) { return { id: null, sku: c.sku, name: c.name, uom: c.uom, subKit: c.subKit, per: c.per, required: 0, allocated: 0, consumed: 0, scrap: 0, isPackaging: c.isPackaging, avail: c.avail }; });
+                    self.rec.lines = (r || []).map(function (c) { return { id: null, sku: c.sku, name: c.name, uom: c.uom, subKit: c.subKit, per: c.per, scrapPct: c.scrapPct || 0, required: 0, allocated: 0, consumed: 0, scrap: 0, isPackaging: c.isPackaging, avail: c.avail }; });
                 }).catch(function (e) { oms.toast(e.message); });
                 self.$nextTick(function () { var f = self.$refs.body && self.$refs.body.querySelector('[x-model="rec.head.planned"]'); if (f) { f.focus(); f.select(); } });
             },
             // ---- figures ----
-            reqOf: function (l) { return this.isNew || this.rec.head.status === 'Draft' ? r4(l.per * (num(this.rec.head.planned) || 0)) : l.required; },
+            reqOf: function (l) {
+                if (!(this.isNew || this.rec.head.status === 'Draft')) return l.required;
+                // same rule as KitComponent.Required on the server: BOM qty + scrap allowance, whole units stay whole
+                var bom = r4(l.per * (num(this.rec.head.planned) || 0)), sp = l.scrapPct || 0;
+                if (sp <= 0) return bom;
+                var t = bom * (1 + sp / 100);
+                return bom === Math.floor(bom) ? Math.ceil(t - 0.000001) : r4(t);
+            },
+            // more than the reservation still holds: the server reserves the difference from free stock in the same step
+            extraOf: function (l) { return r4(Math.max(0, this.useOf(l) + (num(this.bt.scrap[l.id]) || 0) - this.reservedOf(l))); },
             reservedOf: function (l) { return r4(Math.max(0, (l.allocated || 0) - (l.consumed || 0) - (l.scrap || 0))); },
             left: function () { return this.rec ? Math.max(0, (this.rec.head.planned || 0) - (this.rec.head.produced || 0)) : 0; },
             pct: function () { var h = this.rec.head; return Math.min(100, Math.round((h.produced || 0) * 100 / Math.max(1, num(h.planned) || 1))); },
@@ -119,14 +128,15 @@
                     .then(function (y) { if (y) self.act('/Inventory/Kitting/Release/' + self.rec.id, {}, 'ปล่อย ' + h.code + ' แล้ว · จองชิ้นส่วนครบ').catch(function () { }); });
             },
             useOf: function (l) {
-                var q = num(this.bt.qty) || 0;
-                if (q > 0 && q === this.left()) return r4(Math.max(0, this.reservedOf(l) - (num(this.bt.scrap[l.id]) || 0)));
-                return r4(l.per * q);
+                var q = num(this.bt.qty) || 0, use = r4(l.per * q);
+                // last batch only absorbs a rounding remainder (fractional parts), never the scrap allowance
+                if (q > 0 && q === this.left()) { var rest = r4(this.reservedOf(l) - (num(this.bt.scrap[l.id]) || 0) - use); if (rest > 0 && rest <= 0.001) use = r4(use + rest); }
+                return use;
             },
             batchBad: function () {
                 var self = this, q = num(self.bt.qty);
                 if (q == null || q <= 0 || q !== Math.floor(q) || q > self.left()) return true;
-                return self.rec.lines.some(function (l) { var s = num(self.bt.scrap[l.id]) || 0; return s < 0 || self.useOf(l) + s > self.reservedOf(l) + 0.00001; });
+                return self.rec.lines.some(function (l) { var s = num(self.bt.scrap[l.id]) || 0; return s < 0 || self.extraOf(l) > (l.avail || 0) + 0.00001; });
             },
             openBatch: function () {
                 if (!this.canBatch()) return;

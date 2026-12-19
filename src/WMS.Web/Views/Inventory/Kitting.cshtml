@@ -215,7 +215,7 @@
                             <template x-for="l in rec.lines" :key="l.id"><tr>
                                 <td><span class="pc"><b class="mono" x-text="l.sku"></b><span class="pn" x-text="l.name"></span></span></td>
                                 <td class="num mono" x-text="n(useOf(l))"></td>
-                                <td class="num mono" :class="{ bad: useOf(l) + (num(bt.scrap[l.id]) || 0) > reservedOf(l) + 0.00001 }" x-text="n(reservedOf(l))"></td>
+                                <td class="num mono" :class="{ bad: extraOf(l) > (l.avail || 0) + 0.00001 }"><span x-text="n(reservedOf(l))"></span><small class="dim" x-show="extraOf(l) > 0" x-text="' + ' + n(extraOf(l)) + ' จากของว่าง'"></small></td>
                                 <td class="e"><input class="in mono" style="text-align:right" inputmode="decimal" x-model="bt.scrap[l.id]" placeholder="0"></td></tr></template>
                         </tbody>
                     </table></div></div>
