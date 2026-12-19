@@ -14,7 +14,7 @@ namespace WMS.Web.Controllers;
 [Authorize]
 [Route("Inventory/Kitting")]
 [AutoValidateAntiforgeryToken]
-public sealed class KittingController : Controller
+public sealed partial class KittingController : Controller
 {
     private const string PStock = "INVENTORY.STOCK";
     private readonly IKitWorkOrderRepositoryFactory _repo;
@@ -22,10 +22,13 @@ public sealed class KittingController : Controller
     private readonly IChangeLogRepositoryFactory _audit;
     private readonly ITenantContext _tenant;
     private readonly ICurrentUser _user;
+    private readonly IKitSerialService _serials;
+    private readonly IKitSerialRepositoryFactory _serialRepo;
 
-    public KittingController(IKitWorkOrderRepositoryFactory repo, IKitWorkOrderService svc, IChangeLogRepositoryFactory audit, ITenantContext tenant, ICurrentUser user)
+    public KittingController(IKitWorkOrderRepositoryFactory repo, IKitWorkOrderService svc, IChangeLogRepositoryFactory audit, ITenantContext tenant, ICurrentUser user,
+        IKitSerialService serials, IKitSerialRepositoryFactory serialRepo)
     {
-        _repo = repo; _svc = svc; _audit = audit; _tenant = tenant; _user = user;
+        _repo = repo; _svc = svc; _audit = audit; _tenant = tenant; _user = user; _serials = serials; _serialRepo = serialRepo;
     }
 
     private Guid TenantId => _tenant.CurrentTenantId ?? throw new InvalidOperationException("No tenant");

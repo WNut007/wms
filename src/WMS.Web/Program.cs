@@ -173,6 +173,8 @@ builder.Services.AddScoped<WMS.DAL.Repositories.Master.Parties.IPartyRepositoryF
 builder.Services.AddScoped<WMS.DAL.Repositories.Master.Site.ISiteRepositoryFactory, WMS.DAL.Repositories.Master.Site.SiteRepositoryFactory>();
 builder.Services.AddScoped<WMS.DAL.Repositories.Inventory.Flow.IInventoryFlowRepositoryFactory, WMS.DAL.Repositories.Inventory.Flow.InventoryFlowRepositoryFactory>();
 builder.Services.AddScoped<WMS.DAL.Repositories.Inventory.Kitting.IKitWorkOrderRepositoryFactory, WMS.DAL.Repositories.Inventory.Kitting.KitWorkOrderRepositoryFactory>();
+builder.Services.AddScoped<WMS.DAL.Repositories.Inventory.Kitting.IKitSerialRepositoryFactory, WMS.DAL.Repositories.Inventory.Kitting.KitSerialRepositoryFactory>();
+builder.Services.AddScoped<WMS.BLL.Services.Inventory.IKitSerialService, WMS.BLL.Services.Inventory.KitSerialService>();
 builder.Services.AddScoped<WMS.BLL.Services.Inventory.IKitWorkOrderService, WMS.BLL.Services.Inventory.KitWorkOrderService>();
 builder.Services.AddScoped<WMS.DAL.Repositories.Master.Skus.ISkuRepositoryFactory, WMS.DAL.Repositories.Master.Skus.SkuRepositoryFactory>();
 builder.Services.AddScoped<WMS.DAL.Repositories.Inventory.TransferDocs.ITransferDocRepositoryFactory, WMS.DAL.Repositories.Inventory.TransferDocs.TransferDocRepositoryFactory>();

@@ -6,11 +6,12 @@
     var serial = ViewBag.Serial as SerialRow;
     var history = ViewBag.History as IReadOnlyList<SerialMovementRow> ?? Array.Empty<SerialMovementRow>();
     var others = ViewBag.Others as IReadOnlyList<SerialRow> ?? Array.Empty<SerialRow>();
-    string StatusChip(string s) => s switch { "InStock" => "ok", "Packed" => "info", "Shipped" => "mute", "Quarantine" => "warn", _ => "mute" };
+    string StatusChip(string s) => s switch { "InStock" => "ok", "Packed" => "info", "Shipped" => "mute", "Quarantine" => "warn", "InKit" => "info", _ => "mute" };
     string ActionTh(string a) => a switch
     {
         "Receive" => "รับเข้า", "Pack" => "แพ็กลงกล่อง", "Unpack" => "เอาออกจากกล่อง", "Ship" => "ส่งออก", "Return" => "รับคืน",
-        "Reactivate" => "ปลดล็อกรอบใหม่", "Quarantine" => "กักตรวจ", "Adjust" => "ปรับข้อมูล", _ => a,
+        "Reactivate" => "ปลดล็อกรอบใหม่", "Quarantine" => "กักตรวจ", "Adjust" => "ปรับข้อมูล",
+        "KitUse" => "ใช้ประกอบชุด", "KitMake" => "ได้จากการประกอบชุด", "KitBreak" => "แยกชุด", "KitReturn" => "คืนจากการแยกชุด", _ => a,
     };
 }
 @section Head { <link rel="stylesheet" href="~/css/pack-station.css" asp-append-version="true" /> }

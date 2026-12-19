@@ -17,6 +17,7 @@
             stage: 'open', type: '', FILTERS: ['q', 'type'], busy: false, dtm: dtm, num: num,
             kits: { open: false, q: '', rows: [], idx: 0, busy: false },
             bt: { open: false, qty: '', note: '', scrap: {} },
+            sn: { lines: {}, kit: null, counts: {} },
             init: function () {
                 var self = this;
                 P.realKeys([['F2', 'เลือกชุด (ใบใหม่) / บันทึกผลประกอบ']]);
@@ -158,16 +159,76 @@
                 if (self.isDk()) return q > self.canMake() || self.partLines().some(function (l) { var s = num(self.bt.scrap[l.id]) || 0; return s < 0 || s > self.useOf(l) + 0.00001; });
                 return self.rec.lines.some(function (l) { var s = num(self.bt.scrap[l.id]) || 0; return s < 0 || self.extraOf(l) > (l.avail || 0) + 0.00001; });
             },
+            // ---- serials (kitting v2): lines whose SKU tracks serials, scanned per batch in the shared serial panel ----
+            loadSn: function () {
+                var self = this, id = self.rec.id;
+                self.sn = { lines: {}, kit: null, counts: {} };
+                return P.getJson('/Inventory/Kitting/SerialNeeds/' + id).then(function (j) {
+                    var c = {};
+                    (j.counts || []).forEach(function (x) { c[(x.line || 'kit') + ':' + x.kind] = x.count; });
+                    if (self.rec && self.rec.id === id) self.sn = { lines: j.lines || {}, kit: j.kit, counts: c };
+                }).catch(function () { });
+            },
+            anySn: function () { var self = this; return this.bLines().some(function (l) { return !!self.sn.lines[l.id]; }); },
+            mainKind: function () { return this.isDk() ? 'Back' : 'Use'; },
+            snCount: function (lineId, kind) { return this.sn.counts[(lineId || 'kit') + ':' + kind] || 0; },
+            snMain: function (l) { return this.isDk() ? this.backOf(l) : this.useOf(l); },
+            snCls: function (have, need) { return have === need ? (need ? 'grn' : '') : have > need ? 'red' : 'amb'; },
+            // kit serials: assemble = Make (kit SKU records serials at receive), de-kit = Take on line 0
+            kitSn: function () {
+                if (!this.isDk()) return this.sn.kit;
+                var kl = this.kitLine(); return kl && this.sn.lines[kl.id] ? Object.assign({ required: true }, this.sn.lines[kl.id]) : null;
+            },
+            kitSnCount: function () { return this.isDk() ? this.snCount(this.kitLine().id, 'Take') : this.snCount(null, 'Make'); },
+            snBad: function () {
+                var self = this, q = num(self.bt.qty) || 0, bad = [];
+                self.bLines().forEach(function (l) {
+                    if (!self.sn.lines[l.id]) return;
+                    var m = self.snMain(l), s = num(self.bt.scrap[l.id]) || 0, hm = self.snCount(l.id, self.mainKind()), hs = self.snCount(l.id, 'Scrap');
+                    if (hm !== m) bad.push(l.sku + ' ' + hm + '/' + self.n(m));
+                    if (hs !== s) bad.push(l.sku + ' ของเสีย ' + hs + '/' + self.n(s));
+                });
+                var k = self.kitSn();
+                if (k) { var c = self.kitSnCount(); if (k.required === false ? (c !== 0 && c !== q) : c !== q) bad.push('Serial ชุด ' + c + '/' + self.n(q)); }
+                return bad.join(', ');
+            },
+            snDetail: function (kind, line, title, need) {
+                var self = this, id = self.rec.id, h = self.rec.head, path = id + '/' + kind + (line ? '/' + line : ''), rule = line ? self.sn.lines[line] : self.kitSn();
+                return {
+                    key: 'kit:' + id + ':' + (line || 'kit') + ':' + kind, title: title, sub: h.code + ' · ' + h.kitCode + ' · ' + self.L('ประกอบ ', 'แยก ') + self.n(num(self.bt.qty) || 0) + ' ชุด',
+                    need: need, count: self.snCount(line, kind), canEdit: true, allowPaste: rule ? rule.paste !== false : true,
+                    hint: ({ Strict: kind === 'Make' ? 'Serial ใหม่ของชุด · ต้องไม่ซ้ำกับที่มีในระบบ' : kind === 'Back' ? 'Serial ที่ประกอบอยู่ในชุดนี้' : 'ต้องเป็น Serial ที่อยู่ในสต็อก ณ ตำแหน่งที่จองไว้', Warn: 'Serial ที่ไม่เคยรับเข้าจะเตือน', None: '' })[rule && rule.check] || '',
+                    url: '/Inventory/Kitting/Serials/' + path, listUrl: '/Inventory/Kitting/Serials/' + path, removeUrl: '/Inventory/Kitting/SerialsRemove/' + path,
+                    onCount: function (c) { var m = Object.assign({}, self.sn.counts); m[(line || 'kit') + ':' + kind] = c; self.sn.counts = m; },
+                    onClose: function () { self.loadSn(); }
+                };
+            },
+            openPanel: function (d) { window.dispatchEvent(new CustomEvent('sn-open', { detail: d })); },
+            // F3 in the panel switches between used / returned and scrapped serials of the same line
+            openSn: function (l, scrap) {
+                var back = this.isDk() ? 'กลับไปยิงของคืน' : 'กลับไปยิงของใช้';
+                var main = this.snDetail(this.mainKind(), l.id, 'Serial · ' + l.sku + (this.isDk() ? ' (คืนเข้าสต็อก)' : ' (ใช้ประกอบ)'), this.snMain(l));
+                var sc = this.snDetail('Scrap', l.id, 'Serial ของเสีย · ' + l.sku, num(this.bt.scrap[l.id]) || 0);
+                main.altLabel = 'ยิงเป็นของเสีย'; sc.altLabel = back;
+                main.alt = sc; sc.alt = main;
+                this.openPanel(scrap ? sc : main);
+            },
+            openKitSn: function () {
+                var q = num(this.bt.qty) || 0, h = this.rec.head;
+                this.openPanel(this.isDk() ? this.snDetail('Take', this.kitLine().id, 'Serial ชุดที่แยก · ' + h.kitCode, q) : this.snDetail('Make', null, 'Serial ชุดที่ประกอบได้ · ' + h.kitCode, q));
+            },
             openBatch: function () {
                 if (!this.canBatch()) return;
                 var self = this, sc = {};
                 self.rec.lines.forEach(function (l) { sc[l.id] = ''; });
+                self.loadSn();
                 self.bt = { open: true, qty: String(self.canMake() || ''), note: '', scrap: sc };
                 self.$nextTick(function () { var f = document.getElementById('btQty'); if (f) { f.focus(); f.select(); } });
             },
             submitBatch: function () {
                 var self = this, b = self.bt, sc = {};
                 if (self.batchBad() || self.busy) return;
+                if (self.snBad()) { oms.toast('ยิง Serial ให้ครบก่อนบันทึก · ' + self.snBad()); return; }
                 Object.keys(b.scrap).forEach(function (k) { var v = num(b.scrap[k]); if (v) sc[k] = v; });
                 self.act('/Inventory/Kitting/Batch/' + self.rec.id, { qty: num(b.qty), scrap: sc, note: b.note || null },
                     function (j) { return 'บันทึกครั้งที่ ' + j.batchNo + ' · ' + self.n(j.qty) + ' ชุด' + (j.lot ? ' · ล็อต ' + j.lot : '') + (j.completed ? ' · ใบงานเสร็จแล้ว' : ''); })

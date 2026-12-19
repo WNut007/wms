@@ -16,6 +16,15 @@
     <script defer src="~/js/wms-site.js" asp-append-version="true"></script>
     <script defer src="~/js/wms-flow.js" asp-append-version="true"></script>
     <script defer src="~/js/wms-kit.js" asp-append-version="true"></script>
+    <script defer src="~/js/wms-serial.js" asp-append-version="true"></script>
+    <style>
+        .snb { height: 26px; padding: 0 7px; border: 1px solid var(--border); background: var(--surface); font: 500 12px var(--mono, ui-monospace, monospace); display: inline-flex; align-items: center; gap: 4px; cursor: pointer; white-space: nowrap; }
+        .snb:focus-visible { outline: 1px solid var(--accent); }
+        .snb.amb { color: #92400e; background: #fffbeb; border-color: #fcd34d; }
+        .snb.grn { color: #166534; background: #f0fdf4; border-color: #86efac; }
+        .snb.red { color: #991b1b; background: #fef2f2; border-color: #fca5a5; }
+        .bt-sn { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--border); background: var(--surface-2, #fafafa); font-size: 13px; }
+    </style>
 }
 <div class="pg" x-data="kitPage()" @@keydown.window="listKey($event)">
     <partial name="~/Views/Inventory/_StockKpis.cshtml" model="cards" />
@@ -210,23 +219,30 @@
                         <label class="fld"><span x-text="L('ประกอบได้ครั้งนี้', 'แยกครั้งนี้') + ' (เหลือ ' + n(left()) + ' ชุด)'"></span><input id="btQty" class="f mono" style="text-align:right" inputmode="numeric" :class="{ bad: batchBad() }" x-model="bt.qty"></label>
                         <label class="fld"><span>หมายเหตุ</span><input class="f" maxlength="200" x-model="bt.note" placeholder="เช่น ลังที่ 1-2"></label>
                     </div>
+                    <template x-if="kitSn()"><div class="bt-sn"><i class="ti ti-barcode"></i>
+                        <span x-text="L('Serial ของชุดที่ประกอบได้', 'Serial ของชุดที่แยก') + (kitSn().required === false ? ' (ไม่บังคับ: ยิงครบทุกชุด หรือไม่ยิงเลย)' : '')"></span><span class="sp" style="flex:1"></span>
+                        <button type="button" class="snb" @@keydown.enter.stop :class="snCls(kitSnCount(), num(bt.qty) || 0)" @@click="openKitSn()"><i class="ti ti-barcode"></i><span x-text="kitSnCount() + '/' + n(num(bt.qty) || 0)"></span></button></div></template>
                     <div class="dg" style="min-height:0;overflow:auto;max-height:44vh"><div class="gs dg-s dgx" style="height:auto"><table class="g tl-g">
-                        <colgroup><col><col style="width:100px"><col style="width:100px"><col style="width:110px"></colgroup>
-                        <thead><tr><th>ชิ้นส่วน</th><th class="num" x-text="L('ใช้ครั้งนี้', 'ได้จากชุด')"></th><th class="num" x-text="L('เหลือจอง', 'คืนเข้าสต็อก')"></th><th class="num" x-text="L('เสียเพิ่ม', 'เสีย / ทิ้ง')"></th></tr></thead>
+                        <colgroup><col><col style="width:100px"><col style="width:100px"><col style="width:110px"><col style="width:120px" x-show="anySn()"></colgroup>
+                        <thead><tr><th>ชิ้นส่วน</th><th class="num" x-text="L('ใช้ครั้งนี้', 'ได้จากชุด')"></th><th class="num" x-text="L('เหลือจอง', 'คืนเข้าสต็อก')"></th><th class="num" x-text="L('เสียเพิ่ม', 'เสีย / ทิ้ง')"></th><th x-show="anySn()">Serial</th></tr></thead>
                         <tbody>
                             <template x-for="l in bLines()" :key="l.id"><tr>
                                 <td><span class="pc"><b class="mono" x-text="l.sku"></b><span class="pn" x-text="l.name + (l.isPackaging ? ' · บรรจุภัณฑ์' : '')"></span></span></td>
                                 <td class="num mono" x-text="n(useOf(l))"></td>
                                 <td class="num mono" x-show="isDk()" x-text="n(backOf(l))"></td>
                                 <td class="num mono" x-show="!isDk()" :class="{ bad: extraOf(l) > (l.avail || 0) + 0.00001 }"><span x-text="n(reservedOf(l))"></span><small class="dim" x-show="extraOf(l) > 0" x-text="' + ' + n(extraOf(l)) + ' จากของว่าง'"></small></td>
-                                <td class="e"><input class="in mono" style="text-align:right" inputmode="decimal" x-model="bt.scrap[l.id]" placeholder="0"></td></tr></template>
+                                <td class="e"><input class="in mono" style="text-align:right" inputmode="decimal" x-model="bt.scrap[l.id]" placeholder="0"></td>
+                                <td x-show="anySn()"><template x-if="sn.lines[l.id]"><span style="display:inline-flex;gap:4px">
+                                    <button type="button" class="snb" @@keydown.enter.stop :class="snCls(snCount(l.id, mainKind()), snMain(l))" @@click="openSn(l, false)" :title="'ยิง Serial ' + l.sku"><i class="ti ti-barcode"></i><span x-text="snCount(l.id, mainKind()) + '/' + n(snMain(l))"></span></button>
+                                    <button type="button" class="snb" x-show="(num(bt.scrap[l.id]) || 0) > 0 || snCount(l.id, 'Scrap') > 0" :class="snCls(snCount(l.id, 'Scrap'), num(bt.scrap[l.id]) || 0)" @@click="openSn(l, true)" title="Serial ของเสีย"><i class="ti ti-trash"></i><span x-text="snCount(l.id, 'Scrap') + '/' + n(num(bt.scrap[l.id]) || 0)"></span></button></span></template></td></tr></template>
                         </tbody>
                     </table></div></div>
                 </div>
-                <div class="ft"><span class="dim" x-text="L('ตัดชิ้นส่วนที่จองไว้ + เพิ่มสต็อกชุดที่ตำแหน่งเก็บ ในครั้งเดียว', 'ตัดชุดที่จองไว้ + คืนชิ้นส่วนที่ไม่เสียเข้าตำแหน่งคืน ในครั้งเดียว')"></span><span class="sp" style="flex:1"></span>
+                <div class="ft"><span class="dim" :style="snBad() ? 'color:#991b1b' : ''" x-text="snBad() ? 'ยิง Serial ให้ครบก่อนบันทึก · ' + snBad() : L('ตัดชิ้นส่วนที่จองไว้ + เพิ่มสต็อกชุดที่ตำแหน่งเก็บ ในครั้งเดียว', 'ตัดชุดที่จองไว้ + คืนชิ้นส่วนที่ไม่เสียเข้าตำแหน่งคืน ในครั้งเดียว')"></span><span class="sp" style="flex:1"></span>
                     <button type="button" class="bt" @@click="bt.open = false">ยกเลิก<kbd>Esc</kbd></button>
-                    <button type="button" class="bt pri" :disabled="busy || batchBad()" @@click="submitBatch()"><i class="ti" :class="busy ? 'ti-loader-2' : 'ti-check'"></i>บันทึก<kbd>Enter</kbd></button></div>
+                    <button type="button" class="bt pri" :disabled="busy || batchBad() || !!snBad()" @@click="submitBatch()"><i class="ti" :class="busy ? 'ti-loader-2' : 'ti-check'"></i>บันทึก<kbd>Enter</kbd></button></div>
             </div>
         </div>
     </template>
 </div>
+@await Html.PartialAsync("_SerialPanel")

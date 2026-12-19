@@ -32,11 +32,14 @@ public sealed partial class KitWorkOrderService : IKitWorkOrderService
     private readonly ILotRepositoryFactory _lots;
     private readonly IAllocationStrategyResolver _strategies;
     private readonly IInventoryPolicyRepositoryFactory? _policies;
+    private readonly IKitSerialService? _kitSerials;
+    private readonly IKitSerialRepositoryFactory? _serialRepo;
 
     public KitWorkOrderService(IKitWorkOrderRepositoryFactory kits, IStockRepositoryFactory stock, ILotRepositoryFactory lots,
-        IAllocationStrategyResolver strategies, IInventoryPolicyRepositoryFactory? policies = null)
+        IAllocationStrategyResolver strategies, IInventoryPolicyRepositoryFactory? policies = null,
+        IKitSerialService? kitSerials = null, IKitSerialRepositoryFactory? serialRepo = null)
     {
-        _kits = kits; _stock = stock; _lots = lots; _strategies = strategies; _policies = policies;
+        _kits = kits; _stock = stock; _lots = lots; _strategies = strategies; _policies = policies; _kitSerials = kitSerials; _serialRepo = serialRepo;
     }
 
     private static TransactionScope Scope() => new(TransactionScopeOption.Required,
@@ -153,6 +156,7 @@ public sealed partial class KitWorkOrderService : IKitWorkOrderService
         if (extras.Count > 0)
             throw new InvalidOperationException("ของที่จองไว้ไม่พอสำหรับรอบนี้ และของว่างในคลังไม่พอเติม: " + string.Join(", ", extras) + " · ลดจำนวนชุดหรือของเสีย");
         if (topped) wo = await LoadAsync(repo, warehouseId, id, ct);
+        await SerialGateAsync(tenantId, wo, req.Qty, wo.Lines.ToDictionary(l => l.Id, l => { var sc = ScrapOf(l); return (UseOf(l, sc), sc); }), ct);
 
         // ---- consume components ----
         var trace = new List<KitGenealogyRow>();
@@ -207,6 +211,7 @@ public sealed partial class KitWorkOrderService : IKitWorkOrderService
             new StockMovementContext(StockMovementType.KitProduce, userId, "KitWorkOrderOutput", outputId, wo.WoNumber), ct);
         var batch = await repo.InsertOutputAsync(outputId, id, req.Qty, lotId, outLoc, made.Id, req.Note, userId, ct);
         await repo.InsertGenealogyAsync(id, outputId, lotId, trace, ct);
+        await ApplySerialsAsync(tenantId, wo, outputId, outLoc, lotId, new Dictionary<Guid, Guid?>(), userId, ct);
         if (!await repo.AddProducedAsync(id, req.Qty, userId, ct)) throw new InvalidOperationException("สถานะใบงานเปลี่ยนไปแล้ว ลองเปิดใหม่");
         if (last) await FinishAsync(repo, stock, wo, null, userId, ct);
         scope.Complete();
@@ -229,6 +234,7 @@ public sealed partial class KitWorkOrderService : IKitWorkOrderService
         await stock.AcquireAppLocksAsync(new[] { WoLock(id) }, ct: ct);
         var wo = await LoadAsync(repo, warehouseId, id, ct);
         if (wo.Status != "InProgress") throw new InvalidOperationException("ปิดใบงานได้เมื่อประกอบไปแล้วอย่างน้อย 1 ครั้ง (ยังไม่เริ่ม ใช้ยกเลิกแทน)");
+        await DropSerialDraftsAsync(tenantId, id, ct);
         await FinishAsync(repo, stock, wo, string.IsNullOrWhiteSpace(note) ? $"ปิดก่อนครบ ได้ {N(wo.ProducedQty)} / {N(wo.PlannedQty)}" : note, userId, ct);
         scope.Complete();
     }
@@ -245,6 +251,7 @@ public sealed partial class KitWorkOrderService : IKitWorkOrderService
         foreach (var a in wo.Lines.SelectMany(l => l.Allocs).Where(a => a.Left > 0))
             await stock.AdjustQuantityAllocatedAsync(a.StockId, -a.Left, userId, ct);
         await repo.ReleaseAllocsAsync(id, userId, ct);
+        await DropSerialDraftsAsync(tenantId, id, ct);
         if (!await repo.SetCancelledAsync(id, reason.Trim(), userId, ct)) throw new InvalidOperationException("สถานะใบงานเปลี่ยนไปแล้ว ลองเปิดใหม่");
         scope.Complete();
     }

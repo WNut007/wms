@@ -28,6 +28,9 @@ public sealed partial class KitWorkOrderService
             back[l.Id] = (outQty, scrap);
         }
 
+        await SerialGateAsync(tenantId, wo, req.Qty, parts.ToDictionary(l => l.Id, l => (back[l.Id].Out - back[l.Id].Scrap, back[l.Id].Scrap))
+            .Append(new KeyValuePair<Guid, (decimal, decimal)>(kitLine.Id, (req.Qty, 0m))).ToDictionary(kv => kv.Key, kv => kv.Value), ct);
+
         // ---- take the kits: reserved first, more from free kit stock if the reservation ran short ----
         var reserved = kitLine.Allocs.Sum(a => a.Left);
         if (req.Qty > reserved)
@@ -60,6 +63,7 @@ public sealed partial class KitWorkOrderService
         var outputId = Guid.NewGuid();
         var trace = new List<KitGenealogyRow>();
         Guid? anyStock = null;
+        var backLots = new Dictionary<Guid, Guid?>();
         var lots = _lots.For(tenantId);
         foreach (var l in parts)
         {
@@ -75,6 +79,7 @@ public sealed partial class KitWorkOrderService
                 var row = await stock.UpsertOnHandAsync(new StockKey(outLoc, l.ProductId, lotId, null, wo.OwnerId, l.UomId), put,
                     new StockMovementContext(StockMovementType.KitProduce, userId, "KitWorkOrderLine", l.Id, wo.WoNumber), ct);
                 anyStock ??= row.Id;
+                backLots[l.Id] = lotId;
                 trace.Add(new KitGenealogyRow(l.ProductId, lotId, put));
             }
             await repo.AddLineQtyAsync(l.Id, 0, put, scrap, userId, ct);
@@ -84,6 +89,7 @@ public sealed partial class KitWorkOrderService
         // output row = the kits taken apart (lot = kit lot), genealogy = parts returned per lot
         var batch = await repo.InsertOutputAsync(outputId, wo.Id, req.Qty, firstKitLot, outLoc, anyStock.Value, req.Note, userId, ct);
         await repo.InsertGenealogyAsync(wo.Id, outputId, firstKitLot, trace, ct);
+        await ApplySerialsAsync(tenantId, wo, outputId, outLoc, null, backLots, userId, ct);
         if (!await repo.AddProducedAsync(wo.Id, req.Qty, userId, ct)) throw new InvalidOperationException("สถานะใบงานเปลี่ยนไปแล้ว ลองเปิดใหม่");
         if (last) await FinishAsync(repo, stock, wo, null, userId, ct);
         return new KitBatchResult(batch, req.Qty, wo.ProducedQty + req.Qty, wo.PlannedQty, last, null);
