@@ -124,6 +124,8 @@ public sealed partial class PrintController : Controller
             return View("~/Views/Print/Pick.cshtml", new PickPrintModel(form, head, PrintSamples.Pick(head.Warehouse?.Code)));
         if (def.Key == "manifest")
             return View("~/Views/Print/Manifest.cshtml", new ManifestPrintModel(form, head, PrintSamples.Manifest(head.Warehouse?.Code)));
+        if (def.Key == "putaway")
+            return View("~/Views/Print/Putaway.cshtml", new PutawayPrintModel(form, head, "wait", null, PrintSamples.Putaway()));
         if (def.Key == "count")
         {
             var (ch, cl) = PrintSamples.Count();

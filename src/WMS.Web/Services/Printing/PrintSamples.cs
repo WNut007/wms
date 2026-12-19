@@ -121,4 +121,13 @@ public static class PrintSamples
         };
         return (h, l);
     }
+
+    public static List<PutawayPrintRow> Putaway() => new()
+    {
+        new("LPN-2612-0041", "GR-2612-0012", "SMP-001", "ข้าวหอมมะลิ 5 กก.", 1, "SAMPLE", "L2612A", DateTime.Today.AddDays(300), 40, "ถุง", "RCV-01", "A-01-02-01", 95, false),
+        new("LPN-2612-0042", "GR-2612-0012", "SMP-003", "ซอสหอยนางรม 300 มล.", 1, "SAMPLE", "L2612B", DateTime.Today.AddDays(200), 120, "ขวด", "RCV-01", "A-02-01-03", 95, false),
+        new("LPN-2612-0043", "GR-2612-0012", "SMP-005", "น้ำปลาแท้ 700 มล.", 2, "SAMPLE", null, null, 60, "ขวด", "RCV-02", null, 320, true),
+        new(null, "GR-2612-0010", "SMP-008", "เส้นหมี่อบแห้ง 200 ก.", 1, "SAMPLE", "L2611C", DateTime.Today.AddDays(150), 24, "ห่อ", "RCV-03", "B-01-01-02", 410, true),
+        new(null, "GR-2612-0013", "SMP-010", "น้ำมันพืช 1 ลิตร", 1, "SAMPLE", null, null, 12, "ขวด", "STG-01", "B-03-02-01", 30, false),
+    };
 }

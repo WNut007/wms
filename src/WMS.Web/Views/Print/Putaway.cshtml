@@ -1,0 +1,84 @@
+@model WMS.Web.Services.Printing.PutawayPrintModel
+@{
+    // Putaway list (shared print template, doc key "putaway"): the desk queue on paper, suggested bin + a box for the bin used.
+    Layout = null;
+    var f = Model.Form; var h = Model.H;
+    string T(DateTime? x) => x is null ? "—" : x.Value.AddHours(7).ToString("dd/MM/yy HH:mm");   // stored UTC, shown Thai time
+    string Q(decimal v) => v.ToString("#,0.##");
+    string Age(int? m) => m is null ? "" : m < 60 ? $"{m} นาที" : m < 1440 ? $"{m / 60} ชม." : $"{m / 1440} วัน";
+    var rows = Model.Rows;
+    var showGr = f.Show("gr") && rows.Any(r => !string.IsNullOrEmpty(r.Gr));
+    var showLpn = f.Show("lpn") && rows.Any(r => !string.IsNullOrEmpty(r.Lpn));
+    var showLot = f.Show("lot") && rows.Any(r => !string.IsNullOrEmpty(r.Lot) || r.Exp is not null);
+    var showOwner = f.Show("owner") && rows.Select(r => r.Owner).Distinct().Count() > 1;
+    var filter = (Model.Tab == "late" ? "เฉพาะที่รอนาน" : "รอเก็บทั้งหมด") + (string.IsNullOrWhiteSpace(Model.Q) ? "" : " · ค้นหา \"" + Model.Q.Trim() + "\"");
+    string[] SignKeys = { "sPutter", "sChecker" };
+    var qr = f.Show("qr") && h.QrUrl is not null ? WMS.Web.Services.Barcode.Code128Svg.QrSvg(h.QrUrl, 2) : null;
+    var no = "PA-" + h.PrintedAt.AddHours(7).ToString("yyMMdd-HHmm");
+    ViewData["PrintTitle"] = "ใบจัดเก็บ " + no;
+    var logo = "<svg viewBox=\"0 0 32 32\"><path d=\"M4 2h20l6 6v22H4z\" fill=\"#0B1F3A\"/><path d=\"M24 2l6 6h-6z\" fill=\"var(--doc-accent)\"/><text x=\"16\" y=\"23\" text-anchor=\"middle\" font-family=\"Anuphan\" font-weight=\"800\" font-size=\"17\" fill=\"#fff\">S</text></svg>";
+}
+<!DOCTYPE html>
+<html lang="th" class="@(h.Preview ? "preview" : "")">
+<head>
+    <title>@no · @f.Cap("title")</title>
+    <partial name="~/Views/Print/_PrintHead.cshtml" model="f" />
+</head>
+<body>
+<partial name="~/Views/Print/_PrintBar.cshtml" model="f" />
+<div class="doc @(f.Compact ? "compact" : "") @f.PaperClass">
+    <div class="c-top">
+        @if (f.Show("brand")) { @Html.Raw(logo) }
+        <h1>@f.Cap("title")@if (f.Show("subtitle")) { <small>@f.Cap("subtitle")</small> }</h1>
+        <div class="no"><b>@no</b><span>@rows.Count รายการ · @Q(rows.Sum(r => r.Qty)) ชิ้น</span></div>
+        @if (qr is not null) { <div class="qr">@Html.Raw(qr)</div> }
+    </div>
+    <dl class="c-meta">
+        @if (f.Show("wh") && h.Warehouse is not null) { <div><dt>@f.Cap("wh")</dt><dd>@h.Warehouse.Code</dd></div> }
+        @if (f.Show("filter")) { <div><dt>@f.Cap("filter")</dt><dd>@filter</dd></div> }
+        @if (f.Show("putter")) { <div><dt>@f.Cap("putter")</dt><dd>________________</dd></div> }
+    </dl>
+    <table class="lines">
+        <thead><tr><th style="width:22px">#</th><th>จาก</th>
+            @if (showLpn) { <th>@f.Cap("lpn")</th> }
+            <th>สินค้า</th>
+            @if (showOwner) { <th>@f.Cap("owner")</th> }
+            @if (showLot) { <th>@f.Cap("lot")</th> }
+            <th class="r">จำนวน</th>
+            @if (showGr) { <th>@f.Cap("gr")</th> }
+            @if (f.Show("age")) { <th>@f.Cap("age")</th> }
+            @if (f.Show("suggest")) { <th>@f.Cap("suggest")</th> }
+            @if (f.Show("actual")) { <th class="c">@f.Cap("actual")</th> }
+            @if (f.Show("check")) { <th class="c" style="width:22px">@f.Cap("check")</th> }
+        </tr></thead>
+        <tbody>
+        @{ var i = 0; }
+        @foreach (var r in rows)
+        {
+            <tr><td>@(++i)</td>
+                <td class="code">@r.From</td>
+                @if (showLpn) { <td class="code">@r.Lpn</td> }
+                <td><span class="code">@r.Sku</span><span>@r.Name@(r.Skus > 1 ? $" +{r.Skus - 1} SKU" : "")</span></td>
+                @if (showOwner) { <td class="code">@r.Owner</td> }
+                @if (showLot) { <td class="code">@r.Lot@if (r.Exp is not null) { <span style="display:block;color:var(--doc-muted)">หมด @r.Exp.Value.ToString("dd/MM/yy")</span> }</td> }
+                <td class="r">@Q(r.Qty) @r.Uom</td>
+                @if (showGr) { <td class="code">@r.Gr</td> }
+                @if (f.Show("age")) { <td style="@(r.Late ? "color:#B42318;font-weight:600" : "")">@Age(r.Age)</td> }
+                @if (f.Show("suggest")) { <td><span class="code" style="font-size:11.5px;font-weight:700">@(r.To ?? "—")</span></td> }
+                @if (f.Show("actual")) { <td class="c"><span class="box" style="width:28mm"></span></td> }
+                @if (f.Show("check")) { <td class="c"><span class="tick"></span></td> }
+            </tr>
+        }
+        </tbody>
+    </table>
+    <div class="spacer" style="min-height:2mm"></div>
+    <div class="c-bot">
+        @if (f.Show("total")) { <div class="tot">@f.Cap("total")<b>@rows.Count</b> รายการ</div> }
+        <div class="note">@(f.Show("note") ? f.Note : "เก็บช่องอื่นที่ไม่ใช่ช่องแนะนำ ให้เขียนช่องที่เก็บจริงและแจ้งเหตุผลตอนบันทึก")</div>
+        @foreach (var k in SignKeys.Where(f.Show)) { <div class="sg"><div class="ln"></div>@f.Cap(k)</div> }
+    </div>
+    @if (f.Show("pageFoot")) { <div class="c-foot"><span>พิมพ์โดย @h.PrintedBy · @T(h.PrintedAt)</span><span>Ship Code WMS</span></div> }
+</div>
+@if (h.AutoPrint) { <script>window.addEventListener('load', function () { setTimeout(function () { window.print(); }, 300); });</script> }
+</body>
+</html>
