@@ -71,9 +71,19 @@ public sealed partial class KittingController : Controller
     public Task<IActionResult> Save([FromBody] SaveBody b, CancellationToken ct) =>
         Run(async () => new { id = await Repo.SaveAsync(Wh, b.Id, b.Head, Me, ct) });
 
+    public sealed record ReleaseBody(decimal? Kits);
+
     [HttpPost("Release/{id:guid}"), RequirePermission(PStock, PermissionAction.Edit)]
-    public Task<IActionResult> Release(Guid id, CancellationToken ct) =>
-        Run(async () => { await _svc.ReleaseAsync(TenantId, Wh, id, Me, ct); return new { id }; });
+    public Task<IActionResult> Release(Guid id, [FromBody] ReleaseBody? b, CancellationToken ct) =>
+        Run(async () => { await _svc.ReleaseAsync(TenantId, Wh, id, Me, ct, b?.Kits); return new { id }; });
+
+    // kitting v2: what free stock covers now (release dialog + "จองเพิ่ม")
+    [HttpGet("ReservePlan/{id:guid}"), RequirePermission(PStock, PermissionAction.View)]
+    public Task<IActionResult> ReservePlan(Guid id, CancellationToken ct) => Run(async () => await _svc.PlanAsync(TenantId, Wh, id, ct));
+
+    [HttpPost("TopUp/{id:guid}"), RequirePermission(PStock, PermissionAction.Edit)]
+    public Task<IActionResult> TopUp(Guid id, CancellationToken ct) =>
+        Run(async () => new { id, added = await _svc.TopUpAsync(TenantId, Wh, id, Me, ct) });
 
     public sealed record BatchBody(decimal Qty, Dictionary<Guid, decimal>? Scrap, string? Note);
 

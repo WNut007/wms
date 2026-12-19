@@ -6,7 +6,7 @@
     {
         (Key: "open", Label: "ใบงานเปิดอยู่", Pill: "รวม", Tone: "acc", Caption: "ยังไม่เสร็จ / ไม่ยกเลิก", Art: "all", Unit: "ใบ"),
         (Key: "draft", Label: "ร่าง", Pill: "แก้ได้", Tone: "warn", Caption: "ยังไม่จองชิ้นส่วน", Art: "new", Unit: "ใบ"),
-        (Key: "released", Label: "ปล่อยแล้ว", Pill: "จองครบ", Tone: "info", Caption: "ชิ้นส่วนจองไว้ รอประกอบ", Art: "chk", Unit: "ใบ"),
+        (Key: "released", Label: "ปล่อยแล้ว", Pill: "จองแล้ว", Tone: "info", Caption: "ชิ้นส่วนจองไว้ รอประกอบ", Art: "chk", Unit: "ใบ"),
         (Key: "doing", Label: "กำลังประกอบ", Pill: "หน้าโต๊ะ", Tone: "info", Caption: "บันทึกผลไปบางส่วนแล้ว", Art: "run", Unit: "ใบ"),
         (Key: "done", Label: "เสร็จวันนี้", Pill: "วันนี้", Tone: "ok", Caption: "สต็อกชุดเพิ่มแล้ว", Art: "ship", Unit: "ใบ"),
     };
@@ -21,6 +21,13 @@
         .snb { height: 26px; padding: 0 7px; border: 1px solid var(--border); background: var(--surface); font: 500 12px var(--mono, ui-monospace, monospace); display: inline-flex; align-items: center; gap: 4px; cursor: pointer; white-space: nowrap; }
         .snb:focus-visible { outline: 1px solid var(--accent); }
         .snb.amb { color: #92400e; background: #fffbeb; border-color: #fcd34d; }
+        .rl-opts { display: flex; flex-direction: column; gap: 8px; }
+        .rl-opt { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--border); cursor: pointer; }
+        .rl-opt input { margin-top: 3px; accent-color: var(--accent); }
+        .rl-opt span { display: flex; flex-direction: column; gap: 2px; }
+        .rl-opt small { color: var(--muted, #6b7280); }
+        .rl-opt.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 7%, var(--surface)); }
+        .rl-opt.off { opacity: .55; cursor: default; }
         .snb.grn { color: #166534; background: #f0fdf4; border-color: #86efac; }
         .snb.red { color: #991b1b; background: #fef2f2; border-color: #fca5a5; }
         .bt-sn { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--border); background: var(--surface-2, #fafafa); font-size: 13px; }
@@ -78,7 +85,7 @@
     <template x-if="open">
         <div>
             <aside class="dr" :class="{ full, loading: recLoading && slowRec && !stale }" role="complementary" aria-labelledby="drT" :aria-busy="recLoading">
-                @{ ViewData["Chip"] = "isNew ? 'ใหม่ ยังไม่บันทึก' : wsText(rec.head.status)"; ViewData["ChipCls"] = "isNew ? 'warn' : wsChip(rec.head.status)"; ViewData["Sub"] = "(isDk() ? 'แยกชุด · ' : 'ประกอบ · ') + (rec.head.kitCode ? rec.head.kitCode + ' ' + rec.head.kitName : 'ยังไม่เลือกชุด') + (rec.head.bomVersion ? ' · BOM v' + rec.head.bomVersion : '') + (rec.head.owner ? ' · ' + rec.head.owner : '') + (rec.head.station ? ' · สถานี ' + rec.head.station : '')"; }
+                @{ ViewData["Chip"] = "isNew ? 'ใหม่ ยังไม่บันทึก' : headSt()"; ViewData["ChipCls"] = "isNew ? 'warn' : wsChip(rec.head.status)"; ViewData["Sub"] = "(isDk() ? 'แยกชุด · ' : 'ประกอบ · ') + (rec.head.kitCode ? rec.head.kitCode + ' ' + rec.head.kitName : 'ยังไม่เลือกชุด') + (rec.head.bomVersion ? ' · BOM v' + rec.head.bomVersion : '') + (rec.head.owner ? ' · ' + rec.head.owner : '') + (rec.head.station ? ' · สถานี ' + rec.head.station : '')"; }
                 <partial name="~/Views/Inventory/_StockPaneHead.cshtml" model="@("isNew ? (isDk() ? 'ใบงานแยกชุดใหม่' : 'ใบงานประกอบใหม่') : rec.head.code")" view-data="ViewData" />
                 <div class="dr-body" x-ref="body" @@keydown.f2.prevent="canBatch() ? openBatch() : (isNew && openKits())">
                     <template x-if="stale && slowRec"><div class="dr-sk" aria-busy="true"><span class="skel" style="width:45%"></span><span class="skel" style="width:90%"></span></div></template>
@@ -181,6 +188,7 @@
                     <button type="button" class="bt" x-show="rec && rec.head.status === 'InProgress'" @@click="closeShort()"><i class="ti ti-circle-check"></i>ปิดใบงาน (ได้ไม่ครบ)</button>
                     <button type="button" class="bt pri" x-show="canEdit()" :disabled="saving" @@click="save(false)"><i class="ti" :class="saving ? 'ti-loader-2' : 'ti-device-floppy'"></i><span x-text="saving ? 'กำลังบันทึก…' : 'บันทึก'"></span><kbd>Ctrl+S</kbd></button>
                     <button type="button" class="bt pri" x-show="rec && !isNew && rec.head.status === 'Draft'" :disabled="busy" @@click="release()"><i class="ti" :class="busy ? 'ti-loader-2' : 'ti-lock'"></i><span x-text="L('ปล่อย + จองชิ้นส่วน', 'ปล่อย + จองชุด')"></span></button>
+                    <button type="button" class="bt" x-show="partial()" :disabled="busy" @@click="topUp()" title="จองชุดที่เหลือจากของว่างที่เข้ามาใหม่"><i class="ti ti-lock-plus"></i>จองเพิ่ม</button>
                     <button type="button" class="bt pri" x-show="canBatch()" @@click="openBatch()"><i class="ti ti-plus"></i><span x-text="L('บันทึกผลประกอบ', 'บันทึกผลแยกชุด')"></span><kbd>F2</kbd></button>
                 </div>
             </aside>
@@ -241,6 +249,34 @@
                 <div class="ft"><span class="dim" :style="snBad() ? 'color:#991b1b' : ''" x-text="snBad() ? 'ยิง Serial ให้ครบก่อนบันทึก · ' + snBad() : L('ตัดชิ้นส่วนที่จองไว้ + เพิ่มสต็อกชุดที่ตำแหน่งเก็บ ในครั้งเดียว', 'ตัดชุดที่จองไว้ + คืนชิ้นส่วนที่ไม่เสียเข้าตำแหน่งคืน ในครั้งเดียว')"></span><span class="sp" style="flex:1"></span>
                     <button type="button" class="bt" @@click="bt.open = false">ยกเลิก<kbd>Esc</kbd></button>
                     <button type="button" class="bt pri" :disabled="busy || batchBad() || !!snBad()" @@click="submitBatch()"><i class="ti" :class="busy ? 'ti-loader-2' : 'ti-check'"></i>บันทึก<kbd>Enter</kbd></button></div>
+            </div>
+        </div>
+    </template>
+    <template x-if="rl.open">
+        <div class="pkm mk-batch mk-rel" @@keydown.escape.stop.prevent="rl.open = false" @@click.self="rl.open = false" @@keydown.enter.prevent="submitRelease()">
+            <div class="box" role="dialog" aria-modal="true" aria-labelledby="rlT" style="width:800px;height:auto;max-height:86vh">
+                <div class="hd"><i class="ti ti-lock" style="font-size:20px"></i><h3 id="rlT" x-text="L('ปล่อยใบงาน + จองชิ้นส่วน', 'ปล่อยใบงาน + จองชุด')"></h3><span class="sp" style="flex:1"></span><button type="button" class="ib" title="ปิด (Esc)" @@click="rl.open = false"><i class="ti ti-x"></i></button></div>
+                <div class="bd" style="padding:12px 16px;display:flex;flex-direction:column;gap:10px;min-height:0">
+                    <div x-html="'แผน ' + n(rl.plan.planned) + ' ชุด · ' + (rlFull() ? L('ของว่างพอประกอบครบ <b>', 'ชุดว่างพอแยกครบ <b>') + n(rl.plan.planned) + ' ชุด</b>' : L('ของว่างพอประกอบได้ <b>', 'ชุดว่างพอแยกได้ <b>') + n(rl.plan.reachable) + ' ชุด</b>' + rlShortText())"></div>
+                    <div class="dg" style="min-height:0;overflow:auto;max-height:40vh"><div class="gs dg-s dgx" style="height:auto"><table class="g tl-g">
+                        <colgroup><col><col style="width:130px"><col style="width:120px"><col style="width:110px"></colgroup>
+                        <thead><tr><th x-text="L('ชิ้นส่วน', 'ชุด')"></th><th class="num" x-text="'ต้องใช้ ' + n(rl.plan.planned) + ' ชุด'"></th><th class="num">ว่างในคลัง</th><th class="num">พอกี่ชุด</th></tr></thead>
+                        <tbody><template x-for="l in rl.plan.lines" :key="l.lineId"><tr>
+                            <td><b class="mono" x-text="l.sku"></b></td>
+                            <td class="num mono" x-text="n(l.need)"></td>
+                            <td class="num mono" :class="{ bad: l.kits < rl.plan.planned }" x-text="n(l.free)"></td>
+                            <td class="num mono" :class="{ bad: l.kits < rl.plan.planned }" x-text="n(l.kits)"></td></tr></template></tbody>
+                    </table></div></div>
+                    <template x-if="!rlFull()"><div class="rl-opts">
+                        <label class="rl-opt" :class="{ on: rl.mode === 'now', off: !rl.plan.reachable }"><input type="radio" value="now" x-model="rl.mode" :disabled="!rl.plan.reachable">
+                            <span><b x-text="'จองเท่าที่มี ' + n(rl.plan.reachable) + ' ชุด'"></b><small x-text="rl.plan.reachable ? L('เริ่มประกอบ ', 'เริ่มแยก ') + n(rl.plan.reachable) + ' ชุดได้เลย · อีก ' + n(rl.plan.planned - rl.plan.reachable) + ' ชุดกด &quot;จองเพิ่ม&quot; เมื่อของเข้า (ใบงานยังเปิดอยู่)' : L('ยังไม่มีชิ้นส่วนพอแม้แต่ 1 ชุด', 'ยังไม่มีชุดว่างในคลัง')"></small></span></label>
+                        <label class="rl-opt" :class="{ on: rl.mode === 'wait' }"><input type="radio" value="wait" x-model="rl.mode">
+                            <span><b x-text="'รอให้ครบ ' + n(rl.plan.planned) + ' ชุด'"></b><small>ไม่จองอะไร ใบงานเป็นร่างต่อไป</small></span></label>
+                    </div></template>
+                </div>
+                <div class="ft"><span class="dim">จองเป็นชุดเต็มเท่านั้น (ไม่จองชิ้นส่วนเศษ)</span><span class="sp" style="flex:1"></span>
+                    <button type="button" class="bt" @@click="rl.open = false">ยกเลิก<kbd>Esc</kbd></button>
+                    <button type="button" class="bt pri" :disabled="busy" @@click="submitRelease()"><i class="ti" :class="busy ? 'ti-loader-2' : rl.mode === 'wait' && !rlFull() ? 'ti-clock' : 'ti-lock'"></i><span x-text="rlFull() ? 'ปล่อย + จอง ' + n(rl.plan.planned) + ' ชุด' : rl.mode === 'wait' ? 'ไว้ก่อน' : 'ปล่อย + จอง ' + n(rl.plan.reachable) + ' ชุด'"></span><kbd>Enter</kbd></button></div>
             </div>
         </div>
     </template>

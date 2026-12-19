@@ -9,14 +9,19 @@ namespace WMS.BLL.Services.Inventory;
 
 // Kitting work orders (ประกอบชุด, migration 109).
 //   Release  reserve every component with the Storer's rotation (FIFO / FEFO policy), Stock.QuantityAllocated is bumped
-//            like SO allocation so every "available" figure stays right. All or nothing: short components -> refused.
+//            like SO allocation so every "available" figure stays right. Whole order all or nothing, or (v2) only n whole
+//            kits now + TopUp later (KitWorkOrderService.Reserve.cs).
 //   Record   one batch of N kits: consume reserved components (+ scrap) -> KitConsume movements, add kit stock at the output
 //            location -> KitProduce movement, output row + genealogy (kit lot <- component lots). Last batch completes the order.
 //   Close    finish short: leftover reservations are given back. Cancel: only before any batch.
 // Same pool locks as AllocationService so a work order and a sales order never take the same free stock at once.
 public interface IKitWorkOrderService
 {
-    Task ReleaseAsync(Guid tenantId, Guid warehouseId, Guid id, Guid? userId, CancellationToken ct = default);
+    /// <param name="kits">null = whole order (all or nothing); n = reserve only n whole kits now, top up later.</param>
+    Task ReleaseAsync(Guid tenantId, Guid warehouseId, Guid id, Guid? userId, CancellationToken ct = default, decimal? kits = null);
+    Task<KitReservePlan> PlanAsync(Guid tenantId, Guid warehouseId, Guid id, CancellationToken ct = default);
+    /// <summary>Reserves as many more whole kits as free stock allows (up to plan); returns the kits added.</summary>
+    Task<decimal> TopUpAsync(Guid tenantId, Guid warehouseId, Guid id, Guid? userId, CancellationToken ct = default);
     Task<KitBatchResult> RecordBatchAsync(Guid tenantId, Guid warehouseId, Guid id, KitBatchRequest req, Guid? userId, CancellationToken ct = default);
     Task CloseAsync(Guid tenantId, Guid warehouseId, Guid id, string? note, Guid? userId, CancellationToken ct = default);
     Task CancelAsync(Guid tenantId, Guid warehouseId, Guid id, string reason, Guid? userId, CancellationToken ct = default);
@@ -52,8 +57,9 @@ public sealed partial class KitWorkOrderService : IKitWorkOrderService
     private static async Task<KitWoWork> LoadAsync(IKitWorkOrderRepository repo, Guid wh, Guid id, CancellationToken ct) =>
         await repo.GetWorkAsync(wh, id, ct) ?? throw new InvalidOperationException("ไม่พบใบงานประกอบ");
 
-    public async Task ReleaseAsync(Guid tenantId, Guid warehouseId, Guid id, Guid? userId, CancellationToken ct = default)
+    public async Task ReleaseAsync(Guid tenantId, Guid warehouseId, Guid id, Guid? userId, CancellationToken ct = default, decimal? kits = null)
     {
+        if (kits is { } k0 && (k0 <= 0 || k0 != Math.Floor(k0))) throw new ArgumentException("จำนวนชุดที่จองต้องเป็นจำนวนเต็มมากกว่า 0");
         var repo = _kits.For(tenantId); var stock = _stock.For(tenantId);
         var wo = await LoadAsync(repo, warehouseId, id, ct);
         using var scope = Scope();
@@ -63,16 +69,10 @@ public sealed partial class KitWorkOrderService : IKitWorkOrderService
         if (wo.Status != "Draft") throw new InvalidOperationException("ปล่อยได้เฉพาะใบงานที่ยังเป็นร่าง");
         if (wo.Lines.Count == 0) throw new InvalidOperationException("ใบงานไม่มีชิ้นส่วน");
 
-        var shorts = new List<string>();
         // assemble reserves every part; de-kit reserves only the kit itself (line 0), the parts are outputs
-        foreach (var line in wo.Lines.Where(l => wo.WoType != "Disassemble" || l.LineNo == 0))
-        {
-            var need = line.RequiredQty - line.AllocatedQty;
-            if (need <= 0) continue;
-            var got = await AllocateAsync(tenantId, repo, stock, warehouseId, wo.OwnerId, line, need, all: true, userId, ct);
-            if (got < need) shorts.Add($"{line.Sku} ขาด {N(need - got)}");
-        }
-        if (shorts.Count > 0) throw new InvalidOperationException("ชิ้นส่วนไม่พอ ปล่อยใบงานไม่ได้: " + string.Join(", ", shorts) + " · ลดจำนวนชุดหรือรอของเข้า");
+        var target = kits is { } k && k < wo.PlannedQty ? k : wo.PlannedQty;
+        try { await ReserveToAsync(tenantId, repo, stock, wo, target, userId, ct); }
+        catch (InvalidOperationException ex) { throw new InvalidOperationException("ปล่อยใบงานไม่ได้ · " + ex.Message); }
         if (!await repo.SetReleasedAsync(id, userId, ct)) throw new InvalidOperationException("สถานะใบงานเปลี่ยนไปแล้ว ลองเปิดใหม่");
         scope.Complete();
     }

@@ -6,7 +6,7 @@
     var num = function (v) { if (v === '' || v == null) return null; var x = Number(String(v).replace(/,/g, '')); return isNaN(x) ? null : x; };
     var r4 = function (v) { return Math.round(v * 10000) / 10000; };
     var local = function (d) { if (!d) return ''; var x = new Date(d); x.setMinutes(x.getMinutes() - x.getTimezoneOffset()); return x.toISOString().slice(0, 16); };
-    var WS = { Draft: ['ร่าง', 'warn'], Released: ['ปล่อยแล้ว · จองครบ', 'info'], Picking: ['รอหยิบชิ้นส่วน', 'info'], InProgress: ['กำลังประกอบ', 'warn'], Completed: ['เสร็จ', 'ok'], Cancelled: ['ยกเลิก', 'mute'] };
+    var WS = { Draft: ['ร่าง', 'warn'], Released: ['ปล่อยแล้ว', 'info'], Picking: ['รอหยิบชิ้นส่วน', 'info'], InProgress: ['กำลังประกอบ', 'warn'], Completed: ['เสร็จ', 'ok'], Cancelled: ['ยกเลิก', 'mute'] };
     Object.assign(P.histEnt || {}, { 'inventory.KitWorkOrders': 'ใบงานประกอบ', 'inventory.KitWorkOrderLines': 'ชิ้นส่วน' });
     Object.assign(P.histField || {}, { WoNumber: 'เลขที่ใบงาน', WoType: 'ประเภท', PlannedQty: 'จำนวนสั่ง', ProducedQty: 'ประกอบแล้ว', StationLocationId: 'สถานี', OutputLocationId: 'ตำแหน่งเก็บ',
         OutputLotNo: 'ล็อตชุด', OutputExpiry: 'หมดอายุชุด', DueAt: 'กำหนดเสร็จ', ReleasedAt: 'ปล่อยเมื่อ', StartedAt: 'เริ่มประกอบ', CompletedAt: 'เสร็จเมื่อ', CloseNote: 'ปิดใบงาน',
@@ -17,6 +17,7 @@
             stage: 'open', type: '', FILTERS: ['q', 'type'], busy: false, dtm: dtm, num: num,
             kits: { open: false, q: '', rows: [], idx: 0, busy: false },
             bt: { open: false, qty: '', note: '', scrap: {} },
+            rl: { open: false, plan: null, mode: 'now' },
             sn: { lines: {}, kit: null, counts: {} },
             init: function () {
                 var self = this;
@@ -32,6 +33,23 @@
             kitLine: function () { var ls = this.rec.lines; for (var i = 0; i < ls.length; i++) if (ls[i].lineNo === 0) return ls[i]; return null; },
             partLines: function () { var self = this; return self.rec.lines.filter(function (l) { return !self.isKitLine(l); }); },
             wsText: function (s) { return (WS[s] || [s])[0]; }, wsChip: function (s) { return (WS[s] || ['', 'mute'])[1]; },
+            // pane chip: a released order says whether its reservation covers the whole plan (kitting v2 partial reserve)
+            headSt: function () { var s = this.rec.head.status; if (s !== 'Released' && s !== 'Picking') return this.wsText(s); return this.wsText(s) + (this.partial() ? ' · จองบางส่วน ' + this.n(this.covered()) + '/' + this.n(this.rec.head.planned) : ' · จองครบ'); },
+            // whole kits the reservations cover (same rule as KitWorkOrderService.Target: line RequiredQty scaled to K kits)
+            target: function (l, k) {
+                var p = this.rec.head.planned || 0;
+                if (k >= p) return l.required || 0;
+                if (this.isDk()) return r4(l.per * k);
+                var t = (l.required || 0) * k / p;
+                return l.required === Math.floor(l.required) ? Math.ceil(t - 0.000001) : r4(t);
+            },
+            covered: function () {
+                var self = this, h = self.rec.head; if (!self.rec.lines.length || h.status === 'Draft') return 0;
+                var ls = self.isDk() ? [self.kitLine()].filter(Boolean) : self.rec.lines, k = h.planned || 0;
+                while (k > 0 && ls.some(function (l) { return self.target(l, k) > (l.allocated || 0) + 0.00001; })) k--;
+                return Math.max(k, h.produced || 0);
+            },
+            partial: function () { var s = this.rec && !this.isNew && this.rec.head.status; return (s === 'Released' || s === 'Picking' || s === 'InProgress') && this.covered() < (this.rec.head.planned || 0); },
             isOpenSt: function (s) { return s !== 'Completed' && s !== 'Cancelled'; },
             tabs: function () { return this.isNew ? ['ใบงาน', 'ชิ้นส่วน'] : ['ใบงาน', 'ชิ้นส่วน', 'ผลผลิต', 'ที่มาของล็อต', 'ประวัติ']; },
             canEdit: function () { return this.rec && (this.isNew || this.rec.head.status === 'Draft'); },
@@ -57,7 +75,7 @@
                 return !Object.keys(e).length;
             },
             firstBadTab: function () { return 0; },
-            afterOpen: function () { this.bt.open = false; },
+            afterOpen: function () { this.bt.open = false; this.rl.open = false; },
             add: function (type) {
                 this.startNew({ id: null, code: '', head: { code: '', type: type === 'Disassemble' ? 'Disassemble' : 'Assemble', status: 'Draft', kitProductId: null, kitCode: '', kitName: '', owner: '', bomVersion: 0, kitTracking: '',
                     planned: '', produced: 0, prio: 2, station: '', outputLoc: '', lotNo: '', expiry: '', due: '', note: '' }, lines: [], outputs: [], trace: [] });
@@ -137,12 +155,33 @@
                 return P.postJson(url, body || {}).then(function (j) { oms.toast(typeof msg === 'function' ? msg(j) : msg); self.orig = JSON.stringify(self.payload()); self.load(id); self.fetchRec(id); return j; })
                     .catch(function (e) { self.err = e.message; oms.toast(e.message); throw e; }).finally(function () { self.busy = false; });
             },
+            // release dialog (kitting v2): server says how many whole kits free stock covers; reserve all, only those, or wait
             release: function () {
-                var self = this, h = self.rec.head;
+                var self = this;
                 if (self.dirty()) { oms.toast('บันทึกการแก้ไขก่อน แล้วค่อยปล่อยใบงาน'); return; }
-                oms.ask({ title: 'ปล่อยใบงาน ' + h.code + '?', message: self.L('ระบบจะจองชิ้นส่วนสำหรับ ' + self.n(h.planned) + ' ชุดจากสต็อกว่างตาม FIFO / FEFO ของ ' + (h.owner || 'Storer') + ' · ชิ้นส่วนไม่พอจะปล่อยไม่ได้',
-                    'ระบบจะจองชุด ' + h.kitCode + ' ' + self.n(h.planned) + ' ชุดจากสต็อกว่างตาม FIFO / FEFO ของ ' + (h.owner || 'Storer') + ' · ชุดในคลังไม่พอจะปล่อยไม่ได้'), ok: 'ปล่อย + จอง', cancel: 'ยกเลิก' })
-                    .then(function (y) { if (y) self.act('/Inventory/Kitting/Release/' + self.rec.id, {}, 'ปล่อย ' + h.code + ' แล้ว · ' + self.L('จองชิ้นส่วนครบ', 'จองชุดครบ')).catch(function () { }); });
+                if (self.busy) return;
+                self.busy = true;
+                P.getJson('/Inventory/Kitting/ReservePlan/' + self.rec.id).then(function (j) {
+                    self.rl = { open: true, plan: j, mode: j.reachable > 0 ? 'now' : 'wait' };
+                    self.$nextTick(function () { var b = document.querySelector('.mk-rel .ft .pri'); if (b) b.focus(); });
+                }).catch(function (e) { oms.toast(e.message); }).finally(function () { self.busy = false; });
+            },
+            rlFull: function () { return this.rl.plan && this.rl.plan.reachable >= this.rl.plan.planned; },
+            rlShortText: function () {
+                var p = this.rl.plan; if (!p) return '';
+                var s = p.lines.filter(function (l) { return l.kits < p.planned; }).map(function (l) { return l.sku + ' อีก ' + r4(l.need - l.allocated - l.free); });
+                return s.length ? ' (ขาด ' + s.join(', ') + ')' : '';
+            },
+            submitRelease: function () {
+                var self = this, p = self.rl.plan, h = self.rec.head;
+                if (!p || self.rl.mode === 'wait') { self.rl.open = false; return; }
+                var full = self.rlFull(), body = full ? {} : { kits: p.reachable };
+                self.act('/Inventory/Kitting/Release/' + self.rec.id, body, 'ปล่อย ' + h.code + ' แล้ว · ' + (full ? self.L('จองชิ้นส่วนครบ', 'จองชุดครบ') : 'จอง ' + self.n(p.reachable) + ' / ' + self.n(p.planned) + ' ชุด'))
+                    .then(function () { self.rl.open = false; }).catch(function () { });
+            },
+            topUp: function () {
+                var self = this;
+                self.act('/Inventory/Kitting/TopUp/' + self.rec.id, {}, function (j) { return 'จองเพิ่ม ' + self.n(j.added) + ' ชุด'; }).catch(function () { });
             },
             useOf: function (l) {
                 var q = num(this.bt.qty) || 0, use = r4(l.per * q);
