@@ -50,21 +50,8 @@ public sealed class InventoryPutawayController : Controller
         : m.Contains("insufficient", StringComparison.OrdinalIgnoreCase) || m.Contains("No stock row", StringComparison.OrdinalIgnoreCase) ? "ของไม่พอหรือถูกย้ายไปแล้ว · รีเฟรชรายการ"
         : m;
 
-    // ---- queue groups ----
-    private sealed class Grp
-    {
-        public string Id = ""; public string? Lpn; public Guid? LpnId; public Guid? Stock; public List<MStockRow> Rows = new();
-        public MStockRow F => Rows[0];
-        public int Mins => (int)(DateTime.UtcNow - Rows.Min(r => r.Since)).TotalMinutes;
-        public int Skus => Rows.Select(r => r.ProductId).Distinct().Count();
-    }
-
-    private static List<Grp> Group(IEnumerable<MStockRow> rows) =>
-        rows.GroupBy(r => r.PalletId?.ToString() ?? r.StockId.ToString()).Select(g =>
-        {
-            var f = g.First();
-            return new Grp { Id = f.PalletId is { } p ? "p:" + p : "s:" + f.StockId, Lpn = f.PalletNumber, LpnId = f.PalletId, Stock = f.PalletId is null ? f.StockId : null, Rows = g.ToList() };
-        }).ToList();
+    // ---- queue groups: PutGroups (shared with /M/Put): LPN, loose row, or virtual kit x n from one receipt ----
+    private Task<List<PutGroup>> QueueAsync(Guid wh, CancellationToken ct) => PutGroups.LoadAsync(_scan.For(TenantId), wh, ct);
 
     private static string DoneKey(PaDone d) => d.Lpn is { } l ? "d:" + l + "|" + d.At.ToString("yyyyMMddHHmm") : "d:" + d.Id;
     private static List<List<PaDone>> GroupDone(IEnumerable<PaDone> rows) => rows.GroupBy(DoneKey).Select(g => g.ToList()).ToList();
@@ -89,7 +76,7 @@ public sealed class InventoryPutawayController : Controller
     {
         size = Math.Clamp(size, 10, WMS.DAL.Common.ExportLimit.Max); page = Math.Max(1, page);
         var wh = Wh;
-        var queue = Group(await _scan.For(TenantId).PutQueueAsync(wh, ct));
+        var queue = await QueueAsync(wh, ct);
         var desk = _desk.For(TenantId);
         var done = GroupDone(await desk.DoneAsync(wh, TodayUtc, ct));
         var counts = new object[]
@@ -113,22 +100,23 @@ public sealed class InventoryPutawayController : Controller
             return (dp, d.Count, counts);
         }
         var rows = queue.Where(g => tab != "late" || g.Mins > LateMins).ToList();
-        var page0 = rows.Where(g => Hit(q, g.Lpn, g.F.LocationCode) || g.Rows.Any(r => Hit(q, r.ProductCode, r.ProductName))).ToList();
+        var page0 = rows.Where(g => Hit(q, g.Lpn, g.F.LocationCode, g.KitCode, g.KitName, g.Receipt) || g.Lines.Any(l => Hit(q, l.Row.ProductCode, l.Row.ProductName))).ToList();
         var pg = page0.Skip((page - 1) * size).Take(size).ToList();
         // receipt no. + best bin for this page only (2 + 1 round trips, whatever the page size)
-        var grs = await desk.ReceiptsAsync(pg.SelectMany(g => g.Rows).Select(r => r.StockId).ToList(), ct);
+        var grs = await desk.ReceiptsAsync(pg.Where(g => g.Receipt is null).SelectMany(g => g.Lines).Select(l => l.Row.StockId).ToList(), ct);
         var top = (await desk.TopSuggestAsync(wh, pg.Where(g => g.LpnId is null).Select(g => g.F.ProductId).Distinct().ToList(), false, ct)).ToDictionary(t => t.ProductId);
         var topL = (await desk.TopSuggestAsync(wh, pg.Where(g => g.LpnId is not null).Select(g => g.F.ProductId).Distinct().ToList(), true, ct)).ToDictionary(t => t.ProductId);
         var items = pg.Select(g =>
         {
             var f = g.F; var one = g.Skus == 1;
-            (one ? (g.LpnId is null ? top : topL) : topL).TryGetValue(f.ProductId, out var t);
-            if (!one) t = null; // a mixed LPN gets its bin in the pane (rule per first SKU would mislead)
+            (g.LpnId is null ? top : topL).TryGetValue(f.ProductId, out var t);
+            if (!one && !g.IsKit) t = null; // a mixed LPN gets its bin in the pane (rule per first SKU would mislead); a kit goes where its first part goes
             return (object)new
             {
-                id = g.Id, lpn = g.Lpn, gr = g.Rows.Select(r => grs.GetValueOrDefault(r.StockId)).FirstOrDefault(x => x is not null),
-                sku = f.ProductCode, name = f.ProductName, skus = g.Skus, uom = f.UomCode, owner = f.OwnerCode, lot = one && g.Rows.Count == 1 ? f.LotNumber : null,
-                exp = g.Rows.Min(r => r.ExpiryDate), qty = g.Rows.Sum(r => r.OnHand), from = f.LocationCode, age = g.Mins, status = "Waiting",
+                id = g.Id, lpn = g.Lpn, gr = g.Receipt ?? g.Lines.Select(l => grs.GetValueOrDefault(l.Row.StockId)).FirstOrDefault(x => x is not null),
+                sku = g.IsKit ? g.KitCode : f.ProductCode, name = g.IsKit ? g.KitName : f.ProductName, skus = g.Skus, kits = g.IsKit ? g.Kits : (int?)null,
+                uom = g.IsKit ? "ชุด" : f.UomCode, owner = f.OwnerCode, lot = one && g.Lines.Count == 1 ? f.LotNumber : null,
+                exp = g.Lines.Min(l => l.Row.ExpiryDate), qty = g.IsKit ? g.Kits : g.Qty, from = f.LocationCode, age = g.Mins, status = "Waiting",
                 to = t?.Code, rule = t is null ? (one ? "none" : "mix") : Rule(t.SameSku, t.Empty), by = (string?)null, at = (DateTime?)null,
             };
         }).ToList();
@@ -152,22 +140,23 @@ public sealed class InventoryPutawayController : Controller
             };
         }
         var scan = _scan.For(TenantId);
-        var grp = Group(await scan.PutQueueAsync(wh, ct)).FirstOrDefault(x => x.Id == id) ?? throw new ArgumentException("รายการนี้ไม่ได้รอจัดเก็บแล้ว (อาจเก็บจากแอปสแกนไปแล้ว)");
+        var grp = (await QueueAsync(wh, ct)).FirstOrDefault(x => x.Id == id) ?? throw new ArgumentException("รายการนี้ไม่ได้รอจัดเก็บแล้ว (อาจเก็บจากแอปสแกนไปแล้ว)");
         var fr = grp.F;
-        var grs = await desk.ReceiptsAsync(grp.Rows.Select(r => r.StockId).ToList(), ct);
+        var grs = await desk.ReceiptsAsync(grp.Lines.Select(l => l.Row.StockId).ToList(), ct);
         var sug = await scan.SuggestAsync(wh, fr.ProductId, fr.LocationId, grp.LpnId is not null, 3, ct);
         return new
         {
             id,
             head = new
             {
-                status = "Waiting", lpn = grp.Lpn, sku = fr.ProductCode, name = fr.ProductName, skus = grp.Skus, uom = fr.UomCode, owner = fr.OwnerCode, qty = grp.Rows.Sum(r => r.OnHand),
-                from = fr.LocationCode, to = sug.FirstOrDefault()?.Code, by = (string?)null, at = (DateTime?)null, notes = (string?)null, loose = grp.LpnId is null,
-                gr = grp.Rows.Select(r => grs.GetValueOrDefault(r.StockId)).FirstOrDefault(x => x is not null), age = grp.Mins, max = grp.LpnId is null ? fr.OnHand : 0m,
-                received = grp.Rows.Min(r => r.Since),
+                status = "Waiting", lpn = grp.Lpn, sku = grp.IsKit ? grp.KitCode : fr.ProductCode, name = grp.IsKit ? grp.KitName : fr.ProductName, skus = grp.Skus,
+                kits = grp.IsKit ? grp.Kits : (int?)null, uom = grp.IsKit ? "ชุด" : fr.UomCode, owner = fr.OwnerCode, qty = grp.IsKit ? grp.Kits : grp.Qty,
+                from = fr.LocationCode, to = sug.FirstOrDefault()?.Code, by = (string?)null, at = (DateTime?)null, notes = (string?)null, loose = grp.Kind == "stock",
+                gr = grp.Receipt ?? grp.Lines.Select(l => grs.GetValueOrDefault(l.Row.StockId)).FirstOrDefault(x => x is not null), age = grp.Mins, max = grp.Kind == "stock" ? grp.Qty : 0m,
+                received = grp.Lines.Min(l => l.Row.Since),
             },
-            rows = grp.Rows.Select(r => new { sku = r.ProductCode, name = r.ProductName, uom = r.UomCode, owner = r.OwnerCode, lot = r.LotNumber, exp = r.ExpiryDate, qty = r.OnHand,
-                hold = r.LotStatus is not null and not "Active" || r.PalletStatus is not null and not "Active" }),
+            rows = grp.Lines.Select(l => new { sku = l.Row.ProductCode, name = l.Row.ProductName, uom = l.Row.UomCode, owner = l.Row.OwnerCode, lot = l.Row.LotNumber, exp = l.Row.ExpiryDate, qty = l.Qty,
+                hold = l.Row.LotStatus is not null and not "Active" || l.Row.PalletStatus is not null and not "Active" }),
             suggest = sug.Select(s => new { loc = s.Code, zone = s.ZoneName, why = Why(s.SameSku, s.Items, s.Empty), rule = Rule(s.SameSku, s.Empty) }),
         };
     });
@@ -182,7 +171,7 @@ public sealed class InventoryPutawayController : Controller
         var code = (b.To ?? "").Trim().ToUpperInvariant();
         if (code.Length == 0) throw new ArgumentException("ระบุช่องที่จะเก็บ");
         var to = (await scan.ResolveAsync(wh, code, ct)).FirstOrDefault(h => h.Kind == "loc") ?? throw new ArgumentException($"ไม่พบตำแหน่ง {code} ในคลังนี้");
-        var grp = Group(await scan.PutQueueAsync(wh, ct)).FirstOrDefault(x => x.Id == b.Id) ?? throw new ArgumentException("รายการนี้ไม่ได้รอจัดเก็บแล้ว (อาจเก็บจากแอปสแกนไปแล้ว)");
+        var grp = (await QueueAsync(wh, ct)).FirstOrDefault(x => x.Id == b.Id) ?? throw new ArgumentException("รายการนี้ไม่ได้รอจัดเก็บแล้ว (อาจเก็บจากแอปสแกนไปแล้ว)");
         if (to.Id == grp.F.LocationId) throw new ArgumentException("ช่องปลายทางต้องไม่ใช่ช่องเดิม");
         var best = (await scan.SuggestAsync(wh, grp.F.ProductId, grp.F.LocationId, grp.LpnId is not null, 1, ct)).FirstOrDefault();
         string note;
@@ -196,17 +185,33 @@ public sealed class InventoryPutawayController : Controller
         return await MoveAsync(grp, to.Id, to.Code, b.Qty, note, ct);
     });
 
-    private async Task<object> MoveAsync(Grp grp, Guid toId, string toCode, decimal? qty, string note, CancellationToken ct)
+    private async Task<object> MoveAsync(PutGroup grp, Guid toId, string toCode, decimal? qty, string note, CancellationToken ct)
     {
         if (grp.LpnId is { } p)
         {
             var n = await _moves.MoveLpnAsync(TenantId, p, toId, note, _user.UserId, ct, "Putaway");
-            return new { done = n, to = toCode, qty = grp.Rows.Sum(r => r.OnHand) };
+            return new { done = n, to = toCode, qty = grp.Qty };
         }
-        var s = grp.F; var q = qty is > 0 ? qty.Value : s.OnHand;
-        if (q > s.OnHand) throw new ArgumentException($"เก็บได้ไม่เกิน {s.OnHand:#,0.##} {s.UomCode}");
+        if (grp.IsKit) return new { done = await PutKitAsync(_moves, TenantId, grp, toId, note, _user.UserId, ct), to = toCode, qty = grp.Kits };
+        var s = grp.F; var max = grp.Qty; var q = qty is > 0 ? qty.Value : max;
+        if (q > max) throw new ArgumentException($"เก็บได้ไม่เกิน {max:#,0.##} {s.UomCode}");
         await _moves.MoveAsync(TenantId, new MoveBalanceRequest(s.StockId, q, toId), note, _user.UserId, ct, "Putaway");
         return new { done = 1, to = toCode, qty = q };
+    }
+
+    // A kit group: n x per of every part to the same bin, all or nothing.
+    internal static async Task<int> PutKitAsync(IStockMoveService moves, Guid tenantId, PutGroup grp, Guid toId, string note, Guid? userId, CancellationToken ct)
+    {
+        using var tx = new System.Transactions.TransactionScope(System.Transactions.TransactionScopeOption.Required,
+            new System.Transactions.TransactionOptions { IsolationLevel = System.Transactions.IsolationLevel.ReadCommitted }, System.Transactions.TransactionScopeAsyncFlowOption.Enabled);
+        var kitNote = $"{note} · ชุด {grp.KitCode} x {grp.Kits}";
+        foreach (var l in grp.Lines)
+        {
+            if (l.Row.LocationId == toId) throw new ArgumentException("ช่องปลายทางต้องไม่ใช่ช่องเดิม");
+            await moves.MoveAsync(tenantId, new MoveBalanceRequest(l.Row.StockId, l.Qty, toId), kitNote, userId, ct, "Putaway");
+        }
+        tx.Complete();
+        return grp.Lines.Count;
     }
 
     // Selected rows each go to their current best bin (re-asked per row, so earlier moves fill bins first). Rows with no bin are skipped.
@@ -216,12 +221,12 @@ public sealed class InventoryPutawayController : Controller
         var ids = (b.Ids ?? new()).Distinct().Take(200).ToList();
         if (ids.Count == 0) throw new ArgumentException("ยังไม่ได้เลือกรายการ");
         var wh = Wh; var scan = _scan.For(TenantId);
-        var queue = Group(await scan.PutQueueAsync(wh, ct)).ToDictionary(g => g.Id);
+        var queue = (await QueueAsync(wh, ct)).ToDictionary(g => g.Id);
         int ok = 0; var skipped = new List<string>();
         foreach (var id in ids)
         {
             if (!queue.TryGetValue(id, out var g)) { skipped.Add(id + " (ไม่ได้รอเก็บแล้ว)"); continue; }
-            var name = g.Lpn ?? g.F.ProductCode;
+            var name = g.Lpn ?? (g.IsKit ? $"{g.KitCode} x {g.Kits}" : g.F.ProductCode);
             var best = (await scan.SuggestAsync(wh, g.F.ProductId, g.F.LocationId, g.LpnId is not null, 1, ct)).FirstOrDefault();
             if (best is null) { skipped.Add(name + " (ไม่มีช่องแนะนำ)"); continue; }
             try { await MoveAsync(g, best.LocationId, best.Code, null, "จัดเก็บตามช่องแนะนำ (ทีละหลายรายการ)", ct); ok++; }

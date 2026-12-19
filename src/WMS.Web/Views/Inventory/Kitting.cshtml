@@ -28,6 +28,7 @@
             <span class="sp"></span>
             <span class="hint" x-text="total + ' ใบ'"></span>
             <button type="button" class="bt" @@click="excel()"><i class="ti ti-file-spreadsheet"></i>Excel</button>
+            <button type="button" class="bt" @@click="add('Disassemble')"><i class="ti ti-arrows-split-2"></i>แยกชุด</button>
             <button type="button" class="bt pri" @@click="add()"><i class="ti ti-plus"></i>สร้างใบงานประกอบ<kbd>N</kbd></button>
         </div>
         <div class="gw gfix gfull">
@@ -68,8 +69,8 @@
     <template x-if="open">
         <div>
             <aside class="dr" :class="{ full, loading: recLoading && slowRec && !stale }" role="complementary" aria-labelledby="drT" :aria-busy="recLoading">
-                @{ ViewData["Chip"] = "isNew ? 'ใหม่ ยังไม่บันทึก' : wsText(rec.head.status)"; ViewData["ChipCls"] = "isNew ? 'warn' : wsChip(rec.head.status)"; ViewData["Sub"] = "'ประกอบ · ' + (rec.head.kitCode ? rec.head.kitCode + ' ' + rec.head.kitName : 'ยังไม่เลือกชุด') + (rec.head.bomVersion ? ' · BOM v' + rec.head.bomVersion : '') + (rec.head.owner ? ' · ' + rec.head.owner : '') + (rec.head.station ? ' · สถานี ' + rec.head.station : '')"; }
-                <partial name="~/Views/Inventory/_StockPaneHead.cshtml" model="@("isNew ? 'ใบงานประกอบใหม่' : rec.head.code")" view-data="ViewData" />
+                @{ ViewData["Chip"] = "isNew ? 'ใหม่ ยังไม่บันทึก' : wsText(rec.head.status)"; ViewData["ChipCls"] = "isNew ? 'warn' : wsChip(rec.head.status)"; ViewData["Sub"] = "(isDk() ? 'แยกชุด · ' : 'ประกอบ · ') + (rec.head.kitCode ? rec.head.kitCode + ' ' + rec.head.kitName : 'ยังไม่เลือกชุด') + (rec.head.bomVersion ? ' · BOM v' + rec.head.bomVersion : '') + (rec.head.owner ? ' · ' + rec.head.owner : '') + (rec.head.station ? ' · สถานี ' + rec.head.station : '')"; }
+                <partial name="~/Views/Inventory/_StockPaneHead.cshtml" model="@("isNew ? (isDk() ? 'ใบงานแยกชุดใหม่' : 'ใบงานประกอบใหม่') : rec.head.code")" view-data="ViewData" />
                 <div class="dr-body" x-ref="body" @@keydown.f2.prevent="canBatch() ? openBatch() : (isNew && openKits())">
                     <template x-if="stale && slowRec"><div class="dr-sk" aria-busy="true"><span class="skel" style="width:45%"></span><span class="skel" style="width:90%"></span></div></template>
                     <template x-if="rec && !stale">
@@ -78,24 +79,25 @@
                                 <template x-for="s in flowSteps()" :key="s.t"><span :class="s.c"><i class="ti ti-check" x-show="s.c === 'd'"></i><span style="display:contents" x-text="s.t"></span></span></template>
                             </div>
                             <div class="bkpis" x-show="!isNew">
-                                <div class="bkpi"><div class="eb">ประกอบแล้ว</div><div class="val"><span x-text="n(rec.head.produced)"></span><small x-text="'/ ' + n(rec.head.planned) + ' ชุด'"></small></div><div class="kprog"><i :style="{ width: pct() + '%' }"></i></div></div>
-                                <div class="bkpi"><div class="eb">ประกอบต่อได้จากที่จอง</div><div class="val"><span x-text="n(canMake())"></span><small>ชุด</small></div><div class="sub" x-text="rec.head.status === 'Draft' ? 'ยังไม่ได้จอง · ประกอบได้จากของว่าง ' + n(buildable()) + ' ชุด' : 'ชิ้นส่วนที่จองไว้ยังเหลือพอ'"></div></div>
-                                <div class="bkpi"><div class="eb">ของเสียระหว่างประกอบ</div><div class="val" :class="{ bad: scrapTot() > 0 }"><span x-text="n(scrapTot())"></span><small>ชิ้น</small></div><div class="sub" x-text="scrapText()"></div></div>
-                                <div class="bkpi"><div class="eb">เก็บชุดที่เสร็จที่</div><div class="val" style="font-size:18px"><span class="mono" x-text="rec.head.outputLoc || rec.head.station || '—'"></span></div><div class="sub" x-text="'ล็อตชุด ' + (rec.head.lotNo || (rec.head.kitTracking && rec.head.kitTracking !== 'None' ? rec.head.code : 'ไม่ใช้ล็อต'))"></div></div>
+                                <div class="bkpi"><div class="eb" x-text="L('ประกอบแล้ว', 'แยกแล้ว')"></div><div class="val"><span x-text="n(rec.head.produced)"></span><small x-text="'/ ' + n(rec.head.planned) + ' ชุด'"></small></div><div class="kprog"><i :style="{ width: pct() + '%' }"></i></div></div>
+                                <div class="bkpi"><div class="eb" x-text="L('ประกอบต่อได้จากที่จอง', 'แยกต่อได้')"></div><div class="val"><span x-text="n(canMake())"></span><small>ชุด</small></div><div class="sub" x-text="rec.head.status === 'Draft' ? L('ยังไม่ได้จอง · ประกอบได้จากของว่าง ', 'ยังไม่ได้จอง · ชุดว่างในคลัง ') + n(buildable()) + ' ชุด' : L('ชิ้นส่วนที่จองไว้ยังเหลือพอ', 'ชุดที่จองไว้ + ชุดว่างในคลัง')"></div></div>
+                                <div class="bkpi"><div class="eb" x-text="L('ของเสียระหว่างประกอบ', 'ชิ้นส่วนเสีย (ไม่คืนเข้าสต็อก)')"></div><div class="val" :class="{ bad: scrapTot() > 0 }"><span x-text="n(scrapTot())"></span><small>ชิ้น</small></div><div class="sub" x-text="scrapText()"></div></div>
+                                <div class="bkpi"><div class="eb" x-text="L('เก็บชุดที่เสร็จที่', 'คืนชิ้นส่วนที่')"></div><div class="val" style="font-size:18px"><span class="mono" x-text="rec.head.outputLoc || rec.head.station || '—'"></span></div><div class="sub" x-text="isDk() ? 'ชิ้นส่วนมีล็อต = กลับล็อตเดิมที่ใช้ประกอบ' : 'ล็อตชุด ' + (rec.head.lotNo || (rec.head.kitTracking && rec.head.kitTracking !== 'None' ? rec.head.code : 'ไม่ใช้ล็อต'))"></div></div>
                             </div>
                             <section class="of-sec" data-sec="kw.head" :class="{ on: tab === 0 }">
                                 <h2><span class="n">1</span>ใบงาน</h2>
                                 <div class="sec-b"><div class="fg">
                                     <label class="fld"><span>เลขที่ใบงาน</span><input class="f mono" :value="rec.head.code || 'ออกเลขตอนบันทึก'" readonly></label>
+                                    <label class="fld"><span>ประเภท</span><select class="f" x-model="rec.head.type" :disabled="!isNew" @@change="setType()"><option value="Assemble">ประกอบชุด</option><option value="Disassemble">แยกชุด (de-kit)</option></select></label>
                                     <label class="fld"><span>ชุดสินค้า (Assembled)</span>
                                         <span style="display:flex;gap:4px"><input class="f mono" style="flex:1" :class="{ bad: bad('kit') }" :value="rec.head.kitCode ? rec.head.kitCode + ' · ' + rec.head.kitName : ''" placeholder="F2 เลือกชุด" readonly @@click="isNew && openKits()" @@keydown.enter.prevent="isNew && openKits()">
                                         <button type="button" class="bt" x-show="isNew" @@click="openKits()" title="เลือกชุด (F2)"><i class="ti ti-list-search"></i></button></span></label>
-                                    <label class="fld"><span>จำนวนชุดที่สั่ง</span><input class="f mono" style="text-align:right" inputmode="numeric" :class="{ bad: bad('planned') }" x-model="rec.head.planned" :readonly="!canEdit()"></label>
+                                    <label class="fld"><span x-text="L('จำนวนชุดที่สั่ง', 'จำนวนชุดที่จะแยก')"></span><input class="f mono" style="text-align:right" inputmode="numeric" :class="{ bad: bad('planned') }" x-model="rec.head.planned" :readonly="!canEdit()"></label>
                                     <label class="fld"><span>ความด่วน</span><select class="f" x-model.number="rec.head.prio" :disabled="!canEdit()"><option value="1">ด่วน</option><option value="2">ปกติ</option><option value="3">ทำเมื่อว่าง</option></select></label>
-                                    <label class="fld"><span>สถานีประกอบ (ตำแหน่ง)</span><input class="f mono" :class="{ bad: bad('station') }" x-model.trim="rec.head.station" :readonly="!canEdit()" placeholder="เช่น KIT-01"></label>
-                                    <label class="fld"><span>ตำแหน่งเก็บชุดที่เสร็จ</span><input class="f mono" :class="{ bad: bad('outputLoc') }" x-model.trim="rec.head.outputLoc" :readonly="!canEdit() && !canBatch()" placeholder="ว่าง = ใช้สถานี"></label>
-                                    <label class="fld"><span>ล็อตชุดที่ได้</span><input class="f mono" maxlength="50" x-model.trim="rec.head.lotNo" :readonly="!canEdit()" :placeholder="rec.head.kitTracking === 'None' ? 'ชุดนี้ไม่ใช้ล็อต' : 'ว่าง = ใช้เลขที่ใบงาน'"></label>
-                                    <label class="fld"><span>วันหมดอายุชุด</span><input class="f mono" type="date" x-model="rec.head.expiry" :readonly="!canEdit()" :title="'ว่าง = ' + expiryRuleText()"></label>
+                                    <label class="fld"><span x-text="L('สถานีประกอบ (ตำแหน่ง)', 'สถานีแยกชุด (ตำแหน่ง)')"></span><input class="f mono" :class="{ bad: bad('station') }" x-model.trim="rec.head.station" :readonly="!canEdit()" placeholder="เช่น KIT-01"></label>
+                                    <label class="fld"><span x-text="L('ตำแหน่งเก็บชุดที่เสร็จ', 'ตำแหน่งคืนชิ้นส่วน')"></span><input class="f mono" :class="{ bad: bad('outputLoc') }" x-model.trim="rec.head.outputLoc" :readonly="!canEdit() && !canBatch()" placeholder="ว่าง = ใช้สถานี"></label>
+                                    <label class="fld"><span x-text="L('ล็อตชุดที่ได้', 'ล็อตชิ้นส่วน (เมื่อหาที่มาไม่เจอ)')"></span><input class="f mono" maxlength="50" x-model.trim="rec.head.lotNo" :readonly="!canEdit()" :placeholder="isDk() ? 'ว่าง = ใช้เลขที่ใบงาน' : rec.head.kitTracking === 'None' ? 'ชุดนี้ไม่ใช้ล็อต' : 'ว่าง = ใช้เลขที่ใบงาน'"></label>
+                                    <label class="fld" x-show="!isDk()"><span>วันหมดอายุชุด</span><input class="f mono" type="date" x-model="rec.head.expiry" :readonly="!canEdit()" :title="'ว่าง = ' + expiryRuleText()"></label>
                                     <label class="fld"><span>กำหนดเสร็จ</span><input class="f mono" type="datetime-local" x-model="rec.head.due" :readonly="!canEdit()"></label>
                                     <label class="fld w2"><span>หมายเหตุ</span><input class="f" maxlength="500" x-model="rec.head.note" :readonly="!canEdit()"></label>
                                     <label class="fld w2" x-show="rec.head.cancelReason"><span>เหตุผลยกเลิก</span><input class="f" :value="rec.head.cancelReason" readonly></label>
@@ -103,33 +105,33 @@
                                 </div></div>
                             </section>
                             <section class="of-sec" data-sec="kw.lines" :class="{ on: tab === 1 }">
-                                <h2><span class="n">2</span>ชิ้นส่วน<small class="sec-sum" x-text="isNew ? 'จาก BOM ที่ใช้งานของชุด · ชุดย่อยแบบ Virtual แตกเป็นชิ้นส่วน' : rec.lines.length + ' รายการ'"></small></h2>
+                                <h2><span class="n">2</span>ชิ้นส่วน<small class="sec-sum" x-text="isDk() ? 'บรรทัดแรก = ชุดที่แยก · ที่เหลือ = ชิ้นส่วนที่ได้คืนตาม BOM' : isNew ? 'จาก BOM ที่ใช้งานของชุด · ชุดย่อยแบบ Virtual แตกเป็นชิ้นส่วน' : rec.lines.length + ' รายการ'"></small></h2>
                                 <div class="sec-b flush"><div class="dg"><div class="gs dg-s dgx" style="height:auto"><table class="g tl-g">
                                     <colgroup><col style="width:36px"><col><col style="width:80px"><col style="width:90px"><col style="width:90px"><col style="width:90px"><col style="width:90px"><col style="width:70px"><col class="cmp-x" style="width:170px"><col class="cmp-x" style="width:190px"></colgroup>
-                                    <thead><tr><th>#</th><th class="kpc">ชิ้นส่วน</th><th class="num">ต่อชุด</th><th class="num">ต้องใช้</th><th class="num" x-text="rec.head.status === 'Draft' || isNew ? 'ว่างในคลัง' : 'จอง'"></th><th class="num">ใช้ไป</th><th class="num">เหลือจอง</th><th class="num">เสีย</th><th class="cmp-x">ล็อต · หมดอายุ</th><th class="cmp-x">หยิบจาก</th></tr></thead>
+                                    <thead><tr><th>#</th><th class="kpc">ชิ้นส่วน</th><th class="num">ต่อชุด</th><th class="num" x-text="L('ต้องใช้', 'ต้องได้')"></th><th class="num" x-text="rec.head.status === 'Draft' || isNew ? 'ว่างในคลัง' : 'จอง'"></th><th class="num" x-text="L('ใช้ไป', 'ตัด / คืนแล้ว')"></th><th class="num">เหลือจอง</th><th class="num">เสีย</th><th class="cmp-x">ล็อต · หมดอายุ</th><th class="cmp-x">หยิบจาก</th></tr></thead>
                                     <tbody>
-                                        <template x-for="(l, k) in rec.lines" :key="k"><tr>
-                                            <td class="mono dim" x-text="k + 1"></td>
-                                            <td><span class="pc"><b class="mono" x-text="l.sku"></b><span class="pn" x-text="l.name + (l.subKit ? ' · จากชุด ' + l.subKit : '') + (l.isPackaging ? ' · บรรจุภัณฑ์' : '')"></span></span></td>
+                                        <template x-for="(l, k) in rec.lines" :key="k"><tr :class="{ 'kit-in': isKitLine(l) }">
+                                            <td class="mono dim" x-text="isKitLine(l) ? '' : (isDk() ? k : k + 1)"></td>
+                                            <td><span class="pc"><b class="mono" x-text="l.sku"></b><span class="pn" x-text="(isKitLine(l) ? 'ชุดที่แยก · ' : '') + l.name + (l.subKit ? ' · จากชุด ' + l.subKit : '') + (l.isPackaging ? ' · บรรจุภัณฑ์' : '')"></span></span></td>
                                             <td class="num mono" x-text="n(l.per)"></td>
                                             <td class="num mono" x-text="n(reqOf(l))"></td>
-                                            <td class="num mono" :class="{ bad: (rec.head.status === 'Draft' || isNew) && l.avail < reqOf(l) }" x-text="rec.head.status === 'Draft' || isNew ? n(l.avail) : n(l.allocated)"></td>
+                                            <td class="num mono" :class="{ bad: (rec.head.status === 'Draft' || isNew) && (!isDk() || isKitLine(l)) && l.avail < reqOf(l) }" x-text="isDk() && !isKitLine(l) ? '—' : rec.head.status === 'Draft' || isNew ? n(l.avail) : n(l.allocated)"></td>
                                             <td class="num mono" x-text="n(l.consumed)"></td>
-                                            <td class="num mono" x-text="n(Math.max(0, (l.allocated || 0) - (l.consumed || 0) - (l.scrap || 0)))"></td>
+                                            <td class="num mono" x-text="isDk() && !isKitLine(l) ? '—' : n(Math.max(0, (l.allocated || 0) - (l.consumed || 0) - (l.scrap || 0)))"></td>
                                             <td class="num mono" :class="{ bad: l.scrap > 0 }" x-text="n(l.scrap)"></td>
                                             <td class="mono cmp-x" x-text="l.lots || '—'"></td>
                                             <td class="mono cmp-x" x-text="l.from || '—'"></td>
                                         </tr></template>
                                         <tr class="emp" x-show="!rec.lines.length"><td colspan="10"><div class="empty">@EmptyTray.Icon<h3>ยังไม่มีชิ้นส่วน</h3><p>เลือกชุดสินค้าก่อน (F2) ระบบดึงชิ้นส่วนจาก BOM ให้</p></div></td></tr>
                                     </tbody>
-                                    <tfoot><tr><td colspan="10" class="dim" x-text="rec.lines.length + ' รายการ · ' + (rec.head.status === 'Draft' || isNew ? 'ตัวแดง = ของว่างไม่พอ (ปล่อยใบงานไม่ได้)' : 'จองแล้วตาม FIFO / FEFO ของ Storer')"></td></tr></tfoot>
+                                    <tfoot><tr><td colspan="10" class="dim" x-text="(isDk() ? partLines().length + ' ชิ้นส่วน · ' : rec.lines.length + ' รายการ · ') + (rec.head.status === 'Draft' || isNew ? L('ตัวแดง = ของว่างไม่พอ (ปล่อยใบงานไม่ได้)', 'ตัวแดง = ชุดในคลังไม่พอ (ปล่อยใบงานไม่ได้)') : L('จองแล้วตาม FIFO / FEFO ของ Storer', 'จองชุดตาม FIFO / FEFO ของ Storer'))"></td></tr></tfoot>
                                 </table></div></div></div>
                             </section>
                             <section class="of-sec" data-sec="kw.out" :class="{ on: tab === 2 }" x-show="!isNew">
-                                <h2><span class="n">3</span>ผลผลิต<small class="sec-sum" x-text="rec.outputs.length + ' ครั้ง · F2 บันทึกผลประกอบ'"></small></h2>
+                                <h2><span class="n">3</span>ผลผลิต<small class="sec-sum" x-text="rec.outputs.length + ' ครั้ง · F2 ' + L('บันทึกผลประกอบ', 'บันทึกผลแยกชุด')"></small></h2>
                                 <div class="sec-b flush"><div class="dg"><div class="gs dg-s dgx" style="height:auto"><table class="g tl-g">
                                     <colgroup><col style="width:36px"><col style="width:130px"><col style="width:110px"><col style="width:160px"><col style="width:130px"><col style="width:140px"><col></colgroup>
-                                    <thead><tr><th>#</th><th>เวลา</th><th class="num">จำนวนชุด</th><th>ล็อตชุด</th><th>ตำแหน่ง</th><th>ผู้บันทึก</th><th>หมายเหตุ</th></tr></thead>
+                                    <thead><tr><th>#</th><th>เวลา</th><th class="num" x-text="L('จำนวนชุด', 'ชุดที่แยก')"></th><th>ล็อตชุด</th><th>ตำแหน่ง</th><th>ผู้บันทึก</th><th>หมายเหตุ</th></tr></thead>
                                     <tbody>
                                         <template x-for="o in rec.outputs" :key="o.id"><tr>
                                             <td class="mono dim" x-text="o.batchNo"></td><td class="mono" x-text="dtm(o.at)"></td><td class="num mono" x-text="n(o.qty)"></td>
@@ -140,10 +142,10 @@
                                 </table></div></div></div>
                             </section>
                             <section class="of-sec" data-sec="kw.trace" :class="{ on: tab === 3 }" x-show="!isNew">
-                                <h2><span class="n">4</span>ที่มาของล็อต<small class="sec-sum">ล็อตชุด ← ล็อตชิ้นส่วนที่ใช้ (ใช้ตามรอยเวลาเรียกคืน)</small></h2>
+                                <h2><span class="n">4</span>ที่มาของล็อต<small class="sec-sum" x-text="L('ล็อตชุด ← ล็อตชิ้นส่วนที่ใช้ (ใช้ตามรอยเวลาเรียกคืน)', 'ล็อตชุดที่แยก → ล็อตชิ้นส่วนที่คืนเข้าสต็อก')"></small></h2>
                                 <div class="sec-b flush"><div class="dg"><div class="gs dg-s dgx" style="height:auto"><table class="g tl-g">
                                     <colgroup><col style="width:70px"><col style="width:160px"><col><col style="width:150px"><col style="width:110px"><col style="width:100px"></colgroup>
-                                    <thead><tr><th>ครั้งที่</th><th>ล็อตชุด</th><th class="kpc">ชิ้นส่วน</th><th>ล็อตชิ้นส่วน</th><th class="cmp-x">หมดอายุ</th><th class="num">ใช้</th></tr></thead>
+                                    <thead><tr><th>ครั้งที่</th><th>ล็อตชุด</th><th class="kpc">ชิ้นส่วน</th><th>ล็อตชิ้นส่วน</th><th class="cmp-x">หมดอายุ</th><th class="num" x-text="L('ใช้', 'คืน')"></th></tr></thead>
                                     <tbody>
                                         <template x-for="(t, k) in rec.trace" :key="k"><tr>
                                             <td class="mono dim" x-text="t.batchNo"></td><td class="mono" x-text="t.outputLot || '—'"></td>
@@ -169,8 +171,8 @@
                     <button type="button" class="bt" @@click="close()">ปิด<kbd>Esc</kbd></button>
                     <button type="button" class="bt" x-show="rec && rec.head.status === 'InProgress'" @@click="closeShort()"><i class="ti ti-circle-check"></i>ปิดใบงาน (ได้ไม่ครบ)</button>
                     <button type="button" class="bt pri" x-show="canEdit()" :disabled="saving" @@click="save(false)"><i class="ti" :class="saving ? 'ti-loader-2' : 'ti-device-floppy'"></i><span x-text="saving ? 'กำลังบันทึก…' : 'บันทึก'"></span><kbd>Ctrl+S</kbd></button>
-                    <button type="button" class="bt pri" x-show="rec && !isNew && rec.head.status === 'Draft'" :disabled="busy" @@click="release()"><i class="ti" :class="busy ? 'ti-loader-2' : 'ti-lock'"></i>ปล่อย + จองชิ้นส่วน</button>
-                    <button type="button" class="bt pri" x-show="canBatch()" @@click="openBatch()"><i class="ti ti-plus"></i>บันทึกผลประกอบ<kbd>F2</kbd></button>
+                    <button type="button" class="bt pri" x-show="rec && !isNew && rec.head.status === 'Draft'" :disabled="busy" @@click="release()"><i class="ti" :class="busy ? 'ti-loader-2' : 'ti-lock'"></i><span x-text="L('ปล่อย + จองชิ้นส่วน', 'ปล่อย + จองชุด')"></span></button>
+                    <button type="button" class="bt pri" x-show="canBatch()" @@click="openBatch()"><i class="ti ti-plus"></i><span x-text="L('บันทึกผลประกอบ', 'บันทึกผลแยกชุด')"></span><kbd>F2</kbd></button>
                 </div>
             </aside>
         </div>
@@ -179,22 +181,22 @@
     <template x-if="kits.open">
         <div class="pkm mk-batch" @@keydown="kitKey($event)" @@click.self="kits.open = false">
             <div class="box" role="dialog" aria-modal="true" aria-labelledby="kpT" style="width:820px;height:auto;max-height:84vh">
-                <div class="hd"><i class="ti ti-puzzle" style="font-size:20px"></i><h3 id="kpT">เลือกชุดที่จะประกอบ</h3><span class="sp" style="flex:1"></span><button type="button" class="ib" title="ปิด (Esc)" @@click="kits.open = false"><i class="ti ti-x"></i></button></div>
+                <div class="hd"><i class="ti ti-puzzle" style="font-size:20px"></i><h3 id="kpT" x-text="L('เลือกชุดที่จะประกอบ', 'เลือกชุดที่จะแยก')"></h3><span class="sp" style="flex:1"></span><button type="button" class="ib" title="ปิด (Esc)" @@click="kits.open = false"><i class="ti ti-x"></i></button></div>
                 <div class="bd" style="padding:12px 16px;display:flex;flex-direction:column;gap:10px;min-height:0">
                     <div style="display:flex;gap:6px"><input id="kitQ" class="f q" style="flex:1" x-model="kits.q" placeholder="SKU ชุด / ชื่อ / บาร์โค้ด / Storer" aria-label="ค้นหาชุด"><button type="button" class="bt" @@click="runKits()"><i class="ti ti-search"></i>ค้นหา</button></div>
                     <div class="dg" style="min-height:0;overflow:auto;max-height:56vh"><div class="gs dg-s dgx" style="height:auto"><table class="g tl-g">
                         <colgroup><col><col style="width:100px"><col style="width:80px"><col style="width:110px"><col style="width:120px"></colgroup>
-                        <thead><tr><th>ชุดสินค้า</th><th>Storer</th><th>BOM</th><th>สถานี</th><th class="num">ประกอบได้ตอนนี้</th></tr></thead>
+                        <thead><tr><th>ชุดสินค้า</th><th>Storer</th><th>BOM</th><th>สถานี</th><th class="num" x-text="L('ประกอบได้ตอนนี้', 'ชุดว่างในคลัง')"></th></tr></thead>
                         <tbody>
                             <template x-for="i in (kits.busy && !kits.rows.length ? 4 : 0)" :key="'sk' + i"><tr class="skr" x-init="omsSkelRow($el)"></tr></template>
                             <template x-for="(x, k) in kits.rows" :key="x.id"><tr :class="{ sel: k === kits.idx }" style="cursor:pointer" @@click="chooseKit(x)" @@mouseenter="kits.idx = k">
                                 <td><span class="pc"><b class="mono" x-text="x.code"></b><span class="pn" x-text="x.name"></span></span></td><td class="mono" x-text="x.owner"></td>
-                                <td class="mono" x-text="'v' + x.version"></td><td class="mono" x-text="x.station || '—'"></td><td class="num mono" :class="{ bad: x.buildable <= 0 }" x-text="n(x.buildable) + ' ชุด'"></td></tr></template>
+                                <td class="mono" x-text="'v' + x.version"></td><td class="mono" x-text="x.station || '—'"></td><td class="num mono" :class="{ bad: (isDk() ? x.onHand : x.buildable) <= 0 }" x-text="n(isDk() ? x.onHand : x.buildable) + ' ชุด'"></td></tr></template>
                             <tr class="emp" x-show="!kits.busy && !kits.rows.length"><td colspan="5"><div class="empty">@EmptyTray.Icon<h3>ไม่พบชุดแบบประกอบจริง</h3><p>ตั้งชนิดชุดเป็น "ประกอบจริง" + BOM ที่ใช้งาน ในหน้า SKU แท็บ ชุดสินค้า (BOM)</p></div></td></tr>
                         </tbody>
                     </table></div></div>
                 </div>
-                <div class="ft"><span class="dim">↑ / ↓ เลือก · Enter ใช้ชุดนี้ · ประกอบได้ = ของว่างของชิ้นส่วนที่น้อยที่สุด</span><span class="sp" style="flex:1"></span><button type="button" class="bt" @@click="kits.open = false">ปิด<kbd>Esc</kbd></button></div>
+                <div class="ft"><span class="dim" x-text="L('↑ / ↓ เลือก · Enter ใช้ชุดนี้ · ประกอบได้ = ของว่างของชิ้นส่วนที่น้อยที่สุด', '↑ / ↓ เลือก · Enter ใช้ชุดนี้ · ชุดว่าง = สต็อกชุดที่ยังไม่ถูกจอง')"></span><span class="sp" style="flex:1"></span><button type="button" class="bt" @@click="kits.open = false">ปิด<kbd>Esc</kbd></button></div>
             </div>
         </div>
     </template>
@@ -202,25 +204,26 @@
     <template x-if="bt.open">
         <div class="pkm mk-batch" @@keydown.escape.stop.prevent="bt.open = false" @@click.self="bt.open = false">
             <div class="box" role="dialog" aria-modal="true" aria-labelledby="btT" style="width:720px;height:auto;max-height:86vh">
-                <div class="hd"><i class="ti ti-puzzle" style="font-size:20px"></i><h3 id="btT" x-text="'บันทึกผลประกอบ ' + rec.head.code"></h3><span class="sp" style="flex:1"></span><button type="button" class="ib" title="ปิด (Esc)" @@click="bt.open = false"><i class="ti ti-x"></i></button></div>
+                <div class="hd"><i class="ti ti-puzzle" style="font-size:20px"></i><h3 id="btT" x-text="L('บันทึกผลประกอบ ', 'บันทึกผลแยกชุด ') + rec.head.code"></h3><span class="sp" style="flex:1"></span><button type="button" class="ib" title="ปิด (Esc)" @@click="bt.open = false"><i class="ti ti-x"></i></button></div>
                 <div class="bd" style="padding:12px 16px;display:flex;flex-direction:column;gap:10px;min-height:0" @@keydown.enter.prevent="submitBatch()">
                     <div class="fg">
-                        <label class="fld"><span x-text="'ประกอบได้ครั้งนี้ (เหลือ ' + n(left()) + ' ชุด)'"></span><input id="btQty" class="f mono" style="text-align:right" inputmode="numeric" :class="{ bad: batchBad() }" x-model="bt.qty"></label>
+                        <label class="fld"><span x-text="L('ประกอบได้ครั้งนี้', 'แยกครั้งนี้') + ' (เหลือ ' + n(left()) + ' ชุด)'"></span><input id="btQty" class="f mono" style="text-align:right" inputmode="numeric" :class="{ bad: batchBad() }" x-model="bt.qty"></label>
                         <label class="fld"><span>หมายเหตุ</span><input class="f" maxlength="200" x-model="bt.note" placeholder="เช่น ลังที่ 1-2"></label>
                     </div>
                     <div class="dg" style="min-height:0;overflow:auto;max-height:44vh"><div class="gs dg-s dgx" style="height:auto"><table class="g tl-g">
                         <colgroup><col><col style="width:100px"><col style="width:100px"><col style="width:110px"></colgroup>
-                        <thead><tr><th>ชิ้นส่วน</th><th class="num">ใช้ครั้งนี้</th><th class="num">เหลือจอง</th><th class="num">เสียเพิ่ม</th></tr></thead>
+                        <thead><tr><th>ชิ้นส่วน</th><th class="num" x-text="L('ใช้ครั้งนี้', 'ได้จากชุด')"></th><th class="num" x-text="L('เหลือจอง', 'คืนเข้าสต็อก')"></th><th class="num" x-text="L('เสียเพิ่ม', 'เสีย / ทิ้ง')"></th></tr></thead>
                         <tbody>
-                            <template x-for="l in rec.lines" :key="l.id"><tr>
-                                <td><span class="pc"><b class="mono" x-text="l.sku"></b><span class="pn" x-text="l.name"></span></span></td>
+                            <template x-for="l in bLines()" :key="l.id"><tr>
+                                <td><span class="pc"><b class="mono" x-text="l.sku"></b><span class="pn" x-text="l.name + (l.isPackaging ? ' · บรรจุภัณฑ์' : '')"></span></span></td>
                                 <td class="num mono" x-text="n(useOf(l))"></td>
-                                <td class="num mono" :class="{ bad: useOf(l) + (num(bt.scrap[l.id]) || 0) > reservedOf(l) + 0.00001 }" x-text="n(reservedOf(l))"></td>
+                                <td class="num mono" x-show="isDk()" x-text="n(backOf(l))"></td>
+                                <td class="num mono" x-show="!isDk()" :class="{ bad: extraOf(l) > (l.avail || 0) + 0.00001 }"><span x-text="n(reservedOf(l))"></span><small class="dim" x-show="extraOf(l) > 0" x-text="' + ' + n(extraOf(l)) + ' จากของว่าง'"></small></td>
                                 <td class="e"><input class="in mono" style="text-align:right" inputmode="decimal" x-model="bt.scrap[l.id]" placeholder="0"></td></tr></template>
                         </tbody>
                     </table></div></div>
                 </div>
-                <div class="ft"><span class="dim">ตัดชิ้นส่วนที่จองไว้ + เพิ่มสต็อกชุดที่ตำแหน่งเก็บ ในครั้งเดียว</span><span class="sp" style="flex:1"></span>
+                <div class="ft"><span class="dim" x-text="L('ตัดชิ้นส่วนที่จองไว้ + เพิ่มสต็อกชุดที่ตำแหน่งเก็บ ในครั้งเดียว', 'ตัดชุดที่จองไว้ + คืนชิ้นส่วนที่ไม่เสียเข้าตำแหน่งคืน ในครั้งเดียว')"></span><span class="sp" style="flex:1"></span>
                     <button type="button" class="bt" @@click="bt.open = false">ยกเลิก<kbd>Esc</kbd></button>
                     <button type="button" class="bt pri" :disabled="busy || batchBad()" @@click="submitBatch()"><i class="ti" :class="busy ? 'ti-loader-2' : 'ti-check'"></i>บันทึก<kbd>Enter</kbd></button></div>
             </div>

@@ -95,13 +95,13 @@
                     .catch(function (e) { self.err = e.message; }).finally(function () { self.loading = false; M.focus(); });
             },
             back: function () { this.view = 'list'; this.it = null; this.to = null; this.other = false; this.err = ''; history.replaceState(null, '', location.pathname); this.list(); },
-            open: function (x) { this.load(x.stock ? '/M/Api/Put/Item?stock=' + x.stock : '/M/Api/Put/Item?code=' + encodeURIComponent(x.lpn)); },
+            open: function (x) { this.load('/M/Api/Put/Item?id=' + encodeURIComponent(x.id)); },
             load: function (u) {
                 var self = this; self.loading = true; self.err = '';
                 return M.get(u).then(function (j) {
                     self.it = j; self.view = 'task'; self.to = j.suggest[0] || null; self.other = !self.to;
                     self.qty = j.stock ? j.rows[0].qty : null;
-                    history.replaceState(null, '', '#' + encodeURIComponent(j.lpn || j.rows[0].sku)); M.beep(true);
+                    history.replaceState(null, '', '#' + encodeURIComponent(j.lpn || j.kit || j.rows[0].sku)); M.beep(true);
                 }).catch(function (e) { self.err = e.message; M.beep(false); }).finally(function () { self.loading = false; M.focus(); });
             },
             // list: scan LPN / SKU to open it. task: scan a bin to confirm (the suggested one, or any bin with F2).
@@ -115,11 +115,11 @@
             },
             done: function (code) {
                 var self = this; if (self.busy) return; self.busy = true; self.err = '';
-                var it = self.it, b = it.lpnId ? { lpn: it.lpnId, to: code } : { stock: it.stock, qty: +self.qty || null, to: code };
+                var it = self.it, b = it.lpnId ? { lpn: it.lpnId, to: code } : it.kit ? { id: it.id, to: code } : { id: it.id, stock: it.stock, qty: +self.qty || null, to: code };
                 M.post('/M/Api/Put/Do', b).then(function (j) {
-                    var what = it.lpn || it.rows[0].sku;
+                    var what = it.lpn || (it.kit ? it.kit + ' x ' + it.kits + ' ชุด' : it.rows[0].sku);
                     M.toast('เก็บ ' + what + ' ที่ ' + j.to + ' แล้ว'); M.beep(true);
-                    M.log('ti-check', 'เก็บ ' + what + ' → ' + j.to, it.rows.length > 1 ? it.rows.length + ' รายการ' : it.rows[0].sku + ' · ' + M.n(j.qty || it.rows[0].qty) + ' ' + it.rows[0].uom);
+                    M.log(it.kit ? 'ti-puzzle' : 'ti-check', 'เก็บ ' + what + ' → ' + j.to, it.rows.length > 1 ? it.rows.length + ' รายการ' : it.rows[0].sku + ' · ' + M.n(j.qty || it.rows[0].qty) + ' ' + it.rows[0].uom);
                     self.back();
                 }).catch(function (e) { self.err = e.message; M.beep(false); }).finally(function () { self.busy = false; M.focus(); });
             },
@@ -362,6 +362,8 @@
                     purchaseOrderLineId: l.purchaseOrderLineId, productId: l.productId, productCode: l.productCode, entryUomId: self.uom, entryQuantity: +self.qty,
                     locationId: self.loc, lotNumber: v.LotNumber || null, expiryDate: v.ExpiryDate || null, manufactureDate: v.ManufactureDate || null,
                     palletNumber: (self.lpn || '').trim().toUpperCase() || null, attrs: attrs,
+                    // part of a virtual kit on the PO: keep the kit columns so the receipt band + group putaway see it
+                    kitProductId: l.kitProductId || null, kitGroupNo: l.kitGroupNo || null, qtyPerKit: l.qtyPerKit || null,
                 };
                 localStorage.setItem('wms.m.rcvloc', self.loc);
                 self.busy = true; self.err = '';

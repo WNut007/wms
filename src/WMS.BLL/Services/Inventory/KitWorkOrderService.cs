@@ -25,7 +25,7 @@ public interface IKitWorkOrderService
 public sealed record KitBatchRequest(decimal Qty, IReadOnlyDictionary<Guid, decimal>? Scrap, string? Note);
 public sealed record KitBatchResult(int BatchNo, decimal Qty, decimal Produced, decimal Planned, bool Completed, string? Lot);
 
-public sealed class KitWorkOrderService : IKitWorkOrderService
+public sealed partial class KitWorkOrderService : IKitWorkOrderService
 {
     private readonly IKitWorkOrderRepositoryFactory _kits;
     private readonly IStockRepositoryFactory _stock;
@@ -61,64 +61,110 @@ public sealed class KitWorkOrderService : IKitWorkOrderService
         if (wo.Lines.Count == 0) throw new InvalidOperationException("ใบงานไม่มีชิ้นส่วน");
 
         var shorts = new List<string>();
-        var policy = _policies?.For(tenantId);
-        foreach (var line in wo.Lines)
+        // assemble reserves every part; de-kit reserves only the kit itself (line 0), the parts are outputs
+        foreach (var line in wo.Lines.Where(l => wo.WoType != "Disassemble" || l.LineNo == 0))
         {
             var need = line.RequiredQty - line.AllocatedQty;
             if (need <= 0) continue;
-            var pol = policy is null ? EffectiveInventoryPolicy.Default : await policy.ResolveAsync(wo.OwnerId, line.ProductId, ct);
-            IAllocationStrategy strategy;
-            try { strategy = _strategies.Resolve(pol.AllocationStrategy); } catch (InvalidOperationException) { strategy = _strategies.Resolve(null); }
-            var minExpiry = DateOnly.FromDateTime(DateTime.UtcNow.Date).AddDays(pol.MinRemainingShelfLifeDays);
-            var candidates = await stock.GetAllocationCandidatesAsync(warehouseId, line.ProductId, wo.OwnerId, line.UomId, minExpiry, ct);
-            IReadOnlyDictionary<Guid, LotDates>? lots = null;
-            if (strategy.NeedsLotDates)
-            {
-                var ids = candidates.Where(c => c.LotId.HasValue).Select(c => c.LotId!.Value).Distinct().ToList();
-                if (ids.Count > 0) lots = await stock.GetLotDatesAsync(ids, ct);
-            }
-            var decision = strategy.Allocate(new AllocationContext(line.Id, need, candidates, lots));
-            var got = decision.Picks.Sum(p => p.Quantity);
-            if (got < need) { shorts.Add($"{line.Sku} ขาด {N(need - got)}"); continue; }
-            foreach (var pick in decision.Picks)
-            {
-                await repo.AddAllocationAsync(line.Id, pick.StockId, pick.Quantity, userId, ct);
-                await stock.AdjustQuantityAllocatedAsync(pick.StockId, pick.Quantity, userId, ct);
-            }
-            await repo.AddLineQtyAsync(line.Id, got, 0, 0, userId, ct);
+            var got = await AllocateAsync(tenantId, repo, stock, warehouseId, wo.OwnerId, line, need, all: true, userId, ct);
+            if (got < need) shorts.Add($"{line.Sku} ขาด {N(need - got)}");
         }
         if (shorts.Count > 0) throw new InvalidOperationException("ชิ้นส่วนไม่พอ ปล่อยใบงานไม่ได้: " + string.Join(", ", shorts) + " · ลดจำนวนชุดหรือรอของเข้า");
         if (!await repo.SetReleasedAsync(id, userId, ct)) throw new InvalidOperationException("สถานะใบงานเปลี่ยนไปแล้ว ลองเปิดใหม่");
         scope.Complete();
     }
 
+    // Reserve `need` of one component line from free stock (Storer strategy, same as SO allocation). Caller holds the pool lock.
+    // all = true: nothing is written unless the whole quantity is found. Returns the quantity reserved (or found, when short).
+    private async Task<decimal> AllocateAsync(Guid tenantId, IKitWorkOrderRepository repo, IStockRepository stock, Guid warehouseId, Guid ownerId,
+        KitWoLineWork line, decimal need, bool all, Guid? userId, CancellationToken ct)
+    {
+        var policy = _policies?.For(tenantId);
+        var pol = policy is null ? EffectiveInventoryPolicy.Default : await policy.ResolveAsync(ownerId, line.ProductId, ct);
+        IAllocationStrategy strategy;
+        try { strategy = _strategies.Resolve(pol.AllocationStrategy); } catch (InvalidOperationException) { strategy = _strategies.Resolve(null); }
+        var minExpiry = DateOnly.FromDateTime(DateTime.UtcNow.Date).AddDays(pol.MinRemainingShelfLifeDays);
+        var candidates = await stock.GetAllocationCandidatesAsync(warehouseId, line.ProductId, ownerId, line.UomId, minExpiry, ct);
+        IReadOnlyDictionary<Guid, LotDates>? lots = null;
+        if (strategy.NeedsLotDates)
+        {
+            var ids = candidates.Where(c => c.LotId.HasValue).Select(c => c.LotId!.Value).Distinct().ToList();
+            if (ids.Count > 0) lots = await stock.GetLotDatesAsync(ids, ct);
+        }
+        var decision = strategy.Allocate(new AllocationContext(line.Id, need, candidates, lots));
+        var got = decision.Picks.Sum(p => p.Quantity);
+        if (all && got < need) return got;
+        foreach (var pick in decision.Picks)
+        {
+            await repo.AddAllocationAsync(line.Id, pick.StockId, pick.Quantity, userId, ct);
+            await stock.AdjustQuantityAllocatedAsync(pick.StockId, pick.Quantity, userId, ct);
+        }
+        if (got > 0) await repo.AddLineQtyAsync(line.Id, got, 0, 0, userId, ct);
+        return got;
+    }
+
     public async Task<KitBatchResult> RecordBatchAsync(Guid tenantId, Guid warehouseId, Guid id, KitBatchRequest req, Guid? userId, CancellationToken ct = default)
     {
         if (req.Qty <= 0 || req.Qty != Math.Floor(req.Qty)) throw new ArgumentException("จำนวนชุดที่ประกอบได้ต้องเป็นจำนวนเต็มมากกว่า 0");
         var repo = _kits.For(tenantId); var stock = _stock.For(tenantId);
-        using var scope = Scope();
-        await stock.AcquireAppLocksAsync(new[] { WoLock(id) }, ct: ct);
         var wo = await LoadAsync(repo, warehouseId, id, ct);
+        using var scope = Scope();
+        // pool locks too: scrap past the reservation is reserved from free stock in this same step
+        await stock.AcquireAppLocksAsync(new[] { WoLock(id) }
+            .Concat(wo.Lines.Select(l => PoolLock(warehouseId, l.ProductId, wo.OwnerId)).Distinct().OrderBy(x => x, StringComparer.Ordinal)).ToList(), ct: ct);
+        wo = await LoadAsync(repo, warehouseId, id, ct);
         if (wo.Status is not ("Released" or "Picking" or "InProgress")) throw new InvalidOperationException("บันทึกผลได้เมื่อปล่อยใบงานแล้ว และยังไม่ปิด");
         var left = wo.PlannedQty - wo.ProducedQty;
         if (req.Qty > left) throw new ArgumentException($"เหลือให้ประกอบอีก {N(left)} ชุดเท่านั้น");
         var outLoc = wo.OutputLocationId ?? wo.StationLocationId ?? throw new ArgumentException("ใส่ตำแหน่งเก็บชุดที่เสร็จในใบงานก่อน");
         var last = req.Qty == left;
+        if (wo.WoType == "Disassemble")
+        {
+            var dk = await DisassembleBatchAsync(tenantId, repo, stock, wo, req, outLoc, last, userId, ct);
+            scope.Complete();
+            return dk;
+        }
+
+        // ---- how much each line takes: BOM qty x kits + scrap typed by the operator ----
+        decimal ScrapOf(KitWoLineWork l)
+        {
+            var v = req.Scrap is not null && req.Scrap.TryGetValue(l.Id, out var sc) ? sc : 0m;
+            if (v < 0) throw new ArgumentException($"ของเสียของ {l.Sku} ติดลบไม่ได้");
+            return v;
+        }
+        decimal UseOf(KitWoLineWork l, decimal scrap)
+        {
+            var use = Math.Round(l.QtyPerKit * req.Qty, 4, MidpointRounding.AwayFromZero);
+            // fractional parts (ribbon 0.012 / kit): the last batch absorbs only a rounding remainder, never the scrap allowance
+            if (last) { var rest = l.Allocs.Sum(a => a.Left) - scrap - use; if (rest > 0 && rest <= 0.001m) use += rest; }
+            return use;
+        }
+        var extras = new List<string>();
+        var topped = false;
+        foreach (var line in wo.Lines)
+        {
+            var scrap = ScrapOf(line);
+            var extra = UseOf(line, scrap) + scrap - line.Allocs.Sum(a => a.Left);
+            if (extra <= 0) continue;
+            var got = await AllocateAsync(tenantId, repo, stock, warehouseId, wo.OwnerId, line, extra, all: true, userId, ct);
+            if (got < extra) extras.Add($"{line.Sku} ขาด {N(extra - got)}");
+            else topped = true;
+        }
+        if (extras.Count > 0)
+            throw new InvalidOperationException("ของที่จองไว้ไม่พอสำหรับรอบนี้ และของว่างในคลังไม่พอเติม: " + string.Join(", ", extras) + " · ลดจำนวนชุดหรือของเสีย");
+        if (topped) wo = await LoadAsync(repo, warehouseId, id, ct);
 
         // ---- consume components ----
         var trace = new List<KitGenealogyRow>();
         var lotIdsUsed = new HashSet<Guid>();
         foreach (var line in wo.Lines)
         {
-            var scrap = req.Scrap is not null && req.Scrap.TryGetValue(line.Id, out var sc) ? sc : 0m;
-            if (scrap < 0) throw new ArgumentException($"ของเสียของ {line.Sku} ติดลบไม่ได้");
-            var reserved = line.Allocs.Sum(a => a.Left);
-            var use = Math.Round(line.QtyPerKit * req.Qty, 4, MidpointRounding.AwayFromZero);
-            // rounding of fractional parts (ribbon 0.012 / kit): the last batch takes whatever the reservation still holds
-            if (last) use = Math.Max(0, reserved - scrap);
+            var scrap = ScrapOf(line);
+            var use = UseOf(line, scrap);
             var need = use + scrap;
+            var reserved = line.Allocs.Sum(a => a.Left);
             if (need > reserved)
-                throw new InvalidOperationException($"{line.Sku}: ต้องใช้ {N(need)} แต่จองไว้เหลือ {N(reserved)} · ลดจำนวนชุดหรือของเสีย");
+                throw new InvalidOperationException($"{line.Sku}: ต้องใช้ {N(need)} แต่จองไว้เหลือ {N(reserved)}");
             var todo = need;
             foreach (var a in line.Allocs)
             {

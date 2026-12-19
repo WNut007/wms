@@ -10,6 +10,17 @@ namespace WMS.DAL.Repositories.Mobile;
 // IX_Stock_Location / IX_Stock_Product, IX_Stock_Pallet, IX_PurchaseOrders_Warehouse, UX_Lots_Product_Number.
 public sealed record MScanHit(string Kind, Guid Id, string Code, string? Name);
 
+public sealed class MKitLink
+{
+    public Guid StockId { get; init; } public Guid HeaderId { get; init; } public string ReceivingNumber { get; init; } = "";
+    public Guid KitProductId { get; init; } public string KitCode { get; init; } = ""; public string KitName { get; init; } = "";
+}
+
+public sealed class MKitPart
+{
+    public Guid HeaderId { get; init; } public Guid KitProductId { get; init; } public Guid ProductId { get; init; } public decimal QtyPerKit { get; init; }
+}
+
 public sealed class MStockRow
 {
     public Guid StockId { get; init; } public decimal OnHand { get; init; } public decimal Allocated { get; init; }
@@ -48,6 +59,7 @@ public interface IMobileScanRepository
     Task<IReadOnlyList<MScanHit>> ResolveAsync(Guid warehouseId, string code, CancellationToken ct = default);
     Task<IReadOnlyList<MStockRow>> StockAsync(Guid warehouseId, Guid? productId, Guid? locationId, Guid? palletId, CancellationToken ct = default);
     Task<IReadOnlyList<MStockRow>> PutQueueAsync(Guid warehouseId, CancellationToken ct = default);
+    Task<(IReadOnlyList<MKitLink> Links, IReadOnlyList<MKitPart> Parts)> PutKitsAsync(IReadOnlyCollection<Guid> stockIds, CancellationToken ct = default);
     Task<IReadOnlyList<MSuggest>> SuggestAsync(Guid warehouseId, Guid productId, Guid? excludeLocationId, bool lpn, int take, CancellationToken ct = default);
     Task<MHomeCounts> HomeAsync(Guid warehouseId, CancellationToken ct = default);
     Task<MLot?> LotAsync(Guid productId, string lotNumber, CancellationToken ct = default);
@@ -105,6 +117,29 @@ ORDER BY CASE WHEN lt.ExpiryDate IS NULL THEN 1 ELSE 0 END, lt.ExpiryDate, l.Cod
         (await _c.QueryAsync<MStockRow>(new CommandDefinition(StockSql + @"
   AND z.Type IN ('Receiving', 'Staging')
 ORDER BY COALESCE(s.LastMovementAt, s.CreatedAt), pl.PalletNumber, p.Code;", new { wh = warehouseId }, cancellationToken: ct))).AsList();
+
+    // Which virtual-kit receipt brought each loose stock row in (its latest receive movement -> ReceivingLines kit columns), plus
+    // every part of those kits on those receipts, so the putaway queue can show "kit x n" groups (PutGroups.Build).
+    // IX_StockMovements_Stock (StockId, PerformedAt) then ReceivingLines PK; parts read by UX_ReceivingLines_Header_LineNumber (leading ReceivingHeaderId).
+    public async Task<(IReadOnlyList<MKitLink> Links, IReadOnlyList<MKitPart> Parts)> PutKitsAsync(IReadOnlyCollection<Guid> stockIds, CancellationToken ct = default)
+    {
+        if (stockIds.Count == 0) return (Array.Empty<MKitLink>(), Array.Empty<MKitPart>());
+        var links = (await _c.QueryAsync<MKitLink>(new CommandDefinition(@"
+SELECT x.StockId, h.Id HeaderId, h.ReceivingNumber, rl.KitProductId, k.Code KitCode, k.Name KitName
+FROM (SELECT m.StockId, m.ReferenceId, ROW_NUMBER() OVER (PARTITION BY m.StockId ORDER BY m.PerformedAt DESC) rn
+      FROM inventory.StockMovements m WHERE m.StockId IN @ids AND m.ReferenceType = 'ReceivingLine' AND m.QuantityDelta > 0) x
+JOIN inbound.ReceivingLines rl ON rl.Id = x.ReferenceId
+JOIN inbound.ReceivingHeaders h ON h.Id = rl.ReceivingHeaderId
+JOIN master.Products k ON k.Id = rl.KitProductId
+WHERE x.rn = 1;", new { ids = stockIds }, cancellationToken: ct))).AsList();
+        if (links.Count == 0) return (links, Array.Empty<MKitPart>());
+        var parts = (await _c.QueryAsync<MKitPart>(new CommandDefinition(@"
+SELECT rl.ReceivingHeaderId HeaderId, rl.KitProductId, rl.ProductId, MAX(rl.QtyPerKit) QtyPerKit
+FROM inbound.ReceivingLines rl
+WHERE rl.ReceivingHeaderId IN @hs AND rl.KitProductId IS NOT NULL
+GROUP BY rl.ReceivingHeaderId, rl.KitProductId, rl.ProductId;", new { hs = links.Select(l => l.HeaderId).Distinct().ToList() }, cancellationToken: ct))).AsList();
+        return (links, parts);
+    }
 
     // Storage bins for a SKU (an LPN only goes where MaxLpnCount still has room): bins already holding it first (keeps one SKU together), then empty bins, then low BinRank.
     public async Task<IReadOnlyList<MSuggest>> SuggestAsync(Guid warehouseId, Guid productId, Guid? excludeLocationId, bool lpn, int take, CancellationToken ct = default) =>

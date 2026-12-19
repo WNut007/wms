@@ -21,36 +21,41 @@ internal sealed partial class KitWorkOrderRepository
         if (s.Prio is < 1 or > 3) throw new ArgumentException("ความด่วนไม่ถูกต้อง");
         var station = await LocAsync(warehouseId, s.Station, "สถานีประกอบ", ct);
         var output = await LocAsync(warehouseId, s.OutputLoc, "ตำแหน่งเก็บชุดที่เสร็จ", ct);
-        Guid kitId;
+        Guid kitId; string type;
         if (id is { } existing)
         {
-            var cur = await _db.QuerySingleOrDefaultAsync<(string Status, Guid KitProductId)?>(new CommandDefinition(
-                "SELECT Status, KitProductId FROM inventory.KitWorkOrders WHERE Id = @id AND WarehouseId = @wh", new { id = existing, wh = warehouseId }, cancellationToken: ct))
+            var cur = await _db.QuerySingleOrDefaultAsync<(string Status, Guid KitProductId, string WoType)?>(new CommandDefinition(
+                "SELECT Status, KitProductId, WoType FROM inventory.KitWorkOrders WHERE Id = @id AND WarehouseId = @wh", new { id = existing, wh = warehouseId }, cancellationToken: ct))
                 ?? throw new InvalidOperationException("ไม่พบใบงาน");
             if (cur.Status != "Draft") throw new InvalidOperationException("แก้ได้เฉพาะใบงานที่ยังเป็นร่าง");
-            kitId = cur.KitProductId;
+            kitId = cur.KitProductId; type = cur.WoType;   // kit and type are fixed once saved
         }
-        else kitId = s.KitProductId ?? throw new ArgumentException("เลือกชุดสินค้าที่จะประกอบ");
+        else
+        {
+            type = s.Type == "Disassemble" ? "Disassemble" : "Assemble";
+            kitId = s.KitProductId ?? throw new ArgumentException(type == "Disassemble" ? "เลือกชุดสินค้าที่จะแยก" : "เลือกชุดสินค้าที่จะประกอบ");
+        }
+        if (type == "Disassemble" && s.Planned != Math.Floor(s.Planned)) throw new ArgumentException("จำนวนชุดที่จะแยกต้องเป็นจำนวนเต็ม");
 
         var kit = await _db.QuerySingleOrDefaultAsync<(Guid OwnerId, Guid BaseUomId, string KitType, Guid? BomId)?>(new CommandDefinition(@"
 SELECT k.OwnerId, k.BaseUomId, k.KitType, b.Id BomId FROM master.Products k
 LEFT JOIN master.ProductBoms b ON b.KitProductId = k.Id AND b.Status = 'Active' WHERE k.Id = @kitId", new { kitId }, cancellationToken: ct))
             ?? throw new ArgumentException("ไม่พบชุดสินค้า");
-        if (kit.KitType != "Assembled") throw new ArgumentException("ใบงานประกอบใช้ได้กับชุดแบบประกอบจริง (Assembled) เท่านั้น");
+        if (kit.KitType != "Assembled") throw new ArgumentException("ใบงานประกอบ / แยกชุดใช้ได้กับชุดแบบประกอบจริง (Assembled) เท่านั้น");
         if (kit.BomId is null) throw new ArgumentException("ชุดนี้ยังไม่มี BOM ที่ใช้งาน");
         var comps = await ComponentsAsync(warehouseId, kitId, ct);
         if (comps.Count == 0) throw new ArgumentException("BOM ของชุดนี้ไม่มีชิ้นส่วน");
 
         var p = new { id = id ?? Guid.NewGuid(), wh = warehouseId, owner = kit.OwnerId, kitId, bom = kit.BomId, uom = kit.BaseUomId, planned = s.Planned,
             station, output, lot = Blank(s.LotNo), exp = s.Expiry?.Date, due = s.Due, prio = s.Prio, note = Blank(s.Note), user = userId,
-            prefix = "KIT-" + DateTime.UtcNow.AddHours(7).ToString("yyMM") + "-" };
+            type, prefix = (type == "Disassemble" ? "DKT-" : "KIT-") + DateTime.UtcNow.AddHours(7).ToString("yyMM") + "-" };
         using var tx = Open();
         if (id is null)
             await _db.ExecuteAsync(new CommandDefinition(@"
 DECLARE @n INT = ISNULL((SELECT MAX(CAST(RIGHT(WoNumber, 4) AS INT)) FROM inventory.KitWorkOrders WITH (UPDLOCK, HOLDLOCK) WHERE WoNumber LIKE @prefix + '%'), 0) + 1;
 INSERT inventory.KitWorkOrders (Id, WoNumber, WoType, Status, OwnerId, WarehouseId, KitProductId, BomId, UomId, PlannedQty, StationLocationId, OutputLocationId,
     OutputLotNo, OutputExpiry, DueAt, Priority, Notes, CreatedBy)
-VALUES (@id, @prefix + RIGHT('000' + CAST(@n AS VARCHAR(4)), 4), 'Assemble', 'Draft', @owner, @wh, @kitId, @bom, @uom, @planned, @station, @output,
+VALUES (@id, @prefix + RIGHT('000' + CAST(@n AS VARCHAR(4)), 4), @type, 'Draft', @owner, @wh, @kitId, @bom, @uom, @planned, @station, @output,
     @lot, @exp, @due, @prio, @note, @user);", p, tx, cancellationToken: ct));
         else
             await _db.ExecuteAsync(new CommandDefinition(@"
@@ -59,11 +64,16 @@ UPDATE inventory.KitWorkOrders SET BomId = @bom, UomId = @uom, PlannedQty = @pla
 WHERE Id = @id AND Status = 'Draft';
 DELETE FROM inventory.KitWorkOrderLines WHERE WorkOrderId = @id;", p, tx, cancellationToken: ct));
         var no = 0;
+        // de-kit: line 0 = the kit taken apart (the one reserved input), lines 1..n = parts expected back (no scrap allowance)
+        if (type == "Disassemble")
+            await _db.ExecuteAsync(new CommandDefinition(@"
+INSERT inventory.KitWorkOrderLines (Id, WorkOrderId, [LineNo], ProductId, UomId, QtyPerKit, RequiredQty, IsPackaging, CreatedBy)
+VALUES (NEWID(), @wo, 0, @kitId, @uom, 1, @planned, 0, @user);", new { wo = p.id, kitId, uom = kit.BaseUomId, planned = s.Planned, user = userId }, tx, cancellationToken: ct));
         foreach (var c in comps)
             await _db.ExecuteAsync(new CommandDefinition(@"
 INSERT inventory.KitWorkOrderLines (Id, WorkOrderId, [LineNo], ProductId, UomId, FromKitProductId, QtyPerKit, RequiredQty, IsPackaging, CreatedBy)
 VALUES (NEWID(), @wo, @no, @pid, @uom, @sub, @per, @req, @pkg, @user);",
-                new { wo = p.id, no = ++no, pid = c.ProductId, uom = c.UomId, sub = c.FromKitProductId, per = c.Per, req = Math.Round(c.Per * s.Planned, 4, MidpointRounding.AwayFromZero), pkg = c.IsPackaging, user = userId },
+                new { wo = p.id, no = ++no, pid = c.ProductId, uom = c.UomId, sub = c.FromKitProductId, per = c.Per, req = type == "Disassemble" ? Math.Round(c.Per * s.Planned, 4, MidpointRounding.AwayFromZero) : KitComponent.Required(c.Per, c.ScrapPct, s.Planned), pkg = c.IsPackaging, user = userId },
                 tx, cancellationToken: ct));
         tx.Commit();
         return p.id;
@@ -78,11 +88,11 @@ VALUES (NEWID(), @wo, @no, @pid, @uom, @sub, @per, @req, @pkg, @user);",
     public async Task<KitWoWork?> GetWorkAsync(Guid warehouseId, Guid id, CancellationToken ct = default)
     {
         using var m = await _db.QueryMultipleAsync(new CommandDefinition(@"
-SELECT w.Id, w.WoNumber, w.Status, w.OwnerId, w.WarehouseId, w.KitProductId, w.UomId, k.Code KitCode, k.TrackingMethod KitTracking, ISNULL(k.ShelfLifeDays, 0) ShelfLifeDays,
+SELECT w.Id, w.WoNumber, w.WoType, w.Status, w.OwnerId, w.WarehouseId, w.KitProductId, w.UomId, k.Code KitCode, k.TrackingMethod KitTracking, ISNULL(k.ShelfLifeDays, 0) ShelfLifeDays,
        b.ExpiryRule, w.PlannedQty, w.ProducedQty, w.StationLocationId, w.OutputLocationId, w.OutputLotNo, CAST(w.OutputExpiry AS DATETIME2) OutputExpiry
 FROM inventory.KitWorkOrders w JOIN master.Products k ON k.Id = w.KitProductId JOIN master.ProductBoms b ON b.Id = w.BomId
 WHERE w.Id = @id AND w.WarehouseId = @wh;
-SELECT l.Id, l.[LineNo], l.ProductId, p.Code Sku, l.UomId, l.QtyPerKit, l.RequiredQty, l.AllocatedQty, l.ConsumedQty, l.ScrapQty
+SELECT l.Id, l.[LineNo], l.ProductId, p.Code Sku, p.TrackingMethod Tracking, l.UomId, l.QtyPerKit, l.RequiredQty, l.AllocatedQty, l.ConsumedQty, l.ScrapQty
 FROM inventory.KitWorkOrderLines l JOIN master.Products p ON p.Id = l.ProductId WHERE l.WorkOrderId = @id ORDER BY l.[LineNo];
 SELECT a.Id, a.WorkOrderLineId, a.StockId, a.Qty, a.ConsumedQty, s.LocationId, s.LotId, s.PalletId, s.OwnerId, s.UomId
 FROM inventory.KitWorkOrderAllocations a JOIN inventory.KitWorkOrderLines l ON l.Id = a.WorkOrderLineId JOIN inventory.Stock s ON s.Id = a.StockId
@@ -94,6 +104,13 @@ WHERE l.WorkOrderId = @id AND a.Status = 'Active' ORDER BY a.AllocatedAt, a.Id;"
         foreach (var l in w.Lines) l.Allocs = allocs.Where(a => a.WorkOrderLineId == l.Id).ToList();
         return w;
     }
+
+    // de-kit: which lot of this part went into the kit lots being taken apart (largest share wins)
+    public async Task<Guid?> GenealogyLotAsync(IReadOnlyCollection<Guid> kitLotIds, Guid componentProductId, CancellationToken ct = default) =>
+        kitLotIds.Count == 0 ? null : await _db.ExecuteScalarAsync<Guid?>(new CommandDefinition(@"
+SELECT TOP 1 g.ComponentLotId FROM inventory.KitGenealogy g
+WHERE g.OutputLotId IN @kitLotIds AND g.ComponentProductId = @componentProductId AND g.ComponentLotId IS NOT NULL
+GROUP BY g.ComponentLotId ORDER BY SUM(g.Qty) DESC;", new { kitLotIds, componentProductId }, cancellationToken: ct));
 
     public Task AddAllocationAsync(Guid lineId, Guid stockId, decimal qty, Guid? userId, CancellationToken ct = default) =>
         _db.ExecuteAsync(new CommandDefinition(@"

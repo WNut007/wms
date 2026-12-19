@@ -16,6 +16,7 @@ public interface IKitWorkOrderRepository
     Task<FlowPage<KitWoListRow>> GetPageAsync(Guid warehouseId, FlowFilter f, CancellationToken ct = default);
     Task<KitWoDetail?> GetAsync(Guid warehouseId, Guid id, CancellationToken ct = default);
     Task<IReadOnlyList<KitPickRow>> KitsAsync(Guid warehouseId, string? search, CancellationToken ct = default);
+    Task<Guid?> GenealogyLotAsync(IReadOnlyCollection<Guid> kitLotIds, Guid componentProductId, CancellationToken ct = default);
     Task<IReadOnlyList<KitComponent>> ComponentsAsync(Guid warehouseId, Guid kitProductId, CancellationToken ct = default);
     Task<Guid> SaveAsync(Guid warehouseId, Guid? id, KitWoSave s, Guid? userId, CancellationToken ct = default);
 
@@ -117,9 +118,15 @@ WHERE w.Id = @id AND w.WarehouseId = @wh;
 SELECT l.Id, l.[LineNo], l.ProductId, p.Code Sku, p.Name, u.Code Uom, sk.Code SubKit, l.QtyPerKit Per, l.RequiredQty Required, l.AllocatedQty Allocated,
        l.ConsumedQty Consumed, l.ScrapQty Scrap, l.IsPackaging,
        " + string.Format(FreeSql, "l.ProductId", "w.OwnerId") + @" Avail,
-       lots.Lots, lots.[From]
+       lots.Lots, lots.[From], ISNULL(sp.ScrapPct, 0) ScrapPct
 FROM inventory.KitWorkOrderLines l
 JOIN inventory.KitWorkOrders w ON w.Id = l.WorkOrderId
+OUTER APPLY (SELECT TOP 1 CAST(CASE WHEN l.FromKitProductId IS NULL THEN pl.ScrapPct
+                 ELSE ((1 + pl.ScrapPct / 100) * (1 + ISNULL(vl.ScrapPct, 0) / 100) - 1) * 100 END AS DECIMAL(9,4)) ScrapPct
+    FROM master.ProductBomLines pl
+    LEFT JOIN master.ProductBoms vb ON l.FromKitProductId IS NOT NULL AND vb.KitProductId = l.FromKitProductId AND vb.Status = 'Active'
+    LEFT JOIN master.ProductBomLines vl ON vl.BomId = vb.Id AND vl.ComponentProductId = l.ProductId
+    WHERE pl.BomId = w.BomId AND pl.ComponentProductId = ISNULL(l.FromKitProductId, l.ProductId)) sp
 JOIN master.Products p ON p.Id = l.ProductId
 JOIN master.UnitsOfMeasure u ON u.Id = l.UomId
 LEFT JOIN master.Products sk ON sk.Id = l.FromKitProductId
@@ -165,7 +172,8 @@ ORDER BY x.BatchNo, p.Code, cl.LotNumber;", p, cancellationToken: ct));
     {
         var q = Blank(search);
         var rows = await _db.QueryAsync<KitPickRow>(new CommandDefinition(@"
-SELECT TOP (30) k.Id, k.Code, k.Name, k.OwnerId, o.Code Owner, b.Id BomId, b.VersionNo Version, st.Code Station
+SELECT TOP (30) k.Id, k.Code, k.Name, k.OwnerId, o.Code Owner, b.Id BomId, b.VersionNo Version, st.Code Station,
+       " + string.Format(FreeSql, "k.Id", "k.OwnerId") + @" OnHand
 FROM master.Products k
 JOIN master.ProductBoms b ON b.KitProductId = k.Id AND b.Status = 'Active'
 JOIN master.Owners o ON o.Id = k.OwnerId
@@ -173,7 +181,7 @@ LEFT JOIN master.Locations st ON st.Id = b.DefaultStationLocationId
 WHERE k.KitType = 'Assembled' AND k.Status = 'Active'
   AND (@q IS NULL OR k.Code LIKE @like OR k.Name LIKE @like OR o.Code = @q
        OR EXISTS (SELECT 1 FROM master.ProductBarcodes pb WHERE pb.ProductId = k.Id AND pb.Barcode = @q))
-ORDER BY k.Code;", new { q, like = $"%{q}%" }, cancellationToken: ct));
+ORDER BY k.Code;", new { q, like = $"%{q}%", wh = warehouseId }, cancellationToken: ct));
         var list = rows.ToList();
         foreach (var k in list)
         {
@@ -188,18 +196,19 @@ ORDER BY k.Code;", new { q, like = $"%{q}%" }, cancellationToken: ct));
         // Virtual sub-kits have no stock of their own: explode them to their parts (one level, rule of step 1).
         var rows = await _db.QueryAsync<KitComponent>(new CommandDefinition(@"
 WITH b AS (
-    SELECT l.LineNumber, l.ComponentProductId, l.QtyBase / pb.YieldQtyBase Per, l.IsPackaging, pb.OwnerId
+    SELECT l.LineNumber, l.ComponentProductId, l.QtyBase / pb.YieldQtyBase Per, l.ScrapPct, l.IsPackaging, pb.OwnerId
     FROM master.ProductBoms pb JOIN master.ProductBomLines l ON l.BomId = pb.Id
     WHERE pb.KitProductId = @kit AND pb.Status = 'Active'),
 x AS (
-    SELECT b.LineNumber * 1000 Ord, b.ComponentProductId ProductId, b.Per, b.IsPackaging, CAST(NULL AS UNIQUEIDENTIFIER) FromKitProductId, b.OwnerId
+    SELECT b.LineNumber * 1000 Ord, b.ComponentProductId ProductId, b.Per, b.ScrapPct, b.IsPackaging, CAST(NULL AS UNIQUEIDENTIFIER) FromKitProductId, b.OwnerId
     FROM b JOIN master.Products c ON c.Id = b.ComponentProductId WHERE c.KitType <> 'Virtual'
     UNION ALL
-    SELECT b.LineNumber * 1000 + vl.LineNumber, vl.ComponentProductId, b.Per * vl.QtyBase / vb.YieldQtyBase, vl.IsPackaging, b.ComponentProductId, b.OwnerId
+    SELECT b.LineNumber * 1000 + vl.LineNumber, vl.ComponentProductId, b.Per * vl.QtyBase / vb.YieldQtyBase,
+           ((1 + b.ScrapPct / 100) * (1 + vl.ScrapPct / 100) - 1) * 100, vl.IsPackaging, b.ComponentProductId, b.OwnerId
     FROM b JOIN master.Products c ON c.Id = b.ComponentProductId AND c.KitType = 'Virtual'
     JOIN master.ProductBoms vb ON vb.KitProductId = c.Id AND vb.Status = 'Active'
     JOIN master.ProductBomLines vl ON vl.BomId = vb.Id)
-SELECT x.ProductId, p.Code Sku, p.Name, p.BaseUomId UomId, u.Code Uom, CAST(x.Per AS DECIMAL(18,6)) Per, x.IsPackaging, x.FromKitProductId, sk.Code SubKit,
+SELECT x.ProductId, p.Code Sku, p.Name, p.BaseUomId UomId, u.Code Uom, CAST(x.Per AS DECIMAL(18,6)) Per, CAST(x.ScrapPct AS DECIMAL(9,4)) ScrapPct, x.IsPackaging, x.FromKitProductId, sk.Code SubKit,
        " + string.Format(FreeSql, "x.ProductId", "x.OwnerId") + @" Avail
 FROM x
 JOIN master.Products p ON p.Id = x.ProductId
