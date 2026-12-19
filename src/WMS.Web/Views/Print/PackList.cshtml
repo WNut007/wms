@@ -1,0 +1,66 @@
+@model WMS.Web.Services.Printing.PackListPrintModel
+@using WMS.Web.Services.Barcode
+@{
+    // Packing list put inside each carton (shared print template, doc key "packlist").
+    Layout = null;
+    var f = Model.Form; var c = Model.Carton; var o = Model.Order; var h = Model.H;
+    string T(DateTime? x) => x is null ? "—" : x.Value.AddHours(7).ToString("dd/MM/yy HH:mm");   // stored UTC, shown Thai time
+    string Q(decimal v) => v.ToString("#,0.##");
+    var items = Model.Items.OrderBy(x => x.ProductCode).ToList();
+    var units = items.Select(x => x.UomCode).Distinct().Count() == 1 ? items.FirstOrDefault()?.UomCode ?? "" : "ชิ้น";
+    var showSn = f.Show("serial") && items.Any(x => !string.IsNullOrEmpty(x.Serials));
+    string[] SignKeys = { "sPacker", "sChecker" };
+    var orderText = o is null ? "" : o.SoNumber + (string.IsNullOrEmpty(o.ExternalOrderNumber) ? "" : " · " + o.ExternalOrderNumber);
+    ViewData["PrintTitle"] = "ใบรายการในกล่อง " + c.CartonNumber;
+    var logo = "<svg viewBox=\"0 0 32 32\"><path d=\"M4 2h20l6 6v22H4z\" fill=\"#0B1F3A\"/><path d=\"M24 2l6 6h-6z\" fill=\"var(--doc-accent)\"/><text x=\"16\" y=\"23\" text-anchor=\"middle\" font-family=\"Anuphan\" font-weight=\"800\" font-size=\"17\" fill=\"#fff\">S</text></svg>";
+}
+<!DOCTYPE html>
+<html lang="th" class="@(h.Preview ? "preview" : "")">
+<head>
+    <title>@c.CartonNumber · @f.Cap("title")</title>
+    <partial name="~/Views/Print/_PrintHead.cshtml" model="f" />
+    <style>.pl-bc svg{width:100%;height:34px;display:block}.pl-bc{margin:1mm 0 2mm}.pl-sn{display:block;font:500 .85em var(--doc-mono, 'Roboto Mono'),monospace;color:#555}</style>
+</head>
+<body>
+<partial name="~/Views/Print/_PrintBar.cshtml" model="f" />
+<div class="doc @(f.Compact ? "compact" : "") @f.PaperClass">
+    <div class="c-top">
+        @if (f.Show("brand")) { @Html.Raw(logo) }
+        <h1>@f.Cap("title")@if (f.Show("subtitle")) { <small>@f.Cap("subtitle")</small> }</h1>
+        <div class="no"><b>กล่อง @c.Seq / @Model.CartonCount</b><span class="m">@c.CartonNumber</span></div>
+    </div>
+    <dl class="c-meta">
+        @if (f.Show("owner") && o is not null) { <div><dt>@f.Cap("owner")</dt><dd>@o.OwnerCode · @o.OwnerName</dd></div> }
+        @if (f.Show("order") && o is not null) { <div><dt>@f.Cap("order")</dt><dd class="m">@orderText@(string.IsNullOrEmpty(o.ChannelName) ? "" : " (" + o.ChannelName + ")")</dd></div> }
+        @if (f.Show("recipient") && o is not null) { <div><dt>@f.Cap("recipient")</dt><dd>@(o.RecipientName ?? o.CustomerName)@(string.IsNullOrEmpty(o.Province) ? "" : " · " + o.Province)</dd></div> }
+        @if (f.Show("box")) { <div><dt>@f.Cap("box")</dt><dd>@(c.BoxCode ?? "—") @(c.BoxName ?? "") · @(c.WeightKg is { } w ? w.ToString("0.00") + " กก." : "—")</dd></div> }
+        @if (f.Show("packer")) { <div><dt>@f.Cap("packer")</dt><dd>@(c.ClosedByName ?? "—") · @T(c.ClosedAt)</dd></div> }
+    </dl>
+    @if (f.Show("barcode")) { <div class="pl-bc">@Html.Raw(Code128Svg.Svg(c.CartonNumber, 40))</div> }
+    <table class="lines">
+        <thead><tr><th style="width:22px">#</th>@if (f.Show("code")) { <th>@f.Cap("code")</th> }<th>สินค้า</th><th class="r">จำนวน</th><th>หน่วย</th></tr></thead>
+        <tbody>
+        @{ var i = 0; }
+        @foreach (var it in items)
+        {
+            <tr><td>@(++i)</td>
+                @if (f.Show("code")) { <td class="code">@it.ProductCode</td> }
+                <td>@it.ProductName
+                    @if (showSn && !string.IsNullOrEmpty(it.Serials)) { foreach (var sn in it.Serials.Split(',')) { <span class="pl-sn">@f.Cap("serial") @sn</span> } }
+                </td>
+                <td class="r"><b>@Q(it.Quantity)</b></td><td>@it.UomCode</td>
+            </tr>
+        }
+        </tbody>
+    </table>
+    <div class="spacer" style="min-height:2mm"></div>
+    <div class="c-bot">
+        @if (f.Show("total")) { <div class="tot">@f.Cap("total")<b>@Q(items.Sum(x => x.Quantity))</b> @units · @items.Count รายการ</div> }
+        <div class="note">@(f.Show("note") ? f.Note : "")</div>
+        @foreach (var k in SignKeys.Where(f.Show)) { <div class="sg"><div class="ln"></div>@f.Cap(k)</div> }
+    </div>
+    @if (f.Show("pageFoot")) { <div class="c-foot"><span>พิมพ์โดย @h.PrintedBy · @T(h.PrintedAt)</span><span>Ship Code WMS</span></div> }
+</div>
+@if (h.AutoPrint) { <script>window.addEventListener('load', function () { setTimeout(function () { window.print(); }, 200); });</script> }
+</body>
+</html>

@@ -70,6 +70,20 @@ public sealed class InventoryAdjustController : Controller
         });
     }
 
+    // Adjustment document on the shared print template (per-Storer form when the Storer has one).
+    [HttpGet("Print/{id:guid}"), RequirePermission(P, PermissionAction.View)]
+    public async Task<IActionResult> Print(Guid id, string? paper, string? density, bool? auto,
+        [FromServices] WMS.Web.Services.Printing.PrintDocService print, CancellationToken ct)
+    {
+        var r = Repo;
+        var h = await r.GetHeadAsync(Wh, id, ct);
+        if (h is null) return NotFound();
+        var lines = await r.GetLinesAsync(id, ct);
+        var form = await print.FormAsync(WMS.Web.Services.Printing.PrintForms.Adjust, h.OwnerId, WMS.Web.Services.Printing.PrintDocService.FromQuery(paper, density), ct);
+        var head = await print.HeaderAsync(Wh, $"{Request.Scheme}://{Request.Host}/Inventory/Adjust?id={id}", null, false, auto == true, ct);
+        return View("~/Views/Print/Adjust.cshtml", new WMS.Web.Services.Printing.AdjustPrintModel(form, head, h, lines));
+    }
+
     [HttpGet("Stock"), RequirePermission(P, PermissionAction.View)]
     public Task<IActionResult> Stock(Guid owner, string? q = null, Guid? doc = null, CancellationToken ct = default) =>
         Run(async () => await Repo.StockAsync(Wh, owner, q, doc, ct));

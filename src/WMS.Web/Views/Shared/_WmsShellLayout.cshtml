@@ -18,7 +18,7 @@
     {
         ["home"] = (null, "แดชบอร์ด"), ["pack"] = ("งานขาออก", "สถานีแพ็ก"), ["pack-settings"] = ("ตั้งค่าคลัง", "ตั้งค่าสถานีแพ็ก"),
         ["transfer"] = ("สต็อก", "โอนข้ามคลัง"), ["sku"] = ("ข้อมูลหลัก", "สินค้า (SKU)"), ["packkey"] = ("ข้อมูลหลัก", "Pack Key"), ["lottpl"] = ("ตั้งค่าคลัง", "แม่แบบข้อมูล Lot"),
-        ["boxes"] = ("ตั้งค่าคลัง", "กล่องบรรจุ"), ["printforms"] = ("ตั้งค่าคลัง", "แบบฟอร์มพิมพ์"), ["stations"] = ("ตั้งค่าคลัง", "โต๊ะแพ็ก"), ["serial"] = ("สต็อก", "ประวัติ Serial"),
+        ["boxes"] = ("ตั้งค่าคลัง", "กล่องบรรจุ"), ["st-put"] = ("ตั้งค่าคลัง", "กลยุทธ์จัดเก็บ"), ["policy"] = ("ตั้งค่าคลัง", "นโยบายสต็อก"), ["printforms"] = ("ตั้งค่าคลัง", "แบบฟอร์มพิมพ์"), ["stations"] = ("ตั้งค่าคลัง", "โต๊ะแพ็ก"), ["serial"] = ("สต็อก", "ประวัติ Serial"),
         ["po"] = ("งานขาเข้า", "ใบสั่งซื้อ (PO)"), ["gr"] = ("งานขาเข้า", "รับสินค้า"), ["asn"] = ("งานขาเข้า", "แจ้งส่งของ (ASN)"), ["so"] = ("งานขาออก", "ออเดอร์ขาออก"), ["alr"] = ("งานขาออก", "รอบจัดสรร"), ["pick"] = ("งานขาออก", "หยิบสินค้า"), ["load"] = ("งานขาออก", "โหลดขึ้นรถ"), ["ship"] = ("งานขาออก", "จัดส่ง"), ["st-alloc"] = ("ตั้งค่าคลัง", "กลยุทธ์จัดสรร"), ["st-pick"] = ("ตั้งค่าคลัง", "กลยุทธ์การหยิบ"), ["alrule"] = ("ตั้งค่าคลัง", "รอบจัดสรรอัตโนมัติ"), ["docks"] = ("คลังและตำแหน่ง", "ช่องโหลด"), ["layout3d"] = ("คลังและตำแหน่ง", "แถวชั้นวาง → โลเคชัน"), ["floor"] = ("คลังและตำแหน่ง", "ผังคลัง (Layout)"), ["equip"] = ("คลังและตำแหน่ง", "อุปกรณ์ (Equipment)"), ["ctrlroom"] = (null, "Control Room 3D"),
         ["org"] = ("องค์กรและสิทธิ์", "ผังองค์กร"), ["users"] = ("องค์กรและสิทธิ์", "ผู้ใช้"), ["roles"] = ("องค์กรและสิทธิ์", "บทบาทและสิทธิ์"),
     };
@@ -77,7 +77,7 @@
             <div class="sx-cap">งานคลัง</div>
             @Nav.GroupOpen(active, "inbound", "ti-truck-delivery", "งานขาเข้า", new[] { "po", "asn", "gr", "putaway" })
                 @Nav.Item(active, "po", Url.Action("Index", "InboundPurchaseOrders"), "ti-file-invoice", "ใบสั่งซื้อ (PO)", "PO + ยอดค้างรับ", navK?.PoOpen ?? 0, "")
-                @Nav.ItemTag(active, "asn", null, "ti-file-import", "แจ้งส่งของ (ASN)", "ASN 1 ใบครอบหลาย PO · รับด้วยการสแกน LPN", 0, "", "รอทำ", "plan")
+                @Nav.Item(active, "asn", "/Inbound/Asns", "ti-file-import", "แจ้งส่งของ (ASN)", "ASN 1 ใบครอบหลาย PO · รับด้วยการสแกน LPN", 0, "")
                 @Nav.Item(active, "gr", Url.Action("Index", "InboundReceipts"), "ti-package-import", "รับสินค้า", "ตาม PO / ไม่มี PO", 0, "")
                 @Nav.Item(active, "putaway", "/Inventory/Putaway", "ti-arrow-bar-to-down", "จัดเก็บ", "ของที่พักอยู่โซนรับเข้า รอเก็บเข้าช่อง", navK?.PutawayRows ?? 0, "warn")
             @Nav.GroupClose()
@@ -125,12 +125,12 @@
             @Nav.GroupClose()
             <div class="sx-cap">ตั้งค่า</div>
             @Nav.GroupOpen(active, "setup", "ti-settings", "ตั้งค่าคลัง", new[] { "policy", "lottpl", "alrule", "st-alloc", "st-pick", "st-put", "pack-settings", "stations", "boxes", "printforms" })
-                @Nav.ItemTag(active, "policy", null, "ti-adjustments-horizontal", "นโยบายสต็อก", "FIFO / FEFO · อายุคงเหลือขั้นต่ำ", 0, "", "รอทำ", "plan")
+                @Nav.Item(active, "policy", "/Master/StockPolicy", "ti-adjustments-horizontal", "นโยบายสต็อก", "FIFO / FEFO · อายุขั้นต่ำ · Lot · Serial ต่อ Storer / SKU", 0, "")
                 @Nav.Item(active, "lottpl", Url.Action("Index", "MasterLotTemplates"), "ti-tags", "แม่แบบข้อมูล Lot", "Lot 1-10 ต่อ Storer · บังคับกรอก · รูปแบบ", 0, "")
                 @Nav.SubOpen(active, "strategy", "ti-chess-knight", "กลยุทธ์", new[] { "st-alloc", "st-pick", "st-put", "alrule" })
                     @Nav.Item(active, "st-alloc", "/Outbound/Strategies/Allocation", "ti-chess-knight", "กลยุทธ์จัดสรร", "Allocation Strategy · FIFO/FEFO · ลำดับออเดอร์", 0, "")
                     @Nav.Item(active, "st-pick", "/Outbound/Strategies/Picking", "ti-route", "กลยุทธ์การหยิบ", "Picking Strategy · รวมงาน · เส้นทาง · ใบหยิบ", 0, "")
-                    @Nav.ItemTag(active, "st-put", null, "ti-arrow-bar-to-down", "กลยุทธ์จัดเก็บ", "Putaway Strategy · แนะนำโลเคชันจัดเก็บ", 0, "", "รอทำ", "plan")
+                    @Nav.Item(active, "st-put", "/Outbound/Strategies/Putaway", "ti-arrow-bar-to-down", "กลยุทธ์จัดเก็บ", "Putaway Strategy · แนะนำโลเคชันจัดเก็บ", 0, "")
                     @Nav.Item(active, "alrule", Url.Action("Rules", "OutboundOrders"), "ti-clock-play", "รอบจัดสรรอัตโนมัติ", "ตามรอบ / ทันที / กดเอง ต่อ Storer", 0, "")
                 @Nav.SubClose()
                 @Nav.SubOpen(active, "packset", "ti-package", "สถานีแพ็ก", new[] { "pack-settings", "stations", "boxes" })

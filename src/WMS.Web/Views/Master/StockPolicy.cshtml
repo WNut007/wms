@@ -1,0 +1,165 @@
+@{
+    Layout = "_WmsShellLayout";
+    ViewData["Title"] = "นโยบายสต็อก";
+    ViewData["WmsNav"] = "policy";
+    var jso = new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web);
+    var cfg = System.Text.Json.JsonSerializer.Serialize(new { templates = ViewBag.Templates, wh = (string?)ViewBag.WarehouseCode }, jso);
+    var cards = new[]
+    {
+        (Key: "all", Label: "ทั้งหมด", Pill: "รวม", Tone: "acc", Caption: "ค่าตั้งต้นบริษัท + ทุก Storer + SKU ที่ตั้งเอง", Art: "all", Unit: "ขอบเขต"),
+        (Key: "storer", Label: "บริษัทและ Storer", Pill: "ค่าเริ่มต้น", Tone: "info", Caption: "SKU ทุกตัวของ Storer ใช้ค่านี้ ถ้าไม่ตั้งทับ", Art: "run", Unit: "ขอบเขต"),
+        (Key: "sku", Label: "SKU ที่ตั้งเอง", Pill: "ตั้งทับ", Tone: "ok", Caption: "SKU ที่ใช้ค่าต่างจาก Storer ของตัวเอง", Art: "ship", Unit: "SKU"),
+        (Key: "serial", Label: "เก็บ Serial", Pill: "เปิด", Tone: "info", Caption: "รับเข้าหรือยิงขาออกด้วย Serial", Art: "chk", Unit: "ขอบเขต"),
+        (Key: "fefo", Label: "FEFO / อายุขั้นต่ำ", Pill: "คุมอายุ", Tone: "bad", Caption: "จัดสรรตามวันหมดอายุ หรือกันของใกล้หมดอายุ", Art: "run", Unit: "ขอบเขต"),
+    };
+}
+@section Head {
+    <script defer src="~/js/kpi-stacks.js" asp-append-version="true"></script>
+    <script defer src="~/js/wms-master.js" asp-append-version="true"></script>
+    <script defer src="~/js/wms-site.js" asp-append-version="true"></script>
+    <script defer src="~/js/wms-policy.js" asp-append-version="true"></script>
+    <style>
+        .pol-v { display: flex; align-items: center; gap: 6px; min-width: 0; }
+        .pol-v .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .pol-v.inh .t { color: var(--text-muted); }
+        .pol-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); flex: none; }
+        .pol-v.inh .pol-dot { background: transparent; border: 1px solid var(--border-bright); }
+        .pol-note { margin: 10px 0 0; color: var(--text-muted); font-size: 12.5px; line-height: 1.6; }
+        .pol-eff { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 2px; background: var(--surface-2, var(--bg)); font-size: 13px; }
+        .pol-eff b { font-weight: 600; }
+    </style>
+}
+<div class="pg" x-data='policyPage(@Html.Raw(cfg))' @@keydown.window="listKey($event)">
+    <partial name="~/Views/Inventory/_StockKpis.cshtml" model="cards" />
+
+    <section class="card" aria-label="นโยบายสต็อก" style="flex: 1 1 auto">
+        <div class="flts">
+            <input class="f q" x-ref="q" placeholder="Storer / SKU / ชื่อ" x-model="q" @@keydown.enter.prevent="search()" aria-label="ค้นหา">
+            <button type="button" class="bt" @@click="search()"><i class="ti ti-search"></i>ค้นหา</button>
+            <span class="sp"></span>
+            <span class="hint"><span class="pol-dot" style="display:inline-block;margin-right:4px"></span>ตั้งที่ขอบเขตนี้ · สีจาง = สืบทอดจากขอบเขตที่กว้างกว่า</span>
+            <span class="hint" x-text="total.toLocaleString() + ' ขอบเขต'"></span>
+            <button type="button" class="bt pri" @@click="add()"><i class="ti ti-plus"></i>ตั้งนโยบาย SKU<kbd>N</kbd></button>
+        </div>
+        <div class="gw gfix gfull">
+            <table class="g">
+                <colgroup><col style="width:220px"><col style="width:140px"><col style="width:170px"><col style="width:110px"><col style="width:150px"><col style="width:130px"><col style="width:120px"><col style="width:130px"><col><col style="width:150px"></colgroup>
+                <thead><tr><th>ขอบเขต</th><th>ระดับ</th><th>หมุนสต็อก</th><th class="num">อายุขั้นต่ำ (วัน)</th><th>แม่แบบ Lot</th><th>Serial รับเข้า</th><th>Serial ขาออก</th><th>ตรวจ Serial</th><th>กลยุทธ์จัดสรรที่ใช้จริง</th><th>แก้ล่าสุด</th></tr></thead>
+                <tbody>
+                    <template x-for="i in (slowList ? 8 : 0)" :key="'sk' + i"><tr class="skr" x-init="omsSkelRow($el)"></tr></template>
+                    <template x-for="(r, i) in rows" :key="r.id">
+                        <tr :class="{ sel: i === selIdx }" x-show="!slowList" @@click="openRow(i)">
+                            <td><span class="pc"><b :class="{ mono: r.level > 0 }" x-text="r.code"></b><span class="pn" x-text="r.level >= 2 ? (r.owner ? r.owner + ' · ' : '') + (r.name || '') : r.name"></span></span></td>
+                            <td><span class="chip" :class="lvChip(r.level)" x-text="lvText(r.level)"></span></td>
+                            <td><span class="pol-v" :class="{ inh: !r.rot.own }"><span class="pol-dot"></span><span class="t mono" x-text="r.rot.v"></span></span></td>
+                            <td class="num"><span class="pol-v" style="justify-content:flex-end" :class="{ inh: !r.shelf.own }"><span class="pol-dot"></span><span class="t mono" x-text="r.shelf.v"></span></span></td>
+                            <td><span class="pol-v" :class="{ inh: !r.lot.own }"><span class="pol-dot"></span><span class="t" :class="{ mono: !!r.lot.v }" x-text="r.lot.v || 'ไม่ใช้'"></span></span></td>
+                            <td><span class="pol-v" :class="{ inh: !r.sIn.own }"><span class="pol-dot"></span><span class="t" x-text="inText(r.sIn.v)"></span></span></td>
+                            <td><span class="pol-v" :class="{ inh: !r.sOut.own }"><span class="pol-dot"></span><span class="t" x-text="outText(r.sOut.v)"></span></span></td>
+                            <td><span class="pol-v" :class="{ inh: !r.sChk.own }"><span class="pol-dot"></span><span class="t" x-text="chkText(r.sChk.v)"></span></span></td>
+                            <td><template x-if="r.strat"><span class="pol-v"><b class="mono" x-text="r.strat.code"></b><span class="t dim" x-text="r.strat.rot + (r.strat.shelf ? ' · อายุ ' + r.strat.shelf + ' วัน' : '')"></span></span></template><span class="dim" x-show="!r.strat">ไม่มีกลยุทธ์ผูก · ใช้ค่าในหน้านี้</span></td>
+                            <td><template x-if="r.at"><span class="pc"><span x-text="ago(r.at)"></span><span class="pn" x-text="r.by || ''"></span></span></template><span class="dim" x-show="!r.at">ยังไม่ตั้ง</span></td>
+                        </tr>
+                    </template>
+                    <tr class="emp" x-show="!loading && rows.length === 0" x-cloak><td colspan="10"><div class="empty">@EmptyTray.Icon<h3 x-text="emptyTitle('นโยบาย')"></h3><p>ลองเปลี่ยนการ์ดหรือคำค้นหา</p><button type="button" class="bt" x-show="filtered()" @@click="clearFilters()">ล้างตัวกรอง</button></div></td></tr>
+                </tbody>
+            </table>
+        </div>
+        <nav class="pager" aria-label="เปลี่ยนหน้า">
+            <span class="info mono" x-html="rangeHtml()"></span>
+            <span class="pg-b">
+                <label class="mono pg-sz">แถวต่อหน้า <select class="pb" x-model.number="size" @@change="search()"><option value="25">25</option><option value="50">50</option><option value="100">100</option></select></label>
+                <button type="button" class="pb" :disabled="page <= 1" @@click="go(1)">« หน้าแรก</button>
+                <button type="button" class="pb" :disabled="page <= 1" @@click="go(page - 1)">‹ ก่อนหน้า</button>
+                <button type="button" class="pb" :disabled="page >= pages" @@click="go(page + 1)">ถัดไป ›</button>
+            </span>
+        </nav>
+    </section>
+
+    <template x-if="open">
+        <div>
+            <aside class="dr" :class="{ full, loading: recLoading && slowRec && !stale }" role="complementary" aria-labelledby="drT" :aria-busy="recLoading">
+                @{ ViewData["Chip"] = "isNew ? 'ใหม่' : lvText(rec.item.level)"; ViewData["ChipCls"] = "isNew ? 'warn' : lvChip(rec.item.level)"; ViewData["Sub"] = "isNew ? 'นโยบายของ SKU เดียว · ค่าที่เว้นว่างจะตาม Storer ของ SKU' : (rec.item.name || '') + (rec.item.owner ? ' · Storer ' + rec.item.owner : '') + (rec.stock != null ? ' · คงคลัง ' + n(rec.stock) : '')"; ViewData["TitleBind"] = ":class=\"{ mono: rec && rec.item.level > 0 }\""; ViewData["TitleCls"] = ""; }
+                <partial name="~/Views/Inventory/_StockPaneHead.cshtml" model="@("(isNew ? 'นโยบาย SKU ใหม่' : rec.item.code)")" view-data="ViewData" />
+                <div class="dr-body" x-ref="body">
+                    <template x-if="stale && slowRec"><div class="dr-sk" aria-busy="true"><span class="skel" style="width:45%"></span><span class="skel" style="width:90%"></span></div></template>
+                    <template x-if="rec && !stale">
+                        <div style="display:contents">
+                            <section class="of-sec" data-sec="pol.scope" :class="{ on: tab === 0 }">
+                                <h2><span class="n">1</span>ขอบเขต<small class="sec-sum" x-text="isNew ? 'เลือก SKU ที่จะตั้งค่าต่างจาก Storer' : rec.item.level === 0 ? 'ค่านี้ใช้กับทุก Storer และ SKU ที่ไม่ได้ตั้งเอง' : 'ช่องที่เว้นว่าง = ' + inh()"></small></h2>
+                                <div class="sec-b"><div class="fg">
+                                    <template x-if="isNew"><label class="fld"><span>SKU <span class="rq">*</span></span><input class="f mono" maxlength="50" placeholder="พิมพ์รหัส SKU" x-model.trim="rec.head.productCode" :class="{ bad: errs.productCode }"></label></template>
+                                    <template x-if="!isNew"><label class="fld"><span>ระดับ</span><span class="f lnkf" x-text="lvText(rec.item.level)"></span></label></template>
+                                    <template x-if="!isNew && rec.item.level > 0"><label class="fld"><span x-text="rec.item.level === 1 ? 'Storer' : 'SKU'"></span><span class="f lnkf"><b class="mono" x-text="rec.item.code"></b>&nbsp;<span class="dim" x-text="rec.item.name || ''"></span></span></label></template>
+                                    <template x-if="!isNew && rec.item.level >= 2"><label class="fld"><span>Storer ของ SKU</span><span class="f lnkf mono" x-text="rec.item.owner || '—'"></span></label></template>
+                                    <template x-if="!isNew && rec.item.level > 0"><label class="fld"><span>สืบทอดจาก</span><span class="f lnkf" x-text="rec.up ? rec.up.from : '—'"></span></label></template>
+                                </div>
+                                <p class="pol-note">ลำดับที่ใช้: SKU ของ Storer → SKU → Storer → ทั้งบริษัท · ค่าที่ตั้งที่ขอบเขตแคบกว่าชนะ ทีละช่อง
+                                    <template x-if="rec.item.level === 1"><span> · ตั้งแม่แบบ Lot และ Serial ของ Storer ได้ที่หน้า Storer ด้วย ค่าเดียวกัน</span></template></p></div>
+                            </section>
+                            <section class="of-sec" data-sec="pol.alloc" :class="{ on: tab === 1 }">
+                                <h2><span class="n">2</span>การจัดสรร<small class="sec-sum" x-text="'ใช้จริงในคลัง ' + (cfg.wh || '') + ': ' + effRot() + (effShelf() ? ' · อายุคงเหลือ ≥ ' + effShelf() + ' วัน' : ' · ไม่กันอายุ')"></small></h2>
+                                <div class="sec-b">
+                                    <div class="pol-eff" x-show="rec.strat">
+                                        <i class="ti ti-chess-knight" style="color:var(--accent)"></i>
+                                        <span>คลังนี้มีกลยุทธ์จัดสรร <b class="mono" x-text="rec.strat && rec.strat.code"></b> <span x-text="rec.strat ? '(' + rec.strat.name + ')' : ''"></span> ผูกอยู่ · ใช้ <b x-text="rec.strat && rec.strat.rot"></b><span x-text="rec.strat && rec.strat.shelf ? ' · อายุคงเหลือ ≥ ' + rec.strat.shelf + ' วัน' : ''"></span> แทนค่าด้านล่าง</span>
+                                        <span class="sp" style="flex:1"></span><a class="bt sm" :href="stratHref()"><i class="ti ti-external-link"></i>ดูกลยุทธ์</a>
+                                    </div>
+                                    <div class="fg" :style="rec.strat ? { marginTop: '12px' } : {}">
+                                        <label class="fld"><span>หมุนสต็อก (FIFO / FEFO)</span><select class="f" x-model="rec.head.rotation">
+                                            <template x-if="rec.item.level > 0"><option value="" x-text="inh(up('rotation'))"></option></template>
+                                            <option value="FIFO">FIFO เข้าก่อนออกก่อน</option><option value="FEFO">FEFO หมดอายุก่อนออกก่อน</option></select></label>
+                                        <label class="fld"><span>อายุคงเหลือขั้นต่ำตอนจัดสรร (วัน)<span class="rq" x-show="rec.item.level === 0"> *</span></span><input class="f mono" style="text-align:right" inputmode="numeric" maxlength="4" x-model="rec.head.shelf" :placeholder="rec.item.level > 0 ? inh(up('shelf')) : '0 = กันแค่ของหมดอายุ'" :class="{ bad: errs.shelf }"></label>
+                                    </div>
+                                    <p class="pol-note">ค่าในส่วนนี้ใช้เมื่อคลังไม่มีกลยุทธ์จัดสรรผูกกับงานนั้น ถ้าผูกกลยุทธ์แล้ว ให้แก้ที่หน้ากลยุทธ์จัดสรร · อายุขั้นต่ำ 0 = กันแค่ของที่หมดอายุแล้ว</p>
+                                </div>
+                            </section>
+                            <section class="of-sec" data-sec="pol.lot" :class="{ on: tab === 2 }">
+                                <h2><span class="n">3</span>ล็อต<small class="sec-sum" x-text="'แม่แบบที่ใช้: ' + (rec.head.lotTpl ? tplText(rec.head.lotTpl) : (rec.item.level > 0 && rec.up && rec.up.lotTpl ? tplText(rec.up.lotTpl) + ' (สืบทอด)' : 'ไม่ใช้แม่แบบ'))"></small><span class="sec-sp"></span><a class="bt" href="/Master/LotTemplates"><i class="ti ti-tags"></i>แม่แบบข้อมูล Lot</a></h2>
+                                <div class="sec-b"><div class="fg">
+                                    <label class="fld w2"><span>แม่แบบข้อมูล Lot ตอนรับเข้า</span><select class="f" x-model="rec.head.lotTpl" x-effect="rec.head.lotTpl; $nextTick(() => { $el.value = rec.head.lotTpl || '' })">
+                                        <option value="" x-text="rec.item.level > 0 ? inh(rec.up && rec.up.lotTpl ? tplText(rec.up.lotTpl) : 'ไม่ใช้แม่แบบ') : 'ไม่ใช้แม่แบบ'"></option>
+                                        <template x-for="t in tplOpts()" :key="t.id"><option :value="t.id" x-text="t.code + ' · ' + t.name + (t.ownerId ? '' : ' (แม่แบบกลาง)')"></option></template></select></label>
+                                </div>
+                                <p class="pol-note">แม่แบบกำหนดช่อง Lot 1-10 ที่ต้องกรอกตอนรับ · ขอบเขตทั้งบริษัทเลือกได้เฉพาะแม่แบบกลาง</p></div>
+                            </section>
+                            <section class="of-sec" data-sec="pol.serial" :class="{ on: tab === 3 }">
+                                <h2><span class="n">4</span>Serial<small class="sec-sum" x-text="'รับ: ' + inText(rec.head.sIn || up('s.inbound') || 'None') + ' · ออก: ' + outText(rec.head.sOut || up('s.outbound') || 'None') + ' · ตรวจ: ' + chkText(rec.head.sChk || up('s.check') || 'None')"></small></h2>
+                                <div class="sec-b"><div class="fg">
+                                    <label class="fld"><span>เก็บ Serial ตอนรับ</span><select class="f" x-model="rec.head.sIn"><option value="" x-text="rec.item.level > 0 ? inh(inText(up('s.inbound'))) : 'ไม่เก็บ (ค่าระบบ)'"></option><template x-for="(t, k) in SIN" :key="k"><option :value="k" x-text="t"></option></template></select></label>
+                                    <label class="fld"><span>ยิง Serial ขาออก</span><select class="f" x-model="rec.head.sOut"><option value="" x-text="rec.item.level > 0 ? inh(outText(up('s.outbound'))) : 'ไม่ยิง (ค่าระบบ)'"></option><template x-for="(t, k) in SOUT" :key="k"><option :value="k" x-text="t"></option></template></select></label>
+                                    <label class="fld"><span>ตรวจกับ Serial ที่รับเข้า</span><select class="f" x-model="rec.head.sChk"><option value="" x-text="rec.item.level > 0 ? inh(chkText(up('s.check'))) : 'ไม่ตรวจ (ค่าระบบ)'"></option><template x-for="(t, k) in SCHK" :key="k"><option :value="k" x-text="t"></option></template></select></label>
+                                    <label class="fld"><span>1 Serial ต่อ</span><select class="f" x-model="rec.head.sLvl"><option value="" x-text="rec.item.level > 0 ? inh(lvlText(up('s.perLevel'))) : 'หน่วยฐาน (ค่าระบบ)'"></option><template x-for="(t, k) in SLVL" :key="k"><option :value="k" x-text="t"></option></template></select></label>
+                                    <label class="fld"><span>ต้องอยู่ช่องที่หยิบ</span><select class="f" x-model="rec.head.sLoc" :disabled="!/Warn|Strict/.test(rec.head.sChk || up('s.check') || '')"><option value="" x-text="rec.item.level > 0 ? inh(yn(up('s.checkLocation'))) : 'ไม่ (ค่าระบบ)'"></option><option value="true">ใช่</option><option value="false">ไม่</option></select></label>
+                                    <label class="fld"><span>ต้องตรงล็อตที่จัดสรร</span><select class="f" x-model="rec.head.sLot" :disabled="!/Warn|Strict/.test(rec.head.sChk || up('s.check') || '')"><option value="" x-text="rec.item.level > 0 ? inh(yn(up('s.checkLot'))) : 'ไม่ (ค่าระบบ)'"></option><option value="true">ใช่</option><option value="false">ไม่</option></select></label>
+                                    <div class="fgh"><i class="ti ti-forms"></i>รูปแบบ Serial</div>
+                                    <label class="fld w2"><span>รูปแบบ (regex)</span><input class="f mono" maxlength="200" x-model="rec.head.sPat" :placeholder="rec.item.level > 0 ? inh(up('s.pattern') || 'ไม่บังคับ') : 'เช่น SN[0-9]{8}'"></label>
+                                    <label class="fld"><span>ยาวอย่างน้อย</span><input class="f mono" style="text-align:right" inputmode="numeric" maxlength="3" x-model="rec.head.sMin" :placeholder="rec.item.level > 0 ? inh(up('s.minLen') || 'ไม่กำหนด') : 'ไม่กำหนด'" :class="{ bad: errs.sMin }"></label>
+                                    <label class="fld"><span>ยาวไม่เกิน</span><input class="f mono" style="text-align:right" inputmode="numeric" maxlength="3" x-model="rec.head.sMax" :placeholder="rec.item.level > 0 ? inh(up('s.maxLen') || 'ไม่กำหนด') : 'ไม่กำหนด'" :class="{ bad: errs.sMax }"></label>
+                                    <label class="fld"><span>แปลงเป็นตัวพิมพ์ใหญ่</span><select class="f" x-model="rec.head.sNorm"><option value="" x-text="rec.item.level > 0 ? inh(yn(up('s.normalize'))) : 'ใช่ (ค่าระบบ)'"></option><option value="true">ใช่</option><option value="false">ไม่</option></select></label>
+                                    <label class="fld"><span>วางหลาย Serial ทีเดียวได้</span><select class="f" x-model="rec.head.sPaste"><option value="" x-text="rec.item.level > 0 ? inh(yn(up('s.allowPaste'))) : 'ใช่ (ค่าระบบ)'"></option><option value="true">ใช่</option><option value="false">ไม่</option></select></label>
+                                </div>
+                                <p class="pol-note">เปลี่ยนเป็นบังคับครบทุกชิ้น หรือตรวจแบบเข้ม ขณะที่มีของในคลังอยู่แล้ว ระบบจะถามว่าของเดิมที่ยังไม่มี Serial ให้ยิงเพิ่มภายหลัง หรือให้ผ่านเป็นของเก่า</p></div>
+                            </section>
+                            <template x-if="!isNew">
+                                <section class="of-sec" data-sec="pol.hist" :class="{ on: tab === 4 }">
+                                    <h2><span class="n">5</span>ประวัติ<small class="sec-sum" x-text="rec.item.has ? history.length + ' รายการ' : 'ยังไม่เคยตั้งค่าที่ขอบเขตนี้'"></small></h2>
+                                    <div class="sec-b"><div x-html="historyHtml()"></div></div>
+                                </section>
+                            </template>
+                        </div>
+                    </template>
+                </div>
+                <div class="sbar">
+                    <partial name="_ErrNav" />
+                    <template x-if="!err && dirty()"><span style="display:contents"><i class="ti ti-pencil" style="color:var(--warn)"></i><small>มีการแก้ไข · ยังไม่บันทึก</small></span></template>
+                    <template x-if="!err && !dirty()"><small x-text="rec && rec.item.level >= 2 ? 'ล้างทุกช่องแล้วบันทึก = SKU กลับไปใช้ค่าของ Storer' : 'ยังไม่มีการแก้ไข'"></small></template>
+                    <span class="sp"></span>
+                    <button type="button" class="bt" @@click="close()">ยกเลิก<kbd>Esc</kbd></button>
+                    <template x-if="isNew"><button type="button" class="bt" :disabled="saving" @@click="save(true)">บันทึกแล้วเพิ่มต่อ<kbd>Ctrl+Shift+S</kbd></button></template>
+                    <button type="button" class="bt pri" :disabled="saving" @@click="save(false)"><i class="ti" :class="saving ? 'ti-loader-2' : 'ti-device-floppy'"></i><span x-text="saving ? 'กำลังบันทึก…' : 'บันทึก'"></span><kbd>Ctrl+S</kbd></button>
+                </div>
+            </aside>
+        </div>
+    </template>
+</div>

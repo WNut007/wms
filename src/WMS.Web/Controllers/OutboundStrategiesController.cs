@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using WMS.BLL.Strategies.Inbound;
 using WMS.BLL.Strategies.Outbound;
 using WMS.Common.Auth;
 using WMS.Common.Multitenancy;
@@ -9,9 +10,9 @@ using WMS.Web.Filters;
 
 namespace WMS.Web.Controllers;
 
-// Allocation Strategy + Picking Strategy (Nut007 2026-12-16): named records assigned per warehouse / Storer /
+// Allocation / Picking / Putaway Strategy (Nut007 2026-12-16; putaway 2026-12-19): named records assigned per warehouse / Storer /
 // channel / product or category; most specific wins; each round / rule / pick job records the strategy it ran with.
-//   GET  Allocation | Picking            page
+//   GET  Allocation | Picking | Putaway  page (putaway: Storer / product / category only, no channel)
 //   GET  Data?kind=&tab=&q=               list (counts per card)
 //   GET  Get/{id}                         pane: strategy + assignments in this warehouse + work that used it
 //   GET  Options?kind=                    active strategies for the "use strategy" selects (batch dialog, pick dialog, rules)
@@ -35,6 +36,9 @@ public sealed class OutboundStrategiesController : Controller
 
     [HttpGet("Allocation")] public Task<IActionResult> Allocation(CancellationToken ct) => Page("alloc", ct);
     [HttpGet("Picking")] public Task<IActionResult> Picking(CancellationToken ct) => Page("pick", ct);
+    [HttpGet("Putaway")] public Task<IActionResult> Putaway(CancellationToken ct) => Page("put", ct);
+
+    private static string K(string? kind) => kind is "pick" or "put" ? kind : "alloc";
 
     private async Task<IActionResult> Page(string kind, CancellationToken ct)
     {
@@ -44,8 +48,12 @@ public sealed class OutboundStrategiesController : Controller
         return View("~/Views/Outbound/Strategies.cshtml");
     }
 
-    private static object Settings(string kind, string json) => kind == "alloc"
-        ? StrategyJson.Read<AllocStrategySettings>(json) : StrategyJson.Read<PickStrategySettings>(json);
+    private static object Settings(string kind, string json) => kind switch
+    {
+        "alloc" => StrategyJson.Read<AllocStrategySettings>(json),
+        "put" => StrategyJson.Read<PutStrategySettings>(json),
+        _ => StrategyJson.Read<PickStrategySettings>(json),
+    };
 
     private static object Row(StrategyRow s) => new
     {
@@ -59,7 +67,7 @@ public sealed class OutboundStrategiesController : Controller
     public async Task<IActionResult> Data(string kind, string? q, string? tab, CancellationToken ct)
     {
         if (Wh == Guid.Empty) return BadRequest(new { error = "เลือกคลังก่อน" });
-        kind = kind == "pick" ? "pick" : "alloc";
+        kind = K(kind);
         var all = await _repo.For(TenantId).ListAsync(kind, Wh, null, ct);
         IEnumerable<StrategyRow> x = all;
         x = tab switch
@@ -97,6 +105,7 @@ public sealed class OutboundStrategiesController : Controller
             {
                 "rule" => j.Status == "on" ? "ผูกไว้ · ใช้ทุกครั้งที่รอบนี้รัน" : "ผูกไว้ · ปิดอยู่",
                 "round" => $"ครบ {j.A} · บางส่วน {j.B} · ไม่สำเร็จ {j.C}",
+                "put" => $"{j.A:#,0} ชิ้น · " + (j.Status == "over" ? "ไม่ตรงช่องแนะนำ" : "ตามช่องแนะนำ"),
                 _ => $"{j.A} ออเดอร์ · {j.B} ชิ้น · " + (j.Status switch
                 {
                     "Pending" => "รอหยิบ", "InProgress" => "กำลังหยิบ", "PartiallyPicked" => "หยิบไม่ครบ", "Picked" => "หยิบครบ", _ => "ยกเลิก",
@@ -109,7 +118,7 @@ public sealed class OutboundStrategiesController : Controller
     [HttpGet("Options")]
     public async Task<IActionResult> Options(string kind, CancellationToken ct)
     {
-        kind = kind == "pick" ? "pick" : "alloc";
+        kind = K(kind);
         var all = await _repo.For(TenantId).ListAsync(kind, Wh, null, ct);
         return Json(all.Where(s => s.IsActive).Select(s => new { id = s.Id, code = s.Code, name = s.Name, isDefault = s.IsDefault, v = Settings(kind, s.SettingsJson) }));
     }
@@ -123,7 +132,7 @@ public sealed class OutboundStrategiesController : Controller
     public async Task<IActionResult> Save([FromBody] SaveBody b, CancellationToken ct)
     {
         if (Wh == Guid.Empty) return BadRequest(new { error = "เลือกคลังก่อน" });
-        var kind = b.Kind == "pick" ? "pick" : "alloc";
+        var kind = K(b.Kind);
         var repo = _repo.For(TenantId);
         var code = (b.Head.Code ?? "").Trim().ToUpperInvariant();
         var name = (b.Head.Name ?? "").Trim();
@@ -133,7 +142,13 @@ public sealed class OutboundStrategiesController : Controller
 
         // Settings: round-trip through the typed class so only known options are stored.
         var raw = b.Head.V.ValueKind == JsonValueKind.Object ? b.Head.V.GetRawText() : "{}";
-        var json = kind == "alloc" ? StrategyJson.Write(StrategyJson.Read<AllocStrategySettings>(raw)) : StrategyJson.Write(StrategyJson.Read<PickStrategySettings>(raw));
+        var json = kind switch
+        {
+            "alloc" => StrategyJson.Write(StrategyJson.Read<AllocStrategySettings>(raw)),
+            "put" => StrategyJson.Write(Clean(StrategyJson.Read<PutStrategySettings>(raw))),
+            _ => StrategyJson.Write(StrategyJson.Read<PickStrategySettings>(raw)),
+        };
+        if (kind == "put" && StrategyJson.Read<PutStrategySettings>(json).Steps.Count == 0) return BadRequest(new { error = "เปิดใช้อย่างน้อย 1 แบบช่อง" });
 
         var use = new List<StrategyAssignmentRow>();
         foreach (var u in b.Use ?? new())
@@ -150,6 +165,8 @@ public sealed class OutboundStrategiesController : Controller
                 a.CategoryId = await repo.FindCategoryAsync(c, ct);
                 if (a.CategoryId is null) return BadRequest(new { error = $"ไม่พบหมวด {c}" });
             }
+            if (kind == "put" && a.ChannelId is not null)
+                return BadRequest(new { error = "กลยุทธ์จัดเก็บผูกได้ระดับ Storer / สินค้า / หมวด (ของเข้าคลังไม่มีช่องทางขาย)" });
             if (kind == "pick" && (a.ProductId is not null || a.CategoryId is not null))
                 return BadRequest(new { error = "กลยุทธ์การหยิบผูกได้ระดับ Storer / ช่องทาง (งานหยิบเป็นทั้งออเดอร์)" });
             if (a.IsWarehouseDefault) return BadRequest(new { error = "เงื่อนไขว่างทั้งแถว ถ้าต้องการใช้กับทั้งคลังให้ติ๊ก “ใช้เป็นค่าเริ่มต้นของคลังนี้”" });
@@ -177,5 +194,16 @@ public sealed class OutboundStrategiesController : Controller
             return Json(new { id });
         }
         catch (InvalidOperationException e) { return BadRequest(new { error = e.Message }); }
+    }
+
+    // Putaway settings: only known bin kinds, in order, no duplicates; numbers in range.
+    private static PutStrategySettings Clean(PutStrategySettings v)
+    {
+        v.Steps = (v.Steps ?? new()).Where(k => k is "same" or "empty" or "mixed").Distinct().ToList();
+        v.Pickface = v.Pickface is "first" or "never" ? v.Pickface : "last";
+        v.Tie = v.Tie is "sequence" or "code" ? v.Tie : "rank";
+        v.LateHours = Math.Clamp(v.LateHours, 1, 168);
+        v.Alts = Math.Clamp(v.Alts, 0, 5);
+        return v;
     }
 }

@@ -35,14 +35,15 @@ public sealed partial class MobileController : Controller
     private readonly WMS.DAL.Repositories.Counts.ICycleCountRepositoryFactory _counts;
     private readonly WMS.BLL.Services.Counts.ICountPlanService _countSvc;
     private readonly WMS.DAL.Repositories.Counts.ICountPlanRepositoryFactory _plans;
+    private readonly WMS.DAL.Repositories.Outbound.Docs.IStrategyRepositoryFactory _strat;
     private readonly ITenantContext _tenant;
     private readonly ICurrentUser _user;
 
     public MobileController(IMobileScanRepositoryFactory repo, IStockMoveService moves, IPutawayService put, IReceiptDocRepositoryFactory rcv,
         WMS.DAL.Repositories.Outbound.Docs.IPickWaveRepositoryFactory waves, WMS.BLL.Services.Outbound.IPickTaskService picks, ISerialScanService serials,
         WMS.DAL.Repositories.Counts.ICycleCountRepositoryFactory counts, WMS.BLL.Services.Counts.ICountPlanService countSvc, WMS.DAL.Repositories.Counts.ICountPlanRepositoryFactory plans,
-        ITenantContext tenant, ICurrentUser user)
-    { _repo = repo; _moves = moves; _put = put; _rcv = rcv; _waves = waves; _picks = picks; _serials = serials; _counts = counts; _countSvc = countSvc; _plans = plans; _tenant = tenant; _user = user; }
+        WMS.DAL.Repositories.Outbound.Docs.IStrategyRepositoryFactory strat, ITenantContext tenant, ICurrentUser user)
+    { _strat = strat; _repo = repo; _moves = moves; _put = put; _rcv = rcv; _waves = waves; _picks = picks; _serials = serials; _counts = counts; _countSvc = countSvc; _plans = plans; _tenant = tenant; _user = user; }
     private Guid UserId => _user.UserId ?? throw new ArgumentException("ไม่พบผู้ใช้");
 
     private Guid TenantId => _tenant.CurrentTenantId ?? throw new InvalidOperationException("No tenant");
@@ -163,7 +164,8 @@ public sealed partial class MobileController : Controller
         }
         if (g is null) throw new ArgumentException($"{(stock is null && id is null ? code : "รายการนี้")} ไม่ได้รอจัดเก็บ (ต้องอยู่ในโซนรับเข้า)");
         var f = g.F;
-        var sug = await repo.SuggestAsync(Wh, f.ProductId, f.LocationId, g.LpnId is not null, 3, ct);
+        var st = (await WMS.BLL.Strategies.Inbound.PutawayStrategyResolver.LoadAsync(_strat.For(TenantId), Wh, new[] { f.ProductId }, ct)).For(f.OwnerId, f.ProductId);
+        var sug = await repo.SuggestAsync(Wh, f.ProductId, f.LocationId, g.LpnId is not null, st.Settings.Take, ct, st.Settings.Rule);
         return new
         {
             id = g.Id, lpn = g.Lpn, lpnId = g.LpnId, stock = g.Stock, kit = g.IsKit ? g.KitCode : null, kitName = g.KitName, kits = g.IsKit ? g.Kits : (int?)null,
@@ -184,23 +186,26 @@ public sealed partial class MobileController : Controller
         var repo = Repo;
         var to = (await repo.ResolveAsync(Wh, Up(b.To), ct)).FirstOrDefault(h => h.Kind == "loc") ?? throw new ArgumentException($"ไม่พบตำแหน่ง {b.To}");
         var queue = await PutGroups.LoadAsync(repo, Wh, ct);
+        var res = await WMS.BLL.Strategies.Inbound.PutawayStrategyResolver.LoadAsync(_strat.For(TenantId), Wh, queue.Select(g => g.F.ProductId).Distinct().ToList(), ct);
+        string Note(PutGroup g) => "จัดเก็บ (แอปสแกน)" + WMS.BLL.Strategies.Inbound.PutawayStrategyResolver.Tag(res.For(g.F.OwnerId, g.F.ProductId));
         if (b.Lpn is { } p)
         {
-            if (!queue.Any(g => g.LpnId == p)) throw new ArgumentException("LPN นี้ไม่ได้รอจัดเก็บแล้ว");
-            var n = await _moves.MoveLpnAsync(TenantId, p, to.Id, "จัดเก็บ (แอปสแกน)", _user.UserId, ct, "Putaway");
+            var lg = queue.FirstOrDefault(g => g.LpnId == p) ?? throw new ArgumentException("LPN นี้ไม่ได้รอจัดเก็บแล้ว");
+            var n = await _moves.MoveLpnAsync(TenantId, p, to.Id, Note(lg), _user.UserId, ct, "Putaway");
             return new { done = n, to = to.Code };
         }
         var grp = (b.Id is { Length: > 0 } ? queue.FirstOrDefault(g => g.Id == b.Id) : queue.FirstOrDefault(g => g.Stock == b.Stock))
             ?? throw new ArgumentException("รายการนี้ไม่ได้รอจัดเก็บแล้ว");
         if (grp.IsKit)
         {
-            var n = await InventoryPutawayController.PutKitAsync(_moves, TenantId, grp, to.Id, "จัดเก็บ (แอปสแกน)", _user.UserId, ct);
+            var n = await InventoryPutawayController.PutKitAsync(_moves, TenantId, grp, to.Id, Note(grp), _user.UserId, ct);
             return new { done = n, to = to.Code, qty = (decimal)grp.Kits };
         }
         var s = grp.F; var max = grp.Qty;
         var qty = b.Qty is > 0 ? b.Qty.Value : max;
         if (qty > max) throw new ArgumentException($"เก็บได้ไม่เกิน {max:#,0.##} {s.UomCode}");
-        await _put.PutawayStockAsync(TenantId, new PutawayRequest(new StockKey(s.LocationId, s.ProductId, s.LotId, s.PalletId, s.OwnerId, s.UomId), to.Id, qty), _user.UserId, ct);
+        // same write as the desk (/Inventory/Putaway): Move + ReferenceType 'Putaway', note carries the strategy code
+        await _moves.MoveAsync(TenantId, new WMS.DAL.Repositories.Inventory.MoveBalanceRequest(s.StockId, qty, to.Id), Note(grp), _user.UserId, ct, "Putaway");
         return new { done = 1, to = to.Code, qty };
     });
 }

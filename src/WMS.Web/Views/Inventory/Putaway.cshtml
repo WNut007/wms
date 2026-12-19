@@ -6,7 +6,7 @@
     var cards = new[]
     {
         (Key: "wait", Label: "รอเก็บ", Pill: "ทั้งหมด", Tone: "acc", Caption: "ของรับแล้ว ยังอยู่ที่โซนรับเข้า", Art: "all", Unit: "รายการ"),
-        (Key: "late", Label: "ค้างนาน", Pill: "เกิน 4 ชม.", Tone: "bad", Caption: "ขายไม่ได้จนกว่าจะเก็บเข้าช่อง", Art: "run", Unit: "รายการ"),
+        (Key: "late", Label: "ค้างนาน", Pill: "เลยเวลา", Tone: "bad", Caption: "รอเกินเวลาที่กลยุทธ์จัดเก็บกำหนด", Art: "run", Unit: "รายการ"),
         (Key: "done", Label: "เก็บแล้ววันนี้", Pill: "พร้อมขาย", Tone: "ok", Caption: "ทั้งจากหน้านี้และแอปสแกน", Art: "ship", Unit: "รายการ"),
         (Key: "over", Label: "ไม่ตรงช่องแนะนำ", Pill: "วันนี้", Tone: "info", Caption: "เก็บช่องอื่น · มีเหตุผลบันทึกไว้", Art: "chk", Unit: "รายการ"),
     };
@@ -28,6 +28,7 @@
             <span class="sp"></span>
             <span class="hint" x-text="total.toLocaleString() + ' รายการ'"></span>
             <a class="bt" href="/M/Put" target="_blank" rel="noopener"><i class="ti ti-device-mobile"></i>แอปสแกนจัดเก็บ</a>
+            <a class="bt" x-show="stage === 'wait' || stage === 'late'" :href="'/Inventory/Putaway/Print?tab=' + stage + (q ? '&q=' + encodeURIComponent(q) : '')" target="_blank" rel="noopener"><i class="ti ti-printer"></i>พิมพ์ใบจัดเก็บ</a>
             <button type="button" class="bt" @@click="excel()"><i class="ti ti-file-spreadsheet"></i>Excel</button>
         </div>
         <div role="toolbar" aria-label="คำสั่งกับแถวที่เลือก" class="rbbar" x-show="sel.length" x-cloak>
@@ -51,7 +52,7 @@
                             <td><span class="pc"><b class="mono" x-text="r.sku + (r.skus > 1 && !r.kits ? ' +' + (r.skus - 1) : '')"></b><span class="pn" x-text="r.kits ? r.name + ' · ' + r.skus + ' ชิ้นส่วนไปช่องเดียวกัน' : r.skus > 1 ? r.skus + ' SKU ใน LPN นี้' : r.name"></span></span></td>
                             <td class="num mono" x-text="n(r.qty) + ' ' + r.uom"></td>
                             <td class="mono" x-text="r.from || '—'"></td>
-                            <td><span :class="{ mono: r.status === 'Done' }" :style="r.status === 'Done' ? {} : ageStyle(r.age)" x-text="r.status === 'Done' ? tm(r.at) : ago(r.age)"></span></td>
+                            <td><span :class="{ mono: r.status === 'Done' }" :style="r.status === 'Done' ? {} : ageStyle(r.age, r.late)" x-text="r.status === 'Done' ? tm(r.at) : ago(r.age)"></span></td>
                             <td class="mono"><b x-text="r.to || '—'"></b></td>
                             <td :class="r.rule === 'none' || r.rule === 'over' ? '' : 'dim'" :style="r.rule === 'none' || r.rule === 'over' ? { color: 'var(--warn, #b45309)' } : {}" x-text="ruleText(r.rule)"></td>
                             <td><span class="chip" :class="psChip(r.status)" x-text="psText(r.status)"></span></td>
@@ -88,7 +89,7 @@
                                         <label class="fld"><span x-text="rec.head.kits ? 'ชุดสินค้า' : 'LPN'"></span><span class="f lnkf" :class="{ mono: !!rec.head.lpn }" x-text="rec.head.kits ? rec.head.sku + ' x ' + n(rec.head.kits) + ' ชุด · ชิ้นส่วนทั้งหมดไปช่องเดียวกัน' : (rec.head.lpn || 'ไม่มี LPN (ของหลวม)')"></span></label>
                                         <label class="fld"><span>Storer</span><span class="f lnkf mono" x-text="rec.head.owner"></span></label>
                                         <label class="fld"><span x-text="done() ? 'มาจาก' : 'อยู่ที่'"></span><span class="f lnkf mono" x-text="rec.head.from || '—'"></span></label>
-                                        <label class="fld"><span x-text="done() ? 'เก็บที่' : 'รอมาแล้ว'"></span><span class="f lnkf" :class="{ mono: done() }" :style="done() ? {} : ageStyle(rec.head.age)" x-text="done() ? rec.head.to : ago(rec.head.age)"></span></label>
+                                        <label class="fld"><span x-text="done() ? 'เก็บที่' : 'รอมาแล้ว'"></span><span class="f lnkf" :class="{ mono: done() }" :style="done() ? {} : ageStyle(rec.head.age, rec.head.late)" x-text="done() ? rec.head.to : ago(rec.head.age)"></span></label>
                                     </div>
                                     <div class="dg" style="margin-top:12px;flex:none"><div class="gs dg-s dgx" style="flex:none"><table class="g tl-g">
                                         <colgroup><col><col style="width:150px"><col style="width:100px"><col style="width:120px"></colgroup>
@@ -105,7 +106,8 @@
                                 </div>
                             </section>
                             <section class="of-sec" data-sec="pa.bins" :class="{ on: tab === 1 }" x-show="!done()">
-                                <h2><span class="n">2</span>ช่องที่จะเก็บ<small class="sec-sum" x-text="rec.head.to ? 'ระบบแนะนำ ' + rec.head.to : 'ไม่มีช่องว่างที่รับได้ · สแกนช่องเอง'"></small></h2>
+                                <h2><span class="n">2</span>ช่องที่จะเก็บ<small class="sec-sum" x-text="(rec.head.to ? 'ระบบแนะนำ ' + rec.head.to : 'ไม่มีช่องว่างที่รับได้ · สแกนช่องเอง') + ' · กลยุทธ์ ' + (rec.head.strat ? rec.head.strat.code : 'ตั้งต้นระบบ')"></small><span class="sec-sp"></span>
+                                    <a class="bt" x-show="rec.head.strat" :href="rec.head.strat ? '/Outbound/Strategies/Putaway?id=' + rec.head.strat.id : '#'"><i class="ti ti-chess-knight"></i>ดูกลยุทธ์</a></h2>
                                 <div class="sec-b">
                                     <div role="radiogroup" aria-label="ช่องที่แนะนำ" style="display:flex;flex-direction:column;gap:8px">
                                         <template x-for="(a, k) in rec.suggest" :key="a.loc">

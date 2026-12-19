@@ -352,7 +352,7 @@
             psText: function (s) { return (PST[s] || [s])[0]; }, psChip: function (s) { return (PST[s] || ['', 'mute'])[1]; },
             ruleText: function (r) { return RULE[r] || r || '—'; },
             ago: function (m) { if (m == null) return '—'; if (m < 60) return m + ' นาที'; var h = Math.floor(m / 60); return h < 24 ? h + ' ชม. ' + (m % 60) + ' น.' : Math.floor(h / 24) + ' วัน ' + (h % 24) + ' ชม.'; },
-            ageStyle: function (m) { return m > 240 ? { color: 'var(--error)', fontWeight: 600 } : m > 120 ? { color: 'var(--warn, #b45309)' } : {}; },
+            ageStyle: function (m, late) { late = late || 240; return m > late ? { color: 'var(--error)', fontWeight: 600 } : m > late / 2 ? { color: 'var(--warn, #b45309)' } : {}; },
             tm: function (d) { if (!d) return '—'; var x = new Date(d); return ('0' + x.getHours()).slice(-2) + ':' + ('0' + x.getMinutes()).slice(-2); },
             target: function () { return String(this.scan || this.pick || '').trim().toUpperCase(); },
             off: function () { var t = this.target(), s = this.rec && this.rec.head.to; return !!(t && s && t !== s); },
@@ -370,6 +370,7 @@
                         .catch(function (e) { oms.toast(e.message); }).finally(function () { self.busy = false; });
                 };
                 if (!self.off()) { send(); return; }
+                if (h.reason === false) { oms.ask({ title: 'เก็บเข้า ' + to + ' ไม่ตรงช่องแนะนำ?', message: 'ระบบแนะนำ ' + h.to, ok: 'ยืนยันเก็บ', cancel: 'กลับไปเลือก' }).then(function (y) { if (y) send(); }); return; }
                 oms.ask({ title: 'เก็บเข้า ' + to + ' ไม่ตรงช่องแนะนำ?', message: 'ระบบแนะนำ ' + h.to + ' · เหตุผลจะบันทึกไว้ในความเคลื่อนไหว', ok: 'ยืนยันเก็บ', cancel: 'กลับไปเลือก', input: { label: 'เหตุผล', min: 3, placeholder: 'เช่น ช่องแนะนำมีของขวาง / ของไม่พอดีช่อง' } })
                     .then(function (y) { if (y) send(y); });
             },

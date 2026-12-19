@@ -5,7 +5,7 @@ using WMS.Common.Multitenancy;
 namespace WMS.DAL.Repositories.Master;
 
 // master.InventoryPolicies row. OwnerId / ProductId NULL = wider scope.
-public sealed class InventoryPolicyRow
+public class InventoryPolicyRow
 {
     public Guid Id { get; set; }
     public Guid? OwnerId { get; set; }

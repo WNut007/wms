@@ -1,0 +1,84 @@
+@model WMS.Web.Services.Printing.AdjustPrintModel
+@{
+    // Stock adjustment document (shared print template, doc key "adjust").
+    Layout = null;
+    var f = Model.Form; var a = Model.Head; var h = Model.H;
+    string T(DateTime? x) => x is null ? "—" : x.Value.AddHours(7).ToString("dd/MM/yy HH:mm");   // stored UTC, shown Thai time
+    string Q(decimal v) => v.ToString("#,0.##");
+    string S(decimal v) => (v > 0 ? "+" : v < 0 ? "−" : "") + Q(Math.Abs(v));
+    var lines = Model.Lines.OrderBy(l => l.LineNo).ToList();
+    var reasonTh = a.Reason switch
+    {
+        "Damaged" => "เสียหาย", "Expired" => "หมดอายุ", "Lost" => "สูญหาย / หาไม่เจอ", "Found" => "พบของเกิน",
+        "ReturnedToSupplier" => "คืนผู้ขาย", "Sample" => "เบิกเป็นตัวอย่าง", _ => "อื่น ๆ",
+    };
+    var statusTh = a.Status switch { "Draft" => "ร่าง", "Pending" => "รออนุมัติ", "Rejected" => "ส่งกลับแก้", "Applied" => "ปรับสต็อกแล้ว", "Cancelled" => "ยกเลิก", _ => a.Status };
+    var showLot = f.Show("lot") && lines.Any(l => !string.IsNullOrEmpty(l.Lot) || l.Exp is not null);
+    var showLpn = f.Show("lpn") && lines.Any(l => !string.IsNullOrEmpty(l.Lpn));
+    var plus = lines.Where(l => l.Delta > 0).Sum(l => l.Delta);
+    var minus = lines.Where(l => l.Delta < 0).Sum(l => l.Delta);
+    var value = a.Status is "Draft" or "Rejected" ? lines.Sum(l => Math.Abs(l.Delta) * l.Cost) : a.TotalValue;
+    string[] SignKeys = { "sRequester", "sApprover", "sStock" };
+    var qr = f.Show("qr") && h.QrUrl is not null ? WMS.Web.Services.Barcode.Code128Svg.QrSvg(h.QrUrl, 2) : null;
+    ViewData["PrintTitle"] = "ใบปรับยอด " + a.No;
+    var logo = "<svg viewBox=\"0 0 32 32\"><path d=\"M4 2h20l6 6v22H4z\" fill=\"#0B1F3A\"/><path d=\"M24 2l6 6h-6z\" fill=\"var(--doc-accent)\"/><text x=\"16\" y=\"23\" text-anchor=\"middle\" font-family=\"Anuphan\" font-weight=\"800\" font-size=\"17\" fill=\"#fff\">S</text></svg>";
+}
+<!DOCTYPE html>
+<html lang="th" class="@(h.Preview ? "preview" : "")">
+<head>
+    <title>@a.No · @f.Cap("title")</title>
+    <partial name="~/Views/Print/_PrintHead.cshtml" model="f" />
+</head>
+<body>
+<partial name="~/Views/Print/_PrintBar.cshtml" model="f" />
+<div class="doc @(f.Compact ? "compact" : "") @f.PaperClass">
+    <div class="c-top">
+        @if (f.Show("brand")) { @Html.Raw(logo) }
+        <h1>@f.Cap("title")@if (f.Show("subtitle")) { <small>@f.Cap("subtitle")</small> }</h1>
+        <div class="no"><b>@a.No</b><span>@statusTh · @T(a.DecidedAt ?? a.SubmittedAt ?? a.At)</span></div>
+        @if (qr is not null) { <div class="qr">@Html.Raw(qr)</div> }
+    </div>
+    <dl class="c-meta">
+        @if (f.Show("owner")) { <div><dt>@f.Cap("owner")</dt><dd>@a.Owner@(string.IsNullOrEmpty(a.OwnerName) ? "" : " · " + a.OwnerName)</dd></div> }
+        @if (h.Warehouse is not null) { <div><dt>คลัง</dt><dd>@h.Warehouse.Code</dd></div> }
+        @if (f.Show("reason")) { <div><dt>@f.Cap("reason")</dt><dd>@reasonTh</dd></div> }
+        @if (f.Show("ref") && !string.IsNullOrEmpty(a.RefDoc)) { <div><dt>@f.Cap("ref")</dt><dd class="m">@a.RefDoc</dd></div> }
+        @if (f.Show("by")) { <div><dt>@f.Cap("by")</dt><dd>@(a.SubmittedByName ?? a.By)</dd></div>
+                             if (!string.IsNullOrEmpty(a.Approver)) { <div><dt>ผู้อนุมัติ</dt><dd>@a.Approver</dd></div> } }
+    </dl>
+    <table class="lines">
+        <thead><tr><th style="width:22px">#</th><th>ตำแหน่ง</th><th>สินค้า</th>
+            @if (showLot) { <th>@f.Cap("lot")</th> }
+            @if (showLpn) { <th>@f.Cap("lpn")</th> }
+            @if (f.Show("sys")) { <th class="r">@f.Cap("sys")</th> }
+            <th class="r">ปรับ</th><th>หน่วย</th>
+            @if (f.Show("value")) { <th class="r">@f.Cap("value")</th> }
+            @if (f.Show("lineNote")) { <th>@f.Cap("lineNote")</th> }
+        </tr></thead>
+        <tbody>
+        @foreach (var l in lines)
+        {
+            <tr><td>@l.LineNo</td>
+                <td class="code">@l.Loc</td>
+                <td><span class="code">@l.Sku</span><span>@l.Name</span></td>
+                @if (showLot) { <td>@l.Lot@if (l.Exp is not null) { <span class="sub">หมด @l.Exp.Value.ToString("dd/MM/yy")</span> }</td> }
+                @if (showLpn) { <td class="code">@l.Lpn</td> }
+                @if (f.Show("sys")) { <td class="r">@Q(l.SystemQty) → @Q(l.SystemQty + l.Delta)</td> }
+                <td class="r @(l.Delta < 0 ? "neg" : "ok")"><b>@S(l.Delta)</b></td><td>@l.Uom</td>
+                @if (f.Show("value")) { <td class="r">@((Math.Abs(l.Delta) * l.Cost).ToString("#,0.00"))</td> }
+                @if (f.Show("lineNote")) { <td>@l.Notes</td> }
+            </tr>
+        }
+        </tbody>
+    </table>
+    <div class="spacer" style="min-height:2mm"></div>
+    <div class="c-bot">
+        @if (f.Show("total")) { <div class="tot">@f.Cap("total")<b>@lines.Count</b> รายการ · เพิ่ม @S(plus) · ลด @S(minus)@(f.Show("value") ? " · มูลค่า " + value.ToString("#,0.00") + " บาท" : "")</div> }
+        <div class="note">@if (f.Show("note")) { @a.Notes @(a.RejectReason is null ? "" : " · ส่งกลับ: " + a.RejectReason) @f.Note }</div>
+        @foreach (var k in SignKeys.Where(f.Show)) { <div class="sg"><div class="ln"></div>@f.Cap(k)</div> }
+    </div>
+    @if (f.Show("pageFoot")) { <div class="c-foot"><span>พิมพ์โดย @h.PrintedBy · @T(h.PrintedAt)</span><span>Ship Code WMS</span></div> }
+</div>
+@if (h.AutoPrint) { <script>window.addEventListener('load', function () { setTimeout(function () { window.print(); }, 300); });</script> }
+</body>
+</html>

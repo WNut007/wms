@@ -16,7 +16,11 @@
         assign: [['queue', 'เข้าคิว ใครว่างรับงาน'], ['fixed', 'หัวหน้ากะมอบหมาย'], ['zone', 'ตามโซนประจำของคนหยิบ']],
         release: [['manual', 'กดสร้างเองที่หน้าหยิบสินค้า'], ['auto', 'อัตโนมัติหลังรอบจัดสรรจบ']],
         pshort: [['supervisor', 'แจ้งหัวหน้ากะ ให้ตัดสินใจ'], ['auto', 'จัดสรรส่วนที่ขาดใหม่อัตโนมัติ'], ['pack', 'แพ็กเท่าที่หยิบได้ ส่วนที่ขาดค้างไว้']],
-        print: [['batch', 'รวมทั้งงาน เรียงตามลำดับช่อง'], ['order', 'แยกใบต่อออเดอร์']]
+        print: [['batch', 'รวมทั้งงาน เรียงตามลำดับช่อง'], ['order', 'แยกใบต่อออเดอร์']],
+        putStep: [['same', 'รวมกับ SKU เดิม'], ['empty', 'ช่องว่าง'], ['mixed', 'ช่องรวมสินค้า']],
+        putStepHint: [['same', 'ช่องที่มี SKU นี้อยู่แล้ว · เก็บรวมกัน หยิบง่าย'], ['empty', 'ช่องที่ยังไม่มีของ'], ['mixed', 'ช่องที่มีสินค้าอื่นและอนุญาตให้ปน SKU']],
+        pickface: [['last', 'เลี่ยงช่องหยิบ (ใช้เป็นที่สุดท้าย)'], ['first', 'ช่องหยิบก่อน (เติมช่องหยิบ)'], ['never', 'ห้ามแนะนำช่องหยิบ']],
+        tie: [['rank', 'อันดับช่อง (Bin rank)'], ['sequence', 'ลำดับเดิน (Sequence)'], ['code', 'รหัสช่อง']]
     };
     window.stratPage = function (cfg) {
         var base = P.listPane({ fullKey: 'wms.strat.full', dataUrl: '/Outbound/Strategies/Data', getUrl: '/Outbound/Strategies/Get/', histUrl: '', saveUrl: '/Outbound/Strategies/Save', histTab: -1 });
@@ -37,7 +41,13 @@
             fromServer: function (j) { (j.use || []).forEach(function (u) { u.ownerId = u.ownerId || ''; u.channelId = u.channelId || ''; }); return j; },
             payload: function () { return this.rec ? { head: this.rec.head, use: this.rec.use } : {}; },
             loadHistory: function () { }, afterOpen: function () { },
-            tabs: function () { return cfg.kind === 'alloc' ? ['ทั่วไป', 'เลือกสต็อก', 'ลำดับ + ของไม่พอ', 'ผูกกับงาน', 'รอบที่ใช้'] : ['ทั่วไป', 'รวมงาน', 'เส้นทาง + ใบหยิบ', 'หยิบไม่ครบ', 'ผูกกับงาน', 'งานที่ใช้']; },
+            tabs: function () { return cfg.kind === 'alloc' ? ['ทั่วไป', 'เลือกสต็อก', 'ลำดับ + ของไม่พอ', 'ผูกกับงาน', 'รอบที่ใช้'] : cfg.kind === 'put' ? ['ทั่วไป', 'เลือกช่อง', 'งานจัดเก็บ', 'ผูกกับงาน', 'งานที่ใช้'] : ['ทั่วไป', 'รวมงาน', 'เส้นทาง + ใบหยิบ', 'หยิบไม่ครบ', 'ผูกกับงาน', 'งานที่ใช้']; },
+            // putaway: bin kinds in order (on) + the ones switched off
+            stepsText: function (v) { var self = this; return (v.steps || []).map(function (k) { return self.opt('putStep', k); }).join(' → ') || '—'; },
+            stepRows: function () { var st = this.rec.head.v.steps || []; return st.map(function (k, i) { return { k: k, on: true, n: i + 1 }; })
+                .concat(['same', 'empty', 'mixed'].filter(function (k) { return st.indexOf(k) < 0; }).map(function (k) { return { k: k, on: false, n: 0 }; })); },
+            stepToggle: function (k) { var st = this.rec.head.v.steps, i = st.indexOf(k); if (i < 0) st.push(k); else if (st.length > 1) st.splice(i, 1); else oms.toast('เปิดใช้อย่างน้อย 1 แบบช่อง'); },
+            stepMove: function (k, d) { var st = this.rec.head.v.steps, i = st.indexOf(k), j = i + d; if (i < 0 || j < 0 || j >= st.length) return; st.splice(i, 1); st.splice(j, 0, k); },
             validate: function () { var h = this.rec.head, e = {}; if (!(h.code || '').trim()) e.code = 1; if (!(h.name || '').trim()) e.name = 1; this.errs = e; return !Object.keys(e).length; },
             firstBadTab: function () { return 0; },
             save: function () {
