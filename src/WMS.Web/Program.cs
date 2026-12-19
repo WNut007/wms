@@ -55,7 +55,7 @@ builder.Host.UseSerilog((context, services, configuration) =>
 });
 
 // Product modules per tenant (OMS only / WMS only / both): one global gate.
-builder.Services.AddControllersWithViews(o => o.Filters.Add<WMS.Web.Filters.ModuleGateFilter>());
+builder.Services.AddControllersWithViews(o => { o.Filters.Add<WMS.Web.Filters.ModuleGateFilter>(); o.Filters.Add<WMS.Web.Filters.ListSizeClampFilter>(); });
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddMemoryCache();
 
