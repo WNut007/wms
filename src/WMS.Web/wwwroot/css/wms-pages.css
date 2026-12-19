@@ -591,5 +591,10 @@ tbody.lxo>tr:first-child>td{background:var(--accent-bg)}
 .dg tbody.kitc tr:not(.kit-h):not(.lx-row) td:nth-child(2) .pc{padding-left:12px}
 .dg tbody.kitc tr:not(.kit-h):not(.lx-row) td:nth-child(2) .pn,.dg tbody.kitc tr:not(.kit-h):not(.lx-row) td:nth-child(2) .p2{padding-left:30px}
 .dg .kit-arr{font-size:13px;color:var(--text-dim);margin-right:3px;vertical-align:-1px}
-.dg .kit-chip{display:inline-block;padding:0 6px;border-radius:3px;font-size:10.5px;line-height:16px;font-weight:600;color:var(--accent);background:var(--accent-bg)}
+.dg .kit-chip,.pkm .kit-chip{display:inline-block;padding:0 6px;border-radius:3px;font-size:10.5px;line-height:16px;font-weight:600;color:var(--accent);background:var(--accent-bg)}
 .dg .kit-per{margin-left:6px;font-size:11px;color:var(--text-dim);font-weight:400}
+.dg tr.kit-h .kh{display:flex;align-items:center;gap:8px;min-width:0;white-space:nowrap}
+.dg tr.kit-h .kh .kn{overflow:hidden;text-overflow:ellipsis;min-width:0}
+.dg tr.kit-h .kh .kq{display:inline-flex;align-items:center;gap:6px;margin-left:6px}
+.dg tr.kit-h .kh .kq .in{width:72px;height:24px;padding:0 6px}
+.dg tr.kit-h .kh .ib{margin-left:auto}

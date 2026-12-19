@@ -140,8 +140,10 @@ UNION SELECT al.AsnId FROM inbound.PurchaseOrders po JOIN inbound.PurchaseOrderL
                    al.UomId, bu.Code AS BaseUomCode, al.EntryUomId, eu.Code AS EntryUomCode, al.EntryQuantity, al.Quantity, al.ReceivedQuantity,
                    al.LotNumber, al.ManufactureDate, al.ExpiryDate,
                    pl.ExpectedQuantity AS Ordered, pl.ReceivedQuantity AS PoReceived, po.OverReceivePct,
-                   {OtherAsnsSql} AS OnOtherAsns
+                   {OtherAsnsSql} AS OnOtherAsns,
+                   al.KitProductId, kp.Code AS KitCode, kp.Name AS KitName, al.KitGroupNo, al.KitQuantity, al.QtyPerKit
             FROM inbound.AsnLines al
+            LEFT JOIN master.Products kp ON kp.Id = al.KitProductId
             JOIN master.Products p ON p.Id = al.ProductId
             JOIN master.UnitsOfMeasure bu ON bu.Id = al.UomId
             LEFT JOIN master.UnitsOfMeasure eu ON eu.Id = al.EntryUomId
@@ -162,17 +164,21 @@ UNION SELECT al.AsnId FROM inbound.PurchaseOrders po JOIN inbound.PurchaseOrderL
             SELECT TOP (@take) pl.Id AS PurchaseOrderLineId, po.Id AS PurchaseOrderId, po.PoNumber, po.ExternalRef, pl.LineNumber, po.ExpectedDate,
                    pl.ProductId, p.Code AS ProductCode, p.Name AS ProductName, p.TrackingMethod, pl.UomId, bu.Code AS BaseUomCode, pl.OrderUomId,
                    pl.ExpectedQuantity AS Ordered, pl.ReceivedQuantity AS PoReceived, po.OverReceivePct, pl.ExpectedLot, pl.ExpectedExpiry,
-                   sp.Code AS SupplierCode, {OtherAsnsSql} AS OnOtherAsns
+                   sp.Code AS SupplierCode, {OtherAsnsSql} AS OnOtherAsns,
+                   pl.KitProductId, kp.Code AS KitCode, kp.Name AS KitName, pl.KitGroupNo, pl.KitQuantity, pl.QtyPerKit,
+                   CASE WHEN pl.KitGroupNo IS NULL THEN 0 ELSE (SELECT COUNT(*) FROM inbound.PurchaseOrderLines k
+                        WHERE k.PurchaseOrderId = po.Id AND k.KitGroupNo = pl.KitGroupNo) END AS KitLineCount
             FROM inbound.PurchaseOrders po
             JOIN inbound.PurchaseOrderLines pl ON pl.PurchaseOrderId = po.Id
             JOIN master.Products p ON p.Id = pl.ProductId
+            LEFT JOIN master.Products kp ON kp.Id = pl.KitProductId
             JOIN master.UnitsOfMeasure bu ON bu.Id = pl.UomId
             LEFT JOIN master.Owners sp ON sp.Id = po.SupplierId
             WHERE po.OwnerId = @ownerId AND po.WarehouseId = @warehouseId AND po.Status IN ('Open','Receiving')
               AND pl.Status IN ('Open','PartiallyReceived') AND pl.ReceivedQuantity < pl.ExpectedQuantity
               AND (@supplierId IS NULL OR po.SupplierId = @supplierId)
               AND (@s IS NULL OR po.PoNumber = @s OR po.ExternalRef = @s OR po.PoNumber LIKE @like OR po.ExternalRef LIKE @like
-                   OR p.Code LIKE @like OR p.Name LIKE @like OR p.NameEn LIKE @like)
+                   OR p.Code LIKE @like OR p.Name LIKE @like OR p.NameEn LIKE @like OR kp.Code LIKE @like OR kp.Name LIKE @like)
             ORDER BY po.ExpectedDate, po.PoNumber, pl.LineNumber",
             new { take = Math.Clamp(take, 1, 500), ownerId, warehouseId, supplierId, exceptAsnId, s, like = $"%{s}%" }, cancellationToken: ct));
         return rows.AsList();
@@ -240,7 +246,7 @@ UNION SELECT al.AsnId FROM inbound.PurchaseOrders po JOIN inbound.PurchaseOrderL
         var pls = (await _db.QueryAsync<PlCheck>(new CommandDefinition($@"
             SELECT pl.Id AS PurchaseOrderLineId, po.PoNumber, po.Status AS PoStatus, pl.LineNumber, pl.ProductId, p.Code AS ProductCode,
                    pl.UomId, bu.Code AS BaseUomCode, pl.ExpectedQuantity AS Ordered, pl.ReceivedQuantity AS PoReceived, po.OverReceivePct,
-                   {OtherAsnsSql} AS OnOtherAsns,
+                   {OtherAsnsSql} AS OnOtherAsns, pl.PurchaseOrderId, pl.KitProductId, pl.KitGroupNo AS PoKitGroupNo, pl.QtyPerKit,
                    CAST(CASE WHEN po.OwnerId = @ownerId AND po.WarehouseId = @warehouseId AND po.SupplierId = @supplierId THEN 1 ELSE 0 END AS BIT) AS InScope
             FROM inbound.PurchaseOrderLines pl WITH (UPDLOCK)
             JOIN inbound.PurchaseOrders po ON po.Id = pl.PurchaseOrderId
@@ -281,7 +287,27 @@ UNION SELECT al.AsnId FROM inbound.PurchaseOrders po JOIN inbound.PurchaseOrderL
             l.LotNumber = Trim(l.LotNumber, 50);
             if (l.ManufactureDate is { } md && l.ExpiryDate is { } ed && ed.Date < md.Date)
                 throw new InvalidOperationException($"{who}: วันหมดอายุต้องไม่ก่อนวันผลิต");
+            // kit component on the PO -> ships as whole kits (kit + parts per kit always from the PO line)
+            if (pl.KitProductId is null) { l.KitProductId = null; l.KitGroupNo = null; l.KitQuantity = null; l.QtyPerKit = null; }
+            else
+            {
+                if (l.KitGroupNo is not (> 0)) throw new InvalidOperationException($"{who}: เป็นชิ้นส่วนของชุดเสมือนใน {pl.PoNumber} · เลือกจาก PO ใหม่ (F2) เพื่อเพิ่มทั้งชุด");
+                l.KitProductId = pl.KitProductId; l.QtyPerKit = pl.QtyPerKit;
+            }
         }
+        foreach (var g in d.Lines.Where(l => l.KitGroupNo is not null).GroupBy(l => l.KitGroupNo))
+        {
+            var src = g.Select(l => (pls[l.PurchaseOrderLineId].PurchaseOrderId, pls[l.PurchaseOrderLineId].PoKitGroupNo)).Distinct().ToList();
+            if (src.Count != 1) throw new InvalidOperationException($"ชุดที่ {g.Key}: ชิ้นส่วนต้องมาจากชุดเดียวกันใน PO เดียวกัน");
+            if (g.Select(l => l.LpnNumber ?? "").Distinct().Count() != 1) throw new InvalidOperationException($"ชุดที่ {g.Key}: ชิ้นส่วนของชุดต้องอยู่ใน LPN เดียวกัน");
+            var parts = await _db.ExecuteScalarAsync<int>(new CommandDefinition(
+                "SELECT COUNT(*) FROM inbound.PurchaseOrderLines WHERE PurchaseOrderId = @po AND KitGroupNo = @kg",
+                new { po = src[0].PurchaseOrderId, kg = src[0].PoKitGroupNo }, cancellationToken: ct));
+            if (g.Select(l => l.PurchaseOrderLineId).Distinct().Count() != parts || g.Count() != parts)
+                throw new InvalidOperationException($"ชุดที่ {g.Key}: ต้องมีชิ้นส่วนครบทุกตัว ตัวละ 1 บรรทัด");
+        }
+        await KitLines.CheckAsync(_db, d.OwnerId!.Value,
+            d.Lines.Select(l => (l.KitProductId, l.KitGroupNo, l.KitQuantity, l.QtyPerKit, l.ProductId, l.Quantity)).ToList(), ct);
         foreach (var g in d.Lines.GroupBy(l => l.PurchaseOrderLineId))
         {
             var pl = pls[g.Key];
@@ -331,13 +357,14 @@ UNION SELECT al.AsnId FROM inbound.PurchaseOrders po JOIN inbound.PurchaseOrderL
         foreach (var l in d.Lines)
             await _db.ExecuteAsync(new CommandDefinition(@"
                 INSERT INTO inbound.AsnLines (Id, AsnId, LineNumber, LpnNumber, LpnType, PurchaseOrderLineId, ProductId, UomId, EntryUomId,
-                    EntryQuantity, Quantity, LotNumber, ManufactureDate, ExpiryDate, CreatedAt, CreatedBy)
+                    EntryQuantity, Quantity, LotNumber, ManufactureDate, ExpiryDate, KitProductId, KitGroupNo, KitQuantity, QtyPerKit, CreatedAt, CreatedBy)
                 VALUES (NEWID(), @id, @LineNumber, @LpnNumber, @LpnType, @PurchaseOrderLineId, @ProductId, @UomId, @EntryUomId,
-                    @EntryQuantity, @Quantity, @LotNumber, @ManufactureDate, @ExpiryDate, SYSUTCDATETIME(), @userId)",
+                    @EntryQuantity, @Quantity, @LotNumber, @ManufactureDate, @ExpiryDate, @KitProductId, @KitGroupNo, @KitQuantity, @QtyPerKit, SYSUTCDATETIME(), @userId)",
                 new
                 {
                     id, l.LineNumber, l.LpnNumber, l.LpnType, l.PurchaseOrderLineId, l.ProductId, l.UomId, l.EntryUomId, l.EntryQuantity,
-                    l.Quantity, l.LotNumber, ManufactureDate = l.ManufactureDate?.Date, ExpiryDate = l.ExpiryDate?.Date, userId,
+                    l.Quantity, l.LotNumber, ManufactureDate = l.ManufactureDate?.Date, ExpiryDate = l.ExpiryDate?.Date,
+                    l.KitProductId, l.KitGroupNo, l.KitQuantity, l.QtyPerKit, userId,
                 }, cancellationToken: ct));
         scope.Complete();
         return id;
@@ -386,6 +413,10 @@ UNION SELECT al.AsnId FROM inbound.PurchaseOrders po JOIN inbound.PurchaseOrderL
         public decimal PoReceived { get; set; }
         public decimal OverReceivePct { get; set; }
         public decimal OnOtherAsns { get; set; }
+        public Guid PurchaseOrderId { get; set; }
+        public Guid? KitProductId { get; set; }
+        public int? PoKitGroupNo { get; set; }
+        public decimal? QtyPerKit { get; set; }
         public bool InScope { get; set; }
     }
 

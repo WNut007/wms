@@ -97,7 +97,9 @@
                     uomId: l.uomId, entryUomId: str(l.entryUomId || l.uomId), entryQuantity: l.entryQuantity != null ? String(l.entryQuantity) : '',
                     receivedQuantity: l.receivedQuantity || 0, lotNumber: str(l.lotNumber || l.expectedLot), manufactureDate: day(l.manufactureDate),
                     expiryDate: day(l.expiryDate || l.expectedExpiry), trackingMethod: l.trackingMethod || 'None',
-                    ordered: l.ordered || 0, poReceived: l.poReceived || 0, onOtherAsns: l.onOtherAsns || 0, overReceivePct: l.overReceivePct || 0
+                    ordered: l.ordered || 0, poReceived: l.poReceived || 0, onOtherAsns: l.onOtherAsns || 0, overReceivePct: l.overReceivePct || 0,
+                    kitProductId: l.kitProductId || null, kitCode: l.kitCode, kitName: l.kitName, kitGroupNo: l.kitGroupNo || null,
+                    kitQuantity: l.kitQuantity || null, qtyPerKit: l.qtyPerKit || null
                 };
             },
             fromServer: function (j) {
@@ -134,7 +136,8 @@
                     lines: r.lines.map(function (l) {
                         return {
                             id: l.id, lpnNumber: nul(l.lpnNumber.trim()), lpnType: l.lpnType, purchaseOrderLineId: l.purchaseOrderLineId, productId: l.productId,
-                            entryUomId: nul(l.entryUomId), entryQuantity: num(l.entryQuantity), lotNumber: nul(l.lotNumber), manufactureDate: nul(l.manufactureDate), expiryDate: nul(l.expiryDate)
+                            entryUomId: nul(l.entryUomId), entryQuantity: num(l.entryQuantity), lotNumber: nul(l.lotNumber), manufactureDate: nul(l.manufactureDate), expiryDate: nul(l.expiryDate),
+                            kitGroupNo: l.kitGroupNo, kitQuantity: l.kitQuantity
                         };
                     })
                 };
@@ -215,6 +218,35 @@
                 });
                 return out;
             },
+            // flat render list: an LPN header block, then per line a block; kit parts share one block under a kit band
+            blocks: function () {
+                var out = [];
+                this.groups().forEach(function (g) {
+                    out.push({ key: 'g' + g.lpn, lpn: g, rows: [] });
+                    var kits = {};
+                    g.rows.forEach(function (x) {
+                        var k = x.l.kitGroupNo;
+                        if (!k) { out.push({ key: x.l.key, rows: [x] }); return; }
+                        if (!kits[k]) { kits[k] = { key: 'k' + g.lpn + '.' + k, kit: x.l, rows: [] }; out.push(kits[k]); }
+                        kits[k].rows.push(x);
+                    });
+                });
+                return out;
+            },
+            kitLines: function (g) { return this.rec.lines.filter(function (l) { return l.kitGroupNo === g; }); },
+            kitReceived: function (g) { return this.kitLines(g).some(function (l) { return l.receivedQuantity > 0; }); },
+            kitDone: function (g) { var ls = this.kitLines(g); return ls.length ? Math.floor(Math.min.apply(null, ls.map(function (l) { return (l.receivedQuantity || 0) / (l.qtyPerKit || 1); })) + 1e-9) : 0; },
+            kitSetQty: function (g, v, ev) {
+                var q = num(v), ls = this.kitLines(g);
+                if (!(q > 0) || q !== Math.floor(q)) { oms.toast('จำนวนชุดต้องเป็นจำนวนเต็มมากกว่า 0'); if (ev) ev.target.value = fmt(ls[0].kitQuantity); return; }
+                ls.forEach(function (l) { l.kitQuantity = q; l.entryUomId = l.uomId; l.entryQuantity = String(r4(q * l.qtyPerKit)); });
+            },
+            delKit: function (g) {
+                var self = this, ls = self.kitLines(g);
+                if (self.kitReceived(g)) { oms.toast('ชุดนี้รับสินค้าแล้วบางส่วน ลบไม่ได้'); return; }
+                oms.ask({ title: 'ลบทั้งชุด?', message: 'ลบ ' + ls[0].kitCode + ' และชิ้นส่วน ' + ls.length + ' รายการออกจาก ASN', ok: 'ลบทั้งชุด', danger: true })
+                    .then(function (y) { if (y) { self.rec.lines = self.rec.lines.filter(function (l) { return l.kitGroupNo !== g; }); self.lineIdx = -1; } });
+            },
             lpnCount: function () { return this.groups().filter(function (g) { return g.lpn; }).length; },
             totalBase: function () { var self = this; return r4(self.rec.lines.reduce(function (a, l) { return a + self.baseOf(l); }, 0)); },
             receivedBase: function () { return r4(this.rec.lines.reduce(function (a, l) { return a + (l.receivedQuantity || 0); }, 0)); },
@@ -227,6 +259,7 @@
             },
             delLine: function (i) {
                 var self = this, l = self.rec.lines[i];
+                if (l.kitGroupNo) { self.delKit(l.kitGroupNo); return; }
                 oms.ask({ title: 'ลบรายการ?', message: 'ลบ ' + l.productCode + (l.lpnNumber ? ' ออกจาก LPN ' + l.lpnNumber : '') + ' (' + l.poNumber + ')', ok: 'ลบ', danger: true })
                     .then(function (y) { if (y) { self.rec.lines.splice(i, 1); self.lineIdx = -1; } });
             },
@@ -285,16 +318,54 @@
                 var self = this, pp = self.pp, picked = pp.rows.filter(function (x) { return pp.sel[x.purchaseOrderLineId]; });
                 if (!picked.length && pp.rows[pp.idx]) picked = [pp.rows[pp.idx]];
                 if (!picked.length) return;
-                var lpnNo = self.lpn.no.trim();
+                var lpnNo = self.lpn.no.trim(), kitDone = {}, need = [], n = 0;
+                // kit parts on the PO ship as whole kits: picking any part adds every part of that PO kit group
+                picked.forEach(function (x) {
+                    if (!x.kitGroupNo) return;
+                    var k = x.purchaseOrderId + '.' + x.kitGroupNo;
+                    if (kitDone[k]) return; kitDone[k] = 1;
+                    var parts = pp.rows.filter(function (y) { return y.purchaseOrderId === x.purchaseOrderId && y.kitGroupNo === x.kitGroupNo; });
+                    if (parts.length < x.kitLineCount) need.push({ x: x, k: k }); else self.ppAddKit(x, parts, lpnNo);
+                });
+                picked = picked.filter(function (x) { return !x.kitGroupNo; });
+                var done = function () {
+                    if (self.errs.lines) { var e = Object.assign({}, self.errs); delete e.lines; self.errs = e; }
+                    pp.open = false;
+                };
+                if (need.length) {
+                    var r = self.rec, q = { owner: r.ownerId, wh: r.warehouseId, supplier: r.supplierId };
+                    if (r.id) q.asn = r.id;
+                    Promise.all(need.map(function (w) {
+                        return P.getJson('/Inbound/Asns/PoLines?' + new URLSearchParams(Object.assign({ q: w.x.poNumber }, q)).toString()).then(function (j) {
+                            self.mergeUnits(j.units || []);
+                            var parts = (j.rows || []).filter(function (y) { return y.kitGroupNo === w.x.kitGroupNo && y.purchaseOrderId === w.x.purchaseOrderId; })
+                                .map(function (y) { return Object.assign(y, { poLineNumber: y.lineNumber }); });
+                            if (parts.length < w.x.kitLineCount) { oms.toast(w.x.kitCode + ' (' + w.x.poNumber + '): ชิ้นส่วนบางตัวรับครบแล้ว ส่งเป็นชุดไม่ได้'); return; }
+                            self.ppAddKit(w.x, parts, lpnNo);
+                        });
+                    })).catch(function (e) { oms.toast(e.message); }).finally(done);
+                }
                 picked.forEach(function (x) {
                     var free = self.ppFree(x), uom = x.orderUomId || x.uomId, f = self.factor(x.productId, uom);
                     if (!(free > 0)) return;
                     var q = r4(free / f); if (q !== Math.floor(q)) { uom = x.uomId; q = free; }
                     self.rec.lines.push(self.mapLine(Object.assign({}, x, { id: null, lpnNumber: lpnNo, lpnType: self.lpn.type, entryUomId: uom, entryQuantity: q })));
                 });
-                if (self.errs.lines) { var e = Object.assign({}, self.errs); delete e.lines; self.errs = e; }
-                pp.open = false;
-                oms.toast('เพิ่ม ' + picked.length + ' รายการ' + (lpnNo ? ' เข้า LPN ' + lpnNo : ''));
+                if (!need.length) done();
+                if (picked.length) oms.toast('เพิ่ม ' + picked.length + ' รายการ' + (lpnNo ? ' เข้า LPN ' + lpnNo : ''));
+            },
+            // whole kits still open on the PO kit group (min over parts of free / per), parts in base unit
+            ppAddKit: function (x, parts, lpnNo) {
+                var self = this;
+                var kits = Math.floor(Math.min.apply(null, parts.map(function (y) { return self.ppFree(y) / (y.qtyPerKit || 1); })) + 1e-9);
+                if (!(kits > 0)) { oms.toast(x.kitCode + ' (' + x.poNumber + '): ไม่มีชุดครบที่ยังแจ้งส่งได้'); return; }
+                var g = self.rec.lines.reduce(function (m, l) { return Math.max(m, l.kitGroupNo || 0); }, 0) + 1;
+                parts.forEach(function (y) {
+                    self.rec.lines.push(self.mapLine(Object.assign({}, y, {
+                        id: null, lpnNumber: lpnNo, lpnType: self.lpn.type, entryUomId: y.uomId, entryQuantity: r4(kits * y.qtyPerKit), kitGroupNo: g, kitQuantity: kits
+                    })));
+                });
+                oms.toast('เพิ่ม ' + x.kitCode + ' ' + kits + ' ชุด (' + parts.length + ' ชิ้นส่วน) จาก ' + x.poNumber);
             },
             ppKey: function (e) {
                 var pp = this.pp, self = this;

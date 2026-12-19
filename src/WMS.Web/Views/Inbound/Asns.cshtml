@@ -154,37 +154,50 @@
                                         <colgroup><col style="width:40px"><col><col style="width:90px"><col style="width:110px"><col style="width:120px"><col style="width:130px"><col style="width:130px"><col style="width:130px"><col :style="['Receiving','Received','ShortReceived'].includes(rec.status) ? 'width:100px' : 'width:0'"><col :style="editable() ? 'width:48px' : 'width:0'"></colgroup>
                                         <thead><tr><th>#</th><th>สินค้า · บรรทัด PO</th><th class="num">จำนวน</th><th>หน่วย</th><th class="num">= ฐาน</th><th>Lot</th><th>วันผลิต</th><th>วันหมดอายุ</th>
                                             <th class="num" x-text="['Receiving','Received','ShortReceived'].includes(rec.status) ? 'รับแล้ว' : ''"></th><th></th></tr></thead>
-                                        <template x-for="g in groups()" :key="'g' + g.lpn">
-                                            <tbody>
-                                                <tr class="lpn-h">
+                                        <template x-for="b in blocks()" :key="b.key">
+                                            <tbody :class="{ kitc: b.kit }">
+                                                <template x-if="b.lpn">
+                                                    <tr class="lpn-h">
                                                     <td colspan="10">
-                                                        <template x-if="editable() && g.lpn">
+                                                        <template x-if="editable() && b.lpn.lpn">
                                                             <span style="display:inline-flex;gap:6px;align-items:center">
-                                                                <select class="in" style="width:70px;height:26px" :value="g.type" @@change="setLpnType(g.lpn, $event.target.value)"><option>PLT</option><option>CTN</option><option>TOT</option></select>
-                                                                <input class="in mono" style="width:200px;height:26px" :value="g.lpn" @@change="renameLpn(g.lpn, $event)" aria-label="เลข LPN">
+                                                                <select class="in" style="width:70px;height:26px" :value="b.lpn.type" @@change="setLpnType(b.lpn.lpn, $event.target.value)"><option>PLT</option><option>CTN</option><option>TOT</option></select>
+                                                                <input class="in mono" style="width:200px;height:26px" :value="b.lpn.lpn" @@change="renameLpn(b.lpn.lpn, $event)" aria-label="เลข LPN">
                                                             </span>
                                                         </template>
-                                                        <template x-if="!editable() && g.lpn"><span><span class="lpn-b" x-text="g.type"></span><span class="mono" x-text="g.lpn"></span></span></template>
-                                                        <template x-if="!g.lpn"><span class="dim">ไม่มีเลข LPN จากผู้ขาย · ออกเลขตอนรับ</span></template>
-                                                        <small class="dim" style="margin-left:8px" x-text="g.rows.length + ' รายการ'"></small>
+                                                        <template x-if="!editable() && b.lpn.lpn"><span><span class="lpn-b" x-text="b.lpn.type"></span><span class="mono" x-text="b.lpn.lpn"></span></span></template>
+                                                        <template x-if="!b.lpn.lpn"><span class="dim">ไม่มีเลข LPN จากผู้ขาย · ออกเลขตอนรับ</span></template>
+                                                        <small class="dim" style="margin-left:8px" x-text="b.lpn.rows.length + ' รายการ'"></small>
                                                     </td>
                                                 </tr>
-                                                <template x-for="x in g.rows" :key="x.l.key">
+                                                </template>
+                                                <template x-if="b.kit">
+                                                    <tr class="kit-h">
+                                                        <td colspan="10"><div class="kh">
+                                                            <i class="ti ti-packages" aria-hidden="true"></i><span class="kit-chip">ชุดเสมือน</span><b class="mono" x-text="b.kit.kitCode"></b><span class="kn" x-text="b.kit.kitName"></span>
+                                                            <span class="kq"><template x-if="editable() && !kitReceived(b.kit.kitGroupNo)"><input class="in mono num" inputmode="numeric" :value="fmt(b.kit.kitQuantity)" @@change="kitSetQty(b.kit.kitGroupNo, $event.target.value, $event)" @@keydown.enter.prevent="$event.target.blur()" aria-label="จำนวนชุด"></template><template x-if="!(editable() && !kitReceived(b.kit.kitGroupNo))"><b class="mono" x-text="fmt(b.kit.kitQuantity)"></b></template> ชุด</span>
+                                                            <span class="dim" x-text="b.kit.poNumber + ' · แตกเป็นชิ้นส่วนด้านล่าง'"></span>
+                                                            <span class="dim" x-show="['Receiving','Received','ShortReceived'].includes(rec.status)" x-text="'· รับครบแล้ว ' + fmt(kitDone(b.kit.kitGroupNo)) + ' ชุด'"></span>
+                                                            <template x-if="editable() && !kitReceived(b.kit.kitGroupNo)"><button type="button" class="ib del" title="ลบทั้งชุด" @@click.stop="delKit(b.kit.kitGroupNo)"><i class="ti ti-trash"></i></button></template>
+                                                        </div></td>
+                                                    </tr>
+                                                </template>
+                                                <template x-for="x in b.rows" :key="x.l.key">
                                                     <tr :data-id="x.l.key" :class="{ lsel: lineIdx === x.i }" @@click="lineIdx = x.i">
                                                         <td class="mono dim" x-text="x.i + 1"></td>
                                                         <td>
-                                                            <span class="pc"><b class="mono" x-text="x.l.productCode"></b></span><span class="pn" x-text="x.l.productName" :title="x.l.productName"></span>
+                                                            <span class="pc"><i class="ti ti-corner-down-right kit-arr" x-show="x.l.kitGroupNo" aria-hidden="true"></i><b class="mono" x-text="x.l.productCode"></b><span class="kit-per mono" x-show="x.l.kitGroupNo" x-text="'×' + fmt(x.l.qtyPerKit) + ' / ชุด'"></span></span><span class="pn" x-text="x.l.productName" :title="x.l.productName"></span>
                                                             <div class="p2" x-text="lineSub(x.l, x.i)"></div>
                                                         </td>
                                                         <td class="num">
-                                                            <template x-if="editable()"><input class="in mono num" inputmode="decimal" x-model="x.l.entryQuantity" :class="{ bad: bad('q' + x.i) }"></template>
-                                                            <template x-if="!editable()"><span class="mono" x-text="fmt(x.l.entryQuantity)"></span></template>
+                                                            <template x-if="editable() && !x.l.kitGroupNo"><input class="in mono num" inputmode="decimal" x-model="x.l.entryQuantity" :class="{ bad: bad('q' + x.i) }"></template>
+                                                            <template x-if="!editable() || x.l.kitGroupNo"><span class="mono" x-text="fmt(x.l.entryQuantity)" :class="{ bad: bad('q' + x.i) }" :title="x.l.kitGroupNo ? 'ชิ้นส่วนของชุด แก้จำนวนชุดที่แถวชุดด้านบน' : ''"></span></template>
                                                         </td>
                                                         <td>
-                                                            <template x-if="editable()"><select class="in" x-model="x.l.entryUomId">
+                                                            <template x-if="editable() && !x.l.kitGroupNo"><select class="in" x-model="x.l.entryUomId">
                                                                 <template x-for="u in unitsOf(x.l.productId)" :key="u.uomId"><option :value="u.uomId" x-text="u.code + (u.qtyPerBase !== 1 ? ' ×' + fmt(u.qtyPerBase) : '')" :selected="u.uomId === x.l.entryUomId"></option></template>
                                                             </select></template>
-                                                            <template x-if="!editable()"><span class="mono" x-text="unitCode(x.l.productId, x.l.entryUomId) || x.l.baseUomCode"></span></template>
+                                                            <template x-if="!editable() || x.l.kitGroupNo"><span class="mono" x-text="unitCode(x.l.productId, x.l.entryUomId) || x.l.baseUomCode"></span></template>
                                                         </td>
                                                         <td class="num"><b class="mono" x-text="fmt(baseOf(x.l))"></b> <small class="dim" x-text="x.l.baseUomCode"></small>
                                                             <template x-if="editable() && overOf(x.i) > 0"><span class="ovr" x-text="'เกินที่แจ้งได้ ' + fmt(overOf(x.i))"></span></template></td>
@@ -192,7 +205,7 @@
                                                         <td><template x-if="editable()"><input class="in mono" type="date" x-model="x.l.manufactureDate"></template><template x-if="!editable()"><span class="mono" x-text="dmy(x.l.manufactureDate) || '—'"></span></template></td>
                                                         <td><template x-if="editable()"><input class="in mono" type="date" x-model="x.l.expiryDate" :class="{ bad: bad('x' + x.i) }"></template><template x-if="!editable()"><span class="mono" x-text="dmy(x.l.expiryDate) || '—'"></span></template></td>
                                                         <td class="num"><template x-if="['Receiving','Received','ShortReceived'].includes(rec.status)"><b class="mono" :style="x.l.receivedQuantity < baseOf(x.l) ? 'color:var(--warn)' : 'color:var(--ok)'" x-text="fmt(x.l.receivedQuantity)"></b></template></td>
-                                                        <td class="act"><template x-if="editable()"><button type="button" class="ib del" title="ลบรายการ (Delete)" @@click.stop="delLine(x.i)"><i class="ti ti-trash"></i></button></template></td>
+                                                        <td class="act"><template x-if="editable()"><button type="button" class="ib del" :title="x.l.kitGroupNo ? 'ลบทั้งชุด' : 'ลบรายการ (Delete)'" @@click.stop="delLine(x.i)"><i class="ti ti-trash"></i></button></template></td>
                                                     </tr>
                                                 </template>
                                             </tbody>
@@ -251,7 +264,7 @@
                                     <td style="text-align:center"><span class="tk" :class="{ on: pp.sel[r.purchaseOrderLineId] }" x-text="pp.sel[r.purchaseOrderLineId] ? '✓' : ''"></span></td>
                                     <td class="mono"><b x-text="r.poNumber"></b><div class="dim" style="font-size:11px" x-text="r.externalRef || ''"></div></td>
                                     <td class="num mono" x-text="r.lineNumber"></td>
-                                    <td><b class="mono" x-text="r.productCode"></b> <span x-text="r.productName"></span></td>
+                                    <td><b class="mono" x-text="r.productCode"></b> <span x-text="r.productName"></span><template x-if="r.kitGroupNo"><div class="dim" style="font-size:11px"><span class="kit-chip">ชุดเสมือน</span> <span class="mono" x-text="r.kitCode + ' ×' + fmt(r.qtyPerKit) + ' / ชุด · เลือกแล้วเพิ่มทั้งชุด'"></span></div></template></td>
                                     <td class="num mono" x-text="fmt(r.ordered) + ' ' + r.baseUomCode"></td>
                                     <td class="num mono" x-text="fmt(r.poReceived)"></td>
                                     <td class="num mono" x-text="fmt(r.onOtherAsns)"></td>

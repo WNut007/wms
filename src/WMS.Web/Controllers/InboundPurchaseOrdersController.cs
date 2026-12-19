@@ -84,6 +84,18 @@ public sealed class InboundPurchaseOrdersController : Controller
         return Json(new { rows, units });
     }
 
+    // Virtual kit picked in an inbound entry row: its active BOM components (+ their units) to explode into.
+    // Shared by PO, ASN and receipt pages.
+    [HttpGet("KitParts")]
+    public async Task<IActionResult> KitParts(Guid owner, Guid kit, CancellationToken ct = default)
+    {
+        var repo = _docs.For(TenantId);
+        var parts = await repo.GetKitPartsAsync(owner, kit, ct);
+        if (parts.Count == 0) return BadRequest(new { error = "ชุดเสมือนนี้ยังไม่มี BOM ที่ใช้งาน · ตั้ง BOM ที่หน้า SKU ก่อน" });
+        var units = await repo.GetUnitsAsync(parts.Select(p => p.ProductId), ct);
+        return Json(new { parts, units });
+    }
+
     [HttpGet("History/{id:guid}")]
     public async Task<IActionResult> History(Guid id, CancellationToken ct) =>
         Json(await _audit.For(TenantId).SearchAsync(new ChangeLogFilter(
