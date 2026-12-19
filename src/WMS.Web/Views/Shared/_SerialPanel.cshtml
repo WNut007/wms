@@ -41,6 +41,7 @@
                     <h3 id="snT" x-text="d.title || 'Serial'"></h3>
                     <small x-text="d.sub || ''"></small>
                     <span style="flex:1"></span>
+                    <template x-if="d.alt"><button type="button" class="bt sm" @@click="swap()" :title="'สลับ (F3)'"><i class="ti ti-switch-horizontal"></i><span x-text="d.altLabel || 'สลับ'"></span><kbd>F3</kbd></button></template>
                     <button type="button" class="ib" title="ปิด (Esc)" @@click="close()"><i class="ti ti-x"></i></button>
                 </div>
                 <div class="bar">

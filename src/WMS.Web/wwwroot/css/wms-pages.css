@@ -627,3 +627,5 @@ tbody.lxo>tr:first-child>td{background:var(--accent-bg)}
 .dr.full .dr-body .of-sec>.sec-b.flush .fg.fl{padding:12px 16px 14px}
 .tl-g tr.kit-in td{background:var(--accent-bg);font-weight:600}
 .dr-body .fld.ck{align-items:stretch;height:auto;gap:0}
+/* Thai placeholder inside a mono (code / number) input: use the UI font, not spaced-out mono */
+input.mono::placeholder{font-family:'Anuphan','IBM Plex Sans Thai',system-ui,sans-serif;letter-spacing:0}

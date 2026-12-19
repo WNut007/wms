@@ -102,7 +102,7 @@
     document.addEventListener('DOMContentLoaded', resumeAll);
 
     // Desktop panel (Alpine component in _SerialPanel). Opened with window event 'sn-open' and detail:
-    // { key, title, sub, need, url, listUrl, removeUrl, canEdit, hint, allowPaste, onCount(count) }.
+    // { key, title, sub, need, url, listUrl, removeUrl, canEdit, hint, allowPaste, onCount(count), alt, altLabel }.
     window.snPanel = function () {
         return {
             open: false, d: {}, q: null, st: {}, rows: [], filter: '', scan: '', paste: '', mode: 'scan', loading: false, listen: null,
@@ -113,6 +113,7 @@
                     if (!self.open || document.querySelector('.mdl')) return;   // a confirm dialog on top handles its own keys
                     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); self.close(); }
                     if (e.key === 'F4') { e.preventDefault(); self.mode = self.mode === 'scan' ? 'paste' : 'scan'; self.focus(); }
+                    if (e.key === 'F3' && self.d.alt) { e.preventDefault(); self.swap(); }
                 }, true);
             },
             show: function (d) {
@@ -129,6 +130,8 @@
                 self.reload();
                 self.focus();
             },
+            // d.alt = a second list of the same line (e.g. scrap vs used, kitting); F3 / the header button switches, d.alt.alt points back
+            swap: function () { var a = this.d.alt; if (a) this.show(a); },
             savedTimer: null,
             onSaved: function () { var self = this; clearTimeout(self.savedTimer); self.savedTimer = setTimeout(function () { self.reload(true); }, 400); },
             reload: function (quiet) {

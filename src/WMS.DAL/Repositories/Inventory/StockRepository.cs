@@ -304,7 +304,10 @@ END;";
         StockMovementContext movementCtx,
         CancellationToken ct = default)
     {
-        if (_connection.State != ConnectionState.Open)
+        // Opened here -> closed again at the end, so a caller mixing this repo with another repo inside one
+        // TransactionScope never has two enlisted connections open at once (that would promote to MSDTC).
+        var openedHere = _connection.State != ConnectionState.Open;
+        if (openedHere)
             (_connection as Microsoft.Data.SqlClient.SqlConnection)?.Open();
 
         // Two StockMovements rows pair with the source UPDATE +
@@ -439,6 +442,8 @@ WHERE LocationId = @ToLocationId
   AND UomId      = @uomId;
 ";
 
+        try
+        {
         return await GuardCapacity(async () =>
         {
         using var multi = await _connection.QueryMultipleAsync(new CommandDefinition(
@@ -462,6 +467,11 @@ WHERE LocationId = @ToLocationId
         var destination = await multi.ReadSingleAsync<Stock>();
         return (source, destination);
         });
+        }
+        finally
+        {
+            if (openedHere) _connection.Close();
+        }
     }
 
     public async Task<IReadOnlyList<Stock>> GetPositiveOnHandByWarehouseAsync(

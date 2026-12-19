@@ -14,7 +14,7 @@ namespace WMS.Web.Controllers;
 [Authorize]
 [Route("Inventory/Kitting")]
 [AutoValidateAntiforgeryToken]
-public sealed class KittingController : Controller
+public sealed partial class KittingController : Controller
 {
     private const string PStock = "INVENTORY.STOCK";
     private readonly IKitWorkOrderRepositoryFactory _repo;
@@ -22,10 +22,13 @@ public sealed class KittingController : Controller
     private readonly IChangeLogRepositoryFactory _audit;
     private readonly ITenantContext _tenant;
     private readonly ICurrentUser _user;
+    private readonly IKitSerialService _serials;
+    private readonly IKitSerialRepositoryFactory _serialRepo;
 
-    public KittingController(IKitWorkOrderRepositoryFactory repo, IKitWorkOrderService svc, IChangeLogRepositoryFactory audit, ITenantContext tenant, ICurrentUser user)
+    public KittingController(IKitWorkOrderRepositoryFactory repo, IKitWorkOrderService svc, IChangeLogRepositoryFactory audit, ITenantContext tenant, ICurrentUser user,
+        IKitSerialService serials, IKitSerialRepositoryFactory serialRepo)
     {
-        _repo = repo; _svc = svc; _audit = audit; _tenant = tenant; _user = user;
+        _repo = repo; _svc = svc; _audit = audit; _tenant = tenant; _user = user; _serials = serials; _serialRepo = serialRepo;
     }
 
     private Guid TenantId => _tenant.CurrentTenantId ?? throw new InvalidOperationException("No tenant");
@@ -68,9 +71,32 @@ public sealed class KittingController : Controller
     public Task<IActionResult> Save([FromBody] SaveBody b, CancellationToken ct) =>
         Run(async () => new { id = await Repo.SaveAsync(Wh, b.Id, b.Head, Me, ct) });
 
+    public sealed record ReleaseBody(decimal? Kits);
+
     [HttpPost("Release/{id:guid}"), RequirePermission(PStock, PermissionAction.Edit)]
-    public Task<IActionResult> Release(Guid id, CancellationToken ct) =>
-        Run(async () => { await _svc.ReleaseAsync(TenantId, Wh, id, Me, ct); return new { id }; });
+    public Task<IActionResult> Release(Guid id, [FromBody] ReleaseBody? b, CancellationToken ct) =>
+        Run(async () => { await _svc.ReleaseAsync(TenantId, Wh, id, Me, ct, b?.Kits); return new { id }; });
+
+    // kitting v2: what free stock covers now (release dialog + "จองเพิ่ม")
+    [HttpGet("ReservePlan/{id:guid}"), RequirePermission(PStock, PermissionAction.View)]
+    public Task<IActionResult> ReservePlan(Guid id, CancellationToken ct) => Run(async () => await _svc.PlanAsync(TenantId, Wh, id, ct));
+
+    [HttpPost("TopUp/{id:guid}"), RequirePermission(PStock, PermissionAction.Edit)]
+    public Task<IActionResult> TopUp(Guid id, CancellationToken ct) =>
+        Run(async () => new { id, added = await _svc.TopUpAsync(TenantId, Wh, id, Me, ct) });
+
+    // kitting v2 step 4: pick parts to the station (desktop parts tab + /M/Pick "ใบงานประกอบ")
+    [HttpGet("Picks/{id:guid}"), RequirePermission(PStock, PermissionAction.View)]
+    public Task<IActionResult> Picks(Guid id, CancellationToken ct) => Run(async () => new { rows = await Repo.PickListAsync(Wh, id, ct) });
+
+    [HttpGet("PickQueue"), RequirePermission(PStock, PermissionAction.View)]
+    public Task<IActionResult> PickQueue(CancellationToken ct) => Run(async () => new { rows = await Repo.PickQueueAsync(Wh, ct) });
+
+    public sealed record PickBody(Guid AllocId, decimal? Qty);
+
+    [HttpPost("Pick/{id:guid}"), RequirePermission(PStock, PermissionAction.Edit)]
+    public Task<IActionResult> Pick(Guid id, [FromBody] PickBody b, CancellationToken ct) =>
+        Run(async () => new { id, qty = await _svc.PickAsync(TenantId, Wh, id, b.AllocId, b.Qty, Me, ct) });
 
     public sealed record BatchBody(decimal Qty, Dictionary<Guid, decimal>? Scrap, string? Note);
 

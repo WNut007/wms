@@ -408,6 +408,7 @@
         return {
             view: 'list', jobs: [], job: null, code: '', loading: false, busy: false, err: '', note: '',
             local: {}, skip: [], cnt: 0, locOk: false, sh: null, reasons: SHORT, sent: 0,
+            kq: [], kit: null, kSn: {}, kSku: false,
             init: function () {
                 var self = this;
                 window.addEventListener('keydown', function (e) { self.key(e); });
@@ -421,6 +422,10 @@
                     else if (/^[1-4]$/.test(e.key) && document.activeElement.tagName !== 'INPUT') { e.preventDefault(); this.sh.reason = SHORT[+e.key - 1]; }
                     return;
                 }
+                if (this.view === 'kit') {
+                    if (e.key === 'Escape') { e.preventDefault(); this.back(); }
+                    return;
+                }
                 if (this.view !== 'job') return;
                 if (e.key === 'Escape') { e.preventDefault(); this.back(); }
                 else if (e.key === 'F3' && this.cur()) { e.preventDefault(); this.askShort(); }
@@ -428,10 +433,11 @@
             },
             list: function () {
                 var self = this; self.loading = true; self.err = '';
+                M.get('/Inventory/Kitting/PickQueue').then(function (j) { self.kq = j.rows || []; }).catch(function () { self.kq = []; });
                 return M.get('/M/Api/Pick').then(function (j) { self.jobs = j.rows || []; })
                     .catch(function (e) { self.err = e.message; }).finally(function () { self.loading = false; M.focus(); });
             },
-            back: function () { this.view = 'list'; this.job = null; this.err = ''; this.note = ''; history.replaceState(null, '', location.pathname); this.list(); },
+            back: function () { this.view = 'list'; this.job = null; this.kit = null; this.err = ''; this.note = ''; history.replaceState(null, '', location.pathname); this.list(); },
             store: function () { return 'wms.m.pick.' + (this.job ? this.job.id : ''); },
             save: function () { try { localStorage.setItem(this.store(), JSON.stringify({ l: this.local, s: this.skip })); } catch (e) { } },
             open: function (id) {
@@ -466,9 +472,12 @@
             pending: function () { return Object.keys(this.local).length; },
             scan: function () {
                 var self = this, c = self.code.trim(); self.code = ''; self.err = '';
-                if (!c) { if (self.view === 'job' && self.cur()) self.confirm(); return; }   // Enter on an empty box = "ครบ"
+                if (!c) { if (self.view === 'job' && self.cur()) self.confirm(); else if (self.view === 'kit' && self.kCur()) self.kPick(); return; }   // Enter on an empty box = "ครบ"
                 var u = c.toUpperCase();
+                if (self.view === 'kit') return self.kScan(c, u);
                 if (self.view === 'list') {
+                    var kq = self.kq.filter(function (x) { return x.woNumber.toUpperCase() === u; })[0];
+                    if (kq) return self.openKit(kq);
                     var j = self.jobs.filter(function (x) { return x.no.toUpperCase() === u; })[0];
                     if (j) return self.open(j.id);
                     return M.get('/M/Api/Pick?q=' + encodeURIComponent(c)).then(function (r) {
@@ -543,6 +552,69 @@
                     });
                 }).finally(function () { self.busy = false; M.focus(); });
             },
+            // ---- kitting work orders: move reserved parts from their bins to the kitting station (same call as the desktop
+            // parts tab, POST /Inventory/Kitting/Pick). Serial parts are scanned here (kind Use) so assembly needs no rescan.
+            openKit: function (q) {
+                var self = this; self.loading = true; self.err = '';
+                return Promise.all([M.get('/Inventory/Kitting/Picks/' + q.id), M.get('/Inventory/Kitting/SerialNeeds/' + q.id)]).then(function (r) {
+                    var cnt = {};
+                    (r[1].counts || []).forEach(function (x) { if (x.kind === 'Use' && x.line) cnt[x.line] = x.count; });
+                    self.kit = { id: q.id, no: q.woNumber, kitCode: q.kitCode, planned: q.plannedQty, station: q.station, rows: r[0].rows || [], sn: r[1].lines || {} };
+                    self.view = 'kit'; self.kSn = cnt; self.locOk = false; self.kSku = false;
+                    history.replaceState(null, '', '#' + encodeURIComponent(q.woNumber)); M.beep(true);
+                }).catch(function (e) { self.err = e.message; M.beep(false); }).finally(function () { self.loading = false; M.focus(); });
+            },
+            kTodo: function () { return this.kit ? this.kit.rows.filter(function (r) { return !r.picked; }) : []; },
+            kCur: function () { return this.kTodo()[0] || null; },
+            kNext: function () { return this.kTodo()[1] || null; },
+            get K() { return this.kCur() || {}; },
+            kIsSn: function (r) { return !!(r && this.kit && this.kit.sn[r.lineId]); },
+            // serials scanned on the order (server count, kind Use) not yet covering parts already at the station
+            kSnHave: function (r) {
+                if (!r || !this.kit) return 0;
+                var atSt = this.kit.rows.filter(function (x) { return x.picked && x.lineId === r.lineId; }).reduce(function (a, x) { return a + x.qty; }, 0);
+                return Math.max(0, (this.kSn[r.lineId] || 0) - atSt);
+            },
+            kDone: function () { return this.kit ? this.kit.rows.filter(function (r) { return r.picked; }).length : 0; },
+            kScan: function (c, u) {
+                var self = this, r = self.kCur(); if (!r) return;
+                if (u === String(r.from).toUpperCase()) { self.locOk = true; M.beep(true); return M.focus(); }
+                if (u === r.sku.toUpperCase()) { self.locOk = true; self.kSku = true; M.beep(true); return M.focus(); }
+                if (self.kIsSn(r)) {
+                    // anything else on a serial part is a serial: register it on the order now
+                    return M.post('/Inventory/Kitting/Serials/' + self.kit.id + '/Use/' + r.lineId, { serials: [c], deviceId: 'm' }).then(function (j) {
+                        var rej = (j.rejected || [])[0];
+                        if (rej) return M.get('/M/Api/Scan?code=' + encodeURIComponent(c)).catch(function () { return { hits: [] }; }).then(function (x) {
+                            // not a serial: say what it was instead
+                            if (x.hits.some(function (h) { return h.kind === 'loc'; })) throw new Error('สแกน ' + c + ' · ไม่ใช่ช่อง ' + r.from);
+                            if (x.hits.some(function (h) { return h.kind === 'sku'; })) throw new Error('สแกน ' + c + ' · ไม่ใช่ ' + r.sku);
+                            throw new Error('Serial ' + (rej.serialNo || c) + ' · ' + (rej.error || 'ใช้ไม่ได้'));
+                        });
+                        self.kSn[r.lineId] = j.count;
+                        if (!j.saved) throw new Error('Serial ' + c + ' ยิงในใบงานนี้ไปแล้ว'); self.kSku = true; self.locOk = true; M.beep(true);
+                        if ((j.warnings || []).length) M.toast(j.warnings[0]);
+                        if (self.kSnHave(r) >= r.qty) self.kPick();
+                    }).catch(function (e) { self.err = e.message; M.beep(false); }).finally(function () { M.focus(); });
+                }
+                M.get('/M/Api/Scan?code=' + encodeURIComponent(c)).then(function (j) {
+                    if (j.hits.some(function (h) { return h.kind === 'sku' && h.id === r.productId; })) { self.locOk = true; self.kSku = true; M.beep(true); return; }
+                    if (j.hits.some(function (h) { return h.kind === 'loc'; })) throw new Error('สแกน ' + c + ' · ไม่ใช่ช่อง ' + r.from);
+                    throw new Error('สแกน ' + c + ' · ไม่ใช่ ' + r.sku);
+                }).catch(function (e) { self.err = e.message; M.beep(false); }).finally(function () { M.focus(); });
+            },
+            kPick: function () {
+                var self = this, r = self.kCur(); if (!r || self.busy) return;
+                if (self.kIsSn(r) && self.kSnHave(r) < r.qty) { self.err = 'ยิง Serial ' + r.sku + ' ให้ครบก่อน · ' + self.kSnHave(r) + ' / ' + M.n(r.qty); M.beep(false); return M.focus(); }
+                self.busy = true; self.err = '';
+                return M.post('/Inventory/Kitting/Pick/' + self.kit.id, { allocId: r.allocId }).then(function (j) {
+                    M.log('ti-puzzle', 'หยิบ ' + r.sku + ' ' + M.n(j.qty) + ' ' + (r.uom || '') + ' ไป ' + self.kit.station, self.kit.no + ' · ' + r.from);
+                    return M.get('/Inventory/Kitting/Picks/' + self.kit.id).then(function (p) { self.kit.rows = p.rows || []; });
+                }).then(function () {
+                    self.locOk = false; self.kSku = false; M.beep(true);
+                    if (!self.kCur()) M.toast('หยิบครบ ' + self.kit.no + ' · ของอยู่ที่ ' + self.kit.station);
+                }).catch(function (e) { self.err = e.message; M.beep(false); }).finally(function () { self.busy = false; M.focus(); });
+            },
+            kAge: function (q) { var h = q.releasedAt ? Math.max(0, Math.round((Date.now() - new Date(q.releasedAt + (/Z|[+-]\d\d:?\d\d$/.test(q.releasedAt) ? '' : 'Z')).getTime()) / 3600000)) : 0; return h >= 24 ? Math.floor(h / 24) + ' วัน' : h + ' ชม.'; },
             totes: function (p) { var self = this; return (p || self.P).rows.filter(function (r) { return self.todo(r); }); },
             jobType: function (t) { return { single: 'ใบเดียว', zone: 'แยกโซน', batch: 'รวมหลายออเดอร์' }[t] || t; },
         };
