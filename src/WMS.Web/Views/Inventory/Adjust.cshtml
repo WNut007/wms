@@ -2,10 +2,12 @@
     Layout = "_WmsShellLayout";
     ViewData["Title"] = "ปรับสต็อก";
     ViewData["WmsNav"] = "adjust";
-    var cfg = System.Text.Json.JsonSerializer.Serialize(new { wh = (string?)ViewBag.WarehouseCode });
+    var owners = (IEnumerable<WMS.DAL.Repositories.Inventory.AdjustDocs.AdjOwner>?)ViewBag.Owners ?? Array.Empty<WMS.DAL.Repositories.Inventory.AdjustDocs.AdjOwner>();
+    var limit = (decimal)(ViewBag.LeadLimit ?? 2000m);
+    var cfg = System.Text.Json.JsonSerializer.Serialize(new { wh = (string?)ViewBag.WarehouseCode, limit, owners = owners.Select(o => new { id = o.Id, code = o.Code, name = o.Name }) });
     var cards = new[]
     {
-        (Key: "all", Label: "ใบปรับยอด", Pill: "รวม", Tone: "acc", Caption: "30 วันล่าสุด", Art: "all", Unit: "ใบ"),
+        (Key: "all", Label: "ใบปรับยอด", Pill: "รวม", Tone: "acc", Caption: "ทุกใบที่ไม่ได้ยกเลิก", Art: "all", Unit: "ใบ"),
         (Key: "draft", Label: "ร่าง", Pill: "แก้ได้", Tone: "mute", Caption: "ยังไม่ส่งขออนุมัติ", Art: "new", Unit: "ใบ"),
         (Key: "wait", Label: "รออนุมัติ", Pill: "ต้องทำ", Tone: "warn", Caption: "ผู้อนุมัติต้องไม่ใช่ผู้ขอ", Art: "chk", Unit: "ใบ"),
         (Key: "done", Label: "ปรับแล้ว", Pill: "ผ่าน", Tone: "ok", Caption: "สต็อกถูกปรับ + มีประวัติ", Art: "ship", Unit: "ใบ"),
@@ -15,6 +17,7 @@
 @section Head {
     <script defer src="~/js/kpi-stacks.js" asp-append-version="true"></script>
     <script defer src="~/js/wms-master.js" asp-append-version="true"></script>
+    <script defer src="~/js/wms-site.js" asp-append-version="true"></script>
     <script defer src="~/js/wms-stock.js" asp-append-version="true"></script>
 }
 <div class="pg" x-data='adjustPage(@Html.Raw(cfg))' @@keydown.window="listKey($event)">
@@ -22,37 +25,45 @@
 
     <section class="card" aria-label="ใบปรับยอด" style="flex: 1 1 auto">
         <div class="flts">
-            <input class="f q" x-ref="q" placeholder="เลขที่ / SKU / ตำแหน่ง / เหตุผล" x-model="q" @@keydown.enter.prevent="search()" aria-label="ค้นหา">
+            <input class="f q" x-ref="q" placeholder="เลขที่ / SKU / ตำแหน่ง / อ้างอิง / Storer" x-model="q" @@keydown.enter.prevent="search()" aria-label="ค้นหา">
             <button type="button" class="bt" @@click="search()"><i class="ti ti-search"></i>ค้นหา</button>
             <span class="sp"></span>
             <span class="hint" x-text="total + ' ใบ'"></span>
-            <button type="button" class="bt" @@click="mock('ดาวน์โหลด Excel')"><i class="ti ti-file-spreadsheet"></i>Excel</button>
+            <button type="button" class="bt" @@click="excel()"><i class="ti ti-file-spreadsheet"></i>Excel</button>
             <button type="button" class="bt pri" @@click="add()"><i class="ti ti-plus"></i>ใบปรับยอดใหม่<kbd>N</kbd></button>
         </div>
         <div class="gw gfix gfull">
             <table class="g">
-                <colgroup><col style="width:140px"><col style="width:110px"><col style="width:150px"><col style="width:90px"><col style="width:70px"><col style="width:80px"><col style="width:80px"><col style="width:110px"><col style="width:150px"><col style="width:120px"><col></colgroup>
+                <colgroup><col style="width:140px"><col style="width:100px"><col style="width:140px"><col style="width:90px"><col style="width:70px"><col style="width:80px"><col style="width:80px"><col style="width:110px"><col style="width:160px"><col style="width:110px"><col></colgroup>
                 <thead><tr><th>เลขที่</th><th>สถานะ</th><th>เหตุผล</th><th>Storer</th><th class="num">รายการ</th><th class="num">เพิ่ม</th><th class="num">ลด</th><th class="num">มูลค่า (บาท)</th><th>ผู้ขอ</th><th>ขอเมื่อ</th><th>ผู้อนุมัติ</th></tr></thead>
                 <tbody>
                     <template x-for="i in (slowList ? 6 : 0)" :key="'sk' + i"><tr class="skr" x-init="omsSkelRow($el)"></tr></template>
                     <template x-for="(r, i) in rows" :key="r.id">
                         <tr :class="{ sel: i === selIdx }" x-show="!slowList" @@click="openRow(i)">
-                            <td class="mono"><b x-text="r.no"></b><div class="dim" style="font-size:11px" x-show="r.fromCount" x-text="'จากรอบนับ ' + r.fromCount"></div></td>
+                            <td class="mono"><b x-text="r.no"></b></td>
                             <td><span class="chip" :class="aChip(r.status)" x-text="aText(r.status)"></span></td>
                             <td x-text="rsText(r.reason)"></td><td class="mono" x-text="r.owner"></td>
-                            <td class="num mono" x-text="r.lines.length"></td>
+                            <td class="num mono" x-text="r.lines"></td>
                             <td class="num mono" style="color:var(--ok, #1f7a4d)" x-text="r.plus ? sg(r.plus) : '—'"></td>
                             <td class="num mono" style="color:var(--error)" x-text="r.minus ? n(r.minus) : '—'"></td>
-                            <td class="num mono" x-text="n(r.cost)"></td>
-                            <td x-text="r.by"></td><td class="mono" x-text="dtm(r.at)"></td>
-                            <td class="dim" x-text="r.approver || (r.status === 'Pending' ? (r.needLevel === 'manager' ? 'รอผู้จัดการ (เกิน 2,000 บาท)' : 'รอหัวหน้าคลัง') : '—')"></td>
+                            <td class="num mono" x-text="n(r.value)"></td>
+                            <td x-text="r.by || '—'"></td><td class="mono" x-text="dtm(r.at)"></td>
+                            <td class="dim" x-text="r.approver || (r.status === 'Pending' ? (r.needLevel === 'manager' ? 'รอผู้จัดการคลัง' : 'รอหัวหน้าคลัง') : '—')"></td>
                         </tr>
                     </template>
-                    <tr class="emp" x-show="!loading && rows.length === 0" x-cloak><td colspan="11"><div class="empty">@EmptyTray.Icon<h3 x-text="emptyTitle('ใบปรับยอด')"></h3><p>ลองเปลี่ยนการ์ดหรือคำค้นหา</p><button type="button" class="bt" x-show="filtered()" @@click="clearFilters()">ล้างตัวกรอง</button></div></td></tr>
+                    <tr class="emp" x-show="!loading && rows.length === 0" x-cloak><td colspan="11"><div class="empty">@EmptyTray.Icon<h3 x-text="emptyTitle('ใบปรับยอด')"></h3><p>ลองเปลี่ยนการ์ดหรือคำค้นหา หรือกด N สร้างใบใหม่</p><button type="button" class="bt" x-show="filtered()" @@click="clearFilters()">ล้างตัวกรอง</button></div></td></tr>
                 </tbody>
             </table>
         </div>
-        <nav class="pager" aria-label="เปลี่ยนหน้า"><span class="info mono" x-html="rangeHtml()"></span></nav>
+        <nav class="pager" aria-label="เปลี่ยนหน้า">
+            <span class="info mono" x-html="rangeHtml()"></span>
+            <span class="pg-b">
+                <label class="mono pg-sz">แถวต่อหน้า <select class="pb" x-model.number="size" @@change="search()"><option value="25">25</option><option value="50">50</option><option value="100">100</option></select></label>
+                <button type="button" class="pb" :disabled="page <= 1" @@click="go(1)">« หน้าแรก</button>
+                <button type="button" class="pb" :disabled="page <= 1" @@click="go(page - 1)">‹ ก่อนหน้า</button>
+                <button type="button" class="pb" :disabled="page >= pages" @@click="go(page + 1)">ถัดไป ›</button>
+            </span>
+        </nav>
     </section>
 
     <template x-if="open">
@@ -60,86 +71,113 @@
             <aside class="dr" :class="{ full, loading: recLoading && slowRec && !stale }" role="complementary" aria-labelledby="drT" :aria-busy="recLoading">
                 @{ ViewData["Chip"] = "isNew ? 'ใหม่ · ยังไม่บันทึก' : aText(rec.head.status)"; ViewData["ChipCls"] = "isNew ? 'info' : aChip(rec.head.status)"; ViewData["Sub"] = "rsText(rec.head.reason) + ' · ' + rec.lines.length + ' รายการ · คลัง ' + (cfg.wh || '')"; }
                 <partial name="~/Views/Inventory/_StockPaneHead.cshtml" model="@("rec.head.no || 'ใบปรับยอดใหม่'")" view-data="ViewData" />
-                <div class="dr-body" x-ref="body">
+                <div class="dr-body" x-ref="body" @@input="err = ''" @@change="err = ''">
                     <template x-if="stale && slowRec"><div class="dr-sk" aria-busy="true"><span class="skel" style="width:45%"></span><span class="skel" style="width:90%"></span></div></template>
                     <template x-if="rec && !stale">
                         <div style="display:contents">
                             <section class="of-sec" data-sec="adj.head" :class="{ on: tab === 0 }">
-                                <h2><span class="n">1</span>ใบปรับยอด<small class="sec-sum" x-text="rsText(rec.head.reason)"></small></h2>
+                                <h2><span class="n">1</span>ใบปรับยอด<small class="sec-sum" x-text="rsText(rec.head.reason) + (rec.head.ownerId ? ' · ' + ownerText(rec.head.ownerId).split(' · ')[0] : '')"></small></h2>
                                 <div class="sec-b"><div class="fg">
-                                    <label class="fld"><span>เหตุผล</span><select class="f" x-model="rec.head.reason" :disabled="!editable()"><template x-for="o in REASONS" :key="o[0]"><option :value="o[0]" :selected="o[0] === rec.head.reason" x-text="o[1]"></option></template></select></label>
-                                    <label class="fld"><span>Storer</span><select class="f" x-model="rec.head.owner" :disabled="!editable()"><option value="SAMPLE">SAMPLE · ร้านตัวอย่าง</option><option value="SELF">SELF · ของคลังเอง</option></select></label>
-                                    <label class="fld"><span>เอกสารอ้างอิง</span><input class="f mono" x-model="rec.head.refDoc" :disabled="!editable()" placeholder="เช่น RTV / ใบแจ้งเสียหาย"></label>
-                                    <label class="fld"><span>รูป / ไฟล์แนบ</span><span class="f lnkf"><i class="ti ti-photo"></i>&nbsp;<span x-text="rec.head.photos ? rec.head.photos + ' รูป' : 'ยังไม่มี'"></span>&nbsp;·&nbsp;<a href="#" @@click.prevent="mock('แนบรูป / ถ่ายจากมือถือ')">แนบ</a></span></label>
-                                    <label class="fld" style="grid-column:1/-1"><span>หมายเหตุ</span><input class="f" x-model="rec.head.note" :disabled="!editable()" placeholder="เล่าว่าเกิดอะไรขึ้น"></label>
+                                    <label class="fld"><span>เหตุผล</span><select class="f" x-model="rec.head.reason" :disabled="!editable()" data-lbl="เหตุผล"><template x-for="o in REASONS" :key="o[0]"><option :value="o[0]" :selected="o[0] === rec.head.reason" x-text="o[1]"></option></template></select></label>
+                                    <label class="fld"><span>Storer</span><select class="f" :class="{ bad: bad('owner') }" data-lbl="Storer" :value="rec.head.ownerId" @@change="setOwner($event.target.value); $nextTick(() => $event.target.value = rec.head.ownerId)" :disabled="!editable()">
+                                        <option value="">— เลือก Storer —</option><template x-for="o in cfg.owners" :key="o.id"><option :value="o.id" :selected="o.id === rec.head.ownerId" x-text="o.code + ' · ' + o.name"></option></template></select></label>
+                                    <label class="fld"><span>เอกสารอ้างอิง</span><input class="f mono" maxlength="100" x-model="rec.head.refDoc" :readonly="!editable()" placeholder="เช่น RTV / ใบแจ้งเสียหาย"></label>
+                                    <label class="fld"><span>รูป / ไฟล์แนบ</span><span class="f lnkf"><i class="ti ti-photo"></i>&nbsp;<span x-text="rec.head.files ? rec.head.files + ' ไฟล์' : 'ยังไม่มี'"></span>
+                                        <template x-if="rec.id && rec.head.status !== 'Applied' && rec.head.status !== 'Cancelled'"><span>&nbsp;·&nbsp;<a href="#" @@click.prevent="$refs.att.click()">แนบรูป</a></span></template>
+                                        <template x-if="!rec.id"><span class="dim">&nbsp;· บันทึกก่อนแล้วแนบได้</span></template></span>
+                                        <input type="file" x-ref="att" accept="image/*,.pdf" style="display:none" @@change="attach($event)"></label>
+                                    <label class="fld" style="grid-column:1/-1"><span x-text="rec.head.reason === 'Other' ? 'หมายเหตุ (ต้องระบุ)' : 'หมายเหตุ'"></span><input class="f" maxlength="500" :class="{ bad: bad('notes') }" data-lbl="หมายเหตุ" x-model="rec.head.notes" :readonly="!editable()" placeholder="เล่าว่าเกิดอะไรขึ้น"></label>
+                                    <label class="fld" style="grid-column:1/-1" x-show="rec.head.rejectReason"><span>เหตุผลที่ไม่อนุมัติ</span><input class="f" :value="rec.head.rejectReason" readonly style="color:var(--error)"></label>
                                 </div></div>
                             </section>
                             <section class="of-sec" data-sec="adj.lines" :class="{ on: tab === 1 }">
-                                <h2><span class="n">2</span>รายการ<small class="sec-sum" x-text="rec.lines.length + ' รายการ · เพิ่ม ' + sg(tot(1)) + ' · ลด ' + n(tot(-1))"></small>
-                                    <template x-if="editable()"><button type="button" class="bt" style="margin-left:auto" @@click="openPicker()"><i class="ti ti-plus"></i>เลือกจากสต็อก<kbd>F2</kbd></button></template></h2>
-                                <div class="sec-b flush"><div class="dg"><div class="gs dg-s dgx" style="height:auto;max-height:420px"><table class="g tl-g" :style="'min-width:' + (full ? 1080 : 820) + 'px'">
-                                    <colgroup><col style="width:110px"><col style="width:230px"><col style="width:110px"><col style="width:90px"><col style="width:90px"><col style="width:100px"><col style="width:90px"><col><col style="width:40px"></colgroup>
-                                    <thead><tr><th>ตำแหน่ง</th><th>สินค้า</th><th>ล็อต</th><th>หมดอายุ</th><th class="num">ในระบบ</th><th class="num">ปรับ (+/−)</th><th class="num">หลังปรับ</th><th>หมายเหตุ</th><th></th></tr></thead>
+                                <h2><span class="n">2</span>รายการ<small class="sec-sum" x-text="editable() ? 'F2 เลือกสต็อก · Enter เพิ่มแถว · Ctrl+Delete ลบ · ลดใส่ −  เพิ่มใส่ +' : rec.lines.length + ' รายการ · เพิ่ม ' + sg(tot(1)) + ' · ลด ' + n(tot(-1))"></small></h2>
+                                <div class="sec-b flush"><div class="dg"><div class="gs dg-s dgx" style="height:auto"><table class="g tl-g">
+                                    <colgroup><col style="width:36px"><col style="width:136px"><col><col class="cmp-x" style="width:120px"><col class="cmp-x" style="width:90px"><col style="width:80px"><col style="width:96px"><col style="width:84px"><col class="cmp-x" style="width:170px"><col style="width:44px"></colgroup>
+                                    <thead><tr><th>#</th><th>ตำแหน่ง</th><th>สินค้า</th><th class="cmp-x">ล็อต</th><th class="cmp-x">หมดอายุ</th><th class="num">คงเหลือ</th><th class="num">ปรับ (+/−)</th><th class="num">หลังปรับ</th><th class="cmp-x">หมายเหตุ</th><th></th></tr></thead>
                                     <tbody>
-                                        <template x-for="(l, k) in rec.lines" :key="l.id"><tr>
-                                            <td class="mono"><b x-text="l.loc"></b></td>
+                                        <template x-if="editable()"><tr class="ent" data-ent="line" @@keydown.enter.prevent="addLine()" @@keydown.f2.prevent.stop="openPick()"><td class="mono plus"><i class="ti ti-plus"></i></td>
+                                            <td class="e"><span style="display:flex;align-items:center"><input class="in mono" data-f="loc" x-model.trim="ent.line.loc" placeholder="F2 เลือก" aria-label="ตำแหน่ง (แถวเพิ่ม)" @@keydown.enter.prevent.stop="ent.line.stockId ? addLine() : openPick()"><button type="button" class="ib" title="เลือกสต็อก (F2)" @@click="openPick()"><i class="ti ti-list-search"></i></button></span></td>
+                                            <td><span class="pc" x-show="ent.line.sku"><b class="mono" x-text="ent.line.sku"></b><span class="pn" x-text="ent.line.name"></span></span><span class="dim" x-show="!ent.line.sku">—</span></td>
+                                            <td class="mono cmp-x" x-text="ent.line.lot || '—'"></td><td class="mono cmp-x" x-text="dt(ent.line.exp)"></td>
+                                            <td class="num mono dim" x-text="ent.line.stockId ? n(ent.line.onHand) : '—'"></td>
+                                            <td class="e"><input class="in mono" data-f="delta" style="text-align:right" inputmode="decimal" placeholder="−3 / +2" :class="{ bad: ent.line.stockId && ent.line.delta !== '' && lineBad(ent.line) }" x-model="ent.line.delta" aria-label="จำนวนปรับ (แถวเพิ่ม)"></td>
+                                            <td class="num mono dim" x-text="ent.line.stockId && ent.line.delta !== '' ? n(lineAfter(ent.line)) : '—'"></td>
+                                            <td class="e cmp-x"><input class="in" data-f="notes" maxlength="200" x-model="ent.line.notes" aria-label="หมายเหตุ (แถวเพิ่ม)"></td><td></td></tr></template>
+                                        <template x-for="(l, k) in rec.lines" :key="l.stockId"><tr @@keydown="editable() && gridKey($event, rec.lines, k, l.sku)">
+                                            <td class="mono dim" x-text="k + 1"></td>
+                                            <td><b class="mono" x-text="l.loc"></b><div class="dim mono" style="font-size:11px" x-show="l.lpn" x-text="l.lpn"></div></td>
                                             <td><span class="pc"><b class="mono" x-text="l.sku"></b><span class="pn" x-text="l.name"></span></span></td>
-                                            <td class="mono" x-text="l.lot || '—'"></td><td class="mono" x-text="dt(l.exp)"></td>
-                                            <td class="num mono" x-text="n(l.onHand)"></td>
-                                            <td class="num"><template x-if="editable()"><input class="f mono num" type="number" style="height:30px;width:90px" x-model.number="l.delta"></template><template x-if="!editable()"><b class="mono" :style="l.delta < 0 ? 'color:var(--error)' : 'color:var(--ok, #1f7a4d)'" x-text="sg(l.delta)"></b></template></td>
+                                            <td class="mono cmp-x" x-text="l.lot || '—'"></td><td class="mono cmp-x" x-text="dt(l.exp)"></td>
+                                            <td class="num mono" x-text="n(l.onHand)" :title="l.systemQty != null && l.systemQty !== l.onHand ? 'ตอนเพิ่มในใบ ' + n(l.systemQty) : ''"></td>
+                                            <template x-if="editable()"><td class="e" :title="badWhy(l)"><input class="in mono" style="text-align:right" inputmode="decimal" :class="{ bad: bad('d' + k) || lineBad(l) }" :data-lbl="'ปรับ ' + l.loc + ' ' + l.sku" x-model="l.delta"></td></template>
+                                            <template x-if="!editable()"><td class="num"><b class="mono" :style="l.delta < 0 ? 'color:var(--error)' : 'color:var(--ok, #1f7a4d)'" x-text="sg(l.delta)"></b></td></template>
                                             <td class="num mono" :style="lineAfter(l) < 0 ? 'color:var(--error)' : ''" x-text="n(lineAfter(l))"></td>
-                                            <td><template x-if="editable()"><input class="f" style="height:30px" x-model="l.note"></template><template x-if="!editable()"><span class="dim" x-text="l.note || '—'"></span></template></td>
-                                            <td><template x-if="editable()"><button type="button" class="ib" title="ลบ" @@click="rec.lines.splice(k, 1)"><i class="ti ti-trash"></i></button></template></td>
+                                            <template x-if="editable()"><td class="e cmp-x"><input class="in" maxlength="200" x-model="l.notes"></td></template>
+                                            <template x-if="!editable()"><td class="cmp-x dim" x-text="l.notes || '—'"></td></template>
+                                            <td class="act"><span class="hbar" x-show="editable()"><button type="button" class="ib del" title="ลบ (Ctrl+Delete)" @@click="gridDel(rec.lines, k, l.sku)"><i class="ti ti-trash"></i></button></span></td>
                                         </tr></template>
-                                        <tr class="emp" x-show="!rec.lines.length"><td colspan="9"><div class="empty">@EmptyTray.Icon<h3>ยังไม่มีรายการ</h3><p>กด F2 เลือกสต็อกที่จะปรับ (ตำแหน่ง + ล็อต)</p></div></td></tr>
+                                        <tr class="emp" x-show="!rec.lines.length"><td colspan="10"><div class="empty">@EmptyTray.Icon<h3>ยังไม่มีรายการ</h3><p x-text="editable() ? 'กด F2 ที่แถวบนสุดเพื่อเลือกสต็อก (ตำแหน่ง + ล็อต) ของ Storer นี้' : 'ใบนี้ไม่มีรายการ'"></p></div></td></tr>
                                     </tbody>
+                                    <tfoot><tr><td colspan="3" class="dim" x-text="rec.lines.length + ' รายการ · มูลค่า ' + n(value()) + ' บาท'"></td><td class="cmp-x"></td><td class="cmp-x"></td><td></td><td class="num mono" x-text="sg(tot(1)) + ' / ' + n(tot(-1))"></td><td></td><td class="cmp-x"></td><td></td></tr></tfoot>
                                 </table></div></div></div>
                             </section>
                             <section class="of-sec" data-sec="adj.appr" :class="{ on: tab === 2 }">
-                                <h2><span class="n">3</span>อนุมัติ<small class="sec-sum" x-text="rec.head.needLevel === 'manager' ? 'มูลค่าเกิน 2,000 บาท ต้องผู้จัดการคลัง' : 'หัวหน้าคลังอนุมัติได้'"></small></h2>
+                                <h2><span class="n">3</span>อนุมัติ<small class="sec-sum" x-text="levelText(level())"></small></h2>
                                 <div class="sec-b">
-                                    <ol class="tl" style="margin:0;padding-left:18px;line-height:2">
-                                        <li><b>ขอปรับ</b> · <span x-text="rec.head.by"></span> · <span class="mono" x-text="dtm(rec.head.at)"></span></li>
-                                        <li x-show="rec.head.status === 'Pending'"><b style="color:var(--warn,#b45309)">รออนุมัติ</b> · ผู้อนุมัติต้องไม่ใช่ผู้ขอ</li>
-                                        <li x-show="rec.head.approver"><b x-text="rec.head.status === 'Rejected' ? 'ไม่อนุมัติ' : 'อนุมัติ + ปรับสต็อกแล้ว'"></b> · <span x-text="rec.head.approver"></span> · <span class="mono" x-text="dtm(rec.head.approvedAt)"></span><span x-show="rec.head.rejectNote" x-text="' · ' + rec.head.rejectNote"></span></li>
+                                    <ol style="margin:0;padding-left:18px;line-height:2">
+                                        <li x-show="!isNew"><b>สร้างใบ</b> · <span x-text="rec.head.by || '—'"></span> · <span class="mono" x-text="dtm(rec.head.at)"></span></li>
+                                        <li x-show="rec.head.submittedAt"><b>ส่งขออนุมัติ</b> · <span x-text="rec.head.submittedByName"></span> · <span class="mono" x-text="dtm(rec.head.submittedAt)"></span> · มูลค่า <span class="mono" x-text="n(rec.head.totalValue)"></span> บาท</li>
+                                        <li x-show="rec.head.status === 'Pending'"><b style="color:var(--warn,#b45309)" x-text="rec.head.needLevel === 'manager' ? 'รอผู้จัดการคลังอนุมัติ' : 'รอหัวหน้าคลังอนุมัติ'"></b> · ผู้อนุมัติต้องไม่ใช่ผู้ขอ</li>
+                                        <li x-show="rec.head.decidedAt"><b :style="rec.head.status === 'Rejected' ? 'color:var(--error)' : 'color:var(--ok, #1f7a4d)'" x-text="rec.head.status === 'Rejected' ? 'ไม่อนุมัติ' : 'อนุมัติ + ปรับสต็อกแล้ว'"></b> · <span x-text="rec.head.approver"></span> · <span class="mono" x-text="dtm(rec.head.decidedAt)"></span><span x-show="rec.head.rejectReason" x-text="' · ' + rec.head.rejectReason"></span></li>
+                                        <li x-show="isNew || rec.head.status === 'Draft'" class="dim">ยังไม่ส่งขออนุมัติ</li>
                                     </ol>
-                                    <p class="dim" style="margin:10px 0 0">กติกา: ผู้ขอ ≠ ผู้อนุมัติ · มูลค่าไม่เกิน 2,000 บาท หัวหน้าคลังอนุมัติ · เกินนั้นผู้จัดการคลัง · อนุมัติแล้วสต็อกถูกปรับทันทีและบันทึกในความเคลื่อนไหว</p>
+                                    <p class="dim" style="margin:10px 0 0" x-text="'กติกา: ผู้ขอ ≠ ผู้อนุมัติ · มูลค่าไม่เกิน ' + n(cfg.limit) + ' บาท หัวหน้าคลังอนุมัติ · เกินนั้นผู้จัดการคลัง · อนุมัติแล้วสต็อกถูกปรับทันทีและบันทึกในความเคลื่อนไหว (ปรับยอด)'"></p>
                                 </div>
                             </section>
                         </div>
                     </template>
                 </div>
                 <div class="sbar">
-                    <template x-if="rec"><small x-text="'มูลค่ารวม ' + n(rec.head.cost || 0) + ' บาท'"></small></template>
+                    <template x-if="err"><span class="err"><i class="ti ti-alert-circle"></i> <span x-text="err"></span></span></template>
+                    <template x-if="!err && rec && editable() && dirty()"><span style="display:contents"><i class="ti ti-pencil" style="color:var(--warn)"></i><small>มีการแก้ไข · ยังไม่บันทึก</small></span></template>
+                    <template x-if="!err && rec && !(editable() && dirty())"><small x-text="{ Draft: 'มูลค่า ' + n(value()) + ' บาท · ส่งขออนุมัติเมื่อพร้อม', Rejected: 'แก้แล้วส่งขออนุมัติใหม่ได้', Pending: rec.canDecide ? 'ตรวจรายการแล้วอนุมัติ หรือส่งกลับ' : rec.mine ? 'รอคนอื่นอนุมัติ (คุณเป็นผู้ขอ)' : 'ต้องให้ผู้จัดการคลังอนุมัติ', Applied: 'ปรับสต็อกแล้ว', Cancelled: 'ยกเลิกแล้ว' }[rec.head.status] || ''"></small></template>
                     <span class="sp"></span>
-                    <template x-if="rec && editable()"><span style="display:contents"><button type="button" class="bt" @@click="mock('บันทึกร่างแล้ว')"><i class="ti ti-device-floppy"></i>บันทึกร่าง<kbd>Ctrl+S</kbd></button>
-                        <button type="button" class="bt pri" :disabled="!rec.lines.length" @@click="act('submit')"><i class="ti ti-send"></i>ส่งขออนุมัติ</button></span></template>
-                    <template x-if="rec && rec.head.status === 'Pending'"><span style="display:contents"><button type="button" class="bt" @@click="act('reject')">ไม่อนุมัติ</button>
-                        <button type="button" class="bt pri" @@click="act('approve')"><i class="ti ti-check"></i>อนุมัติ + ปรับยอด</button></span></template>
+                    <template x-if="rec && !isNew && (editable() || (rec.head.status === 'Pending' && rec.mine))"><button type="button" class="bt" :disabled="busy" @@click="cancelDoc()">ยกเลิกใบ</button></template>
+                    <template x-if="rec && editable()"><span style="display:contents"><button type="button" class="bt" :disabled="saving" @@click="save()"><i class="ti ti-device-floppy"></i>บันทึกร่าง<kbd>Ctrl+S</kbd></button>
+                        <button type="button" class="bt pri" :disabled="busy || saving" @@click="submit()"><i class="ti ti-send"></i>ส่งขออนุมัติ</button></span></template>
+                    <template x-if="rec && rec.canDecide"><span style="display:contents"><button type="button" class="bt" :disabled="busy" @@click="reject()">ไม่อนุมัติ</button>
+                        <button type="button" class="bt pri" :disabled="busy" @@click="approve()"><i class="ti ti-check"></i>อนุมัติ + ปรับยอด</button></span></template>
+                    <template x-if="rec && rec.head.status === 'Applied'"><a class="bt" href="/Inventory/History"><i class="ti ti-history"></i>ดูความเคลื่อนไหว</a></template>
                 </div>
             </aside>
         </div>
     </template>
 
-    <template x-if="pk.open">
-        <div class="pkm mk-batch" @@keydown.escape.stop="pk.open = false" @@click.self="pk.open = false">
-            <div class="box" role="dialog" aria-modal="true" aria-labelledby="pkT" style="width:980px;height:auto;max-height:86vh">
-                <div class="hd"><i class="ti ti-stack-2" style="font-size:20px"></i><h3 id="pkT">เลือกสต็อกที่จะปรับ</h3><small>ตำแหน่ง + ล็อต + LPN ของคลังนี้</small><span class="sp" style="flex:1"></span>
-                    <button type="button" class="ib" title="ปิด (Esc)" @@click="pk.open = false"><i class="ti ti-x"></i></button></div>
-                <div class="bd" style="padding:12px 16px;display:flex;flex-direction:column;gap:10px">
-                    <div style="display:flex;gap:8px"><input class="f" style="flex:1" x-model="pk.q" @@keydown.enter.prevent="pkLoad()" placeholder="SKU / ตำแหน่ง / ล็อต / LPN" x-init="$nextTick(() => $el.focus())"><button type="button" class="bt" @@click="pkLoad()"><i class="ti ti-search"></i>ค้นหา</button></div>
-                    <div class="dg"><div class="gs dg-s dgx" style="height:auto;max-height:52vh"><table class="g tl-g">
-                        <colgroup><col style="width:40px"><col style="width:120px"><col><col style="width:120px"><col style="width:100px"><col style="width:120px"><col style="width:90px"><col style="width:80px"></colgroup>
-                        <thead><tr><th></th><th>ตำแหน่ง</th><th>สินค้า</th><th>ล็อต</th><th>หมดอายุ</th><th>LPN</th><th class="num">คงเหลือ</th><th class="num">จอง</th></tr></thead>
-                        <tbody><template x-for="s in pk.rows" :key="s.id"><tr @@click="pk.sel[s.id] = !pk.sel[s.id]" :class="{ chk: pk.sel[s.id] }">
-                            <td><input type="checkbox" :checked="pk.sel[s.id]" @@click.stop="pk.sel[s.id] = $event.target.checked"></td>
-                            <td class="mono"><b x-text="s.loc"></b></td><td><span class="pc"><b class="mono" x-text="s.sku"></b><span class="pn" x-text="s.name"></span></span></td>
-                            <td class="mono" x-text="s.lot || '—'"></td><td class="mono" x-text="dt(s.exp)"></td><td class="mono dim" x-text="s.lpn || '—'"></td>
-                            <td class="num mono" x-text="n(s.onHand)"></td><td class="num mono" x-text="s.alloc ? n(s.alloc) : '—'"></td></tr></template></tbody>
+    <template x-if="pick.open">
+        <div class="pkm mk-batch" @@keydown="pickKey($event)" @@click.self="pick.open = false">
+            <div class="box" role="dialog" aria-modal="true" aria-labelledby="pkT" style="width:960px;height:auto;max-height:84vh">
+                <div class="hd"><i class="ti ti-list-search" style="font-size:20px"></i><h3 id="pkT">เลือกสต็อกที่จะปรับ</h3><small x-text="ownerText(rec.head.ownerId) + ' · คลัง ' + (cfg.wh || '')"></small><span class="sp" style="flex:1"></span>
+                    <button type="button" class="ib" title="ปิด (Esc)" @@click="pick.open = false"><i class="ti ti-x"></i></button></div>
+                <div class="bd" style="padding:12px 16px;display:flex;flex-direction:column;gap:10px;min-height:0">
+                    <div style="display:flex;gap:6px"><input id="pickQ" class="f q" style="flex:1" x-model="pick.q" placeholder="SKU / ชื่อ / ตำแหน่ง / ล็อต / LPN" aria-label="ค้นหาสต็อก">
+                        <button type="button" class="bt" @@click="runPick()"><i class="ti ti-search"></i>ค้นหา</button></div>
+                    <div class="dg" style="min-height:0;overflow:auto;max-height:56vh"><div class="gs dg-s dgx" style="height:auto"><table class="g tl-g">
+                        <colgroup><col style="width:130px"><col style="width:64px"><col><col style="width:120px"><col style="width:90px"><col style="width:110px"><col style="width:84px"><col style="width:70px"><col style="width:120px"></colgroup>
+                        <thead><tr><th>ตำแหน่ง</th><th>โซน</th><th>สินค้า</th><th>ล็อต</th><th>หมดอายุ</th><th>LPN</th><th class="num">คงเหลือ</th><th class="num">จอง</th><th></th></tr></thead>
+                        <tbody>
+                            <template x-for="i in (pick.busy && !pick.rows.length ? 5 : 0)" :key="'sk' + i"><tr class="skr" x-init="omsSkelRow($el)"></tr></template>
+                            <template x-for="(x, k) in pick.rows" :key="x.id"><tr :class="{ sel: k === pick.idx }" style="cursor:pointer" @@click="choose(x)" @@mouseenter="pick.idx = k">
+                                <td class="mono"><b x-text="x.loc"></b></td><td class="mono dim" x-text="x.zone || '—'"></td>
+                                <td><span class="pc"><b class="mono" x-text="x.sku"></b><span class="pn" x-text="x.name"></span></span></td>
+                                <td class="mono" x-text="x.lot || '—'"></td><td class="mono" x-text="dt(x.exp)"></td><td class="mono" x-text="x.lpn || '—'"></td>
+                                <td class="num mono" x-text="n(x.onHand)"></td><td class="num mono" x-text="x.alloc ? n(x.alloc) : '—'"></td>
+                                <td><span class="chip warn" x-show="x.openDoc" x-text="'อยู่ใน ' + x.openDoc"></span></td></tr></template>
+                            <tr class="emp" x-show="!pick.busy && !pick.rows.length"><td colspan="9"><div class="empty">@EmptyTray.Icon<h3>ไม่พบสต็อก</h3><p>ลองคำค้นอื่น · แสดงเฉพาะสต็อกของ Storer ที่เลือกในคลังนี้</p></div></td></tr>
+                        </tbody>
                     </table></div></div>
                 </div>
-                <div class="ft"><span class="dim" x-text="Object.values(pk.sel).filter(Boolean).length + ' รายการที่เลือก'"></span><span class="sp" style="flex:1"></span><button type="button" class="bt" @@click="pk.open = false">ยกเลิก<kbd>Esc</kbd></button>
-                    <button type="button" class="bt pri" @@click="pkTake()"><i class="ti ti-check"></i>ใส่ในใบปรับยอด</button></div>
+                <div class="ft"><span class="dim">↑ / ↓ เลือก · Enter ใส่ในแถวเพิ่ม · ค้นหาจะรวมช่องที่คงเหลือ 0 ด้วย (ใช้กับ พบของเกิน)</span><span class="sp" style="flex:1"></span><button type="button" class="bt" @@click="pick.open = false">ปิด<kbd>Esc</kbd></button></div>
             </div>
         </div>
     </template>

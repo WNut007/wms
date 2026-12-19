@@ -5,8 +5,7 @@ using WMS.Common.Auth;
 namespace WMS.Web.Controllers;
 
 // MOCKUP (2026-12-16, waiting for Nut007's OK): new stock screens on the WMS shell with sample data only.
-//   /Inventory/Adjust    multi-line adjustment docs with approval
-//   (/Inventory/Counts is real now: InventoryCountsController)
+//   (/Inventory/Counts, /Balance, /Adjust are real now)
 //   /Inventory/Putaway   received stock waiting in the receiving zone + suggested bin
 // Nothing here writes to the database. Real build replaces this controller.
 [Authorize]
@@ -61,61 +60,6 @@ public sealed class InventoryStockMockController : Controller
     }
 
     private static bool Hit(string? q, params string?[] f) => string.IsNullOrWhiteSpace(q) || f.Any(x => x?.Contains(q.Trim(), StringComparison.OrdinalIgnoreCase) == true);
-
-    // ---------------- Adjust ----------------
-    [HttpGet("Adjust")]
-    public IActionResult Adjust() { ViewBag.WarehouseCode = WhCode; return View("~/Views/Inventory/Adjust.cshtml"); }
-
-    private static readonly string[] Reasons = { "Damaged", "Expired", "Lost", "Found", "ReturnToSupplier", "Sample", "Other" };
-    private static List<object>? _adj;
-    private static List<object> Adjs()
-    {
-        if (_adj is not null) return _adj;
-        var r = new Random(11); var st = Stock(); var list = new List<object>();
-        var sts = new[] { "Draft", "Pending", "Pending", "Approved", "Approved", "Approved", "Rejected", "Approved", "Pending", "Approved" };
-        for (var i = 0; i < sts.Length; i++)
-        {
-            var reason = Reasons[i % Reasons.Length]; var n = 1 + r.Next(4);
-            var lines = Enumerable.Range(0, n).Select(k =>
-            {
-                var s = st[r.Next(st.Count - 1)]; var d = reason == "Found" ? 1 + r.Next(5) : -(1 + r.Next(Math.Max(1, (int)Math.Min(8, s.OnHand))));
-                return new { id = $"{i}-{k}", loc = s.Loc, sku = s.Sku, name = s.Name, uom = s.Uom, lot = s.Lot, exp = s.Exp, lpn = s.Lpn, onHand = s.OnHand, delta = (decimal)d, note = "" };
-            }).ToList();
-            var cost = lines.Sum(l => Math.Abs(l.delta) * Skus.First(x => x.Code == l.sku).Cost);
-            list.Add(new
-            {
-                id = $"ADJ-2612-{12 - i:0000}", no = $"ADJ-2612-{12 - i:0000}", status = sts[i], reason, owner = i % 3 == 2 ? "SELF" : "SAMPLE",
-                refDoc = reason == "ReturnToSupplier" ? "RTV-2612-003" : reason == "Damaged" ? "แจ้งเสียหาย #45" : "", note = reason == "Damaged" ? "กล่องบุบจากการขนย้าย ถ่ายรูปไว้แล้ว" : "",
-                photos = reason == "Damaged" ? 3 : 0, plus = lines.Where(l => l.delta > 0).Sum(l => l.delta), minus = lines.Where(l => l.delta < 0).Sum(l => l.delta), cost,
-                lines, by = i % 2 == 0 ? "สมศรี (คลัง)" : "วิชัย (คลัง)", at = DateTime.UtcNow.AddHours(-i * 11 - 2),
-                approver = sts[i] is "Approved" or "Rejected" ? "มานพ (หัวหน้าคลัง)" : null, approvedAt = sts[i] is "Approved" or "Rejected" ? DateTime.UtcNow.AddHours(-i * 11 + 1) : (DateTime?)null,
-                rejectNote = sts[i] == "Rejected" ? "ไม่มีรูปประกอบ ขอรูปก่อน" : null, needLevel = cost > 2000 ? "manager" : "lead",
-                fromCount = i == 3 ? "CC-2612-0004" : null,
-            });
-        }
-        return _adj = list;
-    }
-
-    [HttpGet("Adjust/Data")]
-    public IActionResult AdjustData(string? tab, string? q)
-    {
-        var all = Adjs().Select(x => (dynamic)x).ToList();
-        var rows = all.Where(x => tab is null or "all" || (string)x.status == tab switch { "draft" => "Draft", "wait" => "Pending", "done" => "Approved", "rej" => "Rejected", _ => "" })
-            .Where(x => Hit(q, (string)x.no, (string)x.reason) || ((IEnumerable<dynamic>)x.lines).Any(l => Hit(q, (string)l.sku, (string)l.loc)));
-        var counts = new[] { ("all", all.Count), ("draft", all.Count(x => x.status == "Draft")), ("wait", all.Count(x => x.status == "Pending")), ("done", all.Count(x => x.status == "Approved")), ("rej", all.Count(x => x.status == "Rejected")) };
-        return Json(Page(rows.Select(x => (object)x), counts));
-    }
-
-    [HttpGet("Adjust/Get/{id}")]
-    public IActionResult AdjustGet(string id)
-    {
-        var x = Adjs().Select(a => (dynamic)a).FirstOrDefault(a => a.id == id);
-        return x is null ? NotFound(new { error = "ไม่พบใบปรับยอด" }) : Json(new { id, head = x, lines = x.lines });
-    }
-
-    [HttpGet("Adjust/Stock")]
-    public IActionResult AdjustStock(string? q) => Json(Stock().Where(s => Hit(q, s.Loc, s.Sku, s.Name, s.Lot, s.Lpn)).Take(60)
-        .Select(s => new { id = s.Id, loc = s.Loc, zone = s.Zone, sku = s.Sku, name = s.Name, uom = s.Uom, lot = s.Lot, exp = s.Exp, lpn = s.Lpn, onHand = s.OnHand, alloc = s.Alloc, owner = s.Owner }));
 
     // ---------------- Putaway ----------------
     [HttpGet("Putaway")]

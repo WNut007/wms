@@ -61,7 +61,7 @@ public sealed class InventoryBalanceController : Controller
         });
     }
 
-    [HttpGet("Export"), RequirePermission(P, PermissionAction.View)]
+    [HttpGet("Export"), RequirePermission(P, PermissionAction.Export)]
     public async Task<IActionResult> Export(string view = "sku", string tab = "all", string? q = null, string? owner = null, CancellationToken ct = default)
     {
         if (_user.WarehouseId is not { } w) return BadRequest();

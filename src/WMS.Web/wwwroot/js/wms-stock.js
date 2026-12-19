@@ -1,5 +1,5 @@
-// Stock screens. Counts is real (InventoryCountsController, P.realPage from wms-site.js); balance, adjust, putaway are still
-// mockups on InventoryStockMockController sample data.
+// Stock screens. Balance, Adjust and Counts are real (P.realPage from wms-site.js); putaway is still a mockup on
+// InventoryStockMockController sample data.
 (function () {
     var P = window.wmsPage = window.wmsPage || {};
     var utc = function (d) { return new Date(/Z$|[+-]\d\d:\d\d$/.test(d) ? d : d + 'Z'); };
@@ -58,34 +58,169 @@
         }));
     };
 
-    // ---------------- Adjust ----------------
-    var REASONS = [['Damaged', 'เสียหาย'], ['Expired', 'หมดอายุ'], ['Lost', 'สูญหาย / หาไม่เจอ'], ['Found', 'พบของเกิน'], ['ReturnToSupplier', 'คืนผู้ขาย'], ['Sample', 'เบิกเป็นตัวอย่าง'], ['Other', 'อื่น ๆ (ระบุ)']];
-    var ADJST = { Draft: ['ร่าง', 'mute'], Pending: ['รออนุมัติ', 'warn'], Approved: ['ปรับแล้ว', 'ok'], Rejected: ['ไม่อนุมัติ', 'error'] };
+    // ---------------- Adjust (real: InventoryAdjustController) ----------------
+    var REASONS = [['Damaged', 'เสียหาย'], ['Expired', 'หมดอายุ'], ['Lost', 'สูญหาย / หาไม่เจอ'], ['Found', 'พบของเกิน'], ['ReturnedToSupplier', 'คืนผู้ขาย'], ['Sample', 'เบิกเป็นตัวอย่าง'], ['Other', 'อื่น ๆ (ระบุในหมายเหตุ)']];
+    var MINUSONLY = { Damaged: 1, Expired: 1, Lost: 1, ReturnedToSupplier: 1, Sample: 1 };
+    var ADJST = { Draft: ['ร่าง', 'mute'], Pending: ['รออนุมัติ', 'warn'], Applied: ['ปรับแล้ว', 'ok'], Rejected: ['ไม่อนุมัติ', 'error'], Cancelled: ['ยกเลิก', 'mute'] };
+    var num = function (v) { if (v === '' || v == null) return null; var x = Number(String(v).replace(/,/g, '')); return isNaN(x) ? null : x; };
     window.adjustPage = function (cfg) {
-        return page({ fullKey: 'wms.adj.full', dataUrl: '/Inventory/Adjust/Data', getUrl: '/Inventory/Adjust/Get/', stage: 'all' }, {
-            cfg: cfg, REASONS: REASONS, pk: { open: false, q: '', rows: [], sel: {} },
-            init: function () { var self = this; keys([['N', 'ใบปรับยอดใหม่']]); P.ctx = function () { return self.open && self.rec ? { rec: self.rec.head.no } : null; }; self.load(); },
-            rsText: function (r) { var x = REASONS.filter(function (o) { return o[0] === r; })[0]; return x ? x[1] : r; },
+        var adj = {
+            post: function (url, body, okMsg) {
+                var self = this; self.busy = true;
+                return P.postJson(url, body || {}).then(function (j) { if (okMsg) oms.toast(typeof okMsg === 'function' ? okMsg(j) : okMsg); return j; })
+                    .catch(function (e) { oms.toast(e.message); throw e; }).finally(function () { self.busy = false; });
+            },
+            refresh: function (id) { var self = this; self.orig = JSON.stringify(self.payload()); self.load(id); if (self.open && id) self.fetchRec(id); },
+        };
+        return P.realPage({ fullKey: 'wms.adj.full', base: '/Inventory/Adjust', getUrl: '/Inventory/Adjust/Get/', histUrl: '', histTab: -1 }, Object.assign(adj, common, {
+            cfg: cfg, REASONS: REASONS, busy: false, pick: { open: false, q: '', rows: [], idx: 0, busy: false },
+            ent: { line: {} },
+            init: function () { var self = this; keys([['N', 'ใบปรับยอดใหม่'], ['F2', 'เลือกสต็อก (ในแถวเพิ่ม)']]); P.ctx = function () { return self.open && self.rec ? { rec: self.rec.head.no || 'ใหม่ ยังไม่บันทึก' } : null; }; self.load(); },
+            rsText: function (r) { var x = REASONS.filter(function (o) { return o[0] === r; })[0]; return x ? x[1].split(' (')[0] : r; },
             aText: function (s) { return (ADJST[s] || [s])[0]; }, aChip: function (s) { return (ADJST[s] || ['', 'mute'])[1]; },
+            ownerText: function (id) { var o = (cfg.owners || []).filter(function (x) { return x.id === id; })[0]; return o ? o.code + ' · ' + o.name : ''; },
             tabs: function () { return ['ใบปรับยอด', 'รายการ', 'อนุมัติ']; },
-            editable: function () { return this.rec && /^(Draft)$/.test(this.rec.head.status) || this.isNew; },
-            lineAfter: function (l) { return Number(l.onHand) + Number(l.delta || 0); },
-            tot: function (sign) { return (this.rec ? this.rec.lines : []).reduce(function (a, l) { var d = Number(l.delta) || 0; return a + (sign > 0 ? Math.max(0, d) : Math.min(0, d)); }, 0); },
-            add: function () { this.startNew({ id: null, head: { no: '', status: 'Draft', reason: 'Damaged', owner: 'SAMPLE', refDoc: '', note: '', photos: 0, by: 'คุณ', needLevel: 'lead' }, lines: [] }); this.goTab(0); },
-            openPicker: function () { var self = this; self.pk = { open: true, q: '', rows: [], sel: {} }; self.pkLoad(); },
-            pkLoad: function () { var self = this; P.getJson('/Inventory/Adjust/Stock?q=' + encodeURIComponent(self.pk.q)).then(function (j) { self.pk.rows = j; }); },
-            pkTake: function () {
-                var self = this, take = self.pk.rows.filter(function (r) { return self.pk.sel[r.id]; });
-                take.forEach(function (s) { self.rec.lines.push({ id: 'n' + s.id + Date.now(), loc: s.loc, sku: s.sku, name: s.name, uom: s.uom, lot: s.lot, exp: s.exp, lpn: s.lpn, onHand: s.onHand, delta: self.rec.head.reason === 'Found' ? 1 : -1, note: '' }); });
-                self.pk.open = false; self.goTab(1);
+            st: function () { return this.rec ? this.rec.head.status : ''; },
+            editable: function () { return !!this.rec && (this.isNew || this.st() === 'Draft' || this.st() === 'Rejected'); },
+            entNew: function () { return { loc: '', stockId: null, sku: '', name: '', uom: '', lot: '', exp: null, lpn: '', onHand: 0, alloc: 0, cost: 0, delta: '', notes: '', openDoc: null }; },
+            fromServer: function (j) {
+                j.head.ownerId = j.head.ownerId || ''; j.head.refDoc = j.head.refDoc || ''; j.head.notes = j.head.notes || '';
+                j.lines = (j.lines || []).map(function (l) { return { loc: l.loc, stockId: l.stockId, sku: l.sku, name: l.name, uom: l.uom, lot: l.lot || '', exp: l.exp, lpn: l.lpn || '', onHand: l.onHand, alloc: l.alloc, cost: l.cost, systemQty: l.systemQty, delta: l.delta, notes: l.notes || '' }; });
+                return j;
             },
-            act: function (kind) {
-                var t = { submit: 'ส่งขออนุมัติแล้ว · หัวหน้าคลังได้รับแจ้ง', approve: 'อนุมัติแล้ว · ปรับยอดสต็อก + บันทึกความเคลื่อนไหว', reject: 'ไม่อนุมัติ · ส่งกลับให้ผู้ขอแก้' }[kind];
+            payload: function () {
+                if (!this.rec) return {};
+                var h = this.rec.head;
+                return { id: this.rec.id || null, reason: h.reason, ownerId: h.ownerId || null, refDoc: h.refDoc || null, notes: h.notes || null,
+                    lines: this.rec.lines.map(function (l) { return { stockId: l.stockId, delta: num(l.delta), notes: l.notes || null }; }) };
+            },
+            lineAfter: function (l) { return Number(l.onHand) + (num(l.delta) || 0); },
+            // a line is wrong when the amount is empty / 0, the sign does not fit the reason, or the stock would go below 0
+            lineBad: function (l) {
+                var d = num(l.delta), r = this.rec.head.reason;
+                if (!l.stockId || d == null || d === 0) return true;
+                if (r === 'Found' && d < 0) return true;
+                if (MINUSONLY[r] && d > 0) return true;
+                return Number(l.onHand) + d < 0;
+            },
+            badWhy: function (l) {
+                var d = num(l.delta), r = this.rec.head.reason;
+                if (d == null || d === 0) return 'ใส่จำนวนปรับ เช่น -3 หรือ +2';
+                if (r === 'Found' && d < 0) return 'พบของเกิน ใช้ได้กับการเพิ่ม (+)';
+                if (MINUSONLY[r] && d > 0) return 'เหตุผลนี้ใช้กับการลด (−) · ของเกินให้ใช้ พบของเกิน';
+                if (Number(l.onHand) + d < 0) return 'ลดเกินคงเหลือ';
+                return '';
+            },
+            tot: function (sign) { return (this.rec ? this.rec.lines : []).reduce(function (a, l) { var d = num(l.delta) || 0; return a + (sign > 0 ? Math.max(0, d) : Math.min(0, d)); }, 0); },
+            value: function () {
+                if (!this.rec) return 0;
+                if (!this.editable()) return this.rec.sum.value;
+                return this.rec.lines.reduce(function (a, l) { return a + Math.abs(num(l.delta) || 0) * (Number(l.cost) || 0); }, 0);
+            },
+            level: function () { return this.editable() ? (this.value() > cfg.limit ? 'manager' : 'lead') : this.rec.head.needLevel; },
+            levelText: function (lv) { return lv === 'manager' ? 'ผู้จัดการคลังอนุมัติ (เกิน ' + n(cfg.limit) + ' บาท)' : 'หัวหน้าคลังอนุมัติได้ (ไม่เกิน ' + n(cfg.limit) + ' บาท)'; },
+            validate: function () {
+                var h = this.rec.head, e = {}, self = this;
+                if (!h.ownerId) e.owner = 1;
+                if (h.reason === 'Other' && !String(h.notes || '').trim()) e.notes = 1;
+                this.rec.lines.forEach(function (l, k) { if (self.lineBad(l)) e['d' + k] = 1; });
+                this.errs = e; return !Object.keys(e).length;
+            },
+            firstBadTab: function () { return this.errs.owner || this.errs.notes ? 0 : 1; },
+            add: function () {
+                var o = (cfg.owners || []).length === 1 ? cfg.owners[0].id : '';
+                this.startNew({ id: null, mine: true, canDecide: false, head: { no: '', status: 'Draft', reason: 'Damaged', ownerId: o, refDoc: '', notes: '', files: 0, by: '', needLevel: null }, sum: { plus: 0, minus: 0, value: 0 }, lines: [] });
+                this.goTab(0);
+            },
+            setOwner: function (v) {
+                var self = this, h = self.rec.head;
+                if (v === h.ownerId) return;
+                if (!self.rec.lines.length) { h.ownerId = v; return; }
+                var old = h.ownerId; h.ownerId = v;
+                oms.ask({ title: 'เปลี่ยน Storer?', message: 'รายการเดิม ' + self.rec.lines.length + ' บรรทัดเป็นสต็อกของ Storer เดิม จะถูกลบออกจากใบ', ok: 'เปลี่ยน + ลบรายการ', cancel: 'ไม่เปลี่ยน', danger: true })
+                    .then(function (y) { if (y) { self.rec.lines.splice(0); self.entReset(); } else h.ownerId = old; });
+            },
+            // resolves with the saved doc, or null when the form is invalid / the server refused (message in the bar)
+            save: function () {
                 var self = this;
-                oms.ask({ title: { submit: 'ส่งขออนุมัติ?', approve: 'อนุมัติและปรับยอด ' + (self.rec.head.no || '') + '?', reject: 'ไม่อนุมัติ?' }[kind], message: kind === 'approve' ? 'สต็อกจะถูกปรับทันทีตามรายการ ย้อนกลับได้ด้วยใบปรับยอดใหม่เท่านั้น' : '', ok: 'ตกลง', cancel: 'ยกเลิก', danger: kind === 'reject', input: kind === 'reject' ? { label: 'เหตุผล', min: 3 } : null })
-                    .then(function (y) { if (y) self.mock(t); });
+                if (self.saving || !self.rec || !self.editable()) return Promise.resolve(null);
+                if (!self.validate()) { self.err = 'กรอกช่องที่มีกรอบแดงให้ครบ'; self.goTab(self.firstBadTab()); self.errStart(); return Promise.resolve(null); }
+                self.saving = true; self.err = '';
+                return P.postJson('/Inventory/Adjust/Save', self.payload()).then(function (j) {
+                    oms.toast('บันทึก ' + j.no + ' แล้ว · ' + j.lines + ' รายการ'); self.refresh(j.id); return j;
+                }).catch(function (e) { self.err = e.message; return null; }).finally(function () { self.saving = false; });
             },
-        });
+            submit: function () {
+                var self = this;
+                if (!self.rec.lines.length) { self.err = 'ยังไม่มีรายการ · กด F2 ที่แถวบนสุดเพื่อเลือกสต็อก'; self.goTab(1); return; }
+                var send = function (id) {
+                    var lv = self.level(), v = self.value();
+                    oms.ask({ title: 'ส่งขออนุมัติ ' + (self.rec.head.no || '') + '?', message: self.rec.lines.length + ' รายการ · มูลค่า ' + n(v) + ' บาท · ' + self.levelText(lv) + ' · ผู้อนุมัติต้องไม่ใช่คุณ', ok: 'ส่งขออนุมัติ', cancel: 'ยกเลิก' })
+                        .then(function (y) { if (y) self.post('/Inventory/Adjust/Submit/' + id, {}, 'ส่งขออนุมัติแล้ว').then(function () { self.refresh(id); self.goTab(2); }).catch(function () { }); });
+                };
+                if (self.isNew || self.dirty()) self.save().then(function (j) { if (j) send(j.id); });
+                else send(self.rec.id);
+            },
+            approve: function () {
+                var self = this, id = self.rec.id, h = self.rec.head;
+                oms.ask({ title: 'อนุมัติและปรับยอด ' + h.no + '?', message: 'สต็อกจะถูกปรับทันที ' + self.rec.lines.length + ' รายการ (เพิ่ม ' + sg(self.rec.sum.plus) + ' · ลด ' + n(self.rec.sum.minus) + ') และบันทึกในความเคลื่อนไหว · ย้อนกลับได้ด้วยใบปรับยอดใหม่เท่านั้น', ok: 'อนุมัติ + ปรับยอด', cancel: 'ยกเลิก' })
+                    .then(function (y) { if (y) self.post('/Inventory/Adjust/Approve/' + id, {}, 'อนุมัติแล้ว · ปรับสต็อกเรียบร้อย').then(function () { self.refresh(id); }).catch(function () { }); });
+            },
+            reject: function () {
+                var self = this, id = self.rec.id;
+                oms.ask({ title: 'ไม่อนุมัติ ' + self.rec.head.no + '?', message: 'ส่งกลับให้ผู้ขอแก้แล้วส่งใหม่', ok: 'ไม่อนุมัติ', cancel: 'ยกเลิก', danger: true, input: { label: 'เหตุผล', min: 3 } })
+                    .then(function (y) { if (y) self.post('/Inventory/Adjust/Reject/' + id, { reason: y }, 'ไม่อนุมัติ · ส่งกลับผู้ขอแล้ว').then(function () { self.refresh(id); }).catch(function () { }); });
+            },
+            cancelDoc: function () {
+                var self = this, id = self.rec.id;
+                oms.ask({ title: 'ยกเลิกใบ ' + self.rec.head.no + '?', message: 'สต็อกจะไม่ถูกปรับ', ok: 'ยกเลิกใบ', cancel: 'ไม่ยกเลิก', danger: true })
+                    .then(function (y) { if (y) self.post('/Inventory/Adjust/Cancel/' + id, {}, 'ยกเลิกใบแล้ว').then(function () { self.refresh(id); }).catch(function () { }); });
+            },
+            attach: function (ev) {
+                var self = this, f = ev.target.files && ev.target.files[0]; ev.target.value = '';
+                if (!f || !self.rec.id) return;
+                var fd = new FormData(); fd.append('file', f); fd.append('entityType', 'AdjustDoc'); fd.append('entityId', self.rec.id); fd.append('category', 'Photo');
+                self.busy = true;
+                fetch('/Documents/Upload', { method: 'POST', body: fd, headers: { RequestVerificationToken: P.csrf() } })
+                    .then(function (r) { return r.json().then(function (j) { if (!r.ok || j.error) throw new Error(j.error || 'แนบไฟล์ไม่สำเร็จ'); return j; }); })
+                    .then(function () { self.rec.head.files++; oms.toast('แนบ ' + f.name + ' แล้ว'); }).catch(function (e) { oms.toast(e.message); }).finally(function () { self.busy = false; });
+            },
+            // ---- F2 picker: stock of this Storer in this warehouse ----
+            openPick: function () {
+                var self = this;
+                if (!self.rec.head.ownerId) { self.errs = { owner: 1 }; self.err = 'เลือก Storer ก่อน'; self.goTab(0); return; }
+                self.pick = { open: true, q: self.ent.line.loc || '', rows: [], idx: 0, busy: false };
+                self.runPick();
+                self.$nextTick(function () { var f = document.getElementById('pickQ'); if (f) f.focus(); });
+            },
+            runPick: function () {
+                var self = this, k = self.pick;
+                k.busy = true; k.lastQ = k.q;
+                P.getJson('/Inventory/Adjust/Stock?owner=' + self.rec.head.ownerId + '&q=' + encodeURIComponent(k.q || '') + (self.rec.id ? '&doc=' + self.rec.id : ''))
+                    .then(function (r) { k.rows = r || []; k.idx = 0; }).catch(function (e) { oms.toast(e.message); }).finally(function () { k.busy = false; });
+            },
+            pickKey: function (ev) {
+                var k = this.pick;
+                if (ev.key === 'ArrowDown') { ev.preventDefault(); k.idx = Math.min(k.rows.length - 1, k.idx + 1); }
+                else if (ev.key === 'ArrowUp') { ev.preventDefault(); k.idx = Math.max(0, k.idx - 1); }
+                else if (ev.key === 'Enter') { ev.preventDefault(); if (ev.target.id === 'pickQ' && k.lastQ !== k.q) this.runPick(); else if (k.rows[k.idx]) this.choose(k.rows[k.idx]); }
+                else if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); k.open = false; }
+            },
+            choose: function (x) {
+                var self = this;
+                if (self.rec.lines.some(function (l) { return l.stockId === x.id; })) { oms.toast('รายการนี้อยู่ในใบแล้ว · แก้จำนวนที่บรรทัดเดิม'); return; }
+                if (x.openDoc) oms.toast('สต็อกนี้อยู่ในใบ ' + x.openDoc + ' ที่ยังไม่ปิดด้วย · ตรวจว่าไม่ปรับซ้ำ');
+                Object.assign(self.ent.line, { loc: x.loc, stockId: x.id, sku: x.sku, name: x.name, uom: x.uom, lot: x.lot || '', exp: x.exp, lpn: x.lpn || '', onHand: x.onHand, alloc: x.alloc, cost: x.cost, openDoc: x.openDoc, delta: '' });
+                self.pick.open = false;
+                self.$nextTick(function () { var f = document.querySelector('[data-ent="line"] [data-f="delta"]'); if (f) f.focus(); });
+            },
+            addLine: function () {
+                var e = this.ent.line;
+                if (!e.stockId) { this.openPick(); return; }
+                if (this.lineBad(e)) { var q = document.querySelector('[data-ent="line"] [data-f="delta"]'); if (q) q.focus(); oms.toast(this.badWhy(e)); return; }
+                this.gridAdd('line', this.rec.lines, ['delta']);
+            },
+        }));
     };
 
     // ---------------- Counts (real: InventoryCountsController) ----------------
