@@ -1,0 +1,30 @@
+@model WMS.Web.Services.Printing.PrintForm
+@using WMS.Web.Services.Printing
+@{
+    // Toolbar on screen only: paper + density for this print, extra links from the page (ViewData["PrintBarExtra"]).
+    var q = Context.Request.Query;
+    string Link(string key, string val)
+    {
+        var d = q.Where(kv => kv.Key != key && kv.Key != "auto").ToDictionary(kv => kv.Key, kv => kv.Value.ToString());
+        d[key] = val;
+        return Context.Request.Path + "?" + string.Join("&", d.Select(kv => Uri.EscapeDataString(kv.Key) + "=" + Uri.EscapeDataString(kv.Value)));
+    }
+}
+<div class="pbar">
+    <b>@ViewData["PrintTitle"]</b>
+    <span class="lbl">กระดาษ</span>
+    <span class="seg">
+        @foreach (var p in PrintForms.Papers)
+        {
+            <a href="@Link("paper", p)" class="@(Model.Paper == p ? "on" : "")">@PrintForms.PaperLabel(p)</a>
+        }
+    </span>
+    <span class="seg">
+        <a href="@Link("density", "full")" class="@(!Model.Compact ? "on" : "")">แบบเต็ม</a>
+        <a href="@Link("density", "compact")" class="@(Model.Compact ? "on" : "")">แบบย่อ</a>
+    </span>
+    @(ViewData["PrintBarExtra"] as Microsoft.AspNetCore.Html.IHtmlContent)
+    <span class="sp"></span>
+    <a class="btn o" href="/Print/Forms?doc=@Model.Def.Key" target="_blank"><i class="ti ti-adjustments"></i>ตั้งค่าแบบฟอร์ม</a>
+    <button type="button" onclick="window.print()"><i class="ti ti-printer"></i>พิมพ์</button>
+</div>

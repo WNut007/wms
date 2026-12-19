@@ -133,12 +133,13 @@ public sealed partial class PackStationController
     }
 
     [HttpGet("Print/{what}/{cartonId:guid}")]
-    public async Task<IActionResult> Print(string what, Guid cartonId, CancellationToken ct)
+    public async Task<IActionResult> Print(string what, Guid cartonId, string? paper, string? density,
+        [FromServices] WMS.Web.Services.Printing.PrintDocService print, CancellationToken ct)
     {
         // Printed through a hidden same-origin iframe on the pack screen; the global DENY would block it.
         Response.Headers["X-Frame-Options"] = "SAMEORIGIN";
         Response.Headers["Content-Security-Policy"] =
-            "default-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; " +
+            "default-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdn.jsdelivr.net; font-src 'self' https://fonts.gstatic.com https://cdn.jsdelivr.net data:; " +
             "script-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'self'";
         using var repo = _repos.For(TenantId);
         var carton = await repo.GetCartonAsync(cartonId, ct);
@@ -152,6 +153,11 @@ public sealed partial class PackStationController
         ViewBag.Items = items;
         ViewBag.Total = totals.Count;
         ViewBag.Auto = Request.Query["auto"] == "1";
-        return View(what.Equals("casemark", StringComparison.OrdinalIgnoreCase) ? "PrintCaseMark" : "PrintManifest", carton);
+        if (what.Equals("casemark", StringComparison.OrdinalIgnoreCase)) return View("PrintCaseMark", carton);
+        // Packing list on the shared print template; per-Storer form when the Storer has one.
+        var form = await print.FormAsync(WMS.Web.Services.Printing.PrintForms.PackList, order?.OwnerId ?? carton.OwnerId,
+            WMS.Web.Services.Printing.PrintDocService.FromQuery(paper, density), ct);
+        var head = await print.HeaderAsync(order?.WarehouseId ?? _user.WarehouseId, null, forced, false, (bool)ViewBag.Auto, ct);
+        return View("~/Views/Print/PackList.cshtml", new WMS.Web.Services.Printing.PackListPrintModel(form, head, carton, order, items, totals.Count));
     }
 }

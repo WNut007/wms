@@ -209,7 +209,7 @@ public class ReceivingControllerTests
     }
 
     [Fact]
-    public async Task Print_Found_ReturnsViewWithReceivingDetailModel()
+    public async Task Print_Found_RedirectsToSharedPrintForm()
     {
         var b = BuildController();
         var detail = SampleDetail();
@@ -217,8 +217,8 @@ public class ReceivingControllerTests
             .ReturnsAsync(detail);
 
         var result = await b.Controller.Print(detail.Header.ReceivingNumber, default);
-        var view = Assert.IsType<ViewResult>(result);
-        Assert.Same(detail, view.Model);
+        var redirect = Assert.IsType<RedirectResult>(result);
+        Assert.Equal("/Print/Grn/" + detail.Header.Id, redirect.Url);
     }
 
     [Theory]

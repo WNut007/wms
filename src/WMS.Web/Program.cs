@@ -166,6 +166,8 @@ builder.Services.AddScoped<WMS.BLL.Services.Inventory.ISerialScanService, WMS.BL
 builder.Services.AddScoped<WMS.BLL.Services.Inventory.IStockMoveService, WMS.BLL.Services.Inventory.StockMoveService>();
 builder.Services.AddScoped<IPalletRepositoryFactory, PalletRepositoryFactory>();
 builder.Services.AddScoped<IProductRepositoryFactory, ProductRepositoryFactory>();
+builder.Services.AddScoped<WMS.DAL.Repositories.Printing.IPrintTemplateRepositoryFactory, WMS.DAL.Repositories.Printing.PrintTemplateRepositoryFactory>();
+builder.Services.AddScoped<WMS.Web.Services.Printing.PrintDocService>();
 builder.Services.AddScoped<WMS.DAL.Repositories.Master.PackKeys.IPackKeyRepositoryFactory, WMS.DAL.Repositories.Master.PackKeys.PackKeyRepositoryFactory>();
 builder.Services.AddScoped<WMS.DAL.Repositories.Master.Parties.IPartyRepositoryFactory, WMS.DAL.Repositories.Master.Parties.PartyRepositoryFactory>();
 builder.Services.AddScoped<WMS.DAL.Repositories.Master.Site.ISiteRepositoryFactory, WMS.DAL.Repositories.Master.Site.SiteRepositoryFactory>();
