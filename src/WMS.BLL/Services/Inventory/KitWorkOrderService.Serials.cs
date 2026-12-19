@@ -23,7 +23,8 @@ public sealed partial class KitWorkOrderService
             var main = dk ? (l.LineNo == 0 ? "Take" : "Back") : "Use";
             if (n.Main != Math.Floor(n.Main) || n.Scrap != Math.Floor(n.Scrap)) { errs.Add($"{l.Sku} มี Serial ต้องเป็นจำนวนเต็ม"); continue; }
             var have = C(l.Id, main);
-            if (have != n.Main) errs.Add($"{l.Sku} ยิง {have} / {N(n.Main)}");
+            // assemble: part serials may be scanned ahead at pick, the batch takes what it needs
+            if (main == "Use" ? have < n.Main : have != n.Main) errs.Add($"{l.Sku} ยิง {have} / {N(n.Main)}");
             var hs = C(l.Id, "Scrap");
             if (hs != n.Scrap) errs.Add($"{l.Sku} ของเสีย ยิง {hs} / {N(n.Scrap)}");
         }
@@ -36,10 +37,10 @@ public sealed partial class KitWorkOrderService
     }
 
     private async Task ApplySerialsAsync(Guid tenantId, KitWoWork wo, Guid outputId, Guid outLoc, Guid? kitLotId,
-        IReadOnlyDictionary<Guid, Guid?> backLots, Guid? userId, CancellationToken ct)
+        IReadOnlyDictionary<Guid, Guid?> backLots, Guid? userId, CancellationToken ct, IReadOnlyDictionary<Guid, int>? useLimits = null)
     {
         if (_serialRepo is null) return;
-        await _serialRepo.For(tenantId).ApplyAsync(wo.Id, wo.WoNumber, outputId, outLoc, kitLotId, backLots, userId, ct);
+        await _serialRepo.For(tenantId).ApplyAsync(wo.Id, wo.WoNumber, outputId, outLoc, kitLotId, backLots, userId, ct, useLimits);
     }
 
     private async Task DropSerialDraftsAsync(Guid tenantId, Guid woId, CancellationToken ct)

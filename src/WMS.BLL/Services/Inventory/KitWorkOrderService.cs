@@ -22,6 +22,8 @@ public interface IKitWorkOrderService
     Task<KitReservePlan> PlanAsync(Guid tenantId, Guid warehouseId, Guid id, CancellationToken ct = default);
     /// <summary>Reserves as many more whole kits as free stock allows (up to plan); returns the kits added.</summary>
     Task<decimal> TopUpAsync(Guid tenantId, Guid warehouseId, Guid id, Guid? userId, CancellationToken ct = default);
+    /// <summary>Moves one reservation (or part of it) from its bin to the kitting station; returns the quantity moved.</summary>
+    Task<decimal> PickAsync(Guid tenantId, Guid warehouseId, Guid id, Guid allocId, decimal? qty, Guid? userId, CancellationToken ct = default);
     Task<KitBatchResult> RecordBatchAsync(Guid tenantId, Guid warehouseId, Guid id, KitBatchRequest req, Guid? userId, CancellationToken ct = default);
     Task CloseAsync(Guid tenantId, Guid warehouseId, Guid id, string? note, Guid? userId, CancellationToken ct = default);
     Task CancelAsync(Guid tenantId, Guid warehouseId, Guid id, string reason, Guid? userId, CancellationToken ct = default);
@@ -212,9 +214,10 @@ public sealed partial class KitWorkOrderService : IKitWorkOrderService
         var batch = await repo.InsertOutputAsync(outputId, id, req.Qty, lotId, outLoc, made.Id, req.Note, userId, ct);
         await repo.InsertGenealogyAsync(id, outputId, lotId, trace, ct);
         await repo.InsertBillingAsync(outputId, "KitAssemble", userId, ct);
-        await ApplySerialsAsync(tenantId, wo, outputId, outLoc, lotId, new Dictionary<Guid, Guid?>(), userId, ct);
+        await ApplySerialsAsync(tenantId, wo, outputId, outLoc, lotId, new Dictionary<Guid, Guid?>(), userId, ct,
+            wo.Lines.ToDictionary(l => l.Id, l => (int)Math.Floor(UseOf(l, ScrapOf(l)))));
         if (!await repo.AddProducedAsync(id, req.Qty, userId, ct)) throw new InvalidOperationException("สถานะใบงานเปลี่ยนไปแล้ว ลองเปิดใหม่");
-        if (last) await FinishAsync(repo, stock, wo, null, userId, ct);
+        if (last) { await DropSerialDraftsAsync(tenantId, id, ct); await FinishAsync(repo, stock, wo, null, userId, ct); }
         scope.Complete();
         return new KitBatchResult(batch, req.Qty, wo.ProducedQty + req.Qty, wo.PlannedQty, last, lotNo);
     }

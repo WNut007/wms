@@ -2,7 +2,7 @@
     // Scan app: pick jobs (real). See MobileController.Pick.cs.
     Layout = "~/Views/M/_MLayout.cshtml";
     ViewData["Title"] = "หยิบ";
-    ViewData["Sub"] = "งานหยิบที่ยังเปิด · ตามลำดับช่อง";
+    ViewData["Sub"] = "งานหยิบ + ใบงานประกอบ · ตามลำดับช่อง";
     ViewData["Back"] = "/M";
 }
 <div x-data="mPick()" style="display:contents">
@@ -10,6 +10,16 @@
         <div style="display:contents">
             <label class="scan"><i class="ti ti-scan"></i><input placeholder="สแกนเลขงานหยิบ" x-model="code" @@keydown.enter.prevent="scan()" autocomplete="off" autocapitalize="characters"><span class="hint" x-text="loading ? 'กำลังโหลด…' : jobs.length + ' งาน'"></span></label>
             <div class="warnbox" x-show="err" x-cloak><i class="ti ti-alert-triangle"></i><span x-text="err"></span></div>
+            <div class="ml" x-show="kq.length" x-cloak>
+                <div class="hd">ใบงานประกอบ · หยิบเข้าสถานี</div>
+                <template x-for="q in kq" :key="q.id">
+                    <a class="it" href="#" @@click.prevent="openKit(q)">
+                        <span class="ico"><i class="ti ti-puzzle"></i></span>
+                        <div class="tx"><b class="mono" x-text="q.woNumber"></b><small x-text="q.kitCode + ' × ' + M.n(q.plannedQty) + ' ชุด · ไป ' + q.station + ' · เหลือ ' + q.todo + ' บรรทัด'"></small></div>
+                        <span class="n" style="display:flex;flex-direction:column;align-items:flex-end;gap:2px"><span class="pill" :class="q.priority <= 1 ? 'bad' : q.priority === 2 ? 'info' : ''" x-text="q.priority <= 1 ? 'ด่วน' : q.priority === 2 ? 'ปกติ' : 'เมื่อว่าง'"></span><small class="dim" x-text="kAge(q)"></small></span>
+                    </a>
+                </template>
+            </div>
             <div class="ml">
                 <div class="hd">งานของฉันก่อน แล้วงานที่ยังไม่มีคนรับ</div>
                 <template x-for="j in jobs" :key="j.id">
@@ -71,6 +81,52 @@
         </div>
     </template>
 
+    <template x-if="view === 'kit' && kit">
+        <div style="display:contents">
+            <div class="step"><span x-text="kit.no + ' · ' + kit.kitCode + ' × ' + M.n(kit.planned) + ' ชุด'"></span><span class="bar"><i :style="{ width: (kit.rows.length ? Math.round(kDone() / kit.rows.length * 100) : 0) + '%' }"></i></span><span class="mono" x-text="kDone() + ' / ' + kit.rows.length"></span></div>
+            <template x-if="kCur()">
+                <div style="display:contents">
+                    <div class="mc" style="border-color:var(--accent)">
+                        <div class="mrow"><span class="eb">ไปที่</span><span class="sp"></span><span class="pill" :class="locOk ? 'ok' : ''" x-text="locOk ? 'ถึงช่องแล้ว' : 'สแกนป้ายช่องได้'"></span></div>
+                        <div class="big acc" x-text="K.from"></div>
+                        <div class="dim" style="font-size:13px" x-text="'ส่งเข้าสถานี ' + kit.station + ' · ' + (kNext() ? 'ถัดไป ' + kNext().from : 'รายการสุดท้าย')"></div>
+                    </div>
+                    <div class="mc">
+                        <div class="mrow"><b class="mono" style="font-size:18px" x-text="K.sku"></b><span class="sp"></span><span class="pill info" x-show="K.lotNo" x-text="'ล็อต ' + K.lotNo"></span><span class="pill" :class="kSku ? 'ok' : ''" x-text="kSku ? 'สินค้าถูก' : 'สแกนสินค้า'"></span></div>
+                        <div x-text="K.name"></div>
+                        <div class="mrow" style="margin-top:10px;align-items:flex-end">
+                            <div><div class="eb">หยิบ</div><div class="big"><span x-text="M.n(K.qty)"></span> <span style="font-size:18px" class="dim" x-text="K.uom"></span></div></div><span class="sp"></span>
+                            <div style="text-align:right" x-show="kIsSn(K)"><div class="eb">Serial</div><b class="mono" style="font-size:20px" :style="{ color: kSnHave(K) >= K.qty ? 'var(--ok)' : 'var(--warn)' }" x-text="kSnHave(K) + ' / ' + M.n(K.qty)"></b></div>
+                        </div>
+                    </div>
+                    <label class="scan"><i class="ti ti-barcode"></i><input :placeholder="kIsSn(K) ? 'สแกน Serial ทีละตัว (หรือป้ายช่อง / สินค้า)' : 'สแกนป้ายช่อง หรือสินค้า'" x-model="code" @@keydown.enter.prevent="scan()" autocomplete="off" autocapitalize="characters"><span class="hint mono" x-text="kIsSn(K) ? kSnHave(K) + ' / ' + M.n(K.qty) : ''"></span></label>
+                    <div class="warnbox" x-show="err" x-cloak style="color:var(--error);background:var(--error-bg);border-color:var(--error)"><i class="ti ti-alert-triangle"></i><span x-text="err"></span></div>
+                </div>
+            </template>
+            <template x-if="!kCur()">
+                <div class="mc" style="text-align:center;padding:24px 14px">
+                    <i class="ti ti-circle-check" style="font-size:44px;color:var(--ok)"></i>
+                    <div style="font-size:20px;font-weight:600;margin-top:6px" x-text="'หยิบครบ ' + kit.no"></div>
+                    <div class="dim" style="font-size:14px;margin-top:4px" x-text="'ชิ้นส่วนทั้งหมดอยู่ที่สถานี ' + kit.station + ' พร้อมประกอบ'"></div>
+                </div>
+            </template>
+            <div class="ml">
+                <div class="hd" x-text="'ชิ้นส่วนในใบงาน · ' + kit.rows.length + ' บรรทัด'"></div>
+                <template x-for="r in kit.rows" :key="r.allocId">
+                    <div class="it" :class="{ done: r.picked }"><span class="chk" :class="{ on: r.picked }"><i class="ti" :class="r.picked ? 'ti-check' : ''"></i></span>
+                        <div class="tx"><b class="mono" x-text="r.sku + ' · ' + (r.picked ? kit.station : r.from)"></b><small x-text="r.name"></small></div>
+                        <span class="n" x-text="M.n(r.qty) + ' ' + (r.uom || '')"></span></div>
+                </template>
+            </div>
+        </div>
+    </template>
+
+    <template x-teleport="body">
+        <div class="mb-bar" x-show="view === 'kit'" x-cloak>
+            <button type="button" @@click="back()"><i class="ti ti-list"></i><span>งานอื่น <kbd>Esc</kbd></span></button>
+            <button type="button" class="pri" x-show="kCur()" :disabled="busy" @@click="kPick()"><i class="ti ti-check"></i><span x-text="'หยิบแล้ว ไป ' + (kit ? kit.station : '')"></span><kbd>Enter</kbd></button>
+        </div>
+    </template>
     <template x-teleport="body">
         <div class="mb-bar" x-show="view === 'job'" x-cloak>
             <template x-if="cur()">

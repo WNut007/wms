@@ -85,6 +85,19 @@ public sealed partial class KittingController : Controller
     public Task<IActionResult> TopUp(Guid id, CancellationToken ct) =>
         Run(async () => new { id, added = await _svc.TopUpAsync(TenantId, Wh, id, Me, ct) });
 
+    // kitting v2 step 4: pick parts to the station (desktop parts tab + /M/Pick "ใบงานประกอบ")
+    [HttpGet("Picks/{id:guid}"), RequirePermission(PStock, PermissionAction.View)]
+    public Task<IActionResult> Picks(Guid id, CancellationToken ct) => Run(async () => new { rows = await Repo.PickListAsync(Wh, id, ct) });
+
+    [HttpGet("PickQueue"), RequirePermission(PStock, PermissionAction.View)]
+    public Task<IActionResult> PickQueue(CancellationToken ct) => Run(async () => new { rows = await Repo.PickQueueAsync(Wh, ct) });
+
+    public sealed record PickBody(Guid AllocId, decimal? Qty);
+
+    [HttpPost("Pick/{id:guid}"), RequirePermission(PStock, PermissionAction.Edit)]
+    public Task<IActionResult> Pick(Guid id, [FromBody] PickBody b, CancellationToken ct) =>
+        Run(async () => new { id, qty = await _svc.PickAsync(TenantId, Wh, id, b.AllocId, b.Qty, Me, ct) });
+
     public sealed record BatchBody(decimal Qty, Dictionary<Guid, decimal>? Scrap, string? Note);
 
     [HttpPost("Batch/{id:guid}"), RequirePermission(PStock, PermissionAction.Edit)]

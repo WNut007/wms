@@ -21,7 +21,7 @@ public interface IKitSerialRepository
     Task<IReadOnlyList<KitSerialRow>> ListAsync(Guid woId, string kind, Guid? lineId, CancellationToken ct = default);
     Task<IReadOnlyList<KitSerialCount>> CountsAsync(Guid woId, CancellationToken ct = default);
     Task<int> ApplyAsync(Guid woId, string woNumber, Guid outputId, Guid outLocationId, Guid? kitLotId,
-        IReadOnlyDictionary<Guid, Guid?> backLots, Guid? userId, CancellationToken ct = default);
+        IReadOnlyDictionary<Guid, Guid?> backLots, Guid? userId, CancellationToken ct = default, IReadOnlyDictionary<Guid, int>? useLimits = null);
     Task<int> DropDraftsAsync(Guid woId, CancellationToken ct = default);
 }
 
@@ -81,8 +81,9 @@ SELECT w.Id WoId, w.WoNumber, w.WoType, w.Status, w.OwnerId, l.Id LineId, COALES
         WHEN 'Make' THEN w.PlannedQty - w.ProducedQty
         WHEN 'Take' THEN w.PlannedQty - w.ProducedQty
         ELSE NULL END Cap,
-    (SELECT DISTINCT s.LocationId id FROM inventory.KitWorkOrderAllocations a JOIN inventory.Stock s ON s.Id = a.StockId
-     WHERE a.WorkOrderLineId = l.Id AND a.Status = 'Active' FOR JSON PATH) Locs,
+    (SELECT DISTINCT x.id FROM inventory.KitWorkOrderAllocations a JOIN inventory.Stock s ON s.Id = a.StockId
+     CROSS APPLY (VALUES (s.LocationId), (a.PickedFromLocationId)) x (id)     -- picked to the station: the bin it came from still counts
+     WHERE a.WorkOrderLineId = l.Id AND a.Status = 'Active' AND x.id IS NOT NULL FOR JSON PATH) Locs,
     (SELECT DISTINCT s.LotId id FROM inventory.KitWorkOrderAllocations a JOIN inventory.Stock s ON s.Id = a.StockId
      WHERE a.WorkOrderLineId = l.Id AND a.Status = 'Active' AND s.LotId IS NOT NULL FOR JSON PATH) Lots,
     (SELECT COUNT(*) FROM inventory.KitSerials k WHERE k.WorkOrderId = w.Id AND k.Status = 'Draft' AND k.Kind = @kind
@@ -232,13 +233,17 @@ ORDER BY ScannedAt DESC;", new { woId, kind = new DbString { Value = kind, IsAns
 SELECT WorkOrderLineId LineId, Kind, COUNT(*) [Count] FROM inventory.KitSerials
 WHERE WorkOrderId = @woId AND Status = 'Draft' GROUP BY WorkOrderLineId, Kind;", new { woId }, ct))).AsList();
 
-    // Every Draft of the order becomes Done for this batch. Throws (50010) when a serial was taken elsewhere since the scan.
+    // Every Draft of the order becomes Done for this batch, except part serials scanned ahead (at pick): useLimits caps the
+    // Use drafts per line (oldest scans first), the rest stay Draft for the next batch.
+    // Throws (50010) when a serial was taken elsewhere since the scan.
     public Task<int> ApplyAsync(Guid woId, string woNumber, Guid outputId, Guid outLocationId, Guid? kitLotId,
-        IReadOnlyDictionary<Guid, Guid?> backLots, Guid? userId, CancellationToken ct = default) =>
+        IReadOnlyDictionary<Guid, Guid?> backLots, Guid? userId, CancellationToken ct = default, IReadOnlyDictionary<Guid, int>? useLimits = null) =>
         _db.ExecuteScalarAsync<int>(Cmd(@"
 SET NOCOUNT ON; SET XACT_ABORT ON;
 DECLARE @bl TABLE (LineId UNIQUEIDENTIFIER PRIMARY KEY, LotId UNIQUEIDENTIFIER NULL);
 INSERT @bl SELECT l, lot FROM OPENJSON(@backLots) WITH (l UNIQUEIDENTIFIER '$.l', lot UNIQUEIDENTIFIER '$.lot');
+DECLARE @ul TABLE (LineId UNIQUEIDENTIFIER PRIMARY KEY, N INT NOT NULL);
+INSERT @ul SELECT l, n FROM OPENJSON(@useLimits) WITH (l UNIQUEIDENTIFIER '$.l', n INT '$.n');
 
 -- serials registered by someone else after the scan (receive / another order) are picked up by text
 UPDATE k SET SerialId = s.Id FROM inventory.KitSerials k
@@ -258,7 +263,10 @@ SELECT COALESCE(k.SerialId, NEWID()), k.Kind, CASE WHEN s.Id IS NULL THEN 1 ELSE
 FROM inventory.KitSerials k
 LEFT JOIN inventory.SerialNumbers s WITH (UPDLOCK, HOLDLOCK) ON s.Id = k.SerialId
 LEFT JOIN @bl bl ON bl.LineId = k.WorkOrderLineId
-WHERE k.WorkOrderId = @woId AND k.Status = 'Draft';
+LEFT JOIN @ul ul ON ul.LineId = k.WorkOrderLineId AND k.Kind = 'Use'
+WHERE k.WorkOrderId = @woId AND k.Status = 'Draft'
+  AND (ul.LineId IS NULL OR (SELECT COUNT(*) FROM inventory.KitSerials e WHERE e.WorkOrderId = k.WorkOrderId AND e.Status = 'Draft' AND e.Kind = 'Use'
+        AND e.WorkOrderLineId = k.WorkOrderLineId AND (e.ScannedAt < k.ScannedAt OR (e.ScannedAt = k.ScannedAt AND e.SerialNo < k.SerialNo))) < ul.N);
 
 IF EXISTS (SELECT 1 FROM #k WHERE IsNew = 0 AND (
         (Kind IN ('Use','Scrap','Take') AND FromStatus NOT IN ('InStock','Shipped','Returned'))
@@ -292,6 +300,7 @@ SELECT @@ROWCOUNT;",
             {
                 woId, woNo = new DbString { Value = woNumber, IsAnsi = true, Length = 50 }, outId = outputId, outLoc = outLocationId, kitLot = kitLotId, userId,
                 backLots = JsonSerializer.Serialize(backLots.Select(kv => new { l = kv.Key, lot = kv.Value })),
+                useLimits = JsonSerializer.Serialize((useLimits ?? new Dictionary<Guid, int>()).Select(kv => new { l = kv.Key, n = kv.Value })),
             }, ct));
 
     public Task<int> DropDraftsAsync(Guid woId, CancellationToken ct = default) =>

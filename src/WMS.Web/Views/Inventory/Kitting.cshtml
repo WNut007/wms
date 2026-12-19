@@ -21,6 +21,7 @@
         .snb { height: 26px; padding: 0 7px; border: 1px solid var(--border); background: var(--surface); font: 500 12px var(--mono, ui-monospace, monospace); display: inline-flex; align-items: center; gap: 4px; cursor: pointer; white-space: nowrap; }
         .snb:focus-visible { outline: 1px solid var(--accent); }
         .snb.amb { color: #92400e; background: #fffbeb; border-color: #fcd34d; }
+        .pk-t td .pc { display: block !important; min-width: 0; } .pk-t td .pc .pn { display: block !important; white-space: nowrap !important; overflow: hidden; text-overflow: ellipsis; -webkit-line-clamp: unset !important; }
         .rl-opts { display: flex; flex-direction: column; gap: 8px; }
         .rl-opt { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--border); cursor: pointer; }
         .rl-opt input { margin-top: 3px; accent-color: var(--accent); }
@@ -142,6 +143,18 @@
                                     </tbody>
                                     <tfoot><tr><td colspan="10" class="dim" x-text="(isDk() ? partLines().length + ' ชิ้นส่วน · ' : rec.lines.length + ' รายการ · ') + (rec.head.status === 'Draft' || isNew ? L('ตัวแดง = ของว่างไม่พอ (ปล่อยใบงานไม่ได้)', 'ตัวแดง = ชุดในคลังไม่พอ (ปล่อยใบงานไม่ได้)') : L('จองแล้วตาม FIFO / FEFO ของ Storer', 'จองชุดตาม FIFO / FEFO ของ Storer'))"></td></tr></tfoot>
                                 </table></div></div></div>
+                                <template x-if="showPicks()"><div class="sec-b flush" style="margin-top:12px"><div class="dg"><div class="gs dg-s dgx" style="height:auto"><table class="g tl-g pk-t">
+                                    <colgroup><col style="width:120px"><col><col style="width:110px"><col style="width:90px"><col style="width:110px"><col style="width:84px"></colgroup>
+                                    <thead><tr><th>หยิบจาก</th><th>ชิ้นส่วน</th><th>ล็อต</th><th class="num">จำนวน</th><th>สถานะ</th><th></th></tr></thead>
+                                    <tbody><template x-for="p in picks" :key="p.allocId"><tr>
+                                        <td class="mono" x-text="p.from"></td>
+                                        <td><span class="pc"><b class="mono" x-text="p.sku"></b><span class="pn" x-text="p.name + (sn.lines[p.lineId] ? ' · Serial ' + snCount(p.lineId, 'Use') + ' ตัวยิงแล้ว' : '')"></span></span></td>
+                                        <td class="mono" x-text="p.lotNo || '—'"></td>
+                                        <td class="num mono" x-text="n(p.qty) + (p.uom ? ' ' + p.uom : '')"></td>
+                                        <td><span class="chip" :class="p.picked ? 'ok' : 'warn'" x-text="p.picked ? 'อยู่ที่สถานี' : 'รอหยิบ'"></span></td>
+                                        <td class="go"><button type="button" class="bt" x-show="!p.picked" :disabled="busy" @@click="pickOne(p)"><i class="ti ti-hand-grab"></i>หยิบ</button></td></tr></template></tbody>
+                                    <tfoot><tr><td colspan="6" class="dim" x-text="pickSum()"></td></tr></tfoot>
+                                </table></div></div></div></template>
                             </section>
                             <section class="of-sec" data-sec="kw.out" :class="{ on: tab === 2 }" x-show="!isNew">
                                 <h2><span class="n">3</span>ผลผลิต<small class="sec-sum" x-text="rec.outputs.length + ' ครั้ง · F2 ' + L('บันทึกผลประกอบ', 'บันทึกผลแยกชุด')"></small></h2>
@@ -241,7 +254,7 @@
                                 <td class="num mono" x-show="!isDk()" :class="{ bad: extraOf(l) > (l.avail || 0) + 0.00001 }"><span x-text="n(reservedOf(l))"></span><small class="dim" x-show="extraOf(l) > 0" x-text="' + ' + n(extraOf(l)) + ' จากของว่าง'"></small></td>
                                 <td class="e"><input class="in mono" style="text-align:right" inputmode="decimal" x-model="bt.scrap[l.id]" placeholder="0"></td>
                                 <td x-show="anySn()"><template x-if="sn.lines[l.id]"><span style="display:inline-flex;gap:4px">
-                                    <button type="button" class="snb" @@keydown.enter.stop :class="snCls(snCount(l.id, mainKind()), snMain(l))" @@click="openSn(l, false)" :title="'ยิง Serial ' + l.sku"><i class="ti ti-barcode"></i><span x-text="snCount(l.id, mainKind()) + '/' + n(snMain(l))"></span></button>
+                                    <button type="button" class="snb" @@keydown.enter.stop :class="snCls(snCount(l.id, mainKind()), snMain(l), !isDk())" @@click="openSn(l, false)" :title="'ยิง Serial ' + l.sku"><i class="ti ti-barcode"></i><span x-text="!isDk() && snCount(l.id, 'Use') > snMain(l) ? n(snMain(l)) + '/' + n(snMain(l)) + ' (+' + (snCount(l.id, 'Use') - snMain(l)) + ')' : snCount(l.id, mainKind()) + '/' + n(snMain(l))"></span></button>
                                     <button type="button" class="snb" x-show="(num(bt.scrap[l.id]) || 0) > 0 || snCount(l.id, 'Scrap') > 0" :class="snCls(snCount(l.id, 'Scrap'), num(bt.scrap[l.id]) || 0)" @@click="openSn(l, true)" title="Serial ของเสีย"><i class="ti ti-trash"></i><span x-text="snCount(l.id, 'Scrap') + '/' + n(num(bt.scrap[l.id]) || 0)"></span></button></span></template></td></tr></template>
                         </tbody>
                     </table></div></div>

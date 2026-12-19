@@ -18,6 +18,7 @@
             kits: { open: false, q: '', rows: [], idx: 0, busy: false },
             bt: { open: false, qty: '', note: '', scrap: {} },
             rl: { open: false, plan: null, mode: 'now' },
+            picks: [],
             sn: { lines: {}, kit: null, counts: {} },
             init: function () {
                 var self = this;
@@ -60,6 +61,8 @@
                 j.id = h.id; j.code = h.code;
                 ['station', 'outputLoc', 'lotNo', 'note'].forEach(function (k) { h[k] = h[k] || ''; });
                 h.expiry = h.expiry ? String(h.expiry).slice(0, 10) : ''; h.due = local(h.due);
+                this.picks = [];
+                if (h.type !== 'Disassemble' && h.station && /^(Released|Picking|InProgress)$/.test(h.status)) this.loadPicks(h.id);
                 return j;
             },
             payload: function () {
@@ -179,6 +182,25 @@
                 self.act('/Inventory/Kitting/Release/' + self.rec.id, body, 'ปล่อย ' + h.code + ' แล้ว · ' + (full ? self.L('จองชิ้นส่วนครบ', 'จองชุดครบ') : 'จอง ' + self.n(p.reachable) + ' / ' + self.n(p.planned) + ' ชุด'))
                     .then(function () { self.rl.open = false; }).catch(function () { });
             },
+            // ---- pick to station (kitting v2 step 4) ----
+            loadPicks: function (id) {
+                var self = this;
+                P.getJson('/Inventory/Kitting/Picks/' + id).then(function (j) {
+                    if (!self.rec || self.rec.id !== id) return;
+                    self.picks = j.rows || [];
+                    self.loadSn();
+                }).catch(function () { });
+            },
+            showPicks: function () { return this.rec && !this.isNew && !this.isDk() && this.picks.length > 0; },
+            pickSum: function () {
+                var todo = this.picks.filter(function (p) { return !p.picked; }).length, st = this.rec.head.station;
+                return todo ? 'รอหยิบ ' + todo + ' รายการไปสถานี ' + st + ' · คนหยิบเห็นงานนี้ในแอปสแกน "หยิบ" (ใบงานประกอบ) · ยิง Serial ตอนหยิบได้เลย ไม่ต้องยิงซ้ำตอนประกอบ'
+                    : 'ชิ้นส่วนที่จองอยู่ที่สถานี ' + st + ' ครบแล้ว';
+            },
+            pickOne: function (p) {
+                var self = this;
+                self.act('/Inventory/Kitting/Pick/' + self.rec.id, { allocId: p.allocId }, 'หยิบ ' + p.sku + ' ' + self.n(p.qty) + ' ไป ' + self.rec.head.station + ' แล้ว').catch(function () { });
+            },
             topUp: function () {
                 var self = this;
                 self.act('/Inventory/Kitting/TopUp/' + self.rec.id, {}, function (j) { return 'จองเพิ่ม ' + self.n(j.added) + ' ชุด'; }).catch(function () { });
@@ -200,8 +222,9 @@
             },
             // ---- serials (kitting v2): lines whose SKU tracks serials, scanned per batch in the shared serial panel ----
             loadSn: function () {
-                var self = this, id = self.rec.id;
+                var self = this, id = self.rec && self.rec.id;
                 self.sn = { lines: {}, kit: null, counts: {} };
+                if (!id) return Promise.resolve();
                 return P.getJson('/Inventory/Kitting/SerialNeeds/' + id).then(function (j) {
                     var c = {};
                     (j.counts || []).forEach(function (x) { c[(x.line || 'kit') + ':' + x.kind] = x.count; });
@@ -212,7 +235,7 @@
             mainKind: function () { return this.isDk() ? 'Back' : 'Use'; },
             snCount: function (lineId, kind) { return this.sn.counts[(lineId || 'kit') + ':' + kind] || 0; },
             snMain: function (l) { return this.isDk() ? this.backOf(l) : this.useOf(l); },
-            snCls: function (have, need) { return have === need ? (need ? 'grn' : '') : have > need ? 'red' : 'amb'; },
+            snCls: function (have, need, ahead) { return have === need || (ahead && have > need) ? (need ? 'grn' : '') : have > need ? 'red' : 'amb'; },
             // kit serials: assemble = Make (kit SKU records serials at receive), de-kit = Take on line 0
             kitSn: function () {
                 if (!this.isDk()) return this.sn.kit;
@@ -224,7 +247,7 @@
                 self.bLines().forEach(function (l) {
                     if (!self.sn.lines[l.id]) return;
                     var m = self.snMain(l), s = num(self.bt.scrap[l.id]) || 0, hm = self.snCount(l.id, self.mainKind()), hs = self.snCount(l.id, 'Scrap');
-                    if (hm !== m) bad.push(l.sku + ' ' + hm + '/' + self.n(m));
+                    if (self.isDk() ? hm !== m : hm < m) bad.push(l.sku + ' ' + hm + '/' + self.n(m));   // assemble: extra scanned at pick wait for the next batch
                     if (hs !== s) bad.push(l.sku + ' ของเสีย ' + hs + '/' + self.n(s));
                 });
                 var k = self.kitSn();
