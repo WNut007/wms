@@ -121,6 +121,7 @@ public sealed class KitPickRow
     public int Version { get; set; }
     public string? Station { get; set; }
     public decimal Buildable { get; set; }   // whole kits the free component stock allows now
+    public decimal OnHand { get; set; }      // free kit stock in this warehouse (what a de-kit order can take apart)
 }
 
 // Component of the kit's Active BOM, Virtual sub-kits exploded to their parts (gifts included).
@@ -151,13 +152,14 @@ public sealed class KitComponent
 }
 
 public sealed record KitWoSave(Guid? KitProductId, decimal Planned, string? Station, string? OutputLoc, string? LotNo,
-    DateTime? Expiry, DateTime? Due, int Prio, string? Note);
+    DateTime? Expiry, DateTime? Due, int Prio, string? Note, string? Type = null);
 
 // ---- work shapes (service) ----
 public sealed class KitWoWork
 {
     public Guid Id { get; set; }
     public string WoNumber { get; set; } = "";
+    public string WoType { get; set; } = "Assemble";
     public string Status { get; set; } = "";
     public Guid OwnerId { get; set; }
     public Guid WarehouseId { get; set; }
@@ -182,6 +184,7 @@ public sealed class KitWoLineWork
     public int LineNo { get; set; }
     public Guid ProductId { get; set; }
     public string Sku { get; set; } = "";
+    public string? Tracking { get; set; }
     public Guid UomId { get; set; }
     public decimal QtyPerKit { get; set; }
     public decimal RequiredQty { get; set; }

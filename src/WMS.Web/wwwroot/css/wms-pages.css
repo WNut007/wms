@@ -616,3 +616,4 @@ tbody.lxo>tr:first-child>td{background:var(--accent-bg)}
 .pa-opt.on { border-color: var(--acc, #534AB7); background: var(--acc-50, #f4f2ff); }
 .pa-opt > i { font-size: 18px; color: var(--acc, #534AB7); }
 .pa-opt > b { font-size: 14px; min-width: 120px; }
+.tl-g tr.kit-in td{background:var(--accent-bg);font-weight:600}

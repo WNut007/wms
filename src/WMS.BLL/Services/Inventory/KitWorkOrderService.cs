@@ -25,7 +25,7 @@ public interface IKitWorkOrderService
 public sealed record KitBatchRequest(decimal Qty, IReadOnlyDictionary<Guid, decimal>? Scrap, string? Note);
 public sealed record KitBatchResult(int BatchNo, decimal Qty, decimal Produced, decimal Planned, bool Completed, string? Lot);
 
-public sealed class KitWorkOrderService : IKitWorkOrderService
+public sealed partial class KitWorkOrderService : IKitWorkOrderService
 {
     private readonly IKitWorkOrderRepositoryFactory _kits;
     private readonly IStockRepositoryFactory _stock;
@@ -61,7 +61,8 @@ public sealed class KitWorkOrderService : IKitWorkOrderService
         if (wo.Lines.Count == 0) throw new InvalidOperationException("ใบงานไม่มีชิ้นส่วน");
 
         var shorts = new List<string>();
-        foreach (var line in wo.Lines)
+        // assemble reserves every part; de-kit reserves only the kit itself (line 0), the parts are outputs
+        foreach (var line in wo.Lines.Where(l => wo.WoType != "Disassemble" || l.LineNo == 0))
         {
             var need = line.RequiredQty - line.AllocatedQty;
             if (need <= 0) continue;
@@ -117,6 +118,12 @@ public sealed class KitWorkOrderService : IKitWorkOrderService
         if (req.Qty > left) throw new ArgumentException($"เหลือให้ประกอบอีก {N(left)} ชุดเท่านั้น");
         var outLoc = wo.OutputLocationId ?? wo.StationLocationId ?? throw new ArgumentException("ใส่ตำแหน่งเก็บชุดที่เสร็จในใบงานก่อน");
         var last = req.Qty == left;
+        if (wo.WoType == "Disassemble")
+        {
+            var dk = await DisassembleBatchAsync(tenantId, repo, stock, wo, req, outLoc, last, userId, ct);
+            scope.Complete();
+            return dk;
+        }
 
         // ---- how much each line takes: BOM qty x kits + scrap typed by the operator ----
         decimal ScrapOf(KitWoLineWork l)

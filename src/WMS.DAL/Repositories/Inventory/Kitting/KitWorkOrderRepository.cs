@@ -16,6 +16,7 @@ public interface IKitWorkOrderRepository
     Task<FlowPage<KitWoListRow>> GetPageAsync(Guid warehouseId, FlowFilter f, CancellationToken ct = default);
     Task<KitWoDetail?> GetAsync(Guid warehouseId, Guid id, CancellationToken ct = default);
     Task<IReadOnlyList<KitPickRow>> KitsAsync(Guid warehouseId, string? search, CancellationToken ct = default);
+    Task<Guid?> GenealogyLotAsync(IReadOnlyCollection<Guid> kitLotIds, Guid componentProductId, CancellationToken ct = default);
     Task<IReadOnlyList<KitComponent>> ComponentsAsync(Guid warehouseId, Guid kitProductId, CancellationToken ct = default);
     Task<Guid> SaveAsync(Guid warehouseId, Guid? id, KitWoSave s, Guid? userId, CancellationToken ct = default);
 
@@ -171,7 +172,8 @@ ORDER BY x.BatchNo, p.Code, cl.LotNumber;", p, cancellationToken: ct));
     {
         var q = Blank(search);
         var rows = await _db.QueryAsync<KitPickRow>(new CommandDefinition(@"
-SELECT TOP (30) k.Id, k.Code, k.Name, k.OwnerId, o.Code Owner, b.Id BomId, b.VersionNo Version, st.Code Station
+SELECT TOP (30) k.Id, k.Code, k.Name, k.OwnerId, o.Code Owner, b.Id BomId, b.VersionNo Version, st.Code Station,
+       " + string.Format(FreeSql, "k.Id", "k.OwnerId") + @" OnHand
 FROM master.Products k
 JOIN master.ProductBoms b ON b.KitProductId = k.Id AND b.Status = 'Active'
 JOIN master.Owners o ON o.Id = k.OwnerId
@@ -179,7 +181,7 @@ LEFT JOIN master.Locations st ON st.Id = b.DefaultStationLocationId
 WHERE k.KitType = 'Assembled' AND k.Status = 'Active'
   AND (@q IS NULL OR k.Code LIKE @like OR k.Name LIKE @like OR o.Code = @q
        OR EXISTS (SELECT 1 FROM master.ProductBarcodes pb WHERE pb.ProductId = k.Id AND pb.Barcode = @q))
-ORDER BY k.Code;", new { q, like = $"%{q}%" }, cancellationToken: ct));
+ORDER BY k.Code;", new { q, like = $"%{q}%", wh = warehouseId }, cancellationToken: ct));
         var list = rows.ToList();
         foreach (var k in list)
         {
