@@ -1,6 +1,7 @@
 using WMS.Common.Auth;
 using WMS.Common.Multitenancy;
 using WMS.DAL.Repositories.Inbound.Docs;
+using WMS.DAL.Repositories.Outbound.PackStation;
 using WMS.DAL.Repositories.Printing;
 using WMS.Web.Controllers;
 
@@ -12,6 +13,9 @@ public sealed record PrintHeader(PrintCompany? Company, PrintParty? Warehouse, s
 
 public sealed record GrnPrintModel(PrintForm Form, PrintHeader H, ReceiptEdit Doc, PrintParty? Storer, PrintParty? Supplier);
 public sealed record PickPrintModel(PrintForm Form, PrintHeader H, PickSheet Sheet);
+public sealed record ManifestPrintModel(PrintForm Form, PrintHeader H, LoadManifest Load);
+public sealed record PackListPrintModel(PrintForm Form, PrintHeader H, CartonRow Carton, PackOrderHeader? Order,
+    IReadOnlyList<CartonItemRow> Items, int CartonCount);
 
 public sealed class PrintDocService
 {

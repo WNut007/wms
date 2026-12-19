@@ -173,7 +173,8 @@ public sealed partial class OutboundShippingController
     }
 
     [HttpGet("Outbound/Loads/Manifest/{id:guid}")]
-    public async Task<IActionResult> Manifest(Guid id, CancellationToken ct)
+    public async Task<IActionResult> Manifest(Guid id, string? paper, string? density, bool? auto,
+        [FromServices] WMS.Web.Services.Printing.PrintDocService print, CancellationToken ct)
     {
         var r = Repo; var l = await r.GetLoadAsync(Wh, id, ct);
         if (l is null) return NotFound();
@@ -183,6 +184,9 @@ public sealed partial class OutboundShippingController
             l.CutOff, l.ClosedAt ?? DateTime.UtcNow,
             cartons.Select(c => new LoadManifestLine(c.No, c.So, c.Tracking ?? "", c.Customer ?? "", c.Province ?? "", c.Weight,
                 ships.TryGetValue(c.ShipmentId, out var s) ? s.Cod : 0, c.LoadedAt != null)).ToList());
-        return View("~/Views/Outbound/LoadManifest.cshtml", m);
+        // A load mixes Storers, so the manifest uses the warehouse standard form only.
+        var form = await print.FormAsync(WMS.Web.Services.Printing.PrintForms.Manifest, null, WMS.Web.Services.Printing.PrintDocService.FromQuery(paper, density), ct);
+        var head = await print.HeaderAsync(Wh == Guid.Empty ? null : Wh, $"{Request.Scheme}://{Request.Host}/Outbound/Loads/Scan/{id}", null, false, auto == true, ct);
+        return View("~/Views/Print/Manifest.cshtml", new WMS.Web.Services.Printing.ManifestPrintModel(form, head, m));
     }
 }

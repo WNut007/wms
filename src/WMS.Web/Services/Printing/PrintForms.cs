@@ -12,6 +12,8 @@ public sealed record PrintPart(string Key, string Group, string Label, bool On =
 public sealed record PrintDocDef(string Key, string Name, string Kind, string Paper, string Density, IReadOnlyList<PrintPart> Parts)
 {
     public PrintPart? Part(string key) => Parts.FirstOrDefault(p => p.Key == key);
+    // Documents that mix Storers (load manifest) only use the warehouse standard.
+    public bool PerOwner => Key != "manifest";
 }
 
 public sealed class PrintSettings
@@ -111,7 +113,59 @@ public static class PrintForms
         new("pageFoot", Foot, "ท้ายกระดาษ (พิมพ์เมื่อ / หน้า)"),
     });
 
-    public static readonly IReadOnlyList<PrintDocDef> All = new[] { Grn, Pick };
+    public static readonly PrintDocDef Manifest = new("manifest", "ใบส่งมอบให้ขนส่ง", "external", "a4", "full", new PrintPart[]
+    {
+        new("title", Head, "ชื่อเอกสาร", Caption: "ใบส่งมอบสินค้าให้ขนส่ง", Toggle: false),
+        new("subtitle", Head, "ชื่อรอง", Caption: "SHIPPING MANIFEST"),
+        new("brand", Head, "โลโก้ + ชื่อบริษัท"),
+        new("copy", Head, "คำว่า ต้นฉบับ / สำเนา", Caption: "ต้นฉบับ"),
+        new("carrier", Ref, "ขนส่ง", Caption: "ขนส่ง"),
+        new("driver", Ref, "คนขับ / โทร", Caption: "คนขับ"),
+        new("warehouse", Ref, "คลังที่ส่ง", Caption: "คลัง"),
+        new("contact", Ref, "ที่อยู่คลัง"),
+        new("dock", Ref, "ช่องโหลด", Caption: "ช่องโหลด"),
+        new("plate", Ref, "ทะเบียนรถ", Caption: "ทะเบียนรถ"),
+        new("seal", Ref, "เลขซีล", Caption: "ซีล"),
+        new("cutoff", Ref, "เวลา Cut-off", Caption: "Cut-off"),
+        new("tracking", Cols, "เลขพัสดุ", Caption: "เลขพัสดุ"),
+        new("customer", Cols, "ผู้รับ / จังหวัด", Caption: "ผู้รับ"),
+        new("cartons", Cols, "เลขกล่อง", Caption: "กล่อง"),
+        new("weight", Cols, "น้ำหนัก", Caption: "กก."),
+        new("cod", Cols, "ยอด COD", Caption: "COD"),
+        new("check", Cols, "ช่องติ๊ก", Caption: "✓"),
+        new("summary", Foot, "สรุปจำนวน", Caption: "สรุป"),
+        new("terms", Foot, "ข้อความรับรองของคนขับ", Caption: "เงื่อนไข"),
+        new("qr", Foot, "QR เปิดเอกสาร"),
+        new("sDispatcher", Sign, "ผู้จ่ายของ (คลัง)", Caption: "ผู้จ่ายของ (คลัง)"),
+        new("sChecker", Sign, "ผู้ตรวจ", Caption: "ผู้ตรวจ"),
+        new("sDriver", Sign, "คนขับ / ผู้รับของ", Caption: "คนขับ / ผู้รับของ"),
+        new("stamp", Sign, "ช่องตราประทับ", On: false),
+        new("pageFoot", Foot, "ท้ายกระดาษ (พิมพ์โดย / หน้า)"),
+    });
+
+    public const string ManifestTerms = "คนขับตรวจนับจำนวนกล่องตามใบนี้ครบถ้วน สภาพกล่องปกติ ก่อนเซ็นรับ · พิมพ์ 2 ชุด: คลังเก็บ 1 คนขับเก็บ 1";
+
+    public static readonly PrintDocDef PackList = new("packlist", "ใบรายการสินค้าในกล่อง", "internal", "a5p", "compact", new PrintPart[]
+    {
+        new("title", Head, "ชื่อเอกสาร", Caption: "ใบรายการสินค้าในกล่อง", Toggle: false),
+        new("subtitle", Head, "ชื่อรอง", Caption: "PACKING LIST"),
+        new("brand", Head, "โลโก้", On: false),
+        new("barcode", Head, "บาร์โค้ดเลขกล่อง"),
+        new("owner", Ref, "เจ้าของสินค้า", Caption: "เจ้าของ"),
+        new("order", Ref, "เลขออเดอร์ / ช่องทาง", Caption: "ออเดอร์"),
+        new("recipient", Ref, "ผู้รับ / จังหวัด", Caption: "ผู้รับ"),
+        new("box", Ref, "ขนาดกล่อง / น้ำหนัก", Caption: "กล่อง"),
+        new("packer", Ref, "ผู้แพ็ก / เวลาปิดกล่อง", Caption: "แพ็กโดย"),
+        new("code", Cols, "รหัสสินค้า", Caption: "SKU"),
+        new("serial", Cols, "Serial", Caption: "SN"),
+        new("total", Foot, "รวมจำนวน", Caption: "รวมในกล่องนี้"),
+        new("note", Foot, "ข้อความท้ายใบ", On: false),
+        new("sPacker", Sign, "ผู้แพ็ก", Caption: "ผู้แพ็ก"),
+        new("sChecker", Sign, "ผู้ตรวจ", Caption: "ผู้ตรวจ"),
+        new("pageFoot", Foot, "ท้ายกระดาษ (พิมพ์เมื่อ)"),
+    });
+
+    public static readonly IReadOnlyList<PrintDocDef> All = new[] { Grn, Manifest, Pick, PackList };
     public static PrintDocDef? Find(string? key) => All.FirstOrDefault(d => d.Key == key);
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);

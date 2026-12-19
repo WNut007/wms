@@ -41,7 +41,7 @@
         <div class="row" x-show="mode === 'Video'"><div>เสียง<small>ไมโครโฟน</small></div><div><label style="display:flex;gap:10px;align-items:center;font-size:13px"><input type="checkbox" name="RecordAudio" value="true" @(Model.RecordAudio ? "checked" : "")>อัดเสียงด้วย (ปิดไว้เป็นค่าเริ่มต้น · PDPA)</label></div></div>
         <div class="row" x-show="mode !== 'None'"><div>เก็บไฟล์<small>ลบอัตโนมัติหลังครบกำหนด</small></div><div style="display:flex;gap:8px;align-items:center;font-size:13px"><input class="f" style="width:90px" type="number" min="1" max="365" name="RetentionDays" value="@Model.RetentionDays"> วัน</div></div>
         <div class="row"><div>พิมพ์อัตโนมัติ<small>ตอนปิดกล่อง (ติ๊กออกได้ในหน้าต่างปิดกล่อง)</small></div><div style="display:flex;flex-direction:column;gap:8px;font-size:13px">
-            <label style="display:flex;gap:10px;align-items:center"><input type="checkbox" name="AutoPrintManifest" value="true" @(Model.AutoPrintManifest ? "checked" : "")>ใบรายการในกล่อง (A5)</label>
+            <label style="display:flex;gap:10px;align-items:center"><input type="checkbox" name="AutoPrintManifest" value="true" @(Model.AutoPrintManifest ? "checked" : "")>ใบรายการในกล่อง</label>
             <label style="display:flex;gap:10px;align-items:center"><input type="checkbox" name="AutoPrintCaseMark" value="true" @(Model.AutoPrintCaseMark ? "checked" : "")>ป้ายหน้ากล่อง (100×150)</label></div></div>
         <div class="row"><div>น้ำหนัก<small>ตอนปิดกล่อง</small></div><div><label style="display:flex;gap:10px;align-items:center;font-size:13px"><input type="checkbox" name="RequireWeight" value="true" @(Model.RequireWeight ? "checked" : "")>ต้องใส่น้ำหนักทุกกล่อง</label></div></div>
     </div>

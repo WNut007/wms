@@ -65,6 +65,7 @@ public sealed partial class PrintController : Controller
     {
         ViewData["WmsNav"] = "printforms";
         var def = PrintForms.Find(doc) ?? PrintForms.Grn;
+        if (!def.PerOwner) owner = null;
         var repo = _print.Repo;
         var (std, own) = await repo.GetAsync(def.Key, owner, ct);
         ViewBag.Owners = await repo.GetOwnersAsync(ct);
@@ -86,6 +87,7 @@ public sealed partial class PrintController : Controller
     {
         var def = PrintForms.Find(b.Doc);
         if (def is null) return BadRequest(new { error = "ไม่รู้จักแบบฟอร์มนี้" });
+        if (!def.PerOwner && b.Owner is not null) return BadRequest(new { error = "ใบนี้ตั้งได้เฉพาะมาตรฐานของคลัง" });
         await _print.Repo.SaveAsync(def.Key, b.Owner, PrintForms.ToJson(def, b.Settings ?? new()), _user.UserId, ct);
         return Json(new { ok = true });
     }
@@ -120,6 +122,14 @@ public sealed partial class PrintController : Controller
         var storer = owner is { } o ? await repo.GetOwnerAsync(o, ct) : null;
         if (def.Key == "pick")
             return View("~/Views/Print/Pick.cshtml", new PickPrintModel(form, head, PrintSamples.Pick(head.Warehouse?.Code)));
+        if (def.Key == "manifest")
+            return View("~/Views/Print/Manifest.cshtml", new ManifestPrintModel(form, head, PrintSamples.Manifest(head.Warehouse?.Code)));
+        if (def.Key == "packlist")
+        {
+            var (carton, order, items) = PrintSamples.PackList();
+            if (storer is not null) { order.OwnerCode = storer.Code; order.OwnerName = storer.Name; }
+            return View("~/Views/Print/PackList.cshtml", new PackListPrintModel(form, head, carton, order, items, 2));
+        }
         var sample = PrintSamples.Receipt();
         storer ??= PrintSamples.Storer();
         return View("~/Views/Print/Grn.cshtml", new GrnPrintModel(form, head, sample, storer, PrintSamples.Supplier()));

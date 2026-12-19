@@ -102,8 +102,9 @@
                     <div class="pf-scope">
                         <select class="f" style="height:32px;font-size:13px" onchange="location.href='?doc=@def.Key' + (this.value ? '&owner=' + this.value : '')">
                             <option value="">มาตรฐานของคลัง (ทุกผู้ฝาก)</option>
-                            @foreach (var o in owners) { <option value="@o.Id" selected="@(o.Id == owner)">เฉพาะผู้ฝาก @o.Code · @o.Name</option> }
+                            @if (def.PerOwner) { foreach (var o in owners) { <option value="@o.Id" selected="@(o.Id == owner)">เฉพาะผู้ฝาก @o.Code · @o.Name</option> } }
                         </select>
+                        @if (!def.PerOwner) { <div style="font-size:12px;color:var(--muted)">ใบนี้รวมหลายผู้ฝากในใบเดียว จึงใช้มาตรฐานของคลังอย่างเดียว</div> }
                         @if (ownerRow is not null)
                         {
                             <div class="alert @(hasOwn ? "info" : "warn")" style="font-size:12.5px">@(hasOwn ? "ผู้ฝากนี้ใช้แบบฟอร์มของตัวเอง" : "ผู้ฝากนี้ใช้มาตรฐานของคลังอยู่ · บันทึก = แยกแบบฟอร์มให้ผู้ฝากนี้")</div>

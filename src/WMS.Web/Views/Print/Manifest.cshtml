@@ -1,0 +1,167 @@
+@model WMS.Web.Services.Printing.ManifestPrintModel
+@using WMS.Web.Services.Printing
+@{
+    // Load manifest handed to the carrier (shared print template, doc key "manifest").
+    Layout = null;
+    var f = Model.Form; var m = Model.Load; var h = Model.H;
+    string T(DateTime? x) => x is null ? "—" : x.Value.AddHours(7).ToString("dd/MM/yyyy HH:mm");   // stored UTC, shown Thai time
+    var orders = m.Lines.GroupBy(l => l.So).ToList();
+    var loaded = m.Lines.Count(l => l.Loaded);
+    var weight = m.Lines.Where(l => l.Loaded).Sum(l => l.Weight);
+    var cod = orders.Sum(g => g.First().Cod);
+    var missing = m.Lines.Count - loaded;
+    string[] SignKeys = { "sDispatcher", "sChecker", "sDriver" };
+    var c = h.Company; var wh = h.Warehouse;
+    var qr = f.Show("qr") && h.QrUrl is not null ? WMS.Web.Services.Barcode.Code128Svg.QrSvg(h.QrUrl, 2) : null;
+    var terms = f.Show("terms") ? f.Note ?? PrintForms.ManifestTerms : null;
+    ViewData["PrintTitle"] = "ใบส่งมอบ " + m.No;
+    ViewData["SignQr"] = f.Compact ? null : qr;
+    var logo = "<svg viewBox=\"0 0 32 32\"><path d=\"M4 2h20l6 6v22H4z\" fill=\"#0B1F3A\"/><path d=\"M24 2l6 6h-6z\" fill=\"var(--doc-accent)\"/><text x=\"16\" y=\"23\" text-anchor=\"middle\" font-family=\"Anuphan\" font-weight=\"800\" font-size=\"17\" fill=\"#fff\">S</text></svg>";
+}
+<!DOCTYPE html>
+<html lang="th" class="@(h.Preview ? "preview" : "")">
+<head>
+    <title>@m.No · @f.Cap("title")</title>
+    <partial name="~/Views/Print/_PrintHead.cshtml" model="f" />
+</head>
+<body>
+<partial name="~/Views/Print/_PrintBar.cshtml" model="f" />
+@{
+    void Lines()
+    {
+        var n = 0;
+        <table class="lines">
+            <thead><tr><th>#</th>
+                @if (f.Show("tracking")) { <th>@f.Cap("tracking")</th> }
+                <th>เลขที่ SO</th>
+                @if (f.Show("customer")) { <th>@f.Cap("customer")</th> }
+                @if (f.Show("cartons")) { <th>@f.Cap("cartons")</th> } else { <th class="r">กล่อง</th> }
+                @if (f.Show("weight")) { <th class="r">@f.Cap("weight")</th> }
+                @if (f.Show("cod")) { <th class="r">@f.Cap("cod")</th> }
+                @if (f.Show("check")) { <th class="c">@f.Cap("check")</th> }
+            </tr></thead>
+            <tbody>
+            @foreach (var g in orders)
+            {
+                var first = g.First();
+                <tr><td>@(++n).</td>
+                    @if (f.Show("tracking")) { <td class="code">@(first.Tracking == "" ? "—" : first.Tracking)</td> }
+                    <td class="code">@g.Key</td>
+                    @if (f.Show("customer")) { <td>@first.Customer@if (!string.IsNullOrEmpty(first.Province)) { <span class="sub">@first.Province</span> }</td> }
+                    @if (f.Show("cartons"))
+                    {
+                        <td class="code">@foreach (var x in g) { <div class="@(x.Loaded ? "" : "neg")">@x.Carton@(x.Loaded ? "" : " (ไม่ได้ขึ้นรถ)")</div> }</td>
+                    }
+                    else { <td class="r">@g.Count(x => x.Loaded)@(g.Any(x => !x.Loaded) ? " / " + g.Count() : "")</td> }
+                    @if (f.Show("weight")) { <td class="r">@g.Where(x => x.Loaded).Sum(x => x.Weight).ToString("0.00")</td> }
+                    @if (f.Show("cod")) { <td class="r">@(first.Cod > 0 ? first.Cod.ToString("#,0") : "—")</td> }
+                    @if (f.Show("check")) { <td class="c"><span class="tick"></span></td> }
+                </tr>
+            }
+            </tbody>
+        </table>
+    }
+}
+@if (!f.Compact)
+{
+    <div class="doc @f.PaperClass">
+        <div class="d-top">
+            <div class="d-brand">
+                @if (f.Show("brand"))
+                {
+                    @Html.Raw(logo)
+                    <div><b>@(c?.LegalName ?? "Ship Code WMS")</b><span>@(wh is null ? "" : wh.Name)@(string.IsNullOrWhiteSpace(c?.TaxId) ? "" : " · " + c!.TaxId)</span></div>
+                }
+            </div>
+            <div class="d-title">
+                @if (f.Show("copy")) { <div class="d-copy">(@f.Cap("copy"))</div> }
+                <h1>@f.Cap("title")</h1>
+                @if (f.Show("subtitle")) { <h2>@f.Cap("subtitle")</h2> }
+            </div>
+        </div>
+        <div class="d-head">
+            <div>
+                @if (f.Show("carrier"))
+                {
+                    <dl class="party" style="grid-template-columns:64px 1fr"><dt>@f.Cap("carrier") :</dt><dd><b>@m.Carrier</b></dd>
+                        @if (f.Show("driver")) { <dt>@f.Cap("driver") :</dt><dd>@m.Driver@if (!string.IsNullOrEmpty(m.Phone)) { <span class="mono"> · @m.Phone</span> }</dd> }
+                    </dl>
+                }
+                else if (f.Show("driver"))
+                {
+                    <dl class="party" style="grid-template-columns:64px 1fr"><dt>@f.Cap("driver") :</dt><dd><b>@m.Driver</b> <span class="mono">@m.Phone</span></dd></dl>
+                }
+                @if (f.Show("warehouse") && wh is not null)
+                {
+                    <dl class="party" style="grid-template-columns:64px 1fr"><dt>@f.Cap("warehouse") :</dt><dd><b>@wh.Code · @wh.Name</b></dd>
+                        @if (f.Show("contact") && !string.IsNullOrWhiteSpace(wh.Address)) { <dt>ที่อยู่ :</dt><dd>@wh.Address</dd> }
+                    </dl>
+                }
+            </div>
+            <div>
+                <dl class="meta">
+                    <dt>เลขที่เอกสาร :</dt><dd>@m.No</dd>
+                    <dt>ปิดรถ :</dt><dd>@T(m.ClosedAt)</dd>
+                    @if (f.Show("cutoff") && m.CutOff is not null) { <dt>@f.Cap("cutoff") :</dt><dd>@T(m.CutOff)</dd> }
+                    @if (f.Show("dock")) { <dt>@f.Cap("dock") :</dt><dd>@m.Dock</dd> }
+                    @if (f.Show("plate")) { <dt>@f.Cap("plate") :</dt><dd>@m.Plate</dd> }
+                    @if (f.Show("seal") && !string.IsNullOrEmpty(m.Seal)) { <dt>@f.Cap("seal") :</dt><dd>@m.Seal</dd> }
+                </dl>
+            </div>
+        </div>
+        @{ Lines(); }
+        <div class="spacer"></div>
+        @if (f.Show("summary"))
+        {
+            <div class="sec"><h3><i class="ti ti-clipboard-list"></i>@f.Cap("summary")</h3><div class="sum">
+                <dl class="kv">
+                    <dt>จำนวนออเดอร์</dt><dd>@orders.Count ใบ</dd>
+                    <dt>น้ำหนักรวม</dt><dd class="mono">@weight.ToString("#,0.0") กก.</dd>
+                    @if (f.Show("cod")) { <dt>COD รวม</dt><dd class="mono">@cod.ToString("#,0") บาท</dd> }
+                    @if (missing > 0) { <dt>ไม่ได้ขึ้นรถ</dt><dd style="color:#B91C1C;font-weight:600">@missing กล่อง</dd> }
+                </dl>
+                <div><div class="hero"><b>กล่องขึ้นรถทั้งสิ้น</b><span>@loaded<small>กล่อง</small></span></div></div>
+            </div></div>
+        }
+        @if (terms is not null)
+        {
+            <div class="sec"><h3><i class="ti ti-message-2"></i>@f.Cap("terms")</h3><dl class="notes" style="grid-template-columns:auto 1fr"><dt>&nbsp;</dt><dd>@terms</dd></dl></div>
+        }
+        @await Html.PartialAsync("~/Views/Print/_PrintSign.cshtml", (f, SignKeys))
+        @if (f.Show("pageFoot"))
+        {
+            <div class="d-foot"><span>@m.No · พิมพ์โดย @h.PrintedBy · @T(h.PrintedAt)</span><span>Ship Code WMS</span><span>@(c?.LegalName)</span></div>
+        }
+    </div>
+}
+else
+{
+    <div class="doc compact @f.PaperClass">
+        <div class="c-top">
+            @if (f.Show("brand")) { @Html.Raw(logo) }
+            <h1>@f.Cap("title")@if (f.Show("subtitle")) { <small>@f.Cap("subtitle")</small> }</h1>
+            <div class="no"><b>@m.No</b><span>ปิดรถ @T(m.ClosedAt)</span></div>
+            @if (qr is not null) { <div class="qr">@Html.Raw(qr)</div> }
+        </div>
+        <dl class="c-meta">
+            @if (f.Show("carrier")) { <div><dt>@f.Cap("carrier")</dt><dd>@m.Carrier</dd></div> }
+            @if (f.Show("driver")) { <div><dt>@f.Cap("driver")</dt><dd>@m.Driver @m.Phone</dd></div> }
+            @if (f.Show("warehouse") && !string.IsNullOrEmpty(wh?.Code ?? m.Wh)) { <div><dt>@f.Cap("warehouse")</dt><dd>@(wh?.Code ?? m.Wh)</dd></div> }
+            @if (f.Show("dock")) { <div><dt>@f.Cap("dock")</dt><dd>@m.Dock</dd></div> }
+            @if (f.Show("plate")) { <div><dt>@f.Cap("plate")</dt><dd class="m">@m.Plate</dd></div> }
+            @if (f.Show("seal") && !string.IsNullOrEmpty(m.Seal)) { <div><dt>@f.Cap("seal")</dt><dd class="m">@m.Seal</dd></div> }
+            @if (f.Show("cutoff") && m.CutOff is not null) { <div><dt>@f.Cap("cutoff")</dt><dd class="m">@T(m.CutOff)</dd></div> }
+        </dl>
+        @{ Lines(); }
+        <div class="spacer" style="min-height:2mm"></div>
+        <div class="c-bot">
+            @if (f.Show("summary")) { <div class="tot">ขึ้นรถ<b>@loaded</b> กล่อง · @orders.Count ออเดอร์ · @weight.ToString("0.0") กก.@(f.Show("cod") && cod > 0 ? " · COD " + cod.ToString("#,0") : "")</div> }
+            <div class="note">@terms</div>
+            @foreach (var k in SignKeys.Where(f.Show)) { <div class="sg"><div class="ln"></div>@f.Cap(k)</div> }
+        </div>
+        @if (f.Show("pageFoot")) { <div class="c-foot"><span>พิมพ์โดย @h.PrintedBy · @T(h.PrintedAt)</span><span>Ship Code WMS</span></div> }
+    </div>
+}
+@if (h.AutoPrint) { <script>window.addEventListener('load', function () { setTimeout(function () { window.print(); }, 300); });</script> }
+</body>
+</html>

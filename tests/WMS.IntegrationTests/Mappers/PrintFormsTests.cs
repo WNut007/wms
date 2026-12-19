@@ -78,4 +78,30 @@ public sealed class PrintFormsTests
         Assert.Equal(size, f.PageSize);
         Assert.Equal(cls, f.PaperClass);
     }
+
+    [Fact]
+    public void NewDocs_HaveExpectedDefaults()
+    {
+        var m = PrintForms.Resolve(PrintForms.Manifest, null, null);
+        Assert.Equal("a4", m.Paper);
+        Assert.False(m.Compact);
+        Assert.False(m.Show("stamp"));
+        Assert.False(PrintForms.Manifest.PerOwner);
+
+        var p = PrintForms.Resolve(PrintForms.PackList, null, null);
+        Assert.Equal("a5p", p.Paper);
+        Assert.True(p.Compact);
+        Assert.True(PrintForms.PackList.PerOwner);
+    }
+
+    [Fact]
+    public void AllDocs_HaveUniqueKeysAndPartKeys()
+    {
+        Assert.Equal(PrintForms.All.Count, PrintForms.All.Select(d => d.Key).Distinct().Count());
+        foreach (var d in PrintForms.All)
+        {
+            Assert.Equal(d.Parts.Count, d.Parts.Select(x => x.Key).Distinct().Count());
+            Assert.False(d.Part("title")!.Toggle);
+        }
+    }
 }

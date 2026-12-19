@@ -1,4 +1,5 @@
 using WMS.DAL.Repositories.Inbound.Docs;
+using WMS.DAL.Repositories.Outbound.PackStation;
 using WMS.DAL.Repositories.Printing;
 using WMS.Web.Controllers;
 
@@ -66,5 +67,33 @@ public static class PrintSamples
             g.First().Unit, g.First().Lot, g.First().Exp, g.Sum(x => x.Qty), string.Join("  ", g.Select(x => x.Tote + " ×" + x.Qty.ToString("0.##"))))).ToList();
         return new PickSheet("PW-2612-0007", "batch", false, "รวมงาน (Batch)", "STD-BATCH · หยิบรวมมาตรฐาน", "สมชาย", DateTime.UtcNow.AddMinutes(-20),
             orders, merged, lines, wh ?? "WH-DM01");
+    }
+
+    public static LoadManifest Manifest(string? wh)
+    {
+        (string Ctn, string So, string Trk, string Cust, string Prov, decimal Kg, decimal Cod, bool Loaded)[] l =
+        {
+            ("CT-2612-0301", "SO-2612-0101", "TH0123456789A", "คุณสมหญิง ใจดี", "กรุงเทพฯ", 2.40m, 0, true),
+            ("CT-2612-0302", "SO-2612-0102", "TH0123456790B", "คุณวิชัย มีสุข", "นนทบุรี", 1.15m, 590, true),
+            ("CT-2612-0303", "SO-2612-0103", "TH0123456791C", "บจก. ร้านดีดี", "ชลบุรี", 6.80m, 0, true),
+            ("CT-2612-0304", "SO-2612-0103", "TH0123456791C", "บจก. ร้านดีดี", "ชลบุรี", 5.20m, 0, true),
+            ("CT-2612-0305", "SO-2612-0104", "TH0123456792D", "คุณนภา แสงทอง", "เชียงใหม่", 0.85m, 1290, false),
+        };
+        return new LoadManifest("LD-2612-0007", wh ?? "WH-DM01", "D2", "Flash Express · สายเหนือ", "3ฒก-4521 กทม.", "สมพงษ์ รักดี", "081-234-5678", "SL-77812",
+            DateTime.UtcNow.AddHours(1), DateTime.UtcNow, l.Select(x => new LoadManifestLine(x.Ctn, x.So, x.Trk, x.Cust, x.Prov, x.Kg, x.Cod, x.Loaded)).ToList());
+    }
+
+    public static (CartonRow Carton, PackOrderHeader Order, IReadOnlyList<CartonItemRow> Items) PackList()
+    {
+        var c = new CartonRow { CartonNumber = "CT-2612-0302", Seq = 1, BoxCode = "BOX-M", BoxName = "กล่อง M", WeightKg = 1.15m, ClosedByName = "สมศรี", ClosedAt = DateTime.UtcNow };
+        var o = new PackOrderHeader { SoNumber = "SO-2612-0102", ExternalOrderNumber = "2612180045XYZ", ChannelName = "Lazada", OwnerCode = "SAMPLE",
+            OwnerName = "บริษัท ตัวอย่าง ฟู้ดส์ จำกัด", RecipientName = "คุณวิชัย มีสุข", Province = "นนทบุรี" };
+        var items = new List<CartonItemRow>
+        {
+            new() { ProductCode = "SMP-002", ProductName = "น้ำปลาแท้ 700 มล.", UomCode = "ขวด", Quantity = 1 },
+            new() { ProductCode = "SMP-003", ProductName = "ซอสหอยนางรม 300 มล.", UomCode = "ขวด", Quantity = 4 },
+            new() { ProductCode = "SMP-009", ProductName = "หม้อหุงข้าว 1.8 ลิตร", UomCode = "เครื่อง", Quantity = 1, Serials = "RC18-2612-00451" },
+        };
+        return (c, o, items);
     }
 }
