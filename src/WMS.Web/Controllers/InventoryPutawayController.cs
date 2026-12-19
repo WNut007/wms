@@ -255,6 +255,24 @@ public sealed class InventoryPutawayController : Controller
         return new { done = ok, skipped };
     });
 
+    // Putaway list on the shared print template (doc "putaway", warehouse standard only: one list mixes Storers).
+    // Prints the waiting queue as the desk shows it (tab wait|late + search), whole list, not one page.
+    [HttpGet("Print"), RequirePermission(P, PermissionAction.View)]
+    public async Task<IActionResult> Print(string tab = "wait", string? q = null, string? paper = null, string? density = null, bool? auto = null,
+        [FromServices] WMS.Web.Services.Printing.PrintDocService print = null!, CancellationToken ct = default)
+    {
+        if (_user.WarehouseId is null) return BadRequest();
+        if (tab is not "late") tab = "wait";
+        var (items, _, _) = await ListAsync(tab, q, 1, WMS.DAL.Common.ExportLimit.Max, ct);
+        var rows = new List<WMS.Web.Services.Printing.PutawayPrintRow>();
+        foreach (dynamic x in items)
+            rows.Add(new((string?)x.lpn, (string?)x.gr, (string?)x.sku, (string?)x.name, (int)x.skus, (string?)x.owner, (string?)x.lot,
+                (DateTime?)x.exp, Convert.ToDecimal(x.qty), (string?)x.uom, (string?)x.from, (string?)x.to, (int?)x.age, x.age is int a && a > (int)x.late));
+        var form = await print.FormAsync(WMS.Web.Services.Printing.PrintForms.Putaway, null, WMS.Web.Services.Printing.PrintDocService.FromQuery(paper, density), ct);
+        var head = await print.HeaderAsync(Wh, $"{Request.Scheme}://{Request.Host}/Inventory/Putaway", null, false, auto == true, ct);
+        return View("~/Views/Print/Putaway.cshtml", new WMS.Web.Services.Printing.PutawayPrintModel(form, head, tab, q, rows));
+    }
+
     [HttpGet("Export"), RequirePermission(P, PermissionAction.Export)]
     public async Task<IActionResult> Export(string tab = "wait", string? q = null, CancellationToken ct = default)
     {

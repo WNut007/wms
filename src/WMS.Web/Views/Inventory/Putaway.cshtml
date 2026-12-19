@@ -28,6 +28,7 @@
             <span class="sp"></span>
             <span class="hint" x-text="total.toLocaleString() + ' รายการ'"></span>
             <a class="bt" href="/M/Put" target="_blank" rel="noopener"><i class="ti ti-device-mobile"></i>แอปสแกนจัดเก็บ</a>
+            <a class="bt" x-show="stage === 'wait' || stage === 'late'" :href="'/Inventory/Putaway/Print?tab=' + stage + (q ? '&q=' + encodeURIComponent(q) : '')" target="_blank" rel="noopener"><i class="ti ti-printer"></i>พิมพ์ใบจัดเก็บ</a>
             <button type="button" class="bt" @@click="excel()"><i class="ti ti-file-spreadsheet"></i>Excel</button>
         </div>
         <div role="toolbar" aria-label="คำสั่งกับแถวที่เลือก" class="rbbar" x-show="sel.length" x-cloak>

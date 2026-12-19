@@ -148,6 +148,7 @@
                         <button type="button" class="bt pri" :disabled="busy || saving" @@click="submit()"><i class="ti ti-send"></i>ส่งขออนุมัติ</button></span></template>
                     <template x-if="rec && rec.canDecide"><span style="display:contents"><button type="button" class="bt" :disabled="busy" @@click="reject()">ไม่อนุมัติ</button>
                         <button type="button" class="bt pri" :disabled="busy" @@click="approve()"><i class="ti ti-check"></i>อนุมัติ + ปรับยอด</button></span></template>
+                    <template x-if="rec && !isNew"><a class="bt" :href="'/Inventory/Adjust/Print/' + rec.id" target="_blank"><i class="ti ti-printer"></i>พิมพ์</a></template>
                     <template x-if="rec && rec.head.status === 'Applied'"><a class="bt" href="/Inventory/History"><i class="ti ti-history"></i>ดูความเคลื่อนไหว</a></template>
                 </div>
             </aside>

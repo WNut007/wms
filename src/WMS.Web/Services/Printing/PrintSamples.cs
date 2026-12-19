@@ -96,4 +96,38 @@ public static class PrintSamples
         };
         return (c, o, items);
     }
+
+    public static (WMS.DAL.Repositories.Counts.CountHead, List<WMS.DAL.Repositories.Counts.CountLineView>) Count()
+    {
+        var h = new WMS.DAL.Repositories.Counts.CountHead { No = "CC-2612-0009", Status = "Counting", Type = "loc", Scope = "โซน A", Blind = true, Round = 1, Due = DateTime.Today.AddDays(1) };
+        (string Loc, string Sku, string Name, string Uom, string? Lot, decimal Sys)[] r =
+        {
+            ("A-01-01-01", "SMP-001", "ข้าวหอมมะลิ 5 กก.", "ถุง", "L2612A", 120), ("A-01-01-02", "SMP-002", "น้ำปลาแท้ 700 มล.", "ขวด", null, 96),
+            ("A-01-02-01", "SMP-003", "ซอสหอยนางรม 300 มล.", "ขวด", "L2612B", 60), ("A-01-02-02", "SMP-004", "น้ำมันพืช 1 ลิตร", "ขวด", null, 48),
+            ("A-02-01-01", "SMP-005", "แป้งสาลีอเนกประสงค์ 1 กก.", "ถุง", "L2612D", 36),
+        };
+        var n = 0;
+        return (h, r.Select(x => new WMS.DAL.Repositories.Counts.CountLineView { LineNo = ++n, Loc = x.Loc, Sku = x.Sku, Name = x.Name, Uom = x.Uom, Lot = x.Lot, Sys = x.Sys, Status = "Pending", Owner = "SAMPLE" }).ToList());
+    }
+
+    public static (WMS.DAL.Repositories.Inventory.AdjustDocs.AdjHead, List<WMS.DAL.Repositories.Inventory.AdjustDocs.AdjLineView>) Adjust()
+    {
+        var h = new WMS.DAL.Repositories.Inventory.AdjustDocs.AdjHead { No = "ADJ-2612-0004", Status = "Pending", Reason = "Damaged", Owner = "SAMPLE", OwnerName = "บริษัท ตัวอย่าง ฟู้ดส์ จำกัด",
+            RefDoc = "CC-2612-0009", Notes = "ถุงขาดจากการขนย้าย", At = DateTime.UtcNow, By = "สมชาย", TotalValue = 1240 };
+        var l = new List<WMS.DAL.Repositories.Inventory.AdjustDocs.AdjLineView>
+        {
+            new() { LineNo = 1, Loc = "A-01-01-01", Sku = "SMP-001", Name = "ข้าวหอมมะลิ 5 กก.", Uom = "ถุง", Lot = "L2612A", Exp = DateTime.Today.AddDays(300), SystemQty = 120, Delta = -6, Cost = 165, Notes = "ถุงขาด" },
+            new() { LineNo = 2, Loc = "A-01-02-01", Sku = "SMP-003", Name = "ซอสหอยนางรม 300 มล.", Uom = "ขวด", Lot = "L2612B", SystemQty = 60, Delta = -2, Cost = 125, Notes = "ขวดแตก" },
+        };
+        return (h, l);
+    }
+
+    public static List<PutawayPrintRow> Putaway() => new()
+    {
+        new("LPN-2612-0041", "GR-2612-0012", "SMP-001", "ข้าวหอมมะลิ 5 กก.", 1, "SAMPLE", "L2612A", DateTime.Today.AddDays(300), 40, "ถุง", "RCV-01", "A-01-02-01", 95, false),
+        new("LPN-2612-0042", "GR-2612-0012", "SMP-003", "ซอสหอยนางรม 300 มล.", 1, "SAMPLE", "L2612B", DateTime.Today.AddDays(200), 120, "ขวด", "RCV-01", "A-02-01-03", 95, false),
+        new("LPN-2612-0043", "GR-2612-0012", "SMP-005", "น้ำปลาแท้ 700 มล.", 2, "SAMPLE", null, null, 60, "ขวด", "RCV-02", null, 320, true),
+        new(null, "GR-2612-0010", "SMP-008", "เส้นหมี่อบแห้ง 200 ก.", 1, "SAMPLE", "L2611C", DateTime.Today.AddDays(150), 24, "ห่อ", "RCV-03", "B-01-01-02", 410, true),
+        new(null, "GR-2612-0013", "SMP-010", "น้ำมันพืช 1 ลิตร", 1, "SAMPLE", null, null, 12, "ขวด", "STG-01", "B-03-02-01", 30, false),
+    };
 }

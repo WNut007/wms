@@ -13,6 +13,13 @@ public sealed record PrintHeader(PrintCompany? Company, PrintParty? Warehouse, s
 
 public sealed record GrnPrintModel(PrintForm Form, PrintHeader H, ReceiptEdit Doc, PrintParty? Storer, PrintParty? Supplier);
 public sealed record PickPrintModel(PrintForm Form, PrintHeader H, PickSheet Sheet);
+public sealed record CountPrintModel(PrintForm Form, PrintHeader H, WMS.DAL.Repositories.Counts.CountHead Head,
+    IReadOnlyList<WMS.DAL.Repositories.Counts.CountLineView> Lines, bool OnlyRecount);
+public sealed record AdjustPrintModel(PrintForm Form, PrintHeader H, WMS.DAL.Repositories.Inventory.AdjustDocs.AdjHead Head,
+    IReadOnlyList<WMS.DAL.Repositories.Inventory.AdjustDocs.AdjLineView> Lines);
+public sealed record PutawayPrintRow(string? Lpn, string? Gr, string? Sku, string? Name, int Skus, string? Owner, string? Lot,
+    DateTime? Exp, decimal Qty, string? Uom, string? From, string? To, int? Age, bool Late);
+public sealed record PutawayPrintModel(PrintForm Form, PrintHeader H, string Tab, string? Q, IReadOnlyList<PutawayPrintRow> Rows);
 public sealed record ManifestPrintModel(PrintForm Form, PrintHeader H, LoadManifest Load);
 public sealed record PackListPrintModel(PrintForm Form, PrintHeader H, CartonRow Carton, PackOrderHeader? Order,
     IReadOnlyList<CartonItemRow> Items, int CartonCount);

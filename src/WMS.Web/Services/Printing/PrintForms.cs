@@ -12,8 +12,8 @@ public sealed record PrintPart(string Key, string Group, string Label, bool On =
 public sealed record PrintDocDef(string Key, string Name, string Kind, string Paper, string Density, IReadOnlyList<PrintPart> Parts)
 {
     public PrintPart? Part(string key) => Parts.FirstOrDefault(p => p.Key == key);
-    // Documents that mix Storers (load manifest) only use the warehouse standard.
-    public bool PerOwner => Key != "manifest";
+    // Documents that mix Storers (load manifest, count sheet by location) only use the warehouse standard.
+    public bool PerOwner => Key is not ("manifest" or "count" or "putaway");
 }
 
 public sealed class PrintSettings
@@ -165,7 +165,80 @@ public static class PrintForms
         new("pageFoot", Foot, "ท้ายกระดาษ (พิมพ์เมื่อ)"),
     });
 
-    public static readonly IReadOnlyList<PrintDocDef> All = new[] { Grn, Manifest, Pick, PackList };
+    public static readonly PrintDocDef Count = new("count", "ใบนับสต็อก", "internal", "a4", "compact", new PrintPart[]
+    {
+        new("title", Head, "ชื่อเอกสาร", Caption: "ใบนับสต็อก", Toggle: false),
+        new("subtitle", Head, "ชื่อรอง", Caption: "COUNT SHEET"),
+        new("brand", Head, "โลโก้", On: false),
+        new("qr", Head, "QR รอบนับ"),
+        new("wh", Ref, "คลัง", Caption: "คลัง"),
+        new("type", Ref, "ประเภท / ขอบเขต", Caption: "ขอบเขต"),
+        new("round", Ref, "รอบที่", Caption: "รอบ"),
+        new("due", Ref, "กำหนดเสร็จ", Caption: "กำหนด"),
+        new("counter", Ref, "ช่องเขียนชื่อคนนับ", Caption: "คนนับ"),
+        new("owner", Cols, "ผู้ฝาก", On: false, Caption: "ผู้ฝาก"),
+        new("lot", Cols, "Lot", Caption: "Lot"),
+        new("lpn", Cols, "พาเลท / LPN", On: false, Caption: "LPN"),
+        new("sys", Cols, "ยอดในระบบ (ไม่แสดงเมื่อนับแบบไม่เห็นยอด)", Caption: "ในระบบ"),
+        new("counted", Cols, "ช่องเขียนยอดนับ", Caption: "นับได้"),
+        new("noteCol", Cols, "ช่องหมายเหตุ", Caption: "หมายเหตุ"),
+        new("total", Foot, "จำนวนรายการ", Caption: "รวม"),
+        new("note", Foot, "ข้อความท้ายใบ", On: false),
+        new("sCounter", Sign, "ผู้นับ", Caption: "ผู้นับ"),
+        new("sChecker", Sign, "ผู้ตรวจ", Caption: "ผู้ตรวจ"),
+        new("sTime", Sign, "เวลาเสร็จ", Caption: "เวลาเสร็จ"),
+        new("pageFoot", Foot, "ท้ายกระดาษ (พิมพ์เมื่อ)"),
+    });
+
+    // Putaway list: the desk queue (wait / late tab + search) on paper, suggested bin + a box to write the bin actually used.
+    public static readonly PrintDocDef Putaway = new("putaway", "ใบจัดเก็บสินค้า", "internal", "a4", "compact", new PrintPart[]
+    {
+        new("title", Head, "ชื่อเอกสาร", Caption: "ใบจัดเก็บสินค้า", Toggle: false),
+        new("subtitle", Head, "ชื่อรอง", Caption: "PUTAWAY LIST"),
+        new("brand", Head, "โลโก้", On: false),
+        new("qr", Head, "QR เปิดหน้าจัดเก็บ"),
+        new("wh", Ref, "คลัง", Caption: "คลัง"),
+        new("filter", Ref, "รายการที่พิมพ์ (แท็บ / คำค้น)", Caption: "รายการ"),
+        new("putter", Ref, "ช่องเขียนชื่อคนเก็บ", Caption: "คนเก็บ"),
+        new("gr", Cols, "เลขใบรับ", Caption: "ใบรับ"),
+        new("owner", Cols, "ผู้ฝาก", On: false, Caption: "ผู้ฝาก"),
+        new("lpn", Cols, "พาเลท / LPN", Caption: "LPN"),
+        new("lot", Cols, "Lot / หมดอายุ", Caption: "Lot"),
+        new("age", Cols, "รอมานาน", On: false, Caption: "รอมา"),
+        new("suggest", Cols, "ช่องแนะนำ", Caption: "ช่องแนะนำ"),
+        new("actual", Cols, "ช่องเขียนช่องที่เก็บจริง", Caption: "เก็บจริง"),
+        new("check", Cols, "ช่องติ๊ก", Caption: "✓"),
+        new("total", Foot, "จำนวนรายการ", Caption: "รวม"),
+        new("note", Foot, "ข้อความท้ายใบ", On: false),
+        new("sPutter", Sign, "ผู้จัดเก็บ", Caption: "ผู้จัดเก็บ"),
+        new("sChecker", Sign, "ผู้ตรวจ", Caption: "ผู้ตรวจ"),
+        new("pageFoot", Foot, "ท้ายกระดาษ (พิมพ์เมื่อ)"),
+    });
+
+    public static readonly PrintDocDef Adjust = new("adjust", "ใบปรับยอดสต็อก", "internal", "a4", "compact", new PrintPart[]
+    {
+        new("title", Head, "ชื่อเอกสาร", Caption: "ใบปรับยอดสต็อก", Toggle: false),
+        new("subtitle", Head, "ชื่อรอง", Caption: "STOCK ADJUSTMENT"),
+        new("brand", Head, "โลโก้", On: false),
+        new("qr", Head, "QR เปิดเอกสาร"),
+        new("owner", Ref, "ผู้ฝาก", Caption: "ผู้ฝาก"),
+        new("reason", Ref, "เหตุผล", Caption: "เหตุผล"),
+        new("ref", Ref, "เอกสารอ้างอิง", Caption: "อ้างอิง"),
+        new("by", Ref, "ผู้ขอ / ผู้อนุมัติ", Caption: "ผู้ขอ"),
+        new("lot", Cols, "Lot / หมดอายุ", Caption: "Lot"),
+        new("lpn", Cols, "พาเลท / LPN", On: false, Caption: "LPN"),
+        new("sys", Cols, "ยอดก่อนปรับ / หลังปรับ", Caption: "ก่อน → หลัง"),
+        new("value", Cols, "มูลค่า", Caption: "มูลค่า"),
+        new("lineNote", Cols, "หมายเหตุรายการ", Caption: "หมายเหตุ"),
+        new("total", Foot, "สรุปเพิ่ม / ลด / มูลค่า", Caption: "รวม"),
+        new("note", Foot, "หมายเหตุใบ", Caption: "หมายเหตุ"),
+        new("sRequester", Sign, "ผู้ขอ", Caption: "ผู้ขอ"),
+        new("sApprover", Sign, "ผู้อนุมัติ", Caption: "ผู้อนุมัติ"),
+        new("sStock", Sign, "ผู้ปรับสต็อก", On: false, Caption: "ผู้ปรับสต็อก"),
+        new("pageFoot", Foot, "ท้ายกระดาษ (พิมพ์โดย)"),
+    });
+
+    public static readonly IReadOnlyList<PrintDocDef> All = new[] { Grn, Manifest, Pick, PackList, Putaway, Count, Adjust };
     public static PrintDocDef? Find(string? key) => All.FirstOrDefault(d => d.Key == key);
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);

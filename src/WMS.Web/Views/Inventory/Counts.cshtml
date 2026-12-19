@@ -139,6 +139,7 @@
                     <template x-if="!err && !dirty() && rec"><small x-text="{ Planned: 'เริ่มนับแล้วงานขึ้นในแอปสแกน /M ทันที', Counting: 'พิมพ์ยอดนับในตาราง หรือให้พนักงานนับด้วยแอปสแกน', Review: rec.sum.iCounted ? 'คุณนับในรอบนี้ ให้หัวหน้าคนอื่นอนุมัติ' : 'ตรวจผลต่างแล้วอนุมัติ หรือสั่งนับซ้ำ', Applied: 'ปิดรอบแล้ว', Cancelled: 'ยกเลิกแล้ว' }[rec.head.status] || ''"></small></template>
                     <span class="sp"></span>
                     <template x-if="rec && !isNew && /^(Planned|Counting|Review)$/.test(rec.head.status)"><button type="button" class="bt dan" :disabled="busy" @@click="cancelRound()"><i class="ti ti-x"></i>ยกเลิกรอบ</button></template>
+                    <template x-if="rec && !isNew && rec.head.status !== 'Planned'"><a class="bt" :href="'/Inventory/Counts/Print/' + rec.id + (rec.head.round >= 2 && rec.head.status === 'Counting' ? '?only=recount' : '')" target="_blank"><i class="ti ti-printer"></i>พิมพ์ใบนับ</a></template>
                     <button type="button" class="bt" @@click="close()">ปิด<kbd>Esc</kbd></button>
                     <template x-if="rec && rec.head.status === 'Planned'"><span style="display:contents"><button type="button" class="bt" :disabled="saving" @@click="save().catch(function () {})"><i class="ti" :class="saving ? 'ti-loader-2' : 'ti-device-floppy'"></i>บันทึก<kbd>Ctrl+S</kbd></button>
                         <button type="button" class="bt pri" :disabled="busy || saving" @@click="start()"><i class="ti ti-player-play"></i>เริ่มนับ</button></span></template>
