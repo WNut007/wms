@@ -109,7 +109,7 @@ public sealed class InboundAsnsController : Controller
     [HttpGet("Export")]
     public async Task<IActionResult> Export(string? q, string? status, Guid? owner, Guid? supplier, Guid? wh, CancellationToken ct)
     {
-        var rows = (await _docs.For(TenantId).GetPagedAsync(new AsnFilter(q, status, owner, supplier, wh, 1, 500), ct)).Items;
+        var pg = await _docs.For(TenantId).GetPagedAsync(new AsnFilter(q, status, owner, supplier, wh, 1, WMS.DAL.Common.ExportLimit.Max), ct); var rows = pg.Items; var total = pg.Total;
         using var wb = new XLWorkbook();
         var ws = wb.Worksheets.Add("ASN");
         string[] head = { "เลขที่ ASN", "สถานะ", "Storer", "ผู้ขาย", "เลข ASN ผู้ขาย", "คลัง", "นัดถึง", "PO", "LPN", "รายการ", "จำนวน (ฐาน)", "รับแล้ว (ฐาน)" };
@@ -124,6 +124,7 @@ public sealed class InboundAsnsController : Controller
             r++;
         }
         ws.Columns().AdjustToContents();
+        WMS.Web.Services.Wms.WmsXlsx.Note(ws, r, rows.Count, total);
         using var ms = new MemoryStream();
         wb.SaveAs(ms);
         return File(ms.ToArray(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"asn-{DateTime.UtcNow:yyyyMMdd-HHmm}.xlsx");

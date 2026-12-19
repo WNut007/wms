@@ -366,7 +366,7 @@ internal sealed class SoDocRepository : ISoDocRepository
     public async Task<PagedResult<SoListRow>> GetPagedAsync(SoFilter f, CancellationToken ct = default)
     {
         var page = Math.Max(1, f.Page);
-        var size = Math.Clamp(f.PageSize, 1, 500);
+        var size = Math.Clamp(f.PageSize, 1, WMS.DAL.Common.ExportLimit.Max);
         var sortKey = f.Sort?.TrimStart('-');
         var needA = sortKey is "lines" or "qty" or "alloc";
         var needC = sortKey is "cust";

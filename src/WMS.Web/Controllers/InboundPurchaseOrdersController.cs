@@ -207,7 +207,7 @@ public sealed class InboundPurchaseOrdersController : Controller
     [HttpGet("Export")]
     public async Task<IActionResult> Export(string? q, string? status, Guid? owner, Guid? supplier, Guid? wh, string? source, CancellationToken ct)
     {
-        var rows = (await _docs.For(TenantId).GetPagedAsync(new PoDocFilter(q, status, owner, supplier, wh, source, 1, 500), ct)).Items;
+        var pg = await _docs.For(TenantId).GetPagedAsync(new PoDocFilter(q, status, owner, supplier, wh, source, 1, WMS.DAL.Common.ExportLimit.Max), ct); var rows = pg.Items; var total = pg.Total;
         using var wb = new XLWorkbook();
         var ws = wb.Worksheets.Add("PO");
         string[] head = { "เลขที่ PO", "สถานะ", "Storer", "ผู้ขาย", "ชื่อผู้ขาย", "คลังรับ", "วันที่สั่ง", "นัดส่ง", "ที่มา", "เลข PO ผู้ขาย", "รายการ", "สั่ง (ฐาน)", "รับแล้ว (ฐาน)", "ค้างรับ (ฐาน)" };
@@ -223,6 +223,7 @@ public sealed class InboundPurchaseOrdersController : Controller
             r++;
         }
         ws.Columns().AdjustToContents();
+        WMS.Web.Services.Wms.WmsXlsx.Note(ws, r, rows.Count, total);
         using var ms = new MemoryStream();
         wb.SaveAs(ms);
         return File(ms.ToArray(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"po-{DateTime.UtcNow:yyyyMMdd-HHmm}.xlsx");

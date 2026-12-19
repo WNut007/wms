@@ -77,7 +77,7 @@ INSERT #hit SELECT DISTINCT l.TransferId FROM master.Products p JOIN inventory.T
     public async Task<PagedResult<TransferDocListRow>> GetPagedAsync(TransferDocFilter f, CancellationToken ct = default)
     {
         var page = Math.Max(1, f.Page);
-        var size = Math.Clamp(f.PageSize, 1, 500);
+        var size = Math.Clamp(f.PageSize, 1, WMS.DAL.Common.ExportLimit.Max);
         var args = ListArgs(f, (page - 1) * size, size);
         var where = CatchAll.Prune(ListWhere, args); // only the filters in use reach SQL
         using var multi = await _db.QueryMultipleAsync(new CommandDefinition($@"{Pre(args)}

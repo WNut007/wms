@@ -88,7 +88,7 @@ public sealed class MasterPackKeysController : Controller
     [HttpGet("Export")]
     public async Task<IActionResult> Export(string? q, Guid? owner, bool shared = false, string? status = null, CancellationToken ct = default)
     {
-        var rows = (await _packKeys.For(TenantId).GetPagedAsync(new PackKeyFilter(q, owner, shared, status, 1, 500), ct)).Items;
+        var pg = await _packKeys.For(TenantId).GetPagedAsync(new PackKeyFilter(q, owner, shared, status, 1, WMS.DAL.Common.ExportLimit.Max), ct); var rows = pg.Items; var total = pg.Total;
         using var wb = new ClosedXML.Excel.XLWorkbook();
         var ws = wb.Worksheets.Add("Pack Key");
         string[] head = { "รหัส", "ชื่อ", "ใช้กับ", "หน่วยฐาน", "ระดับหน่วย", "SKU ที่ใช้", "สถานะ" };
@@ -102,6 +102,7 @@ public sealed class MasterPackKeysController : Controller
             r++;
         }
         ws.Columns().AdjustToContents();
+        WMS.Web.Services.Wms.WmsXlsx.Note(ws, r, rows.Count, total);
         using var ms = new MemoryStream();
         wb.SaveAs(ms);
         return File(ms.ToArray(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"packkey-{DateTime.UtcNow:yyyyMMdd-HHmm}.xlsx");
