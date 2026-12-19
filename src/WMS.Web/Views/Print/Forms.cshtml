@@ -1,0 +1,216 @@
+@model WMS.Web.Services.Printing.PrintForm
+@using WMS.Web.Services.Printing
+@using WMS.DAL.Repositories.Printing
+@{
+    Layout = "_WmsShellLayout";
+    ViewData["Title"] = "แบบฟอร์มพิมพ์";
+    var def = Model.Def;
+    var owners = (IReadOnlyList<PrintOwnerItem>)ViewBag.Owners;
+    var saved = (IReadOnlyList<PrintTemplateRow>)ViewBag.Saved;
+    var owner = (Guid?)ViewBag.Owner;
+    var inh = (PrintForm)ViewBag.Inherited;
+    var hasOwn = (bool)ViewBag.HasOwn;
+    var ownerRow = owners.FirstOrDefault(o => o.Id == owner);
+    var state = new
+    {
+        doc = def.Key, owner, paper = Model.Paper, density = Model.Density, note = Model.Note ?? "",
+        show = def.Parts.Where(p => p.Toggle).ToDictionary(p => p.Key, p => Model.Show(p.Key)),
+        captions = def.Parts.Where(p => p.Caption is not null).ToDictionary(p => p.Key, p => Model.Cap(p.Key) == p.Caption ? "" : Model.Cap(p.Key)),
+    };
+    var json = System.Text.Json.JsonSerializer.Serialize(state, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
+    var resetText = owner is null ? (ViewBag.HasStd ? "ค่าเริ่มต้นระบบ" : null) : (hasOwn ? "มาตรฐานของคลัง" : null);
+}
+@section Head {
+<link rel="stylesheet" href="~/css/pack-station.css" asp-append-version="true" />
+<style>
+.pf{display:grid;grid-template-columns:210px minmax(0,1fr) 390px;min-height:calc(100vh - 130px);border:1px solid var(--border);background:var(--surface)}
+.pf-types{border-right:1px solid var(--border);padding:12px 10px}
+.pf-types h4{font-size:12px;color:var(--text-muted);font-weight:500;margin:6px 6px 6px}
+.pf-types a{display:flex;justify-content:space-between;align-items:center;padding:8px 10px;color:var(--text);text-decoration:none;border-radius:2px;font-size:13.5px}
+.pf-types a small{color:var(--text-muted);font-size:11.5px}
+.pf-types a.on{background:var(--accent-bg,rgba(83,74,183,.1));color:var(--accent);font-weight:600}
+.pf-types .sv{font-size:11.5px;color:var(--text-muted);padding:2px 10px 0 18px}
+.pf-prev{background:var(--bg,#eef1f6);padding:12px 14px;display:flex;flex-direction:column;min-width:0}
+.pf-bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+.seg{display:inline-flex;border:1px solid var(--border-bright);border-radius:2px;background:var(--surface);overflow:hidden}
+.seg button{height:32px;padding:0 12px;border:0;border-right:1px solid var(--border-bright);background:none;font:inherit;font-size:13px;color:var(--text);cursor:pointer;display:flex;gap:5px;align-items:center}
+.seg button:last-child{border-right:0}.seg button.on{background:var(--accent-bg,rgba(83,74,183,.1));color:var(--accent);font-weight:600}
+.pf-frame{flex:1;position:relative;overflow:auto}
+.pf-frame .fw{transform-origin:0 0;position:relative}
+.pf-frame iframe{border:0;display:block;background:#EEF1F6}
+.pf-frame .ld{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;gap:8px;color:var(--text-muted);font-size:13px;background:rgba(238,241,246,.6)}
+.pf-panel{border-left:1px solid var(--border);display:flex;flex-direction:column;min-height:0}
+.pf-panel .pb{padding:12px 16px;overflow:auto;flex:1}
+.pf-g{margin-bottom:14px}.pf-g h5{font-size:12.5px;font-weight:600;margin:0 0 4px;display:flex;justify-content:space-between;align-items:center}.pf-g h5 small{font-weight:400;color:var(--text-muted)}
+.pf-r{display:flex;align-items:center;gap:8px;min-height:32px;font-size:13px}.pf-r>span{flex:1}
+.pf-r input.f{width:150px;height:28px;font-size:12.5px;padding:0 8px}
+.pf-r input.f:disabled{opacity:.45}
+.sw{width:30px;height:17px;border-radius:9px;background:var(--border-bright);position:relative;flex:none;border:0;cursor:pointer;padding:0}
+.sw:after{content:'';position:absolute;top:2px;left:2px;width:13px;height:13px;border-radius:50%;background:#fff;transition:left .12s}
+.sw.on{background:var(--accent)}.sw.on:after{left:15px}.sw.fix{opacity:.4;cursor:default}
+.sw:focus-visible{outline:1px solid var(--accent);outline-offset:2px}
+.pf-scope{display:flex;flex-direction:column;gap:8px;font-size:13px}
+</style>
+}
+<div x-data="printForms(@json)" @@keydown.ctrl.s.window.prevent="save()">
+    <div class="pf">
+        <div class="pf-types">
+            <h4>ภายนอก (แบบเต็ม)</h4>
+            @foreach (var d in PrintForms.All.Where(x => x.Kind == "external"))
+            {
+                <a href="?doc=@d.Key" class="@(d.Key == def.Key ? "on" : "")">@d.Name<small>@PrintForms.PaperLabel(d.Paper)</small></a>
+                @foreach (var s in saved.Where(x => x.DocKey == d.Key)) { <div class="sv"><i class="ti ti-point-filled"></i>@(s.OwnerCode ?? "มาตรฐานคลัง") แก้ไขแล้ว</div> }
+            }
+            <h4 style="margin-top:14px">ภายใน (แบบย่อ)</h4>
+            @foreach (var d in PrintForms.All.Where(x => x.Kind == "internal"))
+            {
+                <a href="?doc=@d.Key" class="@(d.Key == def.Key ? "on" : "")">@d.Name<small>@PrintForms.PaperLabel(d.Paper)</small></a>
+                @foreach (var s in saved.Where(x => x.DocKey == d.Key)) { <div class="sv"><i class="ti ti-point-filled"></i>@(s.OwnerCode ?? "มาตรฐานคลัง") แก้ไขแล้ว</div> }
+            }
+            <h4 style="margin-top:14px">เร็ว ๆ นี้</h4>
+            <a style="color:var(--text-muted);pointer-events:none">ใบโอนย้าย<small>รอทำ</small></a>
+        </div>
+        <div class="pf-prev">
+            <div class="pf-bar">
+                <span class="seg">
+                    @foreach (var p in PrintForms.Papers)
+                    {
+                        <button type="button" :class="{ on: s.paper === '@p' }" @@click="s.paper = '@p'">@PrintForms.PaperLabel(p)</button>
+                    }
+                </span>
+                <span class="seg">
+                    <button type="button" :class="{ on: s.density === 'full' }" @@click="s.density = 'full'">แบบเต็ม</button>
+                    <button type="button" :class="{ on: s.density === 'compact' }" @@click="s.density = 'compact'">แบบย่อ</button>
+                </span>
+                <span style="flex:1"></span>
+                <small style="color:var(--text-muted)">ตัวอย่างใช้ข้อมูลสมมติ · แก้ทางขวาแล้วเห็นผลทันที</small>
+            </div>
+            <div class="pf-frame" x-ref="box">
+                <div class="fw" :style="'width:' + fw() + 'px;transform:scale(' + scale + ')'">
+                    <iframe x-ref="fr" :src="src" :style="'width:' + fw() + 'px;height:' + fh + 'px'" @@load="loaded()"></iframe>
+                </div>
+                <div class="ld" x-show="busy" x-cloak><span class="spin"></span>กำลังสร้างตัวอย่าง…</div>
+            </div>
+        </div>
+        <div class="pf-panel">
+            <div class="card-h" style="border-bottom:1px solid var(--border)"><i class="ti ti-printer" style="color:var(--accent)"></i>@def.Name
+                <small>@(ownerRow is null ? "มาตรฐานของคลัง" : "เฉพาะ " + ownerRow.Code)</small></div>
+            <div class="pb">
+                <div class="pf-g"><h5>ใช้กับ</h5>
+                    <div class="pf-scope">
+                        <select class="f" style="height:32px;font-size:13px" onchange="location.href='?doc=@def.Key' + (this.value ? '&owner=' + this.value : '')">
+                            <option value="">มาตรฐานของคลัง (ทุกผู้ฝาก)</option>
+                            @if (def.PerOwner) { foreach (var o in owners) { <option value="@o.Id" selected="@(o.Id == owner)">เฉพาะผู้ฝาก @o.Code · @o.Name</option> } }
+                        </select>
+                        @if (!def.PerOwner) { <div style="font-size:12px;color:var(--muted)">ใบนี้รวมหลายผู้ฝากในใบเดียว จึงใช้มาตรฐานของคลังอย่างเดียว</div> }
+                        @if (ownerRow is not null)
+                        {
+                            <div class="alert @(hasOwn ? "info" : "warn")" style="font-size:12.5px">@(hasOwn ? "ผู้ฝากนี้ใช้แบบฟอร์มของตัวเอง" : "ผู้ฝากนี้ใช้มาตรฐานของคลังอยู่ · บันทึก = แยกแบบฟอร์มให้ผู้ฝากนี้")</div>
+                        }
+                    </div>
+                </div>
+                @foreach (var g in def.Parts.GroupBy(p => p.Group))
+                {
+                    <div class="pf-g"><h5>@g.Key @if (g.Any(p => p.Caption is not null)) { <small>ช่องข้อความ เว้นว่าง = ค่าเริ่มต้น</small> }</h5>
+                        @foreach (var p in g)
+                        {
+                            <div class="pf-r">
+                                @if (p.Toggle)
+                                {
+                                    <button type="button" class="sw" :class="{ on: s.show['@p.Key'] }" @@click="s.show['@p.Key'] = !s.show['@p.Key']" aria-label="แสดง @p.Label"></button>
+                                }
+                                else
+                                {
+                                    <button type="button" class="sw on fix" disabled title="แสดงเสมอ"></button>
+                                }
+                                <span>@p.Label</span>
+                                @if (p.Caption is not null)
+                                {
+                                    <input class="f" maxlength="60" placeholder="@p.Caption" x-model="s.captions['@p.Key']" @(p.Toggle ? Html.Raw($":disabled=\"!s.show['{p.Key}']\"") : Html.Raw("")) />
+                                }
+                            </div>
+                        }
+                    </div>
+                }
+                <div class="pf-g"><h5>ข้อความท้ายใบ <small>พิมพ์ทุกใบ</small></h5>
+                    <textarea class="f" rows="2" maxlength="300" x-model="s.note" placeholder="เช่น ตรวจนับต่อหน้าคนขับก่อนเซ็นรับ"></textarea>
+                </div>
+            </div>
+            <div class="sbar">
+                <i class="ti ti-pencil" style="color:var(--warn)" x-show="dirty" x-cloak title="มีการแก้ไข ยังไม่บันทึก"></i><small x-show="dirty" x-cloak style="color:var(--warn)">ยังไม่บันทึก</small>
+                <span class="sp"></span>
+                @if (resetText is not null)
+                {
+                    <button type="button" class="bt" @@click="reset('@resetText')" title="กลับไปใช้@(resetText)"><i class="ti ti-restore"></i>ค่าเดิม</button>
+                }
+                <button type="button" class="bt" @@click="testPrint()"><i class="ti ti-printer"></i>ทดลองพิมพ์</button>
+                <button type="button" class="bt pri" :class="{ isbusy: saving }" @@click="save()" title="บันทึก (Ctrl+S)"><span class="spin" x-show="saving" x-cloak></span><i class="ti ti-device-floppy" x-show="!saving"></i><span x-text="saving ? 'กำลังบันทึก…' : 'บันทึก'"></span></button>
+            </div>
+        </div>
+    </div>
+</div>
+@section Scripts {
+<script>
+function printForms(init) {
+    var W = { a4: 840, a4l: 1160, a5l: 840, a5p: 600 }, H = { a4: 1180, a4l: 860, a5l: 640, a5p: 860 };
+    return {
+        s: init, base: '', dirty: false, saving: false, busy: true, src: '', scale: 1, fh: 1180, t: null,
+        init: function () {
+            var self = this;
+            this.base = JSON.stringify(this.s);
+            this.refresh(true);
+            this.$watch('s', function () { self.dirty = JSON.stringify(self.s) !== self.base; self.refresh(false); }, { deep: true });
+            new ResizeObserver(function () { self.fit(); }).observe(this.$refs.box);
+            window.addEventListener('beforeunload', function (e) { if (self.dirty) { e.preventDefault(); e.returnValue = ''; } });
+        },
+        fw: function () { return W[this.s.paper] || 840; },
+        fit: function () {
+            var w = this.$refs.box.clientWidth - 4;
+            this.fh = H[this.s.paper] || 1180;
+            this.scale = Math.min(1, w / this.fw());
+        },
+        body: function () {
+            var c = {};
+            for (var k in this.s.captions) c[k] = this.s.captions[k] || '';
+            return { paper: this.s.paper, density: this.s.density, show: this.s.show, captions: c, note: this.s.note || '' };
+        },
+        refresh: function (now) {
+            var self = this;
+            clearTimeout(this.t);
+            this.t = setTimeout(function () {
+                self.busy = true; self.fit();
+                self.src = '/Print/Preview/' + self.s.doc + '?' + (self.s.owner ? 'owner=' + self.s.owner + '&' : '') + 's=' + encodeURIComponent(JSON.stringify(self.body()));
+            }, now ? 0 : 350);
+        },
+        loaded: function () { this.busy = false; },
+        post: function (url, body) {
+            return fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json', RequestVerificationToken: document.querySelector('meta[name=csrf]').content }, body: JSON.stringify(body) })
+                .then(function (r) { return r.ok ? r.json() : r.json().catch(function () { return {}; }).then(function (j) { throw new Error(j.error || ('บันทึกไม่สำเร็จ (' + r.status + ')')); }); });
+        },
+        save: function () {
+            var self = this;
+            if (this.saving) return;
+            this.saving = true;
+            this.post('/Print/Forms', { doc: this.s.doc, owner: this.s.owner, settings: this.body() })
+                .then(function () { self.base = JSON.stringify(self.s); self.dirty = false; oms.toast('บันทึกแบบฟอร์มแล้ว'); })
+                .catch(function (e) { oms.toast(e.message); })
+                .finally(function () { self.saving = false; });
+        },
+        reset: function (to) {
+            var self = this;
+            oms.ask({ title: 'กลับไปใช้' + to + '?', message: 'การตั้งค่าที่บันทึกไว้ของแบบฟอร์มนี้' + (this.s.owner ? ' (เฉพาะผู้ฝากนี้)' : '') + ' จะถูกลบ', ok: 'กลับไปใช้' + to, cancel: 'ไม่ใช่ตอนนี้', danger: true })
+                .then(function (y) {
+                    if (!y) return;
+                    self.post('/Print/Forms/Reset', { doc: self.s.doc, owner: self.s.owner })
+                        .then(function () { self.dirty = false; location.reload(); })
+                        .catch(function (e) { oms.toast(e.message); });
+                });
+        },
+        testPrint: function () {
+            var f = this.$refs.fr;
+            try { f.contentWindow.focus(); f.contentWindow.print(); } catch (e) { window.open(this.src, '_blank'); }
+        },
+    };
+}
+</script>
+}

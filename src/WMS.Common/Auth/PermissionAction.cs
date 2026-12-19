@@ -12,4 +12,5 @@ public static class PermissionAction
     public const string Edit = "Edit";
     public const string Delete = "Delete";
     public const string Approve = "Approve";
+    public const string Export = "Export";
 }

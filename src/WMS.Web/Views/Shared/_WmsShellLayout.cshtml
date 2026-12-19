@@ -1,0 +1,252 @@
+@using System.Security.Claims
+@inject Microsoft.AspNetCore.Antiforgery.IAntiforgery Antiforgery
+@inject WMS.Web.Services.Wms.WmsNavCounts NavCounts
+@using Nav = WMS.Web.Services.Oms.OmsNavHtml
+@{
+    // WMS screens on the OMS design (owner 2026-12-15: new WMS screens must match OMS exactly — tokens, spacing,
+    // loading). Same shell classes as _OmsLayout (oms.css + oms-shell.css), WMS menu, warehouse chip instead of owner.
+    var csrf = Antiforgery.GetAndStoreTokens(Context).RequestToken;
+    var active = ViewData["WmsNav"] as string ?? "";
+    var modules = WMS.Web.Filters.TenantModulesHttpExtensions.TenantModules(Context);
+    var userName = User.FindFirst(ClaimTypes.Name)?.Value ?? User.Identity?.Name ?? "";
+    var initials = string.Concat(userName.Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(2).Select(p => p[0]));
+    var userEmail = User.FindFirst(ClaimTypes.Email)?.Value ?? "";
+    var tenantCode = User.FindFirst(WMS.Common.Auth.WmsClaimTypes.TenantCode)?.Value ?? "";
+    var whCode = User.FindFirst(WMS.Common.Auth.WmsClaimTypes.WarehouseCode)?.Value ?? "—";
+    var themes = new[] { ("light", "Light Paper", "สว่าง โทนกระดาษ", "#f6f5f1", "#1f4d2b"), ("midnight", "Midnight", "มืด เน้นเขียว", "#0e1116", "#5fd49a"), ("slate", "Slate", "เทาเย็น เน้นน้ำเงิน", "#eef1f4", "#2e4d6b"), ("purple", "ม่วง WMS", "โทนเดียวกับหน้า WMS", "#f5f4fa", "#534ab7") };
+    var navMap = new Dictionary<string, (string? Group, string Label)>
+    {
+        ["home"] = (null, "แดชบอร์ด"), ["pack"] = ("งานขาออก", "สถานีแพ็ก"), ["pack-settings"] = ("ตั้งค่าคลัง", "ตั้งค่าสถานีแพ็ก"),
+        ["transfer"] = ("สต็อก", "โอนข้ามคลัง"), ["sku"] = ("ข้อมูลหลัก", "สินค้า (SKU)"), ["packkey"] = ("ข้อมูลหลัก", "Pack Key"), ["lottpl"] = ("ตั้งค่าคลัง", "แม่แบบข้อมูล Lot"),
+        ["boxes"] = ("ตั้งค่าคลัง", "กล่องบรรจุ"), ["st-put"] = ("ตั้งค่าคลัง", "กลยุทธ์จัดเก็บ"), ["policy"] = ("ตั้งค่าคลัง", "นโยบายสต็อก"), ["printforms"] = ("ตั้งค่าคลัง", "แบบฟอร์มพิมพ์"), ["stations"] = ("ตั้งค่าคลัง", "โต๊ะแพ็ก"), ["serial"] = ("สต็อก", "ประวัติ Serial"),
+        ["po"] = ("งานขาเข้า", "ใบสั่งซื้อ (PO)"), ["gr"] = ("งานขาเข้า", "รับสินค้า"), ["asn"] = ("งานขาเข้า", "แจ้งส่งของ (ASN)"), ["so"] = ("งานขาออก", "ออเดอร์ขาออก"), ["alr"] = ("งานขาออก", "รอบจัดสรร"), ["pick"] = ("งานขาออก", "หยิบสินค้า"), ["load"] = ("งานขาออก", "โหลดขึ้นรถ"), ["ship"] = ("งานขาออก", "จัดส่ง"), ["st-alloc"] = ("ตั้งค่าคลัง", "กลยุทธ์จัดสรร"), ["st-pick"] = ("ตั้งค่าคลัง", "กลยุทธ์การหยิบ"), ["alrule"] = ("ตั้งค่าคลัง", "รอบจัดสรรอัตโนมัติ"), ["docks"] = ("คลังและตำแหน่ง", "ช่องโหลด"), ["layout3d"] = ("คลังและตำแหน่ง", "แถวชั้นวาง → โลเคชัน"), ["floor"] = ("คลังและตำแหน่ง", "ผังคลัง (Layout)"), ["equip"] = ("คลังและตำแหน่ง", "อุปกรณ์ (Equipment)"), ["ctrlroom"] = (null, "Control Room 3D"),
+        ["org"] = ("องค์กรและสิทธิ์", "ผังองค์กร"), ["users"] = ("องค์กรและสิทธิ์", "ผู้ใช้"), ["roles"] = ("องค์กรและสิทธิ์", "บทบาทและสิทธิ์"),
+    };
+    var navK = await NavCounts.GetAsync(Context.RequestAborted);
+    var (groupLabel, activeLabel) = navMap.TryGetValue(active, out var nm) ? nm : ((string?)null, (string?)null);
+}
+<!DOCTYPE html>
+<html lang="th" data-theme="light">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>@ViewData["Title"] · WMS</title>
+    <script>
+        (function () {
+            try {
+                var t = localStorage.getItem('wms.theme');
+                if (t === 'light' || t === 'midnight' || t === 'slate' || t === 'purple') document.documentElement.setAttribute('data-theme', t);
+            } catch (e) { }
+        })();
+    </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Anuphan:wght@@400;500;600;700&family=Roboto:wght@@400;500;700&family=Roboto+Mono:wght@@400;500;600&family=IBM+Plex+Sans+Thai:wght@@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@@tabler/icons-webfont@@3.19.0/dist/tabler-icons.min.css" />
+    <link rel="stylesheet" href="~/css/oms.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/oms-shell.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/wms-shell.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/wms-pages.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/filter-bar.css" asp-append-version="true" />
+    @await RenderSectionAsync("Head", required: false)
+    <script defer src="https://cdn.jsdelivr.net/npm/htmx.org@@2.0.4/dist/htmx.min.js"></script>
+    <script defer src="~/js/oms.js" asp-append-version="true"></script>
+    <script defer src="~/js/wms-pages.js" asp-append-version="true"></script>
+    <script defer src="~/js/filter-bar.js" asp-append-version="true"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@@3.14.1/dist/cdn.min.js"></script>
+    <meta name="csrf" content="@csrf" />
+</head>
+<body class="oms wms @(ViewData["BodyClass"])" hx-headers='{"RequestVerificationToken": "@csrf"}'>
+    <script>try { if ((localStorage.getItem('wms.navCollapsed') || '@(ViewData["NavDefault"] ?? "0")') === '1') document.body.classList.add('nav-collapsed'); } catch (e) { }</script>
+    <aside class="sx-side" id="sxSide" aria-label="เมนูหลัก">
+        <div class="sx-brand">
+            <a href="@Url.Action("Index", "Home")" title="Ship Code WMS" class="wx-brand">
+                <svg class="sx-mark" viewBox="8 8 48 48" aria-hidden="true"><path d="M14 10 L54 10 L47 19 L23 19 L23 24 L50 35 L50 38.5 L34.5 54 L10 54 L17 45 L41 45 L41 40 L14 29 Z" fill="#fff" /><path d="M50 42.2 L50 54 L38.2 54 Z" fill="#a78bfa" /></svg>
+                <span class="sx-logo wx-word">Ship Code <b>WMS</b></span>
+            </a>
+        </div>
+        <div class="sx-find" role="search">
+            <i class="ti ti-search" aria-hidden="true"></i>
+            <input type="search" id="sxFind" autocomplete="off" spellcheck="false" placeholder="ค้นหาเมนู" aria-label="ค้นหาเมนู" />
+            <span class="nf-count" hidden></span>
+        </div>
+        @* WMS rebuild (2026-12-16): full menu in the agreed order. Tag "เดิม" = still the old screen (being rebuilt),
+           "รอทำ" = planned screen, not built yet (disabled). Pills = work waiting in this warehouse (60 s cache). *@
+        <nav class="sx-nav" id="sxNav" data-find-hint="ลองคำอื่น เช่น po, sku, แพ็ก, ล็อต">
+            @Nav.Item(active, "home", Url.Action("Index", "Home"), "ti-layout-dashboard", "แดชบอร์ด", null, 0, "")
+            @Nav.Item(active, "ctrlroom", "/ControlRoom", "ti-view-360", "Control Room 3D", "ผังคลัง 3D · ค้นหาโลเคชัน / SKU · ความเต็ม", 0, "")
+            <div class="sx-cap">งานคลัง</div>
+            @Nav.GroupOpen(active, "inbound", "ti-truck-delivery", "งานขาเข้า", new[] { "po", "asn", "gr", "putaway" })
+                @Nav.Item(active, "po", Url.Action("Index", "InboundPurchaseOrders"), "ti-file-invoice", "ใบสั่งซื้อ (PO)", "PO + ยอดค้างรับ", navK?.PoOpen ?? 0, "")
+                @Nav.Item(active, "asn", "/Inbound/Asns", "ti-file-import", "แจ้งส่งของ (ASN)", "ASN 1 ใบครอบหลาย PO · รับด้วยการสแกน LPN", 0, "")
+                @Nav.Item(active, "gr", Url.Action("Index", "InboundReceipts"), "ti-package-import", "รับสินค้า", "ตาม PO / ไม่มี PO", 0, "")
+                @Nav.Item(active, "putaway", "/Inventory/Putaway", "ti-arrow-bar-to-down", "จัดเก็บ", "ของที่พักอยู่โซนรับเข้า รอเก็บเข้าช่อง", navK?.PutawayRows ?? 0, "warn")
+            @Nav.GroupClose()
+            @Nav.GroupOpen(active, "outbound", "ti-package-export", "งานขาออก", new[] { "so", "alr", "pick", "pack", "load", "ship" })
+                @Nav.Item(active, "so", Url.Action("Index", "OutboundOrders"), "ti-file-text", "ออเดอร์ขาออก", "ออเดอร์ + จัดสรรสต็อก", 0, "")
+                @Nav.Item(active, "alr", Url.Action("Rounds", "OutboundOrders"), "ti-stack-2", "รอบจัดสรร", "จัดสรรแบบกลุ่ม · งานเบื้องหลัง", 0, "")
+                @Nav.Item(active, "pick", "/Outbound/Picks", "ti-hand-grab", "หยิบสินค้า", "งานหยิบ · รวมออเดอร์ · ตามเส้นทาง", navK?.ToPick ?? 0, "")
+                @Nav.Item(active, "pack", Url.Action("Index", "PackStation"), "ti-package", "สถานีแพ็ก", "สแกนแพ็กลงกล่อง", navK?.ToPack ?? 0, "")
+                @Nav.Item(active, "ship", "/Outbound/Shipments", "ti-truck-delivery", "จัดส่ง", "ป้ายจ่าหน้า · เลขพัสดุ · ส่งมอบ · ติดตาม", 0, "")
+                @Nav.Item(active, "load", "/Outbound/Loads", "ti-truck-loading", "โหลดขึ้นรถ", "รอบรถ · ช่องโหลด · สแกนกล่องขึ้นรถ", 0, "")
+            @Nav.GroupClose()
+            @Nav.GroupOpen(active, "stock", "ti-stack-2", "สต็อก", new[] { "balance", "lots", "move", "transfer", "kit", "adjust", "count", "moves", "serial", "sn-reg" })
+                @Nav.Item(active, "balance", "/Inventory/Balance", "ti-map-search", "ยอดคงเหลือ", "ค้นหาสต็อกตาม SKU / ตำแหน่ง / ล็อต / เจ้าของ", 0, "")
+                @Nav.Item(active, "lots", "/Inventory/Lots", "ti-tags", "ล็อต / LPN", "สถานะล็อต · กัก / ปล่อย · แยกล็อต · LPN", 0, "")
+                @Nav.Item(active, "move", "/Inventory/Moves", "ti-arrows-move", "ย้ายสต็อก", "ย้ายในคลัง ทีละรายการ / ทั้ง LPN", 0, "")
+                @Nav.Item(active, "transfer", Url.Action("Index", "InventoryTransfers"), "ti-arrows-exchange", "โอนข้ามคลัง", "ใบโอน + เลือกสต็อก F2", 0, "")
+                @Nav.Item(active, "kit", "/Inventory/Kitting", "ti-puzzle", "ประกอบ / แยกชุด", "ใบงานประกอบชุดจาก BOM · ตัดชิ้นส่วน + เพิ่มสต็อกชุด", 0, "")
+                @Nav.Item(active, "adjust", "/Inventory/Adjust", "ti-adjustments", "ปรับสต็อก", "ขอปรับ + อนุมัติ", 0, "")
+                @Nav.Item(active, "count", "/Inventory/Counts", "ti-checklist", "ตรวจนับ", "รอบนับ + อนุมัติผลต่าง", 0, "")
+                @Nav.Item(active, "moves", "/Inventory/History", "ti-history", "ความเคลื่อนไหว", "ประวัติเข้า-ออกของสต็อกทุกรายการ", 0, "")
+                @Nav.Item(active, "serial", Url.Action("Serial", "PackStation"), "ti-barcode", "ประวัติ Serial", null, 0, "")
+                @Nav.Item(active, "sn-reg", "/Inventory/SerialRegister", "ti-barcode", "ลงทะเบียน Serial ของเดิม", "สต็อกที่มีอยู่ก่อนเปิดใช้ Serial · ยิงทีละช่อง", 0, "")
+            @Nav.GroupClose()
+            <div class="sx-cap">ข้อมูลหลัก</div>
+            @Nav.GroupOpen(active, "master", "ti-database", "สินค้าและคู่ค้า", new[] { "sku", "packkey", "storer", "consignee", "supplier" })
+                @Nav.Item(active, "sku", Url.Action("Index", "MasterSkus"), "ti-package", "สินค้า (SKU)", "SKU + Pack Key + บาร์โค้ด", 0, "")
+                @Nav.Item(active, "packkey", Url.Action("Index", "MasterPackKeys"), "ti-stack-3", "Pack Key", "ระดับหน่วย ชิ้น / แพ็ก / ลัง / พาเลท", 0, "")
+                @Nav.Item(active, "storer", "/Master/Storers", "ti-building-store", "เจ้าของสินค้า (Storer)", "เจ้าของสินค้า 3PL / VMI / ของคลังเอง", 0, "")
+                @Nav.Item(active, "consignee", "/Master/Consignees", "ti-users", "ผู้รับ (Consignee)", "ปลายทางส่งของ", 0, "")
+                @Nav.Item(active, "supplier", "/Master/Suppliers", "ti-truck-loading", "ผู้ขาย (Supplier)", "ผู้ส่งของเข้าคลัง (ใช้ใน PO)", 0, "")
+            @Nav.GroupClose()
+            @Nav.GroupOpen(active, "site", "ti-building-warehouse", "คลังและตำแหน่ง", new[] { "wh", "locations", "floor", "layout3d", "docks", "equip" })
+                @Nav.Item(active, "wh", "/Master/Warehouses", "ti-building-warehouse", "คลังสินค้า", "ข้อมูลคลัง · เวลาทำการ · โซน · ประตู · Storer", 0, "")
+                @Nav.Item(active, "locations", "/Master/Locations", "ti-grid-dots", "โซนและตำแหน่ง", "สร้างช่องอัตโนมัติ 03-12-04-02 · ความจุ · บล็อก", 0, "")
+                @Nav.Item(active, "floor", "/Site/Floor", "ti-layout-board-split", "ผังคลัง (Layout)", "ผนัง · ประตู Dock · โซน · Staging · ออฟฟิศ · เสา · อุปกรณ์", 0, "")
+                @Nav.Item(active, "layout3d", "/Site/Layout", "ti-building-factory-2", "แถวชั้นวาง → โลเคชัน", "แถวชั้นวาง → สร้างโลเคชัน + พิกัด XYZ", 0, "")
+                @Nav.Item(active, "docks", "/Outbound/Docks", "ti-door", "ช่องโหลด", "ช่องโหลด / ประตูรับส่งของ · ใช้ในรอบรถ", 0, "")
+                @Nav.Item(active, "equip", "/Master/Equipment", "ti-forklift", "อุปกรณ์ (Equipment)", "โฟล์คลิฟท์ · กล้อง IP · เซนเซอร์อุณหภูมิ · การ์ดติดตามตำแหน่ง", 0, "")
+            @Nav.GroupClose()
+            <div class="sx-cap">รายงาน</div>
+            @Nav.GroupOpen(active, "reports", "ti-chart-bar", "รายงาน", new[] { "rep-stock", "rep-orders", "rep-kpi" })
+                @Nav.Item(active, "rep-stock", "/Report/Stock", "ti-stack-2", "สต็อก", null, 0, "")
+                @Nav.Item(active, "rep-orders", "/Report/Orders", "ti-file-text", "ออเดอร์", null, 0, "")
+                @Nav.Item(active, "rep-kpi", "/Report/Kpi", "ti-gauge", "KPI งานคลัง", null, 0, "")
+            @Nav.GroupClose()
+            <div class="sx-cap">ตั้งค่า</div>
+            @Nav.GroupOpen(active, "setup", "ti-settings", "ตั้งค่าคลัง", new[] { "policy", "lottpl", "alrule", "st-alloc", "st-pick", "st-put", "pack-settings", "stations", "boxes", "printforms" })
+                @Nav.Item(active, "policy", "/Master/StockPolicy", "ti-adjustments-horizontal", "นโยบายสต็อก", "FIFO / FEFO · อายุขั้นต่ำ · Lot · Serial ต่อ Storer / SKU", 0, "")
+                @Nav.Item(active, "lottpl", Url.Action("Index", "MasterLotTemplates"), "ti-tags", "แม่แบบข้อมูล Lot", "Lot 1-10 ต่อ Storer · บังคับกรอก · รูปแบบ", 0, "")
+                @Nav.SubOpen(active, "strategy", "ti-chess-knight", "กลยุทธ์", new[] { "st-alloc", "st-pick", "st-put", "alrule" })
+                    @Nav.Item(active, "st-alloc", "/Outbound/Strategies/Allocation", "ti-chess-knight", "กลยุทธ์จัดสรร", "Allocation Strategy · FIFO/FEFO · ลำดับออเดอร์", 0, "")
+                    @Nav.Item(active, "st-pick", "/Outbound/Strategies/Picking", "ti-route", "กลยุทธ์การหยิบ", "Picking Strategy · รวมงาน · เส้นทาง · ใบหยิบ", 0, "")
+                    @Nav.Item(active, "st-put", "/Outbound/Strategies/Putaway", "ti-arrow-bar-to-down", "กลยุทธ์จัดเก็บ", "Putaway Strategy · แนะนำโลเคชันจัดเก็บ", 0, "")
+                    @Nav.Item(active, "alrule", Url.Action("Rules", "OutboundOrders"), "ti-clock-play", "รอบจัดสรรอัตโนมัติ", "ตามรอบ / ทันที / กดเอง ต่อ Storer", 0, "")
+                @Nav.SubClose()
+                @Nav.SubOpen(active, "packset", "ti-package", "สถานีแพ็ก", new[] { "pack-settings", "stations", "boxes" })
+                    @Nav.Item(active, "pack-settings", Url.Action("Settings", "PackStation"), "ti-video", "ตั้งค่าสถานีแพ็ก", "หลักฐานการแพ็ก (รูป / วิดีโอ)", 0, "")
+                    @Nav.Item(active, "stations", Url.Action("Stations", "PackStation"), "ti-device-desktop", "โต๊ะแพ็ก", "โต๊ะ + เครื่องพิมพ์ ตาชั่ง กล้อง", 0, "")
+                    @Nav.Item(active, "boxes", Url.Action("Boxes", "PackStation"), "ti-box", "กล่องบรรจุ", "กล่องกลาง + กล่องของเจ้าของสินค้า", 0, "")
+                @Nav.SubClose()
+                @Nav.Item(active, "printforms", "/Print/Forms", "ti-printer", "แบบฟอร์มพิมพ์", "ใบรับ / ใบหยิบ · ขนาดกระดาษ · ซ่อนส่วน · แก้ชื่อหัวข้อ", 0, "")
+            @Nav.GroupClose()
+            @Nav.GroupOpen(active, "security", "ti-shield-lock", "องค์กรและสิทธิ์", new[] { "org", "users", "roles", "audit" })
+                @Nav.Item(active, "org", "/Org/Units?app=wms", "ti-sitemap", "ผังองค์กร", "บริษัท › คลัง › แผนก", 0, "")
+                @Nav.Item(active, "users", "/Org/Users?app=wms", "ti-users", "ผู้ใช้", "บทบาท + ขอบเขต · ผู้ใช้ฝั่ง Storer", 0, "")
+                @Nav.Item(active, "roles", "/Org/Roles?app=wms", "ti-key", "บทบาทและสิทธิ์", "สิทธิ์ 6 แบบต่อเมนู · สร้างบทบาทเอง", 0, "")
+                @Nav.Item(active, "audit", "/System/Audit", "ti-history-toggle", "ประวัติการแก้ไข", "Audit log", 0, "")
+            @Nav.GroupClose()
+            <div class="sx-cap">มือถือ</div>
+            @Nav.GroupOpen(active, "mobile", "ti-device-mobile", "แอปสแกน (มือถือ)", new[] { "m-recv", "m-put", "m-pick", "m-pack", "m-count", "m-locate" })
+                @Nav.Item(active, "m-recv", "/M/Recv", "ti-package-import", "รับสินค้า", null, 0, "")
+                @Nav.Item(active, "m-put", "/M/Put", "ti-arrow-bar-to-down", "จัดเก็บ", null, 0, "")
+                @Nav.Item(active, "m-pick", "/M/Pick", "ti-hand-grab", "หยิบ", null, 0, "")
+                @Nav.Item(active, "m-pack", "/M/Pack", "ti-package", "แพ็ก", null, 0, "")
+                @Nav.Item(active, "m-count", "/M/Count", "ti-checklist", "นับ", null, 0, "")
+                @Nav.Item(active, "m-locate", "/M/Locate", "ti-map-search", "ค้นหา", null, 0, "")
+            @Nav.GroupClose()
+        </nav>
+    </aside>
+
+    <div class="oms-col">
+        <header class="sx-top">
+            <button type="button" class="sx-size" onclick="oms.toggleNav()" title="ย่อ / ขยายเมนู" aria-label="ย่อหรือขยายเมนู"><span class="grip"></span><i class="ti ti-chevron-left" aria-hidden="true"></i></button>
+            <div class="sx-crumbs">
+                @if (groupLabel is not null) { <span>@groupLabel</span><i class="ti ti-chevron-right" aria-hidden="true"></i> }
+                <strong>@(activeLabel ?? ViewData["Title"])</strong>
+                <span id="crumbExtra"></span>
+            </div>
+            <div class="sx-spacer"></div>
+            @if (!string.IsNullOrEmpty(whCode))
+            {
+                <a id="wmsRunPill" class="sx-run" href="/Outbound/Orders/Rounds" hidden title="รอบจัดสรรที่กำลังทำงาน"><span class="dot" aria-hidden="true"></span><span class="t"></span></a>
+            }
+            <span class="sx-owner" title="คลังที่เลือก" style="cursor: default"><span class="oc">@(whCode.Length > 3 ? whCode[^3..] : whCode)</span><span class="on">@whCode</span></span>
+
+            <div class="sx-profile" x-data="{ open: false, sub: '', theme: document.documentElement.getAttribute('data-theme') }" @@keydown.escape.window="open = false" @@click.outside="open = false">
+                <button type="button" class="sx-ptrig" @@click="open = !open" :aria-expanded="open" aria-haspopup="menu">
+                    <span class="sx-av">@initials</span><span class="who">@userName</span><i class="ti ti-chevron-down chev" aria-hidden="true"></i>
+                </button>
+                <div class="sx-pmenu" role="menu" x-show="open" x-cloak>
+                    <div class="sx-pcard">
+                        <div class="nr"><span class="sx-av lg">@initials</span><div><div class="nb">@userName</div><div class="sub">@userEmail</div></div></div>
+                        <div class="ml"><span>Tenant</span><span>@tenantCode</span></div>
+                        <div class="ml"><span>คลัง</span><span>@whCode</span></div>
+                    </div>
+                    @if (modules.Oms)
+                    {
+                        <div class="sx-apps" role="group" aria-label="สลับระบบ">
+                            <div class="sec">สลับระบบ</div>
+                            <a class="sx-app" role="menuitem" href="@Url.Action("Index", "OmsOrders")"><span class="sx-aic is-oms"><i class="ti ti-shopping-cart" aria-hidden="true"></i></span><span class="sx-at">OMS<small>จัดการออเดอร์</small></span></a>
+                            <a class="sx-app cur" role="menuitem" aria-current="true" href="@Url.Action("Index", "Home")"><span class="sx-aic is-wms"><i class="ti ti-building-warehouse" aria-hidden="true"></i></span><span class="sx-at">WMS<small>คลังสินค้า</small></span><i class="ti ti-check ck" aria-hidden="true"></i></a>
+                        </div>
+                        <span class="sep"></span>
+                    }
+                    <a class="pm" role="menuitem" href="@Url.Action("SelectWarehouse", "Auth")"><i class="ti ti-building-warehouse" aria-hidden="true"></i>เปลี่ยนคลัง</a>
+                    <a class="pm" role="menuitem" href="@Url.Action("ChangePassword", "Account")"><i class="ti ti-key" aria-hidden="true"></i>เปลี่ยนรหัสผ่าน</a>
+                    <button type="button" class="pm tg" @@click="sub = sub === 'theme' ? '' : 'theme'" :aria-expanded="sub === 'theme'"><i class="ti ti-palette" aria-hidden="true"></i>ธีม<span class="cur" x-text="({light:'Light Paper',midnight:'Midnight',slate:'Slate',purple:'ม่วง WMS'})[theme]"></span><i class="ti ti-chevron-right sc" aria-hidden="true"></i></button>
+                    <div class="sx-sub" x-show="sub === 'theme'">
+                        @foreach (var (key, label, hint, bg, accent) in themes)
+                        {
+                            <button type="button" class="opt" :class="{ on: theme === '@key' }" role="menuitemradio" :aria-checked="theme === '@key'" @@click="theme = '@key'; oms.setTheme('@key')">
+                                <span class="sw" style="background: linear-gradient(135deg, @bg 50%, @accent 50%)"></span><span class="label">@label<small>@hint</small></span><i class="ti ti-check ck" aria-hidden="true"></i>
+                            </button>
+                        }
+                    </div>
+                    <span class="sep"></span>
+                    <form method="post" action="@Url.Action("Logout", "Auth")" style="margin: 0">
+                        @Html.AntiForgeryToken()
+                        <button type="submit" class="pm danger" role="menuitem"><i class="ti ti-logout" aria-hidden="true"></i>ออกจากระบบ</button>
+                    </form>
+                </div>
+            </div>
+        </header>
+
+        <main class="oms-main @(ViewData["MainClass"])" id="omsMain">
+            @RenderBody()
+        </main>
+    </div>
+    <div id="omsToast" class="toast" role="status" aria-live="polite" hidden></div>
+    <script>
+        // Menu groups = accordion like QMS: each load opens only the current page's group (dashboard: งานขาเข้า),
+        // opening one closes the others. Keeps the long WMS menu short.
+        (function () {
+            var groups = [].slice.call(document.querySelectorAll('.sx-group'));
+            var cur = groups.filter(function (g) { return g.classList.contains('has-active'); })[0] || groups[0];
+            groups.forEach(function (g) {
+                var b = g.querySelector('.sx-gbtn');
+                g.classList.toggle('collapsed', g !== cur);
+                b.setAttribute('aria-expanded', String(g === cur));
+                b.addEventListener('click', function () {
+                    var open = g.classList.contains('collapsed');
+                    groups.forEach(function (x) { x.classList.add('collapsed'); x.querySelector('.sx-gbtn').setAttribute('aria-expanded', 'false'); });
+                    if (open) { g.classList.remove('collapsed'); b.setAttribute('aria-expanded', 'true'); }
+                });
+            });
+            // Sub-groups (ตั้งค่าคลัง › กลยุทธ์ ...): own toggle, remembered per browser.
+            [].slice.call(document.querySelectorAll('.sx-sg')).forEach(function (s) {
+                var b = s.querySelector('.sx-sgbtn'), k = 'wms.sub.' + s.dataset.sub;
+                var shut = function (c) { s.classList.toggle('collapsed', c); b.setAttribute('aria-expanded', String(!c)); };
+                try { shut(localStorage.getItem(k) === '0' && !s.classList.contains('has-active')); } catch (e) { }
+                b.addEventListener('click', function () {
+                    var c = !s.classList.contains('collapsed'); shut(c);
+                    try { localStorage.setItem(k, c ? '0' : '1'); } catch (e) { }
+                });
+            });
+        })();
+    </script>
+    <script src="~/js/sx-find.js" asp-append-version="true"></script>
+    <script src="~/js/wms-runpill.js" asp-append-version="true"></script>
+    @await RenderSectionAsync("Scripts", required: false)
+</body>
+</html>

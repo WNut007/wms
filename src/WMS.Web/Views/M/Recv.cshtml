@@ -1,0 +1,147 @@
+@{
+    // Scan app: receive by PO (real). Same receipt drafts / post as /Inbound/Receipts (see MobileController header).
+    Layout = "~/Views/M/_MLayout.cshtml";
+    ViewData["Title"] = "รับสินค้า";
+    ViewData["Sub"] = "รับตาม PO เข้าโซนรับเข้า";
+    ViewData["Back"] = "/M";
+}
+<div x-data="mRecv()" style="display:contents">
+    @* ---------- open POs ---------- *@
+    <template x-if="view === 'list'">
+        <div style="display:contents">
+            <label class="scan"><i class="ti ti-scan"></i><input placeholder="สแกนเลข PO หรือเลขอ้างอิงผู้ขาย" x-model="code" @@keydown.enter.prevent="scan()" autocomplete="off" autocapitalize="characters"><span class="hint" x-text="loading ? 'กำลังโหลด…' : pos.length + ' PO'"></span></label>
+            <div class="warnbox" x-show="err" x-cloak><i class="ti ti-alert-triangle"></i><span x-text="err"></span></div>
+            <div class="ml">
+                <div class="hd">PO ที่รอรับ · คลังนี้ (ถึงกำหนดก่อน)</div>
+                <template x-for="p in pos" :key="p.id">
+                    <a class="it" href="#" @@click.prevent="openPo({ id: p.id, poNumber: p.poNumber })">
+                        <span class="ico"><i class="ti ti-file-invoice"></i></span>
+                        <div class="tx"><b class="mono" x-text="p.poNumber"></b><small x-text="[p.supplierName || p.supplierCode, p.ownerCode, p.expectedDate ? 'ส่ง ' + fmtD(p.expectedDate.slice(0, 10)) : ''].filter(Boolean).join(' · ')"></small></div>
+                        <span class="n" style="display:flex;flex-direction:column;align-items:flex-end;gap:2px"><span x-text="M.n(p.receivedBase) + ' / ' + M.n(p.orderedBase)"></span><span class="pill" :class="p.status === 'Receiving' ? 'warn' : 'info'" x-text="p.status === 'Receiving' ? 'กำลังรับ' : p.openLines + ' บรรทัด'"></span></span>
+                    </a>
+                </template>
+                <div class="it" x-show="!loading && !pos.length" x-cloak><span class="ico ok"><i class="ti ti-check"></i></span><div class="tx"><b>ไม่มี PO รอรับ</b><small>PO ที่เปิดหรือกำลังรับในคลังนี้จะขึ้นที่นี่</small></div></div>
+            </div>
+        </div>
+    </template>
+
+    @* ---------- one PO: scan SKU ---------- *@
+    <template x-if="view === 'po' && po">
+        <div style="display:contents">
+            <div class="step"><span class="mono" x-text="po.poNumber"></span><span class="bar"><i :style="{ width: pct() + '%' }"></i></span><span class="mono" x-text="M.n(got()) + ' / ' + M.n(ordered())"></span></div>
+            <label class="scan"><i class="ti ti-barcode"></i><input placeholder="สแกน SKU หรือบาร์โค้ดสินค้า" x-model="code" @@keydown.enter.prevent="scan()" autocomplete="off" autocapitalize="characters"><span class="hint" x-text="loading || busy ? 'กำลังโหลด…' : (po.supplierCode || po.ownerCode)"></span></label>
+            <div class="warnbox" x-show="err" x-cloak style="color:var(--error);background:var(--error-bg);border-color:var(--error)"><i class="ti ti-alert-triangle"></i><span x-text="err"></span></div>
+            <div class="ml">
+                <div class="hd">บรรทัดใน PO · แตะเพื่อรับโดยไม่สแกน</div>
+                <template x-for="l in lines" :key="l.purchaseOrderLineId">
+                    <a class="it" href="#" :class="{ done: left(l) <= 0 }" @@click.prevent="openLine(l)">
+                        <span class="chk" :class="{ on: left(l) <= 0 }"><i class="ti ti-check" x-show="left(l) <= 0"></i></span>
+                        <div class="tx"><b class="mono" x-text="l.productCode"></b><small x-text="(l.kitCode ? 'ชุด ' + l.kitCode + ' · ' : '') + l.productName + (ruleOf(l.productId).lot ? ' · ล็อต' : '') + (ruleOf(l.productId).serial ? ' · Serial' : '')"></small></div>
+                        <span class="n" style="display:flex;flex-direction:column;align-items:flex-end;gap:2px"><span x-text="M.n(l.received + inDraft(l)) + ' / ' + M.n(l.ordered)"></span><span class="pill info" x-show="inDraft(l) > 0" x-text="'ร่าง +' + M.n(inDraft(l))"></span></span>
+                    </a>
+                </template>
+            </div>
+            <div class="ml" x-show="draftLines().length" x-cloak>
+                <div class="hd" x-text="'ใบรับร่าง ' + (draft && draft.receivingNumber || '') + ' · ' + draftLines().length + ' รายการ ยังไม่เข้าสต็อก'"></div>
+                <template x-for="x in draftLines()" :key="x.lineKey">
+                    <div class="it">
+                        <span class="ico"><i class="ti ti-package"></i></span>
+                        <div class="tx"><b class="mono" x-text="x.productCode + ' · ' + M.n(x.entryQuantity) + ' ' + uomCode(x)"></b><small x-text="[x.lotNumber ? 'ล็อต ' + x.lotNumber : '', x.expiryDate ? 'หมด ' + fmtD(x.expiryDate.slice(0, 10)) : '', x.palletNumber ? 'LPN ' + x.palletNumber : '', x.locationCode].filter(Boolean).join(' · ')"></small></div>
+                        <button type="button" class="ibtn" title="เอาออก" @@click="askDel(x)"><i class="ti ti-trash"></i></button>
+                    </div>
+                </template>
+            </div>
+        </div>
+    </template>
+
+    @* ---------- one line: lot wizard + qty ---------- *@
+    <template x-if="view === 'line' && ln">
+        <div style="display:contents">
+            <div class="mc" style="padding:10px 14px">
+                <div class="mrow"><b class="mono" style="font-size:17px" x-text="L.productCode"></b><span class="sp"></span><span class="pill info" x-show="ruleOf(L.productId).template" x-text="'แม่แบบ ' + ruleOf(L.productId).template"></span></div>
+                <div style="font-size:14px" x-text="L.productName"></div>
+                <div class="dim" style="font-size:13px" x-text="'ค้างรับ ' + M.n(left(ln)) + ' ' + L.baseUomCode + (L.expectedLot ? ' · ล็อตที่แจ้ง ' + L.expectedLot : '')"></div>
+            </div>
+
+            <template x-if="cur()">
+                <div class="mc">
+                    <div class="mrow"><span class="eb" x-text="'ข้อมูล Lot ที่ต้องกรอก · ขั้นที่ ' + (st + 1) + ' / ' + steps.length"></span><span class="sp"></span><span style="font-size:12px;color:var(--text-dim)" x-text="st === steps.length - 1 ? 'ขั้นสุดท้าย' : 'อีก ' + (steps.length - 1 - st) + ' ขั้น'"></span></div>
+                    <div class="wz-dots" style="margin-top:8px"><template x-for="(s, i) in steps" :key="s.key"><i :class="i < st ? 'd' : i === st ? (bad ? 'e' : 'c') : ''"></i></template></div>
+                    <div class="wz-h"><b x-text="C.label"></b><span class="k" x-text="C.sub"></span><span class="req">* บังคับ</span></div>
+                    <template x-if="C.list && C.list.length">
+                        <div class="wz-opts">
+                            <template x-for="(o, i) in C.list" :key="o"><button type="button" :class="{ on: vals[C.key] === o }" @@click="pick(o)"><kbd x-text="i + 1"></kbd><span x-text="o"></span></button></template>
+                        </div>
+                    </template>
+                    <template x-if="!(C.list && C.list.length)">
+                        <label class="wz-in" :class="{ bad: bad }"><i class="ti" :class="bad ? 'ti-alert-circle' : C.type === 'Date' ? 'ti-calendar' : 'ti-barcode'"></i>
+                            <input :inputmode="C.type === 'Number' || C.type === 'Date' ? 'decimal' : null" x-model="vals[C.key]" @@keydown.enter.prevent="next()" @@input="bad = ''" autocomplete="off" autocapitalize="characters" :placeholder="C.key === 'LotNumber' ? 'ยิงบาร์โค้ด Lot บนกล่อง' : C.type === 'Date' ? 'วว/ดด/ปปปป' : 'ยิงหรือพิมพ์'"></label>
+                    </template>
+                    <template x-if="C.pattern"><div class="wz-mask"><template x-for="(m, i) in mask(cur())" :key="i"><span :class="m.cls" x-text="m.c"></span></template></div></template>
+                    <div class="wz-hint" :class="{ bad: bad }"><i class="ti" :class="bad ? 'ti-alert-circle' : 'ti-info-circle'"></i><span x-text="bad || (C.key === 'LotNumber' ? 'ยิงจากฉลาก หรือพิมพ์เอง · ถ้า Lot นี้เคยรับแล้ว ระบบดึงข้อมูลอื่นของ Lot มาให้ ไม่ต้องกรอกซ้ำ' : C.pattern ? 'รูปแบบ ' + C.pattern + ' (N = ตัวเลข, A = ตัวอักษร)' : C.list ? 'กดเลขบนเครื่อง หรือแตะตัวเลือก แล้วไปต่อทันที' : C.type === 'Date' ? (dateHint() || 'พิมพ์ 15/03/2027 หรือ 150327 · ปี พ.ศ. ก็ได้') : 'Enter = ถัดไป')"></span></div>
+                </div>
+            </template>
+
+            <div class="wz-note ok" x-show="found && st === 'qty'" x-cloak><i class="ti ti-circle-check"></i><div><b x-text="'Lot ' + (found && found.lot) + (found && found.draft ? ' อยู่ในใบรับร่างนี้แล้ว' : ' มีในระบบแล้ว')"></b> <span x-text="(found && found.draft ? '' : '(รับเมื่อ ' + (found && found.received) + ') · ') + 'ใช้ข้อมูลเดิมของ Lot นี้ ล็อกไว้เพราะ Lot เดียวกันต้องมีข้อมูลเดียวกัน · ฉลากไม่ตรง กด Lot ใหม่'"></span></div></div>
+
+            <template x-if="st === 'opt'">
+                <div class="mc">
+                    <div class="eb">ข้อมูล Lot ที่ไม่บังคับ</div>
+                    <template x-for="s in opts" :key="s.key">
+                        <label class="mfield" style="margin-top:10px"><span x-text="s.label + ' · ' + s.sub + (s.pattern ? ' · ' + s.pattern : '')"></span>
+                            <input :placeholder="s.type === 'Date' ? 'วว/ดด/ปปปป' : ''" x-model="vals[s.key]" :disabled="lock[s.key]" autocomplete="off" autocapitalize="characters" :list="s.list ? 'ol-' + s.key : null"></label>
+                    </template>
+                    <template x-for="s in opts.filter(function (o) { return o.list; })" :key="'dl' + s.key"><datalist :id="'ol-' + s.key"><template x-for="o in s.list" :key="o"><option :value="o"></option></template></datalist></template>
+                    <div class="wz-hint bad" x-show="bad" x-cloak><i class="ti ti-alert-circle"></i><span x-text="bad"></span></div>
+                </div>
+            </template>
+
+            <template x-if="st === 'qty'">
+                <div style="display:contents">
+                    <div class="mc wz-sum" style="padding:0" x-show="filled().length">
+                        <div class="ml" style="border:0"><div class="hd" x-text="'ข้อมูล Lot · ' + filled().length + ' ช่อง' + (opts.length ? ' · ช่องอื่น F2' : '')"></div></div>
+                        <template x-for="f in filled()" :key="f.key"><div class="r"><span><span x-text="f.label"></span><small x-text="f.sub"></small></span><b x-text="f.v"></b><a :class="{ lk: lock[f.key] }" @@click="edit(f.key)"><i class="ti" :class="lock[f.key] ? 'ti-lock' : 'ti-pencil'"></i></a></div></template>
+                    </div>
+                    <div class="mc">
+                        <div class="eb" style="margin-bottom:8px" x-text="'จำนวนที่รับ · = ' + M.n(base()) + ' ' + L.baseUomCode"></div>
+                        <div class="qty"><button type="button" @@click="step1(-1)">−</button><input type="number" inputmode="decimal" x-model.number="qty" @@keydown.enter.prevent="confirm()"><button type="button" @@click="step1(1)">+</button></div>
+                        <div class="mgrid2">
+                            <label class="mfield"><span>หน่วย</span><select class="msel" x-model="uom"><template x-for="u in rcvUnits()" :key="u.uomId"><option :value="u.uomId" x-text="u.code + (u.qtyPerBase !== 1 ? ' = ' + M.n(u.qtyPerBase) + ' ' + L.baseUomCode : '')" :selected="u.uomId === uom"></option></template></select></label>
+                            <label class="mfield"><span>เก็บที่ (โซนรับ)</span><select class="msel" x-model="loc"><template x-for="x in locs" :key="x.id"><option :value="x.id" x-text="x.code" :selected="x.id === loc"></option></template></select></label>
+                        </div>
+                        <label class="mfield" style="margin-top:10px"><span>LPN (ถ้าวางบนพาเลท ยิงป้าย LPN)</span><input x-model="lpn" placeholder="ไม่มีก็เว้นไว้" autocomplete="off" autocapitalize="characters" @@keydown.enter.prevent="confirm()"></label>
+                    </div>
+                    <div class="wz-note" x-show="serialHint" x-cloak><i class="ti ti-barcode"></i><div>SKU นี้ต้องยิง Serial ตอนรับ · หลังเพิ่มเข้าใบรับ ยิงที่ "ยิง Serial" (F7 ที่หน้าแรก) ก่อนโพสต์</div></div>
+                </div>
+            </template>
+            <div class="warnbox" x-show="err" x-cloak style="color:var(--error);background:var(--error-bg);border-color:var(--error)"><i class="ti ti-alert-triangle"></i><span x-text="err"></span></div>
+        </div>
+    </template>
+
+    <template x-teleport="body">
+        <div x-show="view !== 'list'" x-cloak>
+            <div class="mb-bar" x-show="view === 'po'">
+                <button type="button" @@click="back()"><i class="ti ti-arrow-left"></i><span>PO อื่น <kbd>Esc</kbd></span></button>
+                <button type="button" class="pri" :disabled="!draftLines().length || busy" @@click="askPost()"><i class="ti ti-circle-check"></i><span x-text="draftLines().length ? 'โพสต์เข้าสต็อก ' + draftLines().length + ' รายการ' : 'ยังไม่มีรายการ'"></span><kbd x-show="draftLines().length">F5</kbd></button>
+            </div>
+            <div class="mb-bar" x-show="view === 'line'">
+                <button type="button" @@click="prev()"><i class="ti ti-arrow-left"></i><span>ย้อน <kbd>Esc</kbd></span></button>
+                <button type="button" x-show="st === 'qty' && found" @@click="newLot()"><i class="ti ti-tags"></i><span>Lot ใหม่</span></button>
+                <button type="button" x-show="(st === 'qty' && !found) || st === 'opt'" :disabled="!opts.length" @@click="toOpt()"><i class="ti ti-list-details"></i><span x-text="st === 'opt' ? 'เสร็จ' : 'ช่องอื่น'"></span><kbd>F2</kbd></button>
+                <button type="button" class="pri" :disabled="busy || (cur() && C.list && !vals[C.key])" @@click="cur() ? next() : confirm()"><i class="ti" :class="cur() ? 'ti-arrow-right' : 'ti-check'"></i><span x-text="cur() ? 'ถัดไป' : st === 'opt' ? 'ใช้ข้อมูลนี้' : 'เพิ่มในใบรับ'"></span><kbd>Enter</kbd></button>
+            </div>
+        </div>
+    </template>
+    <template x-teleport="body">
+        <div class="msheet" x-show="ask || del" x-cloak @@click.self="ask = null; del = null">
+            <div class="box" role="alertdialog" aria-modal="true">
+                <b x-text="ask ? 'โพสต์ใบรับเข้าสต็อก?' : 'เอารายการนี้ออกจากใบรับ?'"></b>
+                <p x-text="ask ? (draft && draft.receivingNumber) + ' · ' + draftLines().length + ' รายการ เข้าโซนรับเข้า และนับเป็นยอดรับของ ' + (po && po.poNumber) + ' · ยกเลิกภายหลังต้องทำที่หน้าใบรับ' : (del && (del.productCode + ' · ' + M.n(del.entryQuantity) + ' ' + uomCode(del) + (del.lotNumber ? ' · ล็อต ' + del.lotNumber : '')))"></p>
+                <div class="bt2">
+                    <button type="button" @@click="ask = null; del = null">ไม่ใช่ <kbd>Esc</kbd></button>
+                    <button type="button" :class="ask ? 'pri' : 'dan'" @@click="ask ? post() : doDel()"><span x-text="ask ? 'โพสต์' : 'เอาออก'"></span> <kbd>Enter</kbd></button>
+                </div>
+            </div>
+        </div>
+    </template>
+</div>

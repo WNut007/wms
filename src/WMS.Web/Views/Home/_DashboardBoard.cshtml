@@ -1,0 +1,206 @@
+@model WMS.DAL.Repositories.Dashboard.WmsDashboard
+@using System.Globalization
+@using WMS.Web.ViewModels.Oms
+@{
+    var k = Model.Kpis; var a = Model.Alerts;
+    var inv = CultureInfo.InvariantCulture;
+    string N(decimal v) => v.ToString("#,0.##", inv);
+    string F(double v) => v.ToString("0.#", inv);
+    var cards = new[]
+    {
+        (Url: Url.Action("Index", "InboundPurchaseOrders"), Label: "รอรับเข้า", Pill: "PO", Tone: "info", Count: k.PoOpen, Unit: "ใบ", Cap: $"ค้างรับ {N(k.PoRemaining)} ชิ้น", Art: "new"),
+        (Url: Url.Action("Index", "Putaway"), Label: "รอจัดเก็บ", Pill: k.PutawayRows > 0 ? "รอทำ" : "ว่าง", Tone: k.PutawayRows > 0 ? "warn" : "ok", Count: k.PutawayRows, Unit: "รายการ", Cap: $"{N(k.PutawayQty)} ชิ้น พักอยู่โซนรับเข้า", Art: "all"),
+        (Url: Url.Action("Index", "PickTasks"), Label: "รอหยิบ", Pill: "ขาออก", Tone: "acc", Count: k.ToPick, Unit: "ออเดอร์", Cap: $"งานหยิบที่ยังไม่เสร็จ {k.PickTasks}", Art: "run"),
+        (Url: Url.Action("Index", "PackStation"), Label: "รอแพ็ก", Pill: "สถานีแพ็ก", Tone: "info", Count: k.ToPack, Unit: "ออเดอร์", Cap: $"งานแพ็กรอเปิด {k.PackTasks}", Art: "chk"),
+        (Url: Url.Action("Index", "Shipments"), Label: "ส่งออกวันนี้", Pill: "ดี", Tone: "ok", Count: k.ShippedToday, Unit: "พัสดุ", Cap: $"เมื่อวาน {k.ShippedYesterday} พัสดุ", Art: "ship"),
+    };
+    var alerts = new List<(string Icon, string Tone, int Count, string Unit, string Label, string Url)>();
+    if (a.PoOverdue > 0) alerts.Add(("ti-calendar-x", "err", a.PoOverdue, "ใบ", "PO เลยวันนัดส่ง", Url.Action("Index", "InboundPurchaseOrders")!));
+    if (a.SoLate > 0) alerts.Add(("ti-clock-exclamation", "err", a.SoLate, "ออเดอร์", "ออเดอร์เลยกำหนดส่ง", Url.Action("Index", "SalesOrders")!));
+    if (a.SoShort > 0) alerts.Add(("ti-package-off", "warn", a.SoShort, "ออเดอร์", "จัดสรรสต็อกไม่ครบ", Url.Action("Index", "SalesOrders")!));
+    if (a.LotsExpiring > 0) alerts.Add(("ti-hourglass-low", "warn", a.LotsExpiring, "ล็อต", "หมดอายุใน 30 วัน", Url.Action("Index", "Locate")!));
+    if (a.BlockedWithStock > 0) alerts.Add(("ti-lock", "warn", a.BlockedWithStock, "ช่อง", "ช่องถูกบล็อกแต่มีของ", Url.Action("Index", "Locate")!));
+    if (a.TransfersInTransit > 0) alerts.Add(("ti-truck", "info", a.TransfersInTransit, "ใบ", "ใบโอนอยู่ระหว่างทาง", Url.Action("Index", "InventoryTransfers")!));
+    if (a.CountsReview > 0) alerts.Add(("ti-checklist", "info", a.CountsReview, "รอบ", "ตรวจนับรออนุมัติ", Url.Action("Index", "CycleCounts")!));
+    if (a.AdjustmentsPending > 0) alerts.Add(("ti-adjustments", "info", a.AdjustmentsPending, "ใบ", "ปรับสต็อกรออนุมัติ", Url.Action("Index", "Adjustments")!));
+
+    // 14-day chart geometry (server-rendered SVG; no chart library).
+    const double W = 760, H = 230, L = 44, B = 24, T = 10;
+    var max = (double)Model.Days.Select(d => Math.Max(d.Received, d.Picked)).DefaultIfEmpty(0).Max();
+    var step = max <= 0 ? 100 : Math.Pow(10, Math.Floor(Math.Log10(max / 4)));
+    var tick = new[] { 1, 2, 2.5, 5, 10 }.Select(m => m * step).First(t => t * 4 >= max);
+    var top = tick * 4;
+    var slot = (W - L) / Math.Max(1, Model.Days.Count);
+    var bw = Math.Min(16, slot * 0.32);
+    double Y(decimal v) => T + (H - T - B) * (1 - (double)v / top);
+    var totRecv = Model.Days.Sum(d => d.Received); var totPick = Model.Days.Sum(d => d.Picked);
+
+    var stages = new Dictionary<string, (string Label, string Sub, string Tone, string? Url)>
+    {
+        ["open"] = ("รอจัดสรรสต็อก", "Open", "mute", Url.Action("Index", "SalesOrders")),
+        ["alloc"] = ("จัดสรรแล้ว รอหยิบ", "Allocated", "info", Url.Action("Index", "PickTasks")),
+        ["pick"] = ("กำลังหยิบ", "Picking", "acc", Url.Action("Index", "PickTasks")),
+        ["pack"] = ("หยิบแล้ว รอแพ็ก", "Picked", "warn", Url.Action("Index", "PackStation")),
+        ["ready"] = ("แพ็กแล้ว รอส่ง", "Packed", "info", Url.Action("Index", "Shipments")),
+        ["shipped"] = ("ส่งออกวันนี้", "Shipped", "ok", Url.Action("Index", "Shipments")),
+    };
+    var stageMax = Math.Max(1, Model.Outbound.Select(s => s.Count).DefaultIfEmpty(0).Max());
+    var ownerTotal = Model.Owners.Sum(o => o.Qty);
+    string ZoneTh(string t) => t switch { "Receiving" => "รับเข้า", "Staging" => "พักของ", "Storage" => "จัดเก็บ", "Picking" => "หน้าหยิบ", "Packing" => "แพ็ก", "Shipping" => "ส่งออก", "Quarantine" => "กักกัน", "Returns" => "รับคืน", _ => t };
+    string Fill(int pct) => pct >= 90 ? "f4" : pct >= 50 ? "f3" : pct > 0 ? "f2" : "f1";
+    (string Icon, string Th, string Tone) Mv(string t) => t switch
+    {
+        "Receive" => ("ti-truck-delivery", "รับเข้า", "info"), "Putaway" => ("ti-arrow-bar-to-down", "จัดเก็บ", "acc"),
+        "Pick" => ("ti-hand-grab", "หยิบ", "warn"), "Transfer" => ("ti-arrows-exchange", "โอน", "info"),
+        "Adjust" => ("ti-adjustments", "ปรับ", "err"), "Cycle" => ("ti-checklist", "นับ", "info"), "Move" => ("ti-arrows-move", "ย้าย", "acc"),
+        "Return" => ("ti-arrow-back-up", "รับคืน", "info"), _ => ("ti-circle", t, "mute"),
+    };
+    var nowLocal = DateTime.UtcNow.AddHours(7);
+}
+<div class="kstrip db-k" style="--kn:5">
+    @foreach (var c in cards)
+    {
+        <a class="kc @c.Tone" href="@c.Url">
+            <span class="kt">@c.Label<span class="pill">@c.Pill</span></span>
+            <b>@c.Count.ToString("N0")<u>@c.Unit</u></b>
+            <small>@c.Cap</small>
+            <partial name="_OmsKpiArt" model="c.Art" />
+        </a>
+    }
+</div>
+
+@if (alerts.Count > 0)
+{
+    <div class="db-alerts" style="--n:@alerts.Count">
+        <div class="as-title"><i class="ti ti-bell"></i><div><small>ต้องดำเนินการ</small><b>@alerts.Count เรื่อง</b></div></div>
+        @foreach (var x in alerts)
+        {
+            <a class="as-cell @x.Tone" href="@x.Url"><span class="top"><span class="ic"><i class="ti @x.Icon"></i></span><span class="num">@x.Count</span><span class="unit">@x.Unit</span><i class="ti ti-arrow-right cv"></i></span><span class="lb">@x.Label</span></a>
+        }
+    </div>
+}
+else
+{
+    <div class="db-alerts none"><div class="as-title"><i class="ti ti-circle-check"></i><div><small>ต้องดำเนินการ</small><b>ไม่มีเรื่องค้าง</b></div></div></div>
+}
+
+<div class="db-row r2">
+    <section class="of-sec" data-sec="dash-trend">
+        <h2>รับเข้า / หยิบออก 14 วัน<span class="sec-sum">รับ @N(totRecv) · หยิบ @N(totPick) ชิ้น</span>
+            <span class="sec-sp"></span>
+            <span class="db-lg"><i class="r"></i>รับเข้า <b>@N(totRecv)</b></span><span class="db-lg"><i class="p"></i>หยิบออก <b>@N(totPick)</b></span></h2>
+        <div class="sec-b">
+            <svg class="db-chart" viewBox="0 0 @F(W) @F(H)" role="img" aria-label="ชิ้นที่รับเข้าและหยิบออกต่อวัน 14 วันล่าสุด">
+                @for (var g = 0; g <= 4; g++)
+                {
+                    var gy = T + (H - T - B) * (1 - g / 4.0);
+                    <line x1="@F(L)" x2="@F(W)" y1="@F(gy)" y2="@F(gy)" class="gl" />
+                    @Html.Raw($"<text x=\"{F(L - 6)}\" y=\"{F(gy + 4)}\" text-anchor=\"end\" class=\"ax\">{(tick * g).ToString("#,0", inv)}</text>")
+                }
+                @for (var i = 0; i < Model.Days.Count; i++)
+                {
+                    var d = Model.Days[i]; var cx = L + slot * i + slot / 2; var isToday = i == Model.Days.Count - 1;
+                    if (isToday) { <rect x="@F(L + slot * i + 2)" y="@F(T)" width="@F(slot - 4)" height="@F(H - T - B)" class="today" /> }
+                    <rect x="@F(cx - bw - 1)" y="@F(Y(d.Received))" width="@F(bw)" height="@F(H - B - Y(d.Received))" class="br"><title>@d.Day.ToString("d MMM", new CultureInfo("th-TH")) รับเข้า @N(d.Received) ชิ้น</title></rect>
+                    <rect x="@F(cx + 1)" y="@F(Y(d.Picked))" width="@F(bw)" height="@F(H - B - Y(d.Picked))" class="bp"><title>@d.Day.ToString("d MMM", new CultureInfo("th-TH")) หยิบออก @N(d.Picked) ชิ้น</title></rect>
+                    @Html.Raw($"<text x=\"{F(cx)}\" y=\"{F(H - 7)}\" text-anchor=\"middle\" class=\"ax{(isToday ? " td" : "")}\">{(isToday ? "วันนี้" : d.Day.ToString("dd/MM", inv))}</text>")
+                }
+            </svg>
+        </div>
+    </section>
+    <section class="of-sec" data-sec="dash-out">
+        <h2>ขั้นตอนขาออก<span class="sec-sum">@Model.Outbound.Where(s => s.Stage != "shipped").Sum(s => s.Count) ออเดอร์ค้าง</span><span class="sec-sp"></span><small class="db-h-note">ออเดอร์ที่ยังไม่ปิด</small></h2>
+        <div class="sec-b flush">
+            <div class="db-flow">
+                @foreach (var s in Model.Outbound)
+                {
+                    var st = stages[s.Stage];
+                    <a class="fl @st.Tone" href="@st.Url">
+                        <span class="nm">@st.Label<small>@st.Sub</small></span>
+                        <span class="bar"><i style="width:@F(s.Count == 0 ? 0 : Math.Max(3, 100.0 * s.Count / stageMax))%"></i></span>
+                        <b>@s.Count</b>
+                    </a>
+                }
+            </div>
+        </div>
+    </section>
+</div>
+
+<div class="db-row r3">
+    <section class="of-sec" data-sec="dash-zones">
+        <h2><span class="db-ttl">พื้นที่จัดเก็บตามโซน</span><span class="sec-sum">@Model.Zones.Sum(z => z.Used)/@Model.Zones.Sum(z => z.Total) ช่องมีของ</span><span class="sec-sp"></span></h2>
+        <div class="sec-b flush">
+            @if (Model.Zones.Count == 0)
+            {
+                <div class="empty sm">@EmptyTray.Icon<h3>ยังไม่มีโซนในคลังนี้</h3></div>
+            }
+            else
+            {
+                <table class="db-t">
+                    <thead><tr><th>โซน</th><th>ใช้แล้ว</th><th class="n">ว่าง</th><th class="n">ชิ้น</th></tr></thead>
+                    <tbody>
+                    @foreach (var z in Model.Zones)
+                    {
+                        var pct = z.Total == 0 ? 0 : (int)Math.Round(100.0 * z.Used / z.Total);
+                        <tr>
+                            <td class="zn"><b class="mono">@z.Code</b>@if (z.Blocked > 0) { <span class="chip warn" title="ตำแหน่งถูกบล็อก / ซ่อม @z.Blocked ช่อง"><i class="ti ti-lock"></i>@z.Blocked</span> }<small>@ZoneTh(z.Type) · @z.Name</small></td>
+                            <td class="fillc"><span class="fw"><span class="fill"><i class="@Fill(pct)" style="width:@pct%"></i></span><span class="mono">@pct%</span></span></td>
+                            <td class="n mono">@(z.Total - z.Used)</td>
+                            <td class="n mono">@N(z.Qty)</td>
+                        </tr>
+                    }
+                    </tbody>
+                </table>
+                <div class="db-legend"><span class="db-fl">ใช้พื้นที่ <i class="f2"></i>&lt;50% <i class="f3"></i>50–89% <i class="f4"></i>90%+</span></div>
+            }
+        </div>
+    </section>
+    <section class="of-sec" data-sec="dash-owners">
+        <h2><span class="db-ttl">เจ้าของสินค้า (Storer)</span><span class="sec-sum">@Model.Owners.Count ราย</span><span class="sec-sp"></span><small class="db-h-note">สต็อกมากสุด 5 ราย</small></h2>
+        <div class="sec-b flush">
+            @if (Model.Owners.Count == 0)
+            {
+                <div class="empty sm">@EmptyTray.Icon<h3>ยังไม่มีสต็อกในคลังนี้</h3></div>
+            }
+            else
+            {
+                <div class="db-own">
+                @foreach (var o in Model.Owners)
+                {
+                    var share = ownerTotal == 0 ? 0 : (double)(o.Qty / ownerTotal) * 100;
+                    <div class="ow">
+                        <span class="av">@(o.Code.Length >= 2 ? o.Code[..2] : o.Code)</span>
+                        <span class="nm"><b>@o.Name</b><small class="mono">@o.Code · @o.Skus SKU</small></span>
+                        <span class="q"><b class="mono">@N(o.Qty)</b><small>@F(share)%</small></span>
+                        <span class="sh"><i style="width:@F(share)%"></i></span>
+                    </div>
+                }
+                </div>
+            }
+        </div>
+    </section>
+    <section class="of-sec" data-sec="dash-recent">
+        <h2><span class="db-ttl">ความเคลื่อนไหวล่าสุด</span><span class="sec-sum">@Model.Recent.Count รายการ</span><span class="sec-sp"></span></h2>
+        <div class="sec-b flush">
+            @if (Model.Recent.Count == 0)
+            {
+                <div class="empty sm">@EmptyTray.Icon<h3>ยังไม่มีความเคลื่อนไหวใน 30 วัน</h3></div>
+            }
+            else
+            {
+                <ul class="db-mv">
+                @foreach (var m in Model.Recent)
+                {
+                    var t = Mv(m.Type); var local = m.At.AddHours(7);
+                    <li>
+                        <span class="ic @t.Tone"><i class="ti @t.Icon"></i></span>
+                        <span class="nm"><b><span class="mono">@m.Sku</span> <span class="dim">@m.ProductName</span></b><small>@t.Th@(m.Location is null ? "" : " · " + m.Location)@(m.UserName is null ? "" : " · " + m.UserName)</small></span>
+                        <span class="q"><b class="mono @(m.Qty < 0 ? "neg" : "pos")">@(m.Qty > 0 ? "+" : "")@N(m.Qty)</b><small>@(local.Date == nowLocal.Date ? local.ToString("HH:mm") : local.ToString("dd/MM HH:mm"))</small></span>
+                    </li>
+                }
+                </ul>
+            }
+        </div>
+    </section>
+</div>
+<script>document.getElementById('dbAt').textContent = 'อัปเดต @nowLocal.ToString("HH:mm:ss")';</script>

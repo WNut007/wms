@@ -1,0 +1,12 @@
+@model IEnumerable<(string Key, string Label, string Pill, string Tone, string Caption, string Art, string Unit)>
+<div role="tablist" aria-label="สรุป" class="kstrip" style="--kn: @Model.Count()">
+    @foreach (var c in Model)
+    {
+        <button type="button" role="tab" class="kc @c.Tone" :class="{ on: stage === '@c.Key' }" :aria-selected="stage === '@c.Key'" @@click="setTab('@c.Key')">
+            <span class="kt">@c.Label<span class="pill">@c.Pill</span></span>
+            <b><span x-text="(counts['@c.Key'] || 0).toLocaleString()">0</span><u>@c.Unit</u></b>
+            <small>@c.Caption</small>
+            <partial name="_OmsKpiArt" model="c.Art" />
+        </button>
+    }
+</div>

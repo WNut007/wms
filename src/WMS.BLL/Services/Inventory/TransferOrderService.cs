@@ -181,6 +181,7 @@ public sealed class TransferOrderService : ITransferOrderService
             TransactionScopeAsyncFlowOption.Enabled);
 
         var stockRepo = _stockRepoFactory.For(tenantId);
+        Guid? transitLocationId = null;
 
         foreach (var d in lines)
         {
@@ -201,8 +202,20 @@ public sealed class TransferOrderService : ITransferOrderService
             // _NonNegative throws if insufficient — TX rolls back.
             await stockRepo.UpsertOnHandAsync(key, -d.QtyDispatched, ctx, ct);
 
+            // Phase 1 IN-TRANSIT: the dispatched qty now sits in the destination
+            // warehouse's IN-TRANSIT bin (same owner / lot / pallet) so it stays on the
+            // books, is visible as "incoming" at the destination, and can't be allocated
+            // (Transit zones are excluded from allocation).
+            transitLocationId ??= await repo.GetOrCreateTransitLocationAsync(detail.Header.ToWarehouseId, ct);
+            var transitKey = key with { LocationId = transitLocationId.Value };
+            await stockRepo.UpsertOnHandAsync(transitKey, d.QtyDispatched, ctx with
+            {
+                Notes = $"In transit (transfer {detail.Header.TransferNumber})",
+            }, ct);
+
             await repo.UpdateLineDispatchedAsync(
                 d.LineId, d.QtyDispatched, currentUserId, ct);
+            await repo.SetLineTransitLocationAsync(d.LineId, transitLocationId.Value, ct);
         }
 
         var statusChanged = await repo.SetInTransitAsync(transferId, currentUserId, ct);
@@ -280,21 +293,44 @@ public sealed class TransferOrderService : ITransferOrderService
             // Only write Stock when we received something. Zero-receive
             // (whole shipment lost on this line) skips the Stock write
             // but still records the variance.
+            var key = new StockKey(
+                sourceLine.ToLocationId, sourceLine.ProductId,
+                sourceLine.LotId, sourceLine.PalletId,
+                sourceLine.OwnerId, sourceLine.UomId);
+
             if (r.QtyReceived > 0m)
             {
-                var key = new StockKey(
-                    sourceLine.ToLocationId, sourceLine.ProductId,
-                    sourceLine.LotId, sourceLine.PalletId,
-                    sourceLine.OwnerId, sourceLine.UomId);
-
                 var ctx = new StockMovementContext(
                     MovementType: StockMovementType.Transfer,
                     PerformedBy: currentUserId,
                     ReferenceType: "TransferOrderLine",
                     ReferenceId: sourceLine.Id,
-                    Notes: $"Received (transfer {detail.Header.TransferNumber})");
+                    Notes: $"Received (transfer {detail.Header.TransferNumber})",
+                    EnforceLocationCapacity: true);
 
+                if (sourceLine.TransitLocationId is { } transitIn)
+                {
+                    // IN-TRANSIT -> destination bin (one move, both movements paired).
+                    await stockRepo.UpsertOnHandAsync(key with { LocationId = transitIn },
+                        -r.QtyReceived, ctx with { EnforceLocationCapacity = false }, ct);
+                }
                 await stockRepo.UpsertOnHandAsync(key, r.QtyReceived, ctx, ct);
+            }
+
+            // Short receipt: whatever did not arrive is written off from IN-TRANSIT so the
+            // transit bin returns to zero. The loss stays visible on the line
+            // (QtyLossInTransit / QtyWrittenOff) and in the movement log.
+            var shortQty = sourceLine.QtyDispatched!.Value - r.QtyReceived;
+            if (shortQty > 0m && sourceLine.TransitLocationId is { } transitShort)
+            {
+                await stockRepo.UpsertOnHandAsync(key with { LocationId = transitShort }, -shortQty,
+                    new StockMovementContext(
+                        MovementType: StockMovementType.Adjust,
+                        PerformedBy: currentUserId,
+                        ReferenceType: "TransferVariance",
+                        ReferenceId: sourceLine.Id,
+                        Notes: $"Short receipt written off (transfer {detail.Header.TransferNumber})"), ct);
+                await repo.AddLineWrittenOffAsync(sourceLine.Id, shortQty, ct);
             }
 
             await repo.UpdateLineReceivedAsync(
@@ -360,7 +396,32 @@ public sealed class TransferOrderService : ITransferOrderService
             throw new InvalidOperationException(
                 $"Cannot mark as Lost in state '{detail.Header.Status}' — only InTransit can be Lost.");
 
+        using var scope = new TransactionScope(
+            TransactionScopeOption.Required,
+            new TransactionOptions { IsolationLevel = System.Transactions.IsolationLevel.ReadCommitted },
+            TransactionScopeAsyncFlowOption.Enabled);
+
+        // Phase 1: everything still in IN-TRANSIT for this transfer is written off.
+        var stockRepo = _stockRepoFactory.For(tenantId);
+        foreach (var line in detail.Lines.Where(l => l.Status == "Dispatched" && l.TransitLocationId.HasValue))
+        {
+            var qty = line.QtyDispatched ?? 0m;
+            if (qty <= 0m) continue;
+            var key = new StockKey(line.TransitLocationId!.Value, line.ProductId, line.LotId,
+                line.PalletId, line.OwnerId, line.UomId);
+            await stockRepo.UpsertOnHandAsync(key, -qty, new StockMovementContext(
+                MovementType: StockMovementType.Adjust,
+                PerformedBy: currentUserId,
+                ReferenceType: "TransferLoss",
+                ReferenceId: line.Id,
+                Notes: $"Lost in transit (transfer {detail.Header.TransferNumber}): {reason.Trim()}"), ct);
+            await repo.AddLineWrittenOffAsync(line.Id, qty, ct);
+        }
+
         var changed = await repo.SetLostAsync(transferId, reason.Trim(), currentUserId, ct);
+        if (!changed)
+            return false; // concurrent change — scope not completed, write-offs roll back
+        scope.Complete();
         if (changed)
             _logger.LogInformation(
                 "Marked transfer {TransferNumber} ({Id}) as Lost — reason: {Reason}",

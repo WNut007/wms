@@ -1,133 +1,228 @@
 @model WMS.Web.Models.Auth.LoginViewModel
 @{
-    ViewData["Title"] = "Sign in";
+    // Shared login (2026-12-13): one page for both products, branded by URL.
+    var oms = Model.App == "oms";
+    var product = oms ? "OMS" : "WMS";
+    var c = oms ? "#DB2777" : "#6D28D9";
+    var c2 = oms ? "#F472B6" : "#A78BFA";
+    var thName = oms ? "ระบบจัดการออเดอร์" : "ระบบจัดการคลังสินค้า";
+    var enName = oms ? "Order Management System" : "Warehouse Management System";
+    ViewData["Title"] = "เข้าสู่ระบบ";
+    ViewData["Product"] = "Ship Code " + product;
+    const string sPath = "M14 10 L54 10 L47 19 L23 19 L23 24 L50 35 L50 38.5 L34.5 54 L10 54 L17 45 L41 45 L41 40 L14 29 Z";
+    const string sCut = "M50 42.2 L50 54 L38.2 54 Z";
+    var notice = TempData["LoginNotice"] as string;
+    var serverError = ViewData.ModelState[string.Empty]?.Errors.FirstOrDefault()?.ErrorMessage;
+    string? FieldError(string key) => ViewData.ModelState[key]?.Errors.FirstOrDefault()?.ErrorMessage;
+}
+@section Head {
+    <link href="https://fonts.googleapis.com/css2?family=Anuphan:wght@@400;500;600;700&family=Plus+Jakarta+Sans:wght@@600;700;800&family=JetBrains+Mono:wght@@500;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="~/css/auth-login-v2.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/auth-qms.css" asp-append-version="true" />
+    <meta name="theme-color" content="@c" />
 }
 
-<div class="wms-login-page">
-    <aside class="wms-login-hero">
-        <div class="wms-login-hero-content">
-            <div class="wms-login-logo">
-                <div class="wms-login-logo-icon">
-                    <i class="ti ti-package" style="font-size: 22px; color: white;"></i>
-                </div>
-                <span class="wms-login-logo-text">WMS</span>
-            </div>
-
-            <span class="wms-login-pill">
-                <i class="ti ti-sparkles" style="font-size: 12px;"></i>
-                Built for modern logistics
-            </span>
-
-            <h1 class="wms-login-tagline">
-                Run your warehouse like a SaaS company
-            </h1>
+<div class="sl-page" data-app="@Model.App" id="sl-page">
+    <section class="sl-left">
+        <div class="sl-lang" role="group" aria-label="Language">
+            <i class="ti ti-world" aria-hidden="true"></i>
+            <button type="button" data-lang="th" class="on">TH</button>
+            <button type="button" data-lang="en">EN</button>
         </div>
 
-        <div class="wms-login-stats">
-            <div class="wms-login-stat">
-                <p class="wms-login-stat-value">99.9%</p>
-                <p class="wms-login-stat-label">Uptime SLA</p>
-            </div>
-            <div class="wms-login-stat">
-                <p class="wms-login-stat-value">5K+</p>
-                <p class="wms-login-stat-label">Orders / day</p>
-            </div>
-            <div class="wms-login-stat">
-                <p class="wms-login-stat-value">3PL+</p>
-                <p class="wms-login-stat-label">Multi-tenant</p>
-            </div>
-        </div>
-    </aside>
+        <div class="sl-body">
+            <a class="sl-logo" href="@(oms ? "/oms/login" : Url.Action("Login"))">
+                <svg viewBox="8 8 48 48" width="40" height="40" aria-hidden="true"><path d="@sPath" fill="#0B1F3A" /><path d="@sCut" fill="@c" /></svg>
+                <span class="t">Ship Code <span>@product</span><small data-i18n="@(oms ? "omsName" : "wmsName")">@thName</small></span>
+            </a>
 
-    <main class="wms-login-form">
-        <div class="wms-login-form-inner">
-            <h2 class="wms-login-form-title">Welcome back</h2>
-            <p class="wms-login-form-subtitle">Sign in to manage your warehouse operations</p>
+            @* ── 1. password form ───────────────────────────────── *@
+            <div data-view="pw">
+                <h1 class="sl-h1" data-i18n="welcome">ยินดีต้อนรับกลับ</h1>
+                <p class="sl-sub" data-i18n="@(oms ? "subOms" : "subWms")">@(oms ? "เข้าสู่ระบบเพื่อจัดการออเดอร์ทุกช่องทาง" : "เข้าสู่ระบบเพื่อเริ่มงานในคลังสินค้า")</p>
 
-            @if (TempData["LoginNotice"] is string notice && !string.IsNullOrEmpty(notice))
-            {
-                <div class="wms-error-msg mb-3" style="background: #FEF3C7; border-left: 3px solid #D97706; padding: 10px 14px; color: #92400E;">
-                    @notice
-                </div>
-            }
-
-            <form asp-action="Login" method="post" novalidate data-av-login-form>
-                <input type="hidden" asp-for="ReturnUrl" />
-
-                @* TD-116 — dynamic banner slot populated by
-                   auth-login.js based on the JSON response status
-                   (auth_failed / locked / rate_limited / success). *@
-                <div data-av-login-banner></div>
-
-                @* ModelState fallback for non-JS clients only. JS path
-                   never renders ModelState — it parses JSON instead. *@
-                <noscript>
-                    <div asp-validation-summary="ModelOnly" class="wms-error-msg mb-3"></div>
-                </noscript>
-
-                <div class="wms-login-field av-field">
-                    <label class="wms-label" asp-for="Email">EMAIL</label>
-                    <input asp-for="Email"
-                           class="wms-input wms-login-form-input"
-                           placeholder="you@company.com"
-                           autocomplete="username"
-                           autofocus
-                           data-av-email />
-                    <div class="av-field-msg" data-av-email-msg></div>
-                    <span asp-validation-for="Email" class="wms-error-msg"></span>
+                <div data-banner>
+                    @if (!string.IsNullOrEmpty(notice))
+                    {
+                        <div class="sl-banner warn"><i class="ti ti-info-circle"></i><span>@notice</span></div>
+                    }
+                    @if (!string.IsNullOrEmpty(serverError))
+                    {
+                        <div class="sl-banner"><i class="ti ti-alert-triangle"></i><span>@serverError</span></div>
+                    }
                 </div>
 
-                <div class="wms-login-field av-field">
-                    <div class="wms-login-field-header">
-                        <label class="wms-label" asp-for="Password">PASSWORD</label>
-                        <a href="#" class="wms-login-field-link">Forgot password?</a>
+                <form asp-action="Login" method="post" novalidate id="sl-form">
+                    <input type="hidden" asp-for="ReturnUrl" />
+                    <input type="hidden" asp-for="App" />
+
+                    <div class="sl-f @(FieldError("Email") is null ? "" : "err")" data-field="Email">
+                        @if (oms)
+                        {
+                            <label for="Email" data-i18n="email">อีเมล</label>
+                            <div class="sl-in"><i class="ti ti-mail" aria-hidden="true"></i>
+                                <input asp-for="Email" type="email" autocomplete="username" spellcheck="false" autocapitalize="off"
+                                       placeholder="name@company.com" />
+                            </div>
+                        }
+                        else
+                        {
+                            <label for="Email" data-i18n="id">อีเมล หรือรหัสพนักงาน</label>
+                            <div class="sl-in"><i class="ti ti-id-badge-2" aria-hidden="true"></i>
+                                <input asp-for="Email" type="text" autocomplete="username" spellcheck="false" autocapitalize="off"
+                                       placeholder="ใส่อีเมล หรือรหัสพนักงาน" data-i18n-ph="idPh" />
+                                <button type="button" class="ib" data-go-badge title="สแกนบัตรพนักงาน" data-i18n-title="scanTitle"><i class="ti ti-scan"></i></button>
+                            </div>
+                        }
+                        <div class="sl-msg" data-msg>@FieldError("Email")</div>
                     </div>
-                    <div class="av-input-wrap">
-                        <input asp-for="Password"
-                               type="password"
-                               class="wms-input wms-login-form-input"
-                               placeholder="••••••••"
-                               autocomplete="current-password"
-                               data-av-password />
-                        <button type="button" class="av-input-toggle"
-                                aria-label="Show password"
-                                data-av-toggle data-av-toggle-target="#Password">
-                            <i class="ti ti-eye"></i>
-                        </button>
+
+                    @* select-v2: the workspace is picked after sign-in. This field only opens (WMS) when an
+                       employee code is typed — codes are per company. Remembered per device. *@
+                    <div class="sl-f @(FieldError("Workspace") is null ? "sl-hide" : "err")" data-field="Workspace" data-ws-field>
+                        <label for="Workspace"><span data-i18n="ws">รหัสพื้นที่ทำงาน</span> <small>(Workspace)</small></label>
+                        <div class="sl-in"><i class="ti ti-building-warehouse" aria-hidden="true"></i>
+                            <input asp-for="Workspace" class="mono" autocomplete="organization" spellcheck="false"
+                                   placeholder="เช่น SHIPCODE-BKK" data-i18n-ph="wsPh" />
+                        </div>
+                        <div class="sl-msg" data-msg>@FieldError("Workspace")</div>
                     </div>
-                    <span asp-validation-for="Password" class="wms-error-msg"></span>
+
+                    <div class="sl-f @(FieldError("Password") is null ? "" : "err")" data-field="Password">
+                        <label for="Password" data-i18n="pw">รหัสผ่าน</label>
+                        <div class="sl-in"><i class="ti ti-lock" aria-hidden="true"></i>
+                            <input asp-for="Password" type="password" autocomplete="current-password" placeholder="••••••••" />
+                            <button type="button" class="ib" data-toggle-pw title="แสดงรหัสผ่าน" data-i18n-title="showPw"><i class="ti ti-eye"></i></button>
+                        </div>
+                        <div class="sl-msg" data-msg>@FieldError("Password")</div>
+                    </div>
+
+                    <div class="sl-row">
+                        <label class="sl-chk"><input asp-for="RememberMe" type="checkbox" /> <span data-i18n="remember">จำการเข้าระบบบนเครื่องนี้</span></label>
+                        <a href="#" data-forgot data-i18n="forgot">ลืมรหัสผ่าน?</a>
+                    </div>
+
+                    <button type="submit" class="sl-btn" data-submit>
+                        <span data-i18n="signIn">เข้าสู่ระบบ</span>
+                        <i class="ti ti-arrow-right arr" aria-hidden="true"></i><i class="ti ti-loader-2 spin" aria-hidden="true"></i>
+                    </button>
+                </form>
+
+                @if (!oms)
+                {
+                    <div class="sl-or" data-i18n="or">หรือ</div>
+                    <button type="button" class="sl-btn2" data-go-badge>
+                        <i class="ti ti-id-badge-2" aria-hidden="true"></i> <span data-i18n="scanBtn">สแกนบัตรพนักงานเพื่อเข้าสู่ระบบ</span>
+                    </button>
+                }
+                <p class="sl-help"><span data-i18n="help">ต้องการความช่วยเหลือ?</span> <b data-i18n="contactAdmin">ติดต่อผู้ดูแลระบบ</b></p>
+            </div>
+
+            @* ── 2. badge scan ──────────────────────────────────── *@
+            <div data-view="badge" class="sl-hide">
+                <button type="button" class="sl-link sl-back" data-go-pw><i class="ti ti-arrow-left"></i> <span data-i18n="usePw">ใช้รหัสผ่านแทน</span></button>
+                <h1 class="sl-h1" style="margin-top:12px" data-i18n="badgeTitle">แตะหรือสแกนบัตรพนักงาน</h1>
+                <p class="sl-sub" data-i18n="badgeHint">แตะบัตรที่เครื่องอ่าน RFID หรือยิงบาร์โค้ด/QR บนบัตร ระบบจะพาเข้าสู่ระบบให้อัตโนมัติ</p>
+                <div data-badge-banner></div>
+
+                <form id="sl-badge" autocomplete="off">
+                    @Html.AntiForgeryToken()
+                    <div class="sl-f" data-badge-ws-edit>
+                        <label for="sl-badge-ws"><span data-i18n="ws">รหัสพื้นที่ทำงาน</span> <small>(Workspace)</small></label>
+                        <div class="sl-in"><i class="ti ti-building-warehouse"></i>
+                            <input id="sl-badge-ws" name="workspace" class="mono" spellcheck="false" placeholder="เช่น SHIPCODE-BKK" data-i18n-ph="wsPh" />
+                        </div>
+                    </div>
+                    <div class="sl-ws sl-hide" data-badge-ws-show><span data-i18n="ws">รหัสพื้นที่ทำงาน</span> <b data-ws-code></b> <button type="button" class="sl-link" data-ws-change data-i18n="change">เปลี่ยน</button></div>
+
+                    <div class="sl-stage" data-stage>
+                        <svg width="300" height="214" viewBox="44 0 296 250" aria-hidden="true">
+                            <defs>
+                                <linearGradient id="slbg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="@c" /><stop offset="1" stop-color="@c2" /></linearGradient>
+                                <linearGradient id="slbeam" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="@c2" stop-opacity="0" /><stop offset=".5" stop-color="@c2" stop-opacity=".9" /><stop offset="1" stop-color="@c2" stop-opacity="0" /></linearGradient>
+                            </defs>
+                            <g data-pulse>
+                                @for (var i = 0; i < 2; i++)
+                                {
+                                    <rect x="112" y="22" width="160" height="206" rx="18" fill="none" stroke="@c" stroke-width="2" opacity="0" style="transform-origin:192px 125px; transform-box: view-box">
+                                        <animate attributeName="opacity" values=".35;0" dur="1.6s" begin="@(i * 0.8)s" repeatCount="indefinite" />
+                                        <animateTransform attributeName="transform" type="scale" values="1;1.35" dur="1.6s" begin="@(i * 0.8)s" repeatCount="indefinite" />
+                                    </rect>
+                                }
+                            </g>
+                            <rect x="112" y="22" width="160" height="206" rx="16" fill="#fff" stroke="#E2E8F0" stroke-width="1.5" />
+                            <path d="M112 38a16 16 0 0 1 16-16h128a16 16 0 0 1 16 16v26H112z" fill="url(#slbg)" />
+                            <svg x="122" y="31" width="22" height="22" viewBox="8 8 48 48"><path d="@sPath" fill="#fff" /><path d="@sCut" fill="@c" /></svg>
+                            <text x="150" y="48" font-family="Plus Jakarta Sans" font-weight="800" font-size="13" fill="#fff">SHIP CODE</text>
+                            <circle cx="192" cy="104" r="26" fill="#E2E8F0" /><circle cx="192" cy="97" r="10" fill="#94A3B8" /><path d="M174 122c4-9 10-13 18-13s14 4 18 13" fill="#94A3B8" />
+                            <rect x="150" y="144" width="84" height="9" rx="4.5" fill="#CBD5E1" /><rect x="162" y="160" width="60" height="7" rx="3.5" fill="#E2E8F0" />
+                            @for (var i = 0; i < 30; i++)
+                            {
+                                <rect x="@(134 + i * 4)" y="182" width="@(new[] { 1, 2, 1, 3, 1, 2 }[i % 6])" height="26" fill="#0B1F3A" />
+                            }
+                            <g data-beam>
+                                <rect x="96" y="26" width="192" height="28" fill="url(#slbeam)" opacity=".55"><animate attributeName="y" values="26;186;26" dur="2.4s" repeatCount="indefinite" /></rect>
+                                <rect x="96" y="38.5" width="192" height="3" rx="1.5" fill="@c"><animate attributeName="y" values="38.5;198.5;38.5" dur="2.4s" repeatCount="indefinite" /></rect>
+                            </g>
+                            <g data-ok class="sl-hide"><circle cx="272" cy="40" r="20" fill="#10B981" /><path d="M262 40l7 7 13-14" stroke="#fff" stroke-width="3.5" fill="none" stroke-linecap="round" /></g>
+                        </svg>
+                    </div>
+                    <video class="sl-video sl-hide" data-video muted playsinline></video>
+
+                    <div class="sl-f" style="margin-top:6px">
+                        <label for="sl-badge-code" data-i18n="badgeCode">รหัสบัตร (เครื่องสแกนจะกรอกให้เอง)</label>
+                        <div class="sl-in"><i class="ti ti-scan"></i>
+                            <input id="sl-badge-code" name="badge" class="mono" spellcheck="false" autocomplete="off" placeholder="รอการสแกน…" data-i18n-ph="badgePh" />
+                            <button type="submit" class="ib" title="ตกลง"><i class="ti ti-arrow-right"></i></button>
+                        </div>
+                    </div>
+                    <div class="sl-scanrow">
+                        <span class="sl-ready" data-ready><i></i><span data-i18n="ready">พร้อมรับการสแกน</span></span>
+                        <button type="button" class="sl-link sl-cam sl-hide" data-cam><i class="ti ti-camera"></i> <span data-i18n="cam">ใช้กล้องสแกน QR</span></button>
+                    </div>
+                </form>
+            </div>
+
+            @* ── 3. PIN ─────────────────────────────────────────── *@
+            <div data-view="pin" class="sl-hide">
+                <button type="button" class="sl-link sl-back" data-go-badge><i class="ti ti-arrow-left"></i> <span data-i18n="notMe">ไม่ใช่ฉัน</span></button>
+                <div class="sl-who">
+                    <div class="sl-av" data-who-initials></div>
+                    <div><div class="n"><span data-i18n="hello">สวัสดี</span> <span data-who-name></span></div><div class="r" data-who-code></div></div>
+                    <i class="ti ti-id-badge-2" aria-hidden="true"></i>
                 </div>
-
-                <div class="wms-login-field" style="display: flex; align-items: center; gap: 8px;">
-                    <input asp-for="RememberMe" type="checkbox"
-                           style="width: 16px; height: 16px; accent-color: #534AB7; cursor: pointer;" />
-                    <label asp-for="RememberMe"
-                           style="margin: 0; cursor: pointer; font-size: 13px; color: var(--wms-text-secondary, #6B7280);">
-                        Remember me on this device
-                    </label>
-                </div>
-
-                <button type="submit"
-                        class="wms-btn wms-btn-primary wms-login-submit wms-btn-block"
-                        data-av-submit>
-                    <span class="av-submit-text">
-                        Sign in
-                        <i class="ti ti-arrow-right"></i>
-                    </span>
-                    <span class="av-submit-loading">
-                        <i class="ti ti-loader-2"></i>
-                        Signing in...
-                    </span>
-                </button>
-            </form>
-
-            <p class="wms-login-footer">
-                Need help? <a href="#">Contact support</a>
-            </p>
+                <h1 class="sl-h1" style="font-size:26px;margin-top:26px" data-i18n="pinTitle">ใส่ PIN</h1>
+                <p class="sl-sub" data-i18n="pinHint">เพื่อยืนยันว่าเป็นเจ้าของบัตร</p>
+                <div data-pin-banner></div>
+                <form id="sl-pin" autocomplete="off">
+                    <div class="sl-pin" data-pin-boxes>
+                        <span></span><span></span><span></span><span></span>
+                        <input type="password" name="pin" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="one-time-code" aria-label="PIN" data-pin-input />
+                    </div>
+                    <button type="submit" class="sl-btn" data-pin-submit disabled style="margin-top:26px">
+                        <span data-i18n="signIn">เข้าสู่ระบบ</span>
+                        <i class="ti ti-arrow-right arr" aria-hidden="true"></i><i class="ti ti-loader-2 spin" aria-hidden="true"></i>
+                    </button>
+                </form>
+                <p class="sl-help"><span data-i18n="forgotPin">ลืม PIN?</span> <b data-i18n="contactLead">ติดต่อหัวหน้างานหรือผู้ดูแลระบบ</b></p>
+            </div>
         </div>
-    </main>
+    </section>
+
+    <section class="sl-right" aria-hidden="true">
+        <div id="sl-scene"></div>
+        <div class="sl-brand">
+            <div class="g">@product.Substring(0, product.Length - 1)<svg viewBox="8 8 48 48" width="52" height="52"><path d="@sPath" fill="#fff" /><path d="@sCut" fill="@c2" /></svg></div>
+            <div class="th">@thName</div>
+            <div class="en">@enName</div>
+        </div>
+        <div class="sl-status"><i></i><span data-i18n="status">ระบบพร้อมใช้งาน</span></div>
+    </section>
 </div>
 
 @section Scripts {
-    <partial name="_ValidationScriptsPartial" />
+    <script src="~/js/auth-scene.js" asp-append-version="true"></script>
+    <script src="~/js/auth-banner.js" asp-append-version="true"></script>
+    <script src="~/js/auth-qms.js" asp-append-version="true"></script>
+    <script src="~/js/auth-login-v2.js" asp-append-version="true"></script>
 }

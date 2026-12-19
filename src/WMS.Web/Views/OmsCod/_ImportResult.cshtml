@@ -1,0 +1,41 @@
+@model OmsRemittanceResultViewModel
+@if (Model.Lines.Count == 0)
+{
+    <div class="card" role="alert" style="padding: 10px 12px; border-color: var(--error); background: var(--error-bg); font-size: 13px">
+        @foreach (var e in Model.Errors) { <div>@e</div> }
+    </div>
+}
+else
+{
+    var matched = Model.Lines.Count(l => l.MatchStatus == "Matched");
+    <div style="display: flex; flex-direction: column; gap: 8px; font-size: 13px">
+        <b>รอบโอน @Model.RemittanceRef · @Model.AccountName: ตรงกัน @matched.ToString("N0") จาก @Model.Lines.Count.ToString("N0") รายการ</b>
+        @if (Model.Errors.Count > 0)
+        {
+            <details><summary>ข้ามไป @Model.Errors.Count.ToString("N0") แถว</summary>
+                @foreach (var e in Model.Errors.Take(200)) { <div>@e</div> }
+            </details>
+        }
+        @if (matched < Model.Lines.Count)
+        {
+            <div class="gw">
+                <table class="g" style="min-width: 640px">
+                    <thead><tr><th scope="col">เลขพัสดุ</th><th scope="col">ออเดอร์</th><th scope="col" class="num">ขนส่งโอน</th><th scope="col" class="num">ยอดที่ต้องเก็บ</th><th scope="col">ผล</th></tr></thead>
+                    <tbody>
+                        @foreach (var l in Model.Lines.Where(l => l.MatchStatus != "Matched").Take(500))
+                        {
+                            var (label, kind) = OmsCodViewModel.Match(l.MatchStatus);
+                            <tr>
+                                <td class="mono">@l.TrackingNumber</td>
+                                <td class="mono">@(l.OrderNumber ?? "—")</td>
+                                <td class="num mono">@l.Amount.ToString("N2")</td>
+                                <td class="num mono">@(l.AmountDue?.ToString("N2") ?? "—")</td>
+                                <td><span class="chip @kind">@label</span></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </div>
+}

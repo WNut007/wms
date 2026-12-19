@@ -1,0 +1,159 @@
+@model WMS.Web.Services.Printing.GrnPrintModel
+@using WMS.DAL.Repositories.Printing
+@using WMS.Web.Services.Wms
+@{
+    Layout = null;
+    var f = Model.Form; var d = Model.Doc; var h = Model.H;
+    string Q(decimal v) => v.ToString("#,0.##");
+    string T(DateTime? x) => x is null ? "—" : x.Value.AddHours(7).ToString("dd/MM/yyyy HH:mm");   // stored UTC, shown Thai time
+    var no = d.ReceivingNumber ?? "(ร่าง)";
+    var hasRef = d.Lines.Any(l => (l.AsnQuantity ?? l.Ordered) is not null);
+    decimal? Ref(WMS.DAL.Repositories.Inbound.Docs.ReceiptLine l) => l.AsnQuantity ?? l.Ordered;
+    string[] SignKeys = { "sDriver", "sReceiver", "sChecker", "sApprover" };
+    var total = d.Lines.Sum(l => l.ReceivedQuantity);
+    var refTotal = d.Lines.Sum(l => Ref(l) ?? 0);
+    var shortN = d.Lines.Count(l => Ref(l) is { } r && l.ReceivedQuantity < r);
+    var overN = d.Lines.Count(l => Ref(l) is { } r && l.ReceivedQuantity > r);
+    var units = d.Lines.Select(l => l.BaseUomCode).Distinct().Count() == 1 ? d.Lines.FirstOrDefault()?.BaseUomCode ?? "" : "หน่วย";
+    var modeTh = d.Mode switch { "ASN" => "รับตาม ASN", "Blind" => "รับไม่มีเอกสาร", _ => "รับตาม PO" };
+    var c = h.Company; var wh = h.Warehouse;
+    var qr = f.Show("qr") && h.QrUrl is not null ? WMS.Web.Services.Barcode.Code128Svg.QrSvg(h.QrUrl, 2) : null;
+    ViewData["PrintTitle"] = "ใบรับสินค้า " + no;
+    ViewData["SignQr"] = f.Compact ? null : qr;
+    var logo = "<svg viewBox=\"0 0 32 32\"><path d=\"M4 2h20l6 6v22H4z\" fill=\"#0B1F3A\"/><path d=\"M24 2l6 6h-6z\" fill=\"var(--doc-accent)\"/><text x=\"16\" y=\"23\" text-anchor=\"middle\" font-family=\"Anuphan\" font-weight=\"800\" font-size=\"17\" fill=\"#fff\">S</text></svg>";
+}
+<!DOCTYPE html>
+<html lang="th" class="@(h.Preview ? "preview" : "")">
+<head>
+    <title>@no · @f.Cap("title")</title>
+    <partial name="~/Views/Print/_PrintHead.cshtml" model="f" />
+</head>
+<body>
+<partial name="~/Views/Print/_PrintBar.cshtml" model="f" />
+@{
+    void Party(string key, PrintParty? p, string? fallbackName)
+    {
+        if (!f.Show(key) || (p is null && string.IsNullOrEmpty(fallbackName))) return;
+        <dl class="party"><dt>@f.Cap(key) :</dt><dd><b>@(p?.Name ?? fallbackName)</b></dd>
+            @if (f.Show("contact") && p is not null)
+            {
+                if (!string.IsNullOrWhiteSpace(p.Address)) { <dt>ที่อยู่ :</dt><dd>@p.Address</dd> }
+                if (!string.IsNullOrWhiteSpace(p.TaxId)) { <dt>เลขที่ภาษี :</dt><dd class="mono">@p.TaxId@(string.IsNullOrWhiteSpace(p.Branch) ? "" : " (" + p.Branch + ")")</dd> }
+                <dd class="ct">
+                    @if (!string.IsNullOrWhiteSpace(p.Phone)) { <span><i class="ti ti-phone"></i> @p.Phone</span> }
+                    @if (!string.IsNullOrWhiteSpace(p.Email)) { <span><i class="ti ti-mail"></i> @p.Email</span> }
+                    <span><i class="ti ti-id-badge-2"></i> @p.Code</span>
+                </dd>
+            }
+        </dl>
+    }
+}
+@if (!f.Compact)
+{
+    <div class="doc @f.PaperClass">
+        <div class="d-top">
+            <div class="d-brand">
+                @if (f.Show("brand"))
+                {
+                    @Html.Raw(logo)
+                    <div><b>@(c?.LegalName ?? "Ship Code WMS")</b><span>@(wh is null ? "" : wh.Name)@(string.IsNullOrWhiteSpace(c?.TaxId) ? "" : " · " + c!.TaxId)</span></div>
+                }
+            </div>
+            <div class="d-title">
+                @if (f.Show("copy")) { <div class="d-copy">(@f.Cap("copy"))</div> }
+                <h1>@f.Cap("title")</h1>
+                @if (f.Show("subtitle")) { <h2>@f.Cap("subtitle")</h2> }
+            </div>
+        </div>
+        <div class="d-head">
+            <div>
+                @{ Party("storer", Model.Storer, null); Party("supplier", Model.Supplier, d.SupplierName); }
+                @if (f.Show("warehouse") && wh is not null)
+                {
+                    <dl class="party" style="grid-template-columns:64px 1fr"><dt>@f.Cap("warehouse") :</dt><dd><b>@wh.Code · @wh.Name</b></dd>
+                        @if (f.Show("contact") && !string.IsNullOrWhiteSpace(wh.Address)) { <dt>ที่อยู่ :</dt><dd>@wh.Address</dd> }
+                    </dl>
+                }
+            </div>
+            <div>
+                <dl class="meta">
+                    <dt>เลขที่เอกสาร :</dt><dd>@no</dd>
+                    <dt>วันที่รับ :</dt><dd>@T(d.ReceivedAt ?? d.CreatedAt)</dd>
+                    @if (f.Show("mode")) { <dt>@f.Cap("mode") :</dt><dd style="font-family:var(--doc-font)">@modeTh</dd> }
+                    @if (f.Show("po") && !string.IsNullOrEmpty(d.PoNumber)) { <dt>@f.Cap("po") :</dt><dd>@d.PoNumber</dd> }
+                    @if (f.Show("asn") && !string.IsNullOrEmpty(d.AsnNumber)) { <dt>@f.Cap("asn") :</dt><dd>@d.AsnNumber</dd> }
+                    @if (f.Show("ref") && !string.IsNullOrEmpty(d.ExternalRef)) { <dt>@f.Cap("ref") :</dt><dd>@d.ExternalRef</dd> }
+                    @if (d.Status != "Posted") { <dt>สถานะ :</dt><dd style="font-family:var(--doc-font)">@(d.Status == "Cancelled" ? "ยกเลิก" : "ร่าง (ยังไม่ยืนยันรับ)")</dd> }
+                </dl>
+                @if (f.Show("vehicle") && !string.IsNullOrEmpty(d.VehicleRef))
+                {
+                    <div class="contact"><h4>การขนส่ง :</h4><div><i class="ti ti-truck"></i>@f.Cap("vehicle") @d.VehicleRef</div></div>
+                }
+            </div>
+        </div>
+        @await Html.PartialAsync("~/Views/Print/_GrnLines.cshtml", Model)
+        <div class="spacer"></div>
+        @if (f.Show("summary"))
+        {
+            <div class="sec"><h3><i class="ti ti-clipboard-list"></i>@f.Cap("summary")</h3><div class="sum">
+                <dl class="kv">
+                    <dt>จำนวนรายการ</dt><dd>@d.Lines.Count รายการ</dd>
+                    @if (hasRef) { <dt>จำนวนตามเอกสาร</dt><dd class="mono">@Q(refTotal) @units</dd>
+                                   <dt>รับขาด / เกิน</dt><dd>@shortN / @overN รายการ</dd> }
+                </dl>
+                <div><div class="hero"><b>รับเข้าทั้งสิ้น</b><span>@Q(total)<small>@units</small></span></div>
+                    @{ var pallets = d.Lines.Where(l => !string.IsNullOrEmpty(l.PalletNumber)).Select(l => l.PalletNumber).Distinct().Count(); }
+                    @if (pallets > 0) { <dl class="kv"><dt>จำนวนพาเลท</dt><dd>@pallets พาเลท</dd></dl> }
+                </div>
+            </div></div>
+        }
+        @if (f.Show("notes") && (!string.IsNullOrWhiteSpace(d.Notes) || !string.IsNullOrWhiteSpace(d.BlindReason) || f.Note is not null))
+        {
+            <div class="sec"><h3><i class="ti ti-message-2"></i>@f.Cap("notes")</h3><dl class="notes" style="grid-template-columns:auto 1fr">
+                @if (!string.IsNullOrWhiteSpace(d.Notes)) { <dt>หมายเหตุ</dt><dd>@d.Notes</dd> }
+                @if (!string.IsNullOrWhiteSpace(d.BlindReason)) { <dt>เหตุผลรับไม่มีเอกสาร</dt><dd>@d.BlindReason</dd> }
+                @if (f.Note is not null) { <dt>&nbsp;</dt><dd>@f.Note</dd> }
+            </dl></div>
+        }
+        @await Html.PartialAsync("~/Views/Print/_PrintSign.cshtml", (f, SignKeys))
+        @if (f.Show("pageFoot"))
+        {
+            <div class="d-foot"><span>@no · พิมพ์โดย @h.PrintedBy · @T(h.PrintedAt)</span><span>Ship Code WMS</span><span>@(c?.LegalName)</span></div>
+        }
+    </div>
+}
+else
+{
+    <div class="doc compact @f.PaperClass">
+        <div class="c-top">
+            @if (f.Show("brand")) { @Html.Raw(logo) }
+            <h1>@f.Cap("title")@if (f.Show("subtitle")) { <small>@f.Cap("subtitle")</small> }</h1>
+            <div class="no"><b>@no</b><span>@T(d.ReceivedAt ?? d.CreatedAt)@(d.Status != "Posted" ? (d.Status == "Cancelled" ? " · ยกเลิก" : " · ร่าง") : "")</span></div>
+            @if (qr is not null) { <div class="qr">@Html.Raw(qr)</div> }
+        </div>
+        <dl class="c-meta">
+            @if (f.Show("storer") && Model.Storer is not null) { <div><dt>@f.Cap("storer")</dt><dd>@Model.Storer.Code · @Model.Storer.Name</dd></div> }
+            @if (f.Show("supplier") && !string.IsNullOrEmpty(Model.Supplier?.Name ?? d.SupplierName)) { <div><dt>@f.Cap("supplier")</dt><dd>@(Model.Supplier?.Name ?? d.SupplierName)</dd></div> }
+            @if (f.Show("warehouse") && wh is not null) { <div><dt>@f.Cap("warehouse")</dt><dd>@wh.Code</dd></div> }
+            @if (f.Show("mode")) { <div><dt>@f.Cap("mode")</dt><dd>@modeTh</dd></div> }
+            @if (f.Show("po") && !string.IsNullOrEmpty(d.PoNumber)) { <div><dt>@f.Cap("po")</dt><dd class="m">@d.PoNumber</dd></div> }
+            @if (f.Show("asn") && !string.IsNullOrEmpty(d.AsnNumber)) { <div><dt>@f.Cap("asn")</dt><dd class="m">@d.AsnNumber</dd></div> }
+            @if (f.Show("ref") && !string.IsNullOrEmpty(d.ExternalRef)) { <div><dt>@f.Cap("ref")</dt><dd class="m">@d.ExternalRef</dd></div> }
+            @if (f.Show("vehicle") && !string.IsNullOrEmpty(d.VehicleRef)) { <div><dt>@f.Cap("vehicle")</dt><dd>@d.VehicleRef</dd></div> }
+        </dl>
+        @await Html.PartialAsync("~/Views/Print/_GrnLines.cshtml", Model)
+        <div class="spacer" style="min-height:2mm"></div>
+        <div class="c-bot">
+            @if (f.Show("summary")) { <div class="tot">รับเข้า<b>@Q(total)</b> @units · @d.Lines.Count รายการ</div> }
+            <div class="note">@if (f.Show("notes")) { @d.Notes } @f.Note</div>
+            @foreach (var k in SignKeys.Where(f.Show))
+            {
+                <div class="sg"><div class="ln"></div>@f.Cap(k)</div>
+            }
+        </div>
+        @if (f.Show("pageFoot")) { <div class="c-foot"><span>พิมพ์โดย @h.PrintedBy · @T(h.PrintedAt)</span><span>Ship Code WMS</span></div> }
+    </div>
+}
+@if (h.AutoPrint) { <script>window.addEventListener('load', function () { setTimeout(function () { window.print(); }, 300); });</script> }
+</body>
+</html>

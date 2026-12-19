@@ -1,0 +1,64 @@
+@using WMS.DAL.Repositories.Outbound.PackStation
+@{
+    Layout = "_WmsShellLayout";
+    ViewData["Title"] = "ประวัติ Serial";
+    var no = ViewBag.No as string;
+    var serial = ViewBag.Serial as SerialRow;
+    var history = ViewBag.History as IReadOnlyList<SerialMovementRow> ?? Array.Empty<SerialMovementRow>();
+    var others = ViewBag.Others as IReadOnlyList<SerialRow> ?? Array.Empty<SerialRow>();
+    string StatusChip(string s) => s switch { "InStock" => "ok", "Packed" => "info", "Shipped" => "mute", "Quarantine" => "warn", "InKit" => "info", _ => "mute" };
+    string ActionTh(string a) => a switch
+    {
+        "Receive" => "รับเข้า", "Pack" => "แพ็กลงกล่อง", "Unpack" => "เอาออกจากกล่อง", "Ship" => "ส่งออก", "Return" => "รับคืน",
+        "Reactivate" => "ปลดล็อกรอบใหม่", "Quarantine" => "กักตรวจ", "Adjust" => "ปรับข้อมูล",
+        "KitUse" => "ใช้ประกอบชุด", "KitMake" => "ได้จากการประกอบชุด", "KitBreak" => "แยกชุด", "KitReturn" => "คืนจากการแยกชุด", _ => a,
+    };
+}
+@section Head { <link rel="stylesheet" href="~/css/pack-station.css" asp-append-version="true" /> }
+<form method="get" class="card sh-search">
+    <label class="sh-in"><i class="ti ti-hash"></i><input name="no" value="@no" autofocus placeholder="ยิงหรือพิมพ์ Serial" autocomplete="off" spellcheck="false"></label>
+    <button class="bt pri" type="submit"><i class="ti ti-search"></i>ค้นหา<kbd>Enter</kbd></button>
+    <span class="hint">Serial ผูกกับเจ้าของสินค้า + สินค้า · เลขเดียวกันกลับเข้ามาใหม่ = รอบใหม่ ประวัติเดิมยังอยู่</span>
+</form>
+@if (!string.IsNullOrEmpty(no) && serial is null)
+{
+    <div class="card"><div class="empty" style="padding:60px 16px"><i class="ti ti-hash-off"></i><h3>ไม่พบ Serial "@no"</h3></div></div>
+}
+@if (serial is not null)
+{
+    <div class="card">
+        <div class="sh-top">
+            <span class="eb" style="width:56px;height:56px"><i class="ti ti-barcode" style="font-size:30px;color:var(--accent)"></i></span>
+            <div><div class="big">@serial.SerialNo</div>
+                <dl class="sh-k">
+                    <div><dt>สินค้า</dt><dd class="mono">@serial.ProductCode</dd></div>
+                    <div><dt>สถานะ</dt><dd><span class="chip @StatusChip(serial.Status)">@serial.Status</span></dd></div>
+                    <div><dt>รอบปัจจุบัน</dt><dd class="mono">@serial.CycleNo</dd></div>
+                    <div><dt>อยู่ในกล่อง</dt><dd class="mono">@(serial.CurrentCartonNumber ?? "—")</dd></div>
+                </dl></div>
+            <span></span>
+        </div>
+        @foreach (var cyc in history.GroupBy(h => h.CycleNo).OrderByDescending(g => g.Key))
+        {
+            <div class="cyc"><i class="ti ti-refresh"></i>รอบที่ <b>@cyc.Key</b><span style="font-weight:400">· @cyc.Count() รายการ</span></div>
+            <div class="gw"><table class="g tl">
+                <colgroup><col style="width:150px"><col style="width:150px"><col style="width:200px"><col style="width:180px"><col><col style="width:140px"></colgroup>
+                <thead><tr><th>เวลา</th><th>การทำงาน</th><th>สถานะ</th><th>อ้างอิง</th><th>เหตุผล</th><th>ผู้ทำ</th></tr></thead>
+                <tbody>
+                @foreach (var h in cyc.OrderByDescending(x => x.Id))
+                {
+                    <tr><td class="mono">@h.At.ToLocalTime().ToString("dd/MM/yy HH:mm:ss")</td><td>@ActionTh(h.Action)</td>
+                        <td>@(h.FromStatus ?? "—") → <b>@h.ToStatus</b></td><td class="mono">@(h.RefNumber ?? h.RefType ?? "—")</td><td>@(h.Reason ?? "")</td><td>@(h.UserName ?? "ระบบ")</td></tr>
+                }
+                </tbody></table></div>
+        }
+        @if (!history.Any()) { <div class="empty" style="padding:30px">ยังไม่มีความเคลื่อนไหว</div> }
+    </div>
+    @if (others.Any())
+    {
+        <div class="card"><div class="card-h">Serial เลขเดียวกันของสินค้า / เจ้าของอื่น <small>คนละรายการกัน (Serial ซ้ำได้ข้ามเจ้า)</small></div>
+            <div class="gw"><table class="g"><thead><tr><th>สินค้า</th><th>สถานะ</th><th>รอบ</th></tr></thead><tbody>
+                @foreach (var o in others) { <tr><td class="mono">@o.ProductCode</td><td><span class="chip @StatusChip(o.Status)">@o.Status</span></td><td class="mono">@o.CycleNo</td></tr> }
+            </tbody></table></div></div>
+    }
+}

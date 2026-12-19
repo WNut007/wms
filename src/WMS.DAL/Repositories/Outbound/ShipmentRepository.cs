@@ -24,13 +24,13 @@ internal sealed class ShipmentRepository : IShipmentRepository
         Shipment h, Guid? userId, CancellationToken ct = default) =>
         _connection.ExecuteAsync(new CommandDefinition(
             @"INSERT INTO outbound.Shipments
-                  (Id, ShipmentNumber, SalesOrderId, Status,
+                  (Id, ShipmentNumber, SalesOrderId, WarehouseId, Status,
                    CarrierName, TrackingNumber, Notes,
                    GeneratedBy, CreatedBy)
-              VALUES
-                  (@Id, @ShipmentNumber, @SalesOrderId, @Status,
+              SELECT @Id, @ShipmentNumber, @SalesOrderId, so.WarehouseId, @Status,
                    @CarrierName, @TrackingNumber, @Notes,
-                   @UserId, @UserId);",
+                   @UserId, @UserId
+              FROM outbound.SalesOrders so WHERE so.Id = @SalesOrderId;",
             new
             {
                 h.Id, h.ShipmentNumber, h.SalesOrderId, h.Status,
@@ -98,6 +98,10 @@ WHERE Id = @Id AND Status = 'Pending';";
                 UserId = userId,
             },
             cancellationToken: ct));
+        if (rows > 0)
+            await _connection.ExecuteAsync(new CommandDefinition(
+                WMS.DAL.Repositories.Inventory.Serials.SerialShipSql.For("SELECT SalesOrderId, Id, ShipmentNumber FROM outbound.Shipments WHERE Id = @s"),
+                new { s = shipmentId, u = userId }, cancellationToken: ct));
         return rows > 0;
     }
 

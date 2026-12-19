@@ -1,0 +1,36 @@
+@model (OmsCarriersViewModel Vm, CarrierRuleRow? R)
+@{
+    var r = Model.R;
+    var vm = Model.Vm;
+}
+<form hx-post="@Url.Action("Rule", "OmsCarriers")" hx-swap="none"
+      style="display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 8px; margin-top: 10px; padding: 12px; border: 1px solid var(--border); border-radius: 8px; font-size: 13px">
+    @if (r is not null) { <input type="hidden" name="Id" value="@r.Id" /> }
+    <label>ลำดับ (น้อยก่อน)<input class="f num" type="number" name="Priority" min="0" max="9999" value="@(r?.Priority ?? 100)" /></label>
+    <label>จังหวัด<input class="f" name="Province" maxlength="100" value="@r?.Province" placeholder="ทุกจังหวัด" /></label>
+    <label>รหัสไปรษณีย์ ตั้งแต่<input class="f mono" name="PostalCodeFrom" maxlength="10" value="@r?.PostalCodeFrom" /></label>
+    <label>ถึง<input class="f mono" name="PostalCodeTo" maxlength="10" value="@r?.PostalCodeTo" /></label>
+    <label>น้ำหนัก ตั้งแต่ (กก.)<input class="f num" type="number" step="0.001" min="0" name="WeightFromKg" value="@r?.WeightFromKg?.ToString("0.###")" /></label>
+    <label>ถึง (ไม่รวม)<input class="f num" type="number" step="0.001" min="0" name="WeightToKg" value="@r?.WeightToKg?.ToString("0.###")" /></label>
+    <label>COD
+        <select class="f" name="Cod">
+            <option value="" selected="@(r?.IsCod is null)">ทั้งหมด</option>
+            <option value="true" selected="@(r?.IsCod == true)">เฉพาะ COD</option>
+            <option value="false" selected="@(r?.IsCod == false)">เฉพาะไม่ COD</option>
+        </select>
+    </label>
+    <label>ใช้บัญชี
+        <select class="f" name="CarrierAccountId" required>
+            @foreach (var a in vm.Accounts.Where(a => a.IsActive || a.Id == r?.CarrierAccountId))
+            {
+                <option value="@a.Id" selected="@(r?.CarrierAccountId == a.Id)">@a.AccountName (@a.CarrierName)@(a.OwnerId is null ? " · ใช้ร่วม" : "")</option>
+            }
+        </select>
+    </label>
+    @if (r is null)
+    {
+        <label style="display: flex; align-items: center; gap: 6px"><input type="checkbox" name="Shared" value="true" /> ใช้ร่วมกับทุกเจ้าของสินค้า</label>
+    }
+    <label style="display: flex; align-items: center; gap: 6px"><input type="checkbox" name="IsActive" value="true" @((r?.IsActive ?? true) ? "checked" : "") /> ใช้งาน</label>
+    <div style="grid-column: 1 / -1"><button type="submit" class="bt pri"><i class="ti ti-device-floppy" aria-hidden="true"></i>บันทึก</button></div>
+</form>

@@ -29,9 +29,12 @@ public sealed record ReceiveStockRequest(
 public sealed record LotInfo(
     string LotNumber,
     DateOnly ReceivedDate,
-    DateOnly? ExpiryDate = null);
+    DateOnly? ExpiryDate = null,
+    // Phase 1: the other lot attributes (manufacture date, supplier lot, Attr01..08).
+    // ExpiryDate above wins over Attributes.ExpiryDate when both are set.
+    WMS.Common.Inventory.LotAttributeValues? Attributes = null);
 
-// Pallet (LPN) identifier supplied at receive time. Status / lifecycle
-// columns are managed elsewhere; here we only resolve / register the
-// number.
-public sealed record PalletInfo(string PalletNumber);
+// Pallet (LPN) identifier supplied at receive time. Phase 1b: the receipt unit makes the
+// ID - PalletNumber null = generate a new LPN of LpnType (PLT-/CTN-/TOT-/INN-), placed in
+// the receiving bin, owned by the request owner, linked to the receiving line.
+public sealed record PalletInfo(string? PalletNumber, string LpnType = "Pallet");

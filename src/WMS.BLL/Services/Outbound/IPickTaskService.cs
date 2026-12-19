@@ -133,3 +133,10 @@ public sealed record PickTaskSubmissionResult(
     int ShortPickedLineCount,
     int SkippedLineCount,
     decimal TotalPickedQuantity);
+
+// Called after a pick task is submitted with a short / skipped line (SO now PartiallyPicked).
+// Implemented by the pick-job layer: re-allocates automatically when the job's Picking Strategy says so.
+public interface IPickShortHandler
+{
+    Task OnShortPickedAsync(Guid tenantId, Guid pickTaskId, Guid salesOrderId, Guid userId, CancellationToken ct = default);
+}

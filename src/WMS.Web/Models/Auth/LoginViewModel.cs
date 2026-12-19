@@ -4,12 +4,23 @@ namespace WMS.Web.Models.Auth;
 
 public class LoginViewModel
 {
-    [Required(ErrorMessage = "Email is required.")]
-    [EmailAddress(ErrorMessage = "Enter a valid email address.")]
-    [Display(Name = "Email")]
+    // Email, or an employee code when Workspace is filled in (shared login, 2026-12-13).
+    // Still named Email so existing posts / scripts keep binding.
+    [Required(ErrorMessage = "กรุณาใส่อีเมลหรือรหัสพนักงาน")]
+    [StringLength(254)]
+    [Display(Name = "อีเมล หรือรหัสพนักงาน")]
     public string Email { get; set; } = "";
 
-    [Required(ErrorMessage = "Password is required.")]
+    // Workspace (tenant) code. Optional with an email (blank = old tenant picker); required with
+    // an employee code. Remembered in a cookie for the next visit.
+    [StringLength(50)]
+    public string? Workspace { get; set; }
+
+    // "wms" or "oms": which product's login page this is. Drives branding and, for tenants that
+    // own both, where the login lands.
+    public string App { get; set; } = "wms";
+
+    [Required(ErrorMessage = "กรุณาใส่รหัสผ่าน")]
     [DataType(DataType.Password)]
     [Display(Name = "Password")]
     public string Password { get; set; } = "";

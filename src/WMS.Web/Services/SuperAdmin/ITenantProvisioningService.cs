@@ -25,7 +25,12 @@ public interface ITenantProvisioningService
         Guid actorSuperAdminId,
         string? ipAddress,
         string? userAgent,
-        CancellationToken ct = default);
+        CancellationToken ct = default,
+        WMS.Common.Multitenancy.TenantModules? modules = null);
+
+    // Product modules (OMS only / WMS only / both). At least one stays on.
+    Task SetModulesAsync(Guid tenantId, WMS.Common.Multitenancy.TenantModules modules, Guid actorSuperAdminId,
+        string? ipAddress, string? userAgent, CancellationToken ct = default);
 
     // Lifecycle methods — operate against master.Tenants Status enum.
     Task SuspendAsync(Guid tenantId, string reason, Guid actorSuperAdminId,

@@ -22,9 +22,26 @@ internal sealed class SalesOrderRepository : ISalesOrderRepository
     private const string LineColumns = @"
         Id, SalesOrderId, LineNumber,
         ProductId, OwnerId, UomId,
-        OrderedQuantity, AllocatedQuantity, PickedQuantity, UnitPrice, Notes,
+        OrderedQuantity, AllocatedQuantity, PickedQuantity, UnitPrice, Notes, LotCriteria,
         CreatedAt, UpdatedAt, CreatedBy, UpdatedBy, Version
         FROM outbound.SalesOrderLines";
+
+    // Migration 040: stock is always in the base unit. The line keeps what the customer
+    // ordered (OrderUomId / OrderQuantity); UomId / OrderedQuantity are converted with the
+    // product's Pack Key factor, UnitPrice becomes price per base unit. A unit that is not
+    // on the product's Pack Key is refused (THROW 50020).
+    internal const string LineInsertSql = @"
+DECLARE @f DECIMAL(18,4), @base UNIQUEIDENTIFIER;
+SELECT @f = x.Factor, @base = x.BaseUomId FROM master.tvf_UomFactor(@ProductId, @UomId) x;
+IF @f IS NULL OR @f <= 0
+    THROW 50020, 'Unit is not on the product Pack Key.', 1;
+INSERT INTO outbound.SalesOrderLines
+    (Id, SalesOrderId, LineNumber, ProductId, OwnerId, UomId,
+     OrderedQuantity, UnitPrice, Notes, OrderUomId, OrderQuantity, LotCriteria, CreatedBy)
+VALUES
+    (@Id, @SalesOrderId, @LineNumber, @ProductId, @OwnerId, @base,
+     @OrderedQuantity * @f, CASE WHEN @UnitPrice IS NULL THEN NULL ELSE @UnitPrice / @f END,
+     @Notes, @UomId, @OrderedQuantity, @LotCriteria, @UserId);";
 
     private readonly IDbConnection _connection;
 
@@ -36,7 +53,12 @@ internal sealed class SalesOrderRepository : ISalesOrderRepository
         Guid? userId,
         CancellationToken ct = default)
     {
-        if (_connection.State != ConnectionState.Open)
+        // Close what we open: a connection left open inside an ambient
+        // TransactionScope forces the next repository's connection to promote
+        // the transaction to a distributed one (OMS routing creates a sales
+        // order and then writes OMS rows in the same scope).
+        var opened = _connection.State != ConnectionState.Open;
+        if (opened)
             (_connection as SqlConnection)?.Open();
 
         // TD-022 ambient-aware pattern (Phase 10B precedent).
@@ -71,16 +93,7 @@ internal sealed class SalesOrderRepository : ISalesOrderRepository
             foreach (var line in lines)
             {
                 await _connection.ExecuteAsync(new CommandDefinition(
-                    @"INSERT INTO outbound.SalesOrderLines
-                          (Id, SalesOrderId, LineNumber,
-                           ProductId, OwnerId, UomId,
-                           OrderedQuantity, UnitPrice, Notes,
-                           CreatedBy)
-                      VALUES
-                          (@Id, @SalesOrderId, @LineNumber,
-                           @ProductId, @OwnerId, @UomId,
-                           @OrderedQuantity, @UnitPrice, @Notes,
-                           @UserId);",
+                    LineInsertSql,
                     new
                     {
                         line.Id,
@@ -92,6 +105,7 @@ internal sealed class SalesOrderRepository : ISalesOrderRepository
                         line.OrderedQuantity,
                         line.UnitPrice,
                         line.Notes,
+                        line.LotCriteria,
                         UserId = userId,
                     },
                     transaction: tx,
@@ -104,6 +118,10 @@ internal sealed class SalesOrderRepository : ISalesOrderRepository
         {
             tx?.Rollback();
             throw;
+        }
+        finally
+        {
+            if (opened) _connection.Close();
         }
     }
 
@@ -303,7 +321,12 @@ WHERE Id = @Id;";
         Guid? userId,
         CancellationToken ct = default)
     {
-        if (_connection.State != ConnectionState.Open)
+        // Close what we open: a connection left open inside an ambient
+        // TransactionScope forces the next repository's connection to promote
+        // the transaction to a distributed one (OMS routing creates a sales
+        // order and then writes OMS rows in the same scope).
+        var opened = _connection.State != ConnectionState.Open;
+        if (opened)
             (_connection as SqlConnection)?.Open();
 
         var hasAmbient = Transaction.Current is not null;
@@ -319,14 +342,7 @@ WHERE Id = @Id;";
             foreach (var line in lines)
             {
                 await _connection.ExecuteAsync(new CommandDefinition(
-                    @"INSERT INTO outbound.SalesOrderLines
-                          (Id, SalesOrderId, LineNumber,
-                           ProductId, OwnerId, UomId,
-                           OrderedQuantity, UnitPrice, Notes, CreatedBy)
-                      VALUES
-                          (@Id, @SalesOrderId, @LineNumber,
-                           @ProductId, @OwnerId, @UomId,
-                           @OrderedQuantity, @UnitPrice, @Notes, @UserId);",
+                    LineInsertSql,
                     new
                     {
                         line.Id,
@@ -338,6 +354,7 @@ WHERE Id = @Id;";
                         line.OrderedQuantity,
                         line.UnitPrice,
                         line.Notes,
+                        line.LotCriteria,
                         UserId = userId,
                     },
                     transaction: tx,
@@ -350,6 +367,10 @@ WHERE Id = @Id;";
         {
             tx?.Rollback();
             throw;
+        }
+        finally
+        {
+            if (opened) _connection.Close();
         }
     }
 

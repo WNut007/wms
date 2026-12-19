@@ -1,0 +1,166 @@
+@using WMS.DAL.Repositories.Outbound.Docs
+@{
+    Layout = "_WmsShellLayout";
+    ViewData["Title"] = "รอบจัดสรร";
+    ViewData["WmsNav"] = "alr";
+    var lk = (SoLookups)ViewBag.Lookups;
+    var jso = new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web);
+    var cfg = System.Text.Json.JsonSerializer.Serialize(new { owners = lk.Owners, wh = (string?)ViewBag.WarehouseCode }, jso);
+    var cards = new[]
+    {
+        (Key: "all", Label: "ทั้งหมด", Pill: "วันนี้", Tone: "acc", Caption: "รอบจัดสรรของคลังนี้", Art: "all"),
+        (Key: "live", Label: "กำลังรัน / รอคิว", Pill: "ในระบบ", Tone: "info", Caption: "เซิร์ฟเวอร์ทำทีละรอบต่อคลัง", Art: "run"),
+        (Key: "Done", Label: "เสร็จ", Pill: "ดี", Tone: "ok", Caption: "ทำครบทุกออเดอร์ในรอบ", Art: "ship"),
+        (Key: "Stopped", Label: "หยุดกลางทาง", Pill: "ตรวจ", Tone: "warn", Caption: "มีคนกดหยุดก่อนครบ", Art: "chk"),
+        (Key: "Failed", Label: "ผิดพลาด", Pill: "ต้องแก้", Tone: "err", Caption: "รอบล้ม · ระบบลองใหม่รอบถัดไป", Art: "chk"),
+    };
+}
+@section Head {
+    <script defer src="~/js/kpi-stacks.js" asp-append-version="true"></script>
+    <script defer src="~/js/ship-badges.js" asp-append-version="true"></script>
+    <script defer src="~/js/wms-master.js" asp-append-version="true"></script>
+    <script defer src="~/js/wms-alloc.js" asp-append-version="true"></script>
+}
+<div class="pg" x-data='roundPage(@Html.Raw(cfg))' @@keydown.window="listKey($event)">
+    <div role="tablist" aria-label="สถานะรอบจัดสรร" class="kstrip" style="--kn: @cards.Length">
+        @foreach (var c in cards)
+        {
+            <button type="button" role="tab" class="kc @c.Tone" :class="{ on: stage === '@c.Key' }" :aria-selected="stage === '@c.Key'" @@click="setTab('@c.Key')">
+                <span class="kt">@c.Label<span class="pill">@c.Pill</span></span>
+                <b><span x-text="kpi('@c.Key').toLocaleString()">0</span><u>รอบ</u></b>
+                <small>@c.Caption</small>
+                <partial name="_OmsKpiArt" model="c.Art" />
+            </button>
+        }
+    </div>
+
+    <section class="card" aria-label="รายการรอบจัดสรร" style="flex: 1 1 auto">
+        <div class="flts">
+            <input class="f q" placeholder="เลขรอบ / ชื่อรอบอัตโนมัติ / เลข SO" x-model="q" @@keydown.enter.prevent="search()" aria-label="ค้นหา">
+            <select class="f" x-model="src" @@change="search()" aria-label="ที่มา"><option value="">ที่มา: ทั้งหมด</option><option value="manual">สั่งเอง</option><option value="rule">รอบอัตโนมัติ</option></select>
+            <button type="button" class="bt" @@click="search()"><i class="ti ti-search"></i>ค้นหา</button>
+            <span class="sp"></span>
+            <span class="hint" x-text="total.toLocaleString() + ' รอบ'"></span>
+            <a class="bt" href="/Outbound/Orders/Rules"><i class="ti ti-clock-play"></i>ตั้งรอบอัตโนมัติ</a>
+            <a class="bt pri" href="/Outbound/Orders?batch=1"><i class="ti ti-stack-2"></i>จัดสรรแบบกลุ่ม</a>
+        </div>
+        <div class="gw gfix gfull">
+            <table class="g">
+                <colgroup><col style="width:128px"><col style="width:110px"><col style="width:200px"><col><col style="width:190px"><col style="width:150px"><col style="width:150px"><col style="width:120px"></colgroup>
+                <thead><tr><th>เลขรอบ</th><th>สถานะ</th><th>ที่มา</th><th>เงื่อนไข · ลำดับ</th><th>ความคืบหน้า</th><th>ครบ · บางส่วน · ไม่สำเร็จ · ข้าม</th><th>เริ่ม</th><th>ใช้เวลา</th></tr></thead>
+                <tbody>
+                    <template x-for="i in (slowList ? 8 : 0)" :key="'sk' + i"><tr class="skr" x-init="omsSkelRow($el)"></tr></template>
+                    <template x-for="(r, i) in rows" :key="r.id">
+                        <tr :class="{ sel: i === selIdx }" x-show="!slowList" @@click="openRow(i)">
+                            <td class="mono"><b x-text="r.no"></b></td>
+                            <td><span class="chip" :class="stChip(r.status)"><i class="ti spin" x-show="r.status === 'Running'" :class="'ti-loader-2'" style="margin-right:3px"></i><span x-text="stLabel(r.status)"></span></span></td>
+                            <td style="overflow:hidden;text-overflow:ellipsis"><i class="ti" :class="r.source === 'rule' ? 'ti-clock-play' : 'ti-user'" style="color:var(--text-muted);margin-right:5px"></i><span x-text="r.source === 'rule' ? r.ruleName : 'สั่งเอง · ' + r.by"></span></td>
+                            <td><div class="ell" x-text="r.criteria"></div><div class="p2 ell" x-text="orderText(r.order) + ' · ' + fullText(r.fullMode)"></div></td>
+                            <td><span class="rprg"><i class="ok" :style="'width:' + seg(r).ok + '%'"></i><i class="warn" :style="'width:' + seg(r).part + '%'"></i><i class="err" :style="'width:' + seg(r).fail + '%'"></i><i class="dim" :style="'width:' + seg(r).skip + '%'"></i></span><span class="mono dim" x-text="r.done + ' / ' + r.total"></span></td>
+                            <td class="mono"><span class="rn ok" x-text="r.ok"></span> · <span class="rn warn" x-text="r.part"></span> · <span class="rn err" x-text="r.fail"></span> · <span class="rn dim" x-text="r.skip"></span></td>
+                            <td class="mono dim" x-text="r.status === 'Queued' ? 'รอรอบก่อนหน้า' : ago(r.startedAt)"></td>
+                            <td class="mono dim" x-text="r.status === 'Queued' ? '—' : dur(r.sec)"></td>
+                        </tr>
+                    </template>
+                    <tr class="emp" x-show="!loading && rows.length === 0" x-cloak><td colspan="8"><div class="empty">@EmptyTray.Icon<h3 x-text="emptyTitle('รอบจัดสรร')"></h3><p>กดจัดสรรแบบกลุ่มที่หน้าออเดอร์ หรือตั้งรอบอัตโนมัติ</p></div></td></tr>
+                </tbody>
+            </table>
+        </div>
+        <nav class="pager" aria-label="เปลี่ยนหน้า"><span class="info mono" x-html="rangeHtml()"></span></nav>
+    </section>
+
+    <template x-if="open">
+        <div>
+            <aside class="dr" :class="{ full, loading: recLoading && slowRec && !stale }" role="complementary" aria-labelledby="drT" :aria-busy="recLoading">
+                <div class="dr-head">
+                    <button type="button" class="bt dr-bk" x-show="full" title="กลับไปหน้ารายการ (Alt+←)" @@click="back()"><i class="ti ti-arrow-left"></i>รายการ</button>
+                    <div><h2 id="drT"><span x-text="rec ? rec.head.no : ''"></span>
+                        <template x-if="rec"><span class="chip" style="margin-left:8px;vertical-align:2px" :class="stChip(rec.head.status)" x-text="stLabel(rec.head.status)"></span></template></h2>
+                        <div class="sub" x-text="subText()"></div></div>
+                    <div class="acts">
+                        <span style="display:flex;gap:4px;align-items:center">
+                            <span class="pos mono" x-text="posText()"></span>
+                            <button type="button" class="ib" title="ก่อนหน้า (Alt+↑)" :disabled="!canStep(-1)" @@click="step(-1)"><i class="ti ti-chevron-up"></i></button>
+                            <button type="button" class="ib" title="ถัดไป (Alt+↓)" :disabled="!canStep(1)" @@click="step(1)"><i class="ti ti-chevron-down"></i></button>
+                        </span>
+                        <button type="button" class="ib" :title="full ? 'ย่อเป็นแผงข้าง (F11)' : 'เต็มจอ (F11)'" @@click="toggleFull()"><i class="ti" :class="full ? 'ti-arrows-diagonal-minimize-2' : 'ti-arrows-diagonal'"></i></button>
+                        <button type="button" class="ib" title="ปิด (Esc)" @@click="close()"><i class="ti ti-x"></i></button>
+                    </div>
+                </div>
+                <div class="dr-tabs" role="tablist">
+                    <template x-for="(t, i) in tabs()" :key="t"><a role="tab" :class="{ on: tab === i }" :aria-selected="tab === i" @@click="goTab(i)"><span class="n" x-text="i + 1"></span><span x-text="t"></span></a></template>
+                    <span class="sp"></span>
+                    <button type="button" class="gb" title="คีย์ลัดทั้งหมด  F1" @@click="wmsPage.kbHelp()"><i class="ti ti-keyboard"></i></button>
+                </div>
+                <div class="dr-body" x-ref="body">
+                    <template x-if="stale && slowRec"><div class="dr-sk" aria-busy="true"><span class="skel" style="width:45%"></span><span class="skel" style="width:90%"></span><span class="skel" style="width:75%"></span></div></template>
+                    <template x-if="rec && !stale">
+                        <div style="display:contents">
+                            <template x-if="rec.head.status === 'Running' || rec.head.status === 'Queued'">
+                                <div class="bt-run" role="status">
+                                    <div class="rh"><i class="ti" :class="rec.head.status === 'Running' ? 'ti-loader-2 spin' : 'ti-clock'"></i>
+                                        <b x-text="rec.head.status === 'Running' ? (rec.head.stopRequested ? 'กำลังหยุดหลังใบนี้ ' : 'เซิร์ฟเวอร์กำลังจัดสรร ') + (rec.head.cur || '') : 'รอคิว · เริ่มเมื่อรอบที่กำลังรันเสร็จ'"></b>
+                                        <span class="mono" x-text="rec.head.done + ' / ' + rec.head.total + ' ออเดอร์ · ' + pct(rec.head.done, rec.head.total) + '%'"></span>
+                                        <span class="sp"></span><small x-text="left(rec.head)"></small></div>
+                                    <div class="rbar"><i class="ok" :style="'width:' + seg(rec.head).ok + '%'"></i><i class="warn" :style="'width:' + seg(rec.head).part + '%'"></i><i class="err" :style="'width:' + seg(rec.head).fail + '%'"></i><i class="dim" :style="'width:' + seg(rec.head).skip + '%'"></i></div>
+                                    <div class="rlg"><span class="ok">ครบ <b x-text="rec.head.ok"></b></span><span class="warn">บางส่วน <b x-text="rec.head.part"></b></span><span class="err">ไม่สำเร็จ <b x-text="rec.head.fail"></b></span><span class="dim">ข้าม <b x-text="rec.head.skip"></b></span><span class="dim">รอคิว <b x-text="rec.head.total - rec.head.done"></b></span><span class="sp" style="flex:1"></span><small class="dim">ปิดหน้านี้ได้ งานยังทำต่อบนเซิร์ฟเวอร์</small></div>
+                                </div>
+                            </template>
+                            <div class="bkpis">
+                                <div class="bkpi"><div class="eb">ออเดอร์ในรอบ</div><div class="val"><span x-text="fmt(rec.head.total)"></span><small>ใบ</small></div><div class="sub" x-text="'ทำแล้ว ' + rec.head.done + ' ใบ'"></div>
+                                    <svg class="illus stack tone-good" viewBox="0 0 120 100" x-html="window.QmsStacks ? QmsStacks.svg('doc', 100, 'good') : ''"></svg></div>
+                                <div class="bkpi"><div class="eb">จัดสรรครบ</div><div class="val"><span x-text="pct(rec.head.ok, rec.head.total)"></span><small>%</small></div><div class="sub" x-text="rec.head.ok + ' ใบ'"></div>
+                                    <svg class="illus stack tone-good" viewBox="0 0 120 100" x-html="window.QmsStacks ? QmsStacks.svg('capa', pct(rec.head.ok, rec.head.total), 'good') : ''"></svg></div>
+                                <div class="bkpi"><div class="eb">ได้บางส่วน</div><div class="val"><span x-text="rec.head.part"></span><small>ใบ</small></div><div class="sub">ค้างสถานะ "จัดสรรไม่ครบ" ให้รอบถัดไป</div>
+                                    <svg class="illus stack tone-warn" viewBox="0 0 120 100" x-html="window.QmsStacks ? QmsStacks.svg('ncr', rec.head.part ? 60 : 0, 'warn') : ''"></svg></div>
+                                <div class="bkpi"><div class="eb">ไม่สำเร็จ · ข้าม</div><div class="val"><span x-text="rec.head.fail + ' · ' + rec.head.skip"></span><small>ใบ</small></div><div class="sub" x-text="rec.head.finishedAt ? 'จบ ' + hm(rec.head.finishedAt) + ' · ' + dur(rec.head.sec) : 'ยังไม่จบรอบ'"></div>
+                                    <svg class="illus stack tone-warn" viewBox="0 0 120 100" x-html="window.QmsStacks ? QmsStacks.svg('ncr', rec.head.fail ? 40 : 0, 'warn') : ''"></svg></div>
+                            </div>
+                            <section class="of-sec" data-sec="alr.head" :class="{ on: tab === 0 }">
+                                <h2><span class="n">1</span>สรุปรอบ<small class="sec-sum" x-text="rec.head.source === 'rule' ? 'รอบอัตโนมัติ' : 'สั่งเอง'"></small></h2>
+                                <div class="sec-b"><div class="fg">
+                                    <label class="fld w2"><span>ที่มา</span><input class="f" disabled :value="rec.head.source === 'rule' ? 'รอบอัตโนมัติ · ' + rec.head.ruleName : 'สั่งเองจากหน้าออเดอร์'"></label>
+                                    <label class="fld"><span>ผู้สั่ง</span><input class="f" disabled :value="rec.head.by"></label>
+                                    <label class="fld"><span>Storer</span><input class="f mono" disabled :value="rec.head.owner || 'ทุก Storer'"></label>
+                                    <label class="fld w2"><span>เริ่ม · จบ</span><input class="f mono" disabled :value="dd(rec.head.startedAt) + ' ' + hm(rec.head.startedAt) + (rec.head.finishedAt ? ' → ' + hm(rec.head.finishedAt) : ' → ยังไม่จบ')"></label>
+                                    <label class="fld w2"><span>เงื่อนไขเลือกออเดอร์</span><input class="f" disabled :value="rec.head.criteria"></label>
+                                    <label class="fld"><span>ลำดับการจัดสรร</span><input class="f" disabled :value="orderText(rec.head.order)"></label>
+                                    <label class="fld"><span>ถ้าสต็อกไม่พอ</span><input class="f" disabled :value="fullText(rec.head.fullMode)"></label>
+                                </div></div>
+                            </section>
+                            <section class="of-sec" data-sec="alr.lines" :class="{ on: tab === 1 }">
+                                <h2><span class="n">2</span>ผลรายออเดอร์<small class="sec-sum" x-text="rec.lines.length + ' ใบ ตามลำดับที่จัดสรร'"></small><span class="sec-sp"></span>
+                                    <span class="seg"><button type="button" :aria-pressed="rf === 'all'" @@click="rf = 'all'">ทั้งหมด</button><button type="button" :aria-pressed="rf === 'fail'" @@click="rf = 'fail'" x-text="'ไม่สำเร็จ ' + lineCnt('fail')"></button><button type="button" :aria-pressed="rf === 'part'" @@click="rf = 'part'" x-text="'บางส่วน ' + lineCnt('part')"></button><button type="button" :aria-pressed="rf === 'skip'" @@click="rf = 'skip'" x-text="'ข้าม ' + lineCnt('skip')"></button><button type="button" :aria-pressed="rf === 'todo'" @@click="rf = 'todo'">ยังไม่ได้ทำ</button></span></h2>
+                                <div class="sec-b flush">
+                                    <div class="dg"><div class="gs dg-s dgx"><table class="g tl-g" :style="'min-width:' + (full ? 1000 : 0) + 'px'">
+                                        <colgroup><col style="width:36px"><col style="width:110px"><col style="width:160px"><col style="width:90px"><col style="width:56px"><col style="width:110px"><col></colgroup>
+                                        <thead><tr><th>#</th><th>เลขที่ SO</th><th>ผู้รับ · ช่องทาง</th><th>ส่งภายใน</th><th class="num">ชิ้น</th><th>ผล</th><th>รายละเอียด</th></tr></thead>
+                                        <tbody>
+                                            <template x-for="l in viewLines()" :key="l.seq">
+                                                <tr :class="{ cur: l.result === 'now' }"><td class="mono dim" x-text="l.seq"></td>
+                                                    <td class="mono"><a :href="l.id ? '/Outbound/Orders?id=' + l.id : '#'" @@click.stop><b x-text="l.soNumber"></b></a></td>
+                                                    <td style="overflow:hidden;text-overflow:ellipsis"><span class="chb-row"><span x-html="badge(l.channelCode, l.channelName)"></span><span x-text="l.customerName || '—'"></span></span></td>
+                                                    <td class="mono" x-text="l.shipByDeadline ? dd(l.shipByDeadline) + ' ' + hm(l.shipByDeadline) : '—'"></td>
+                                                    <td class="num mono" x-text="fmt(l.need)"></td>
+                                                    <td><span class="chip" :class="resChip(l.result)"><i class="ti" :class="resIco(l.result) + (l.result === 'now' ? ' spin' : '')" style="margin-right:3px"></i><span x-text="resLabel(l.result)"></span></span></td>
+                                                    <td class="dim" style="overflow:hidden;text-overflow:ellipsis" :title="l.message" x-text="l.message || ''"></td></tr>
+                                            </template>
+                                            <tr class="emp" x-show="!viewLines().length"><td colspan="7"><div class="empty">@EmptyTray.Icon<h3>ไม่มีออเดอร์ในกลุ่มนี้</h3></div></td></tr>
+                                        </tbody>
+                                    </table></div></div>
+                                </div>
+                            </section>
+                        </div>
+                    </template>
+                </div>
+                <div class="sbar">
+                    <template x-if="rec"><small x-text="rec.head.done + ' / ' + rec.head.total + ' ใบ · ครบ ' + rec.head.ok + ' · บางส่วน ' + rec.head.part + ' · ไม่สำเร็จ ' + rec.head.fail + ' · ข้าม ' + rec.head.skip + (rec.head.error ? ' · ' + rec.head.error : '')"></small></template>
+                    <span class="sp"></span>
+                    <template x-if="rec && rec.head.status === 'Running'"><button type="button" class="bt" :disabled="rec.head.stopRequested" @@click="stop()"><i class="ti ti-player-stop"></i><span x-text="rec.head.stopRequested ? 'กำลังหยุด…' : 'หยุดรอบ'"></span></button></template>
+                    <template x-if="rec && rec.head.status === 'Queued'"><button type="button" class="bt" @@click="stop()"><i class="ti ti-x"></i>ยกเลิกคิว</button></template>
+                    <template x-if="rec && (rec.head.fail + rec.head.part + rec.head.skip > 0 || rec.head.status === 'Stopped' || rec.head.status === 'Failed') && !/Running|Queued/.test(rec.head.status)"><button type="button" class="bt pri" @@click="rerun()"><i class="ti ti-refresh"></i>รันใหม่เฉพาะใบที่ยังไม่ครบ</button></template>
+                </div>
+            </aside>
+        </div>
+    </template>
+</div>

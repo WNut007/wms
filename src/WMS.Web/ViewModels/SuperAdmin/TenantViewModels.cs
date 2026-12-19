@@ -38,6 +38,13 @@ public sealed class TenantCreateViewModel
     [StringLength(200)]
     [Display(Name = "Admin full name (optional)")]
     public string? AdminFullName { get; set; }
+
+    // Product modules. At least one must be on (checked in the controller).
+    [Display(Name = "WMS (warehouse)")]
+    public bool ModuleWms { get; set; } = true;
+
+    [Display(Name = "OMS (orders)")]
+    public bool ModuleOms { get; set; } = true;
 }
 
 public sealed class TenantCreateSuccessViewModel
@@ -61,6 +68,8 @@ public sealed class TenantDetailViewModel
     public DateTime? UpdatedAt { get; set; }
     public int UserCount { get; set; }
     public string? AdminEmail { get; set; }
+    public bool ModuleWms { get; set; }
+    public bool ModuleOms { get; set; }
 }
 
 public sealed class SuspendTenantViewModel

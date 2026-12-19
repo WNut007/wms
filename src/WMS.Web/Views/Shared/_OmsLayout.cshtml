@@ -1,0 +1,278 @@
+@using System.Security.Claims
+@inject WMS.Web.Services.Oms.IOmsOwnerContext OwnerContext
+@inject Microsoft.AspNetCore.Antiforgery.IAntiforgery Antiforgery
+@inject WMS.Common.Multitenancy.ITenantContext TenantContext
+@inject WMS.BLL.Services.Oms.IChannelOrderService Orders
+@using Nav = WMS.Web.Services.Oms.OmsNavHtml
+@{
+    // OMS shell — own layout and design tokens (wwwroot/css/oms.css). WMS
+    // pages keep _OfficeLayout; nothing here restyles them.
+    var csrf = Antiforgery.GetAndStoreTokens(Context).RequestToken;
+    var owners = await OwnerContext.GetOwnersAsync();
+    var owner = await OwnerContext.GetCurrentAsync();
+    var active = ViewData["OmsNav"] as string ?? "orders";
+    // Plan: links to the OMS ↔ WMS interface only when the tenant has both.
+    var modules = WMS.Web.Filters.TenantModulesHttpExtensions.TenantModules(Context);
+    string Cur(string key) => key == active ? "page" : "false";
+    var userName = User.FindFirst(ClaimTypes.Name)?.Value ?? User.Identity?.Name ?? "";
+    var initials = string.Concat(userName.Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(2).Select(p => p[0]));
+    var themes = new[] { ("light", "Light Paper", "สว่าง โทนกระดาษ", "#f6f5f1", "#1f4d2b"), ("midnight", "Midnight", "มืด เน้นเขียว", "#0e1116", "#5fd49a"), ("slate", "Slate", "เทาเย็น เน้นน้ำเงิน", "#eef1f4", "#2e4d6b"), ("purple", "ม่วง WMS", "โทนเดียวกับหน้า WMS", "#f5f4fa", "#534ab7") };
+    var userEmail = User.FindFirst(ClaimTypes.Email)?.Value ?? "";
+    var tenantCode = User.FindFirst(WMS.Common.Auth.WmsClaimTypes.TenantCode)?.Value ?? "";
+    // Menu counts (cached 30 s per owner in ChannelOrderService).
+    var counts = owner is null || TenantContext.CurrentTenantId is not { } tid
+        ? new Dictionary<string, int>()
+        : await Orders.GetTabCountsAsync(tid, owner.Id);
+    // Breadcrumb: group › page, from the active menu key.
+    var navMap = new Dictionary<string, (string? Group, string Label)>
+    {
+        ["orders"] = (null, "ออเดอร์"), ["hold"] = ("ออเดอร์", "ค้างตรวจสอบ"), ["create"] = ("ออเดอร์", "สร้างออเดอร์"),
+        ["shops"] = ("ช่องทางขาย", "ร้านค้าออนไลน์"), ["skus"] = ("ช่องทางขาย", "จับคู่ SKU"), ["stock"] = ("ช่องทางขาย", "สต็อกบนแพลตฟอร์ม"), ["excel"] = ("ช่องทางขาย", "นำเข้า / อัปเดต Excel"),
+        ["dispatch"] = ("ส่งเข้าคลังและจัดส่ง", "ตั้งค่าส่งเข้าคลัง"), ["points"] = ("ส่งเข้าคลังและจัดส่ง", "จุดส่ง"), ["carriers"] = ("ส่งเข้าคลังและจัดส่ง", "ขนส่ง"), ["returns"] = ("ส่งเข้าคลังและจัดส่ง", "รับคืนสินค้า"), ["external"] = ("ส่งเข้าคลังและจัดส่ง", "คลังภายนอก (API)"),
+        ["cod"] = ("การเงินและเอกสาร", "ติดตาม COD"), ["verify"] = ("การเงินและเอกสาร", "ตรวจสลิป / ออเดอร์"), ["taxdocs"] = ("การเงินและเอกสาร", "ใบกำกับภาษี"),
+        ["billing"] = ("บริการคลัง 3PL", "ค่าบริการ 3PL"),
+        ["o-org"] = ("องค์กรและสิทธิ์", "ผังองค์กร"), ["o-users"] = ("องค์กรและสิทธิ์", "ผู้ใช้"), ["o-roles"] = ("องค์กรและสิทธิ์", "บทบาทและสิทธิ์"),
+    };
+    var (groupLabel, activeLabel) = navMap.TryGetValue(active, out var nm) ? nm : ((string?)null, (string?)null);
+}
+<!DOCTYPE html>
+<html lang="th" data-theme="light">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>@ViewData["Title"] · OMS</title>
+    <script>
+        (function () {
+            try {
+                var t = localStorage.getItem('wms.theme');
+                if (t === 'light' || t === 'midnight' || t === 'slate' || t === 'purple') document.documentElement.setAttribute('data-theme', t);
+            } catch (e) { }
+        })();
+    </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Anuphan:wght@@400;500;600;700&family=Roboto:wght@@400;500;700&family=Roboto+Mono:wght@@400;500;600&family=IBM+Plex+Sans+Thai:wght@@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@@tabler/icons-webfont@@3.19.0/dist/tabler-icons.min.css" />
+    <link rel="stylesheet" href="~/css/oms.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/filter-bar.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/oms-shell.css" asp-append-version="true" />
+    @await RenderSectionAsync("Head", required: false)
+    <script defer src="https://cdn.jsdelivr.net/npm/htmx.org@@2.0.4/dist/htmx.min.js"></script>
+    <script defer src="~/js/oms.js" asp-append-version="true"></script>
+    <script defer src="~/js/filter-bar.js" asp-append-version="true"></script>
+    <script defer src="~/js/oms-orderform.js" asp-append-version="true"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@@3.14.1/dist/cdn.min.js"></script>
+    <meta name="csrf" content="@csrf" />
+</head>
+<body class="oms" hx-headers='{"RequestVerificationToken": "@csrf"}'>
+    <aside class="sx-side" id="sxSide" aria-label="เมนูหลัก">
+        <div class="sx-brand">
+            <a href="@Url.Action("Index", "OmsOrders")" title="Ship Code OMS">
+                <img class="sx-logo" src="~/img/oms/shipcode-oms-logo-white.svg" alt="Ship Code OMS" />
+                <img class="sx-mark" src="~/img/oms/shipcode-oms-mark-white.svg" alt="" />
+            </a>
+        </div>
+        <div class="sx-find" role="search">
+            <i class="ti ti-search" aria-hidden="true"></i>
+            <input type="search" id="sxFind" autocomplete="off" spellcheck="false" placeholder="ค้นหาเมนู" aria-label="ค้นหาเมนู" />
+            <span class="nf-count" hidden></span>
+        </div>
+        <nav class="sx-nav" id="sxNav" data-find-hint="ลองคำอื่น เช่น cod, sku, ขนส่ง">
+            @* One "ออเดอร์" menu (owner 2026-12-13): all orders, review queue (KPI tab) and create (toolbar button) live on one page.
+               The pill shows only what needs action: orders waiting for review. *@
+            @Nav.Item(active is "hold" or "create" ? "orders" : active, "orders", Url.Action("Index", "OmsOrders"), "ti-package", "ออเดอร์",
+                counts.GetValueOrDefault("hold") > 0 ? $"ออเดอร์ทุกสถานะ · {counts.GetValueOrDefault("hold")} ใบรอตรวจสอบ" : "ออเดอร์ทุกสถานะ",
+                counts.GetValueOrDefault("hold"), "warn")
+
+            <div class="sx-cap">งานออเดอร์</div>
+            @Nav.GroupOpen(active, "channels", "ti-building-store", "ช่องทางขาย", new[] { "shops", "skus", "stock", "excel" })
+                    @Nav.Item(active, "shops", Url.Action("Index", "OmsShops"), "ti-building-store", "ร้านค้าออนไลน์", "เชื่อมร้าน Shopee / Lazada / TikTok", 0, "")
+                    @Nav.Item(active, "skus", Url.Action("Index", "OmsSkus"), "ti-link", "จับคู่ SKU", "จับคู่ SKU กับสินค้าในคลัง", 0, "")
+                    @if (modules.Both) { @Nav.Item(active, "stock", Url.Action("Index", "OmsStock"), "ti-stack-2", "สต็อกบนแพลตฟอร์ม", "ส่งยอดสต็อกขึ้นแพลตฟอร์ม", 0, "") }
+                    @Nav.Item(active, "excel", Url.Action("Index", "OmsExcel"), "ti-file-spreadsheet", "นำเข้า / อัปเดต Excel", null, 0, "")
+            @Nav.GroupClose()
+            @Nav.GroupOpen(active, "ship", "ti-truck", "ส่งเข้าคลังและจัดส่ง", new[] { "dispatch", "points", "carriers", "returns", "external" })
+                    @Nav.Item(active, "dispatch", Url.Action("Dispatch", "OmsOrders"), "ti-arrows-split-2", "ตั้งค่าส่งเข้าคลัง", "แยกส่งเมื่อคลังเดียวไม่พอ และการจองสต็อก", 0, "")
+                    @Nav.Item(active, "points", Url.Action("Index", "OmsDeliveryPoints"), "ti-map-pin", "จุดส่ง", "จุดส่งของเจ้าของสินค้า (ภาค › สาขา)", 0, "")
+                    @if (modules.Both) { @Nav.Item(active, "carriers", Url.Action("Index", "OmsCarriers"), "ti-truck", "ขนส่ง", "บัญชีขนส่งและกฎเลือกขนส่ง", 0, "") }
+                    @Nav.Item(active, "returns", Url.Action("Index", "OmsReturns"), "ti-arrow-back-up", "รับคืนสินค้า", "รับคืนสินค้า / พัสดุตีกลับ", 0, "")
+                    @Nav.Item(active, "external", Url.Action("Index", "OmsExternalWms"), "ti-plug-connected", "คลังภายนอก (API)", "เชื่อมระบบคลังของลูกค้าเองผ่าน API", 0, "")
+            @Nav.GroupClose()
+            @Nav.GroupOpen(active, "money", "ti-cash", "การเงินและเอกสาร", new[] { "cod", "verify", "taxdocs" })
+                    @Nav.Item(active, "cod", Url.Action("Index", "OmsCod"), "ti-cash", "ติดตาม COD", null, 0, "")
+                    @Nav.Item(active, "verify", Url.Action("Index", "OmsVerify"), "ti-shield-check", "ตรวจสลิป / ออเดอร์", "ตรวจสลิปโอนเงินและออเดอร์ผิดปกติ", 0, "")
+                    @Nav.Item(active, "taxdocs", Url.Action("Index", "OmsTaxDocs"), "ti-file-invoice", "ใบกำกับภาษี", "ใบเสร็จ / ใบกำกับภาษีให้ผู้ซื้อ", 0, "")
+            @Nav.GroupClose()
+            @if (modules.Both)
+            {
+                <div class="sx-cap">บริการคลัง 3PL</div>
+                @Nav.Item(active, "billing", Url.Action("Index", "OmsBilling"), "ti-receipt-2", "ค่าบริการ 3PL", "ค่าบริการคลัง (3PL) และใบแจ้งหนี้", 0, "")
+            }
+            <div class="sx-cap">ตั้งค่า</div>
+            @Nav.GroupOpen(active, "org", "ti-shield-lock", "องค์กรและสิทธิ์", new[] { "o-org", "o-users", "o-roles" })
+                    @Nav.Item(active, "o-org", "/Org/Units?app=oms", "ti-sitemap", "ผังองค์กร", "บริษัท › คลัง › แผนก", 0, "")
+                    @Nav.Item(active, "o-users", "/Org/Users?app=oms", "ti-users", "ผู้ใช้", "บทบาท + ขอบเขต · ผู้ใช้ฝั่ง Storer", 0, "")
+                    @Nav.Item(active, "o-roles", "/Org/Roles?app=oms", "ti-key", "บทบาทและสิทธิ์", "สิทธิ์ 6 แบบต่อเมนู · สร้างบทบาทเอง", 0, "")
+            @Nav.GroupClose()
+        </nav>
+    </aside>
+
+    <div class="oms-col">
+        <header class="sx-top">
+            <button type="button" class="sx-size" onclick="oms.toggleNav()" title="ย่อ / ขยายเมนู" aria-label="ย่อหรือขยายเมนู"><span class="grip"></span><i class="ti ti-chevron-left" aria-hidden="true"></i></button>
+            <div class="sx-crumbs">
+                @if (groupLabel is not null && active is "hold" or "create") { <a class="c-parent" href="@Url.Action("Index", "OmsOrders")" data-back-list>@groupLabel</a><i class="ti ti-chevron-right" aria-hidden="true"></i> }
+                else if (groupLabel is not null) { <span>@groupLabel</span><i class="ti ti-chevron-right" aria-hidden="true"></i> }
+                <strong>@(activeLabel ?? ViewData["Title"])</strong>
+                @if (activeLabel is not null && ViewData["Title"] is string t && t != activeLabel && t != groupLabel) { <i class="ti ti-chevron-right" aria-hidden="true"></i><span>@t</span> }
+            </div>
+            <div class="sx-spacer"></div>
+
+            <form method="get" action="@Url.Action("Index", "OmsOrders")" role="search" class="sx-search">
+                <i class="ti ti-search" aria-hidden="true"></i>
+                <label class="vh" for="omsTopSearch">ค้นหา</label>
+                <input id="omsTopSearch" name="q" type="search" placeholder="ค้นหาเลขออเดอร์, ผู้รับ, เบอร์โทร…" />
+                <kbd>/</kbd>
+            </form>
+
+            <div style="position: relative" x-data="{ open: false }" @@keydown.escape.window="open = false" @@click.outside="open = false">
+                <button type="button" class="sx-owner" @@click="open = !open" :aria-expanded="open" aria-haspopup="menu" title="เจ้าของสินค้า · ออเดอร์ทุกหน้าในโมดูลนี้ใช้เจ้านี้">
+                    <span class="oc">@(owner?.Code.Length > 3 ? owner.Code[..3] : owner?.Code ?? "—")</span><span class="on">@(owner?.Name ?? "ยังไม่มีเจ้าของสินค้า")</span><i class="ti ti-chevron-down" aria-hidden="true"></i>
+                </button>
+                <div class="oms-menu" role="menu" x-show="open" x-cloak style="right: 0">
+                    <span class="lbl">เปลี่ยนเจ้าของสินค้า (@owners.Count เจ้า)</span>
+                    @foreach (var o in owners)
+                    {
+                        <form method="post" action="@Url.Action("SelectOwner", "OmsOrders")" style="margin: 0">
+                            @Html.AntiForgeryToken()
+                            <input type="hidden" name="ownerId" value="@o.Id" />
+                            <input type="hidden" name="returnUrl" value="@(Context.Request.Path + Context.Request.QueryString)" />
+                            <button type="submit" class="mi" role="menuitemradio" aria-checked="@(o.Id == owner?.Id ? "true" : "false")">
+                                <span class="mono" style="min-width: 64px; color: var(--text-dim)">@o.Code</span><span style="flex: 1">@o.Name</span>@if (o.Id == owner?.Id) { <i class="ti ti-check" aria-hidden="true"></i> }
+                            </button>
+                        </form>
+                    }
+                </div>
+            </div>
+
+            <div class="sx-profile" x-data="{ open: false, sub: '', theme: document.documentElement.getAttribute('data-theme') }" @@keydown.escape.window="open = false" @@click.outside="open = false">
+                <button type="button" class="sx-ptrig" @@click="open = !open" :aria-expanded="open" aria-haspopup="menu">
+                    <span class="sx-av">@initials</span><span class="who">@userName</span><i class="ti ti-chevron-down chev" aria-hidden="true"></i>
+                </button>
+                <div class="sx-pmenu" role="menu" x-show="open" x-cloak>
+                    <div class="sx-pcard">
+                        <div class="nr"><span class="sx-av lg">@initials</span><div><div class="nb">@userName</div><div class="sub">@userEmail</div></div></div>
+                        <div class="ml"><span>Tenant</span><span>@tenantCode</span></div>
+                        <div class="ml"><span>เจ้าของสินค้า</span><span>@(owner?.Name ?? "—")</span></div>
+                    </div>
+                    @if (modules.Wms)
+                    {
+                        <div class="sx-apps" role="group" aria-label="สลับระบบ">
+                            <div class="sec">สลับระบบ</div>
+                            <a class="sx-app cur" role="menuitem" aria-current="true" href="@Url.Action("Index", "OmsOrders")"><span class="sx-aic is-oms"><i class="ti ti-shopping-cart" aria-hidden="true"></i></span><span class="sx-at">OMS<small>จัดการออเดอร์</small></span><i class="ti ti-check ck" aria-hidden="true"></i></a>
+                            <a class="sx-app" role="menuitem" href="@Url.Action("Index", "Home")"><span class="sx-aic is-wms"><i class="ti ti-building-warehouse" aria-hidden="true"></i></span><span class="sx-at">WMS<small>คลังสินค้า</small></span></a>
+                        </div>
+                        <span class="sep"></span>
+                    }
+                    <a class="pm" role="menuitem" href="@Url.Action("ChangePassword", "Account")"><i class="ti ti-key" aria-hidden="true"></i>เปลี่ยนรหัสผ่าน</a>
+                    <button type="button" class="pm tg" @@click="sub = sub === 'theme' ? '' : 'theme'" :aria-expanded="sub === 'theme'"><i class="ti ti-palette" aria-hidden="true"></i>ธีม<span class="cur" x-text="({light:'Light Paper',midnight:'Midnight',slate:'Slate',purple:'ม่วง WMS'})[theme]"></span><i class="ti ti-chevron-right sc" aria-hidden="true"></i></button>
+                    <div class="sx-sub" x-show="sub === 'theme'">
+                        @foreach (var (key, label, hint, bg, accent) in themes)
+                        {
+                            <button type="button" class="opt" :class="{ on: theme === '@key' }" role="menuitemradio" :aria-checked="theme === '@key'" @@click="theme = '@key'; oms.setTheme('@key')">
+                                <span class="sw" style="background: linear-gradient(135deg, @bg 50%, @accent 50%)"></span><span class="label">@label<small>@hint</small></span><i class="ti ti-check ck" aria-hidden="true"></i>
+                            </button>
+                        }
+                    </div>
+                    <span class="sep"></span>
+                    <form method="post" action="@Url.Action("Logout", "Auth")" style="margin: 0">
+                        @Html.AntiForgeryToken()
+                        <button type="submit" class="pm danger" role="menuitem"><i class="ti ti-logout" aria-hidden="true"></i>ออกจากระบบ</button>
+                    </form>
+                </div>
+            </div>
+        </header>
+
+        <main class="oms-main" id="omsMain">
+            @RenderBody()
+        </main>
+    </div>
+    <div id="omsToast" class="toast" role="status" aria-live="polite" hidden></div>
+    <script>
+        // Page title block: the breadcrumb already names the page (owner 2026-12-13), so a plain-text title
+        // (list pages) is dropped with its eyebrow + description. Record pages (title with number/chip) keep theirs.
+        (function () {
+            document.querySelectorAll('.oms-main > .oms-head').forEach(function (h) {
+                var t = h.firstElementChild, h1 = t && t.querySelector('h1');
+                if (!h1 || h1.children.length) return;
+                t.remove();
+                if (!h.children.length) { h.remove(); return; }
+                h.classList.add('no-title');
+                // Left-over page actions (owner: "มีเส้นมาทำไม"): no separate strip; they join the toolbar at the head
+                // of the page's main card (first top-level card with a table, else the first card), like Orders.
+                if (h.querySelector('[role=tablist]')) return;
+                var bar = h.querySelector(':scope > .rbbar');
+                if (!bar) {
+                    bar = document.createElement('div');
+                    bar.className = 'rbbar'; bar.setAttribute('role', 'toolbar'); bar.setAttribute('aria-label', 'คำสั่งของหน้านี้');
+                    Array.prototype.slice.call(h.children).forEach(function (c) { bar.appendChild(c); });
+                }
+                bar.classList.add('page-tools');
+                var place = function () {
+                    var cards = Array.prototype.filter.call(document.querySelectorAll('.oms-main .card'), function (c) {
+                        return !c.parentElement.closest('.card') && !c.matches('[role=status],[role=alert]');
+                    });
+                    var card = cards.filter(function (c) { return c.querySelector('table'); })[0] || cards[0];
+                    if (!card) return false;
+                    var own = card.querySelector(':scope > .rbbar:not(.page-tools)');
+                    if (own) {
+                        var d = document.createElement('span'); d.className = 'div'; d.setAttribute('aria-hidden', 'true');
+                        own.appendChild(d);
+                        Array.prototype.slice.call(bar.children).forEach(function (c) { own.appendChild(c); });
+                        return 'merged';
+                    }
+                    var cs = getComputedStyle(card), pt = cs.paddingTop, pl = cs.paddingLeft, pr = cs.paddingRight;
+                    bar.style.margin = '-' + pt + ' -' + pr + ' ' + (parseFloat(pt) ? pt : '0') + ' -' + pl;
+                    var pb = card.querySelector(':scope > .pbar');
+                    if (pb) pb.after(bar); else card.prepend(bar);
+                    return true;
+                };
+                var r = place();
+                if (!r) { h.classList.add('tools-only'); return; }
+                h.remove();
+                if (r === 'merged') return;
+                // htmx can swap the card out (refresh / filters): put the toolbar back after each swap.
+                document.body.addEventListener('htmx:afterSettle', function () { if (!document.contains(bar)) place(); });
+            });
+        })();
+        // Menu groups open/close like QMS; remembered per browser. The group holding the
+        // current page always opens.
+        (function () {
+            // Right after login (owner 2026-12-14) the menu starts tidy: every group collapsed except "ช่องทางขาย";
+            // the group holding the current page still opens. After that the user's own open/close is remembered.
+            var KEY = 'oms.nav.collapsed', OPEN_ON_LOGIN = ['channels'], saved;
+            var fromLogin = false;
+            try { fromLogin = !!document.referrer && new URL(document.referrer).origin === location.origin && /^\/(auth|oms\/login|account\/login)/i.test(new URL(document.referrer).pathname); } catch (e) { }
+            try { saved = fromLogin ? null : JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { saved = null; }
+            var groups = document.querySelectorAll('.sx-group');
+            if (!saved) {
+                saved = [].map.call(groups, function (g) { return g.dataset.group; }).filter(function (k) { return OPEN_ON_LOGIN.indexOf(k) < 0; });
+                try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch (e) { }
+            }
+            groups.forEach(function (g) {
+                var closed = saved.indexOf(g.dataset.group) >= 0;
+                if (closed && !g.classList.contains('has-active')) g.classList.add('collapsed');
+                var b = g.querySelector('.sx-gbtn');
+                b.setAttribute('aria-expanded', String(!g.classList.contains('collapsed')));
+                b.addEventListener('click', function () {
+                    g.classList.toggle('collapsed');
+                    b.setAttribute('aria-expanded', String(!g.classList.contains('collapsed')));
+                    var list = [].filter.call(groups, function (x) { return x.classList.contains('collapsed'); }).map(function (x) { return x.dataset.group; });
+                    try { localStorage.setItem(KEY, JSON.stringify(list)); } catch (e) { }
+                });
+            });
+        })();
+    </script>
+    <script src="~/js/sx-find.js" asp-append-version="true"></script>
+    @await RenderSectionAsync("Scripts", required: false)
+</body>
+</html>

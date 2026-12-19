@@ -1,0 +1,191 @@
+@model WMS.Web.Services.Printing.MoneyPrintModel
+@using WMS.Web.Services.Printing
+@{
+    // Financial documents on the shared print template (invoice, creditnote, taxdoc, codpayout). The controller maps its
+    // record into MoneyDoc; this view only lays it out. Money is printed as is (no rounding here).
+    Layout = null;
+    var f = Model.Form; var d = Model.Doc; var h = Model.H;
+    string M(decimal v) => v.ToString("#,0.00");
+    string Q(decimal v) => v.ToString("#,0.##");
+    string T(DateTime? x) => x is null ? "—" : x.Value.AddHours(7).ToString("dd/MM/yyyy HH:mm");
+    var lines = d.Lines;
+    var showLines = !d.LinesOptional || f.Show("lines");
+    var colCode = f.Def.Part("code") is not null && f.Show("code") && lines.Any(l => l.Code is not null);
+    var colQty = f.Def.Part("qty") is not null && f.Show("qty") && lines.Any(l => l.Qty is not null);
+    var colPrice = f.Def.Part("price") is not null && f.Show("price") && lines.Any(l => l.Price is not null);
+    var colDisc = f.Def.Part("discount") is not null && f.Show("discount") && lines.Any(l => l.Discount is > 0);
+    var colDate = f.Def.Part("date") is not null && f.Show("date") && lines.Any(l => l.Date is not null);
+    var title = f.Cap(d.TitleKey);
+    var sub = d.Subtitle ?? (f.Def.Part("subtitle")?.Caption is null ? null : f.Cap("subtitle"));
+    var meta = d.Meta.Where(m => f.Def.Part(m.Key) is null || f.Show(m.Key)).ToList();
+    var showQr = f.Show("qr") && d.QrUrl is not null;
+    var qr = showQr ? WMS.Web.Services.Barcode.Code128Svg.QrSvg(d.QrUrl!, 2) : null;
+    var iss = d.Issuer;
+    ViewData["PrintTitle"] = title + " " + d.No;
+    ViewData["SignQr"] = f.Compact || d.QrText is not null ? null : qr;
+    var logo = "<svg viewBox=\"0 0 32 32\"><path d=\"M4 2h20l6 6v22H4z\" fill=\"#0B1F3A\"/><path d=\"M24 2l6 6h-6z\" fill=\"var(--doc-accent)\"/><text x=\"16\" y=\"23\" text-anchor=\"middle\" font-family=\"Anuphan\" font-weight=\"800\" font-size=\"17\" fill=\"#fff\">S</text></svg>";
+    var notes = d.Notes.ToList();
+    if (f.Note is not null) notes.Add(("", f.Note));
+}
+<!DOCTYPE html>
+<html lang="th" class="@(h.Preview ? "preview" : "")">
+<head>
+    <title>@d.No · @title</title>
+    <partial name="~/Views/Print/_PrintHead.cshtml" model="f" />
+    <style>
+        .doc{position:relative}
+        .wm{position:absolute;top:38%;left:0;right:0;text-align:center;font-size:80px;font-weight:800;color:#B91C1C;opacity:.13;transform:rotate(-18deg);pointer-events:none}
+        .words{margin-top:4px;font-size:11px}
+        .words b{font-weight:600;margin-right:6px}
+        .qrn{display:flex;gap:10px;align-items:center}
+        .qrn svg{width:22mm;height:22mm;flex:none}
+        .qrn span{font-size:10.5px;word-break:break-all;color:var(--doc-muted)}
+        .lines tfoot td{padding:6px;font-weight:600;border-top:1px solid var(--doc-line)}
+    </style>
+</head>
+<body>
+<partial name="~/Views/Print/_PrintBar.cshtml" model="f" />
+@{
+    void Party(string key, MoneyParty? p)
+    {
+        if (p is null || !f.Show(key)) return;
+        <dl class="party"><dt>@f.Cap(key) :</dt><dd><b>@p.Name</b></dd>
+            @if (f.Show("contact"))
+            {
+                if (!string.IsNullOrWhiteSpace(p.Address)) { <dt>ที่อยู่ :</dt><dd style="white-space:pre-line">@p.Address</dd> }
+                if (!string.IsNullOrWhiteSpace(p.TaxId)) { <dt>เลขที่ภาษี :</dt><dd class="mono">@p.TaxId@(string.IsNullOrWhiteSpace(p.Branch) ? "" : " (" + p.Branch + ")")</dd> }
+                <dd class="ct">
+                    @if (!string.IsNullOrWhiteSpace(p.Phone)) { <span><i class="ti ti-phone"></i> @p.Phone</span> }
+                    @if (!string.IsNullOrWhiteSpace(p.Email)) { <span><i class="ti ti-mail"></i> @p.Email</span> }
+                    @if (!string.IsNullOrWhiteSpace(p.Code)) { <span><i class="ti ti-id-badge-2"></i> @p.Code</span> }
+                </dd>
+            }
+        </dl>
+    }
+    void Lines()
+    {
+        if (!showLines || lines.Count == 0) return;
+        <table class="lines">
+            <thead><tr><th>#</th>
+                @if (colCode) { <th>@f.Cap("code")</th> }
+                <th>รายการ</th>
+                @if (colDate) { <th>@f.Cap("date")</th> }
+                @if (colQty) { <th class="r">@f.Cap("qty")</th> }
+                @if (colPrice) { <th class="r">@f.Cap("price")</th> }
+                @if (colDisc) { <th class="r">@f.Cap("discount")</th> }
+                <th class="r">@d.AmountCap</th>
+            </tr></thead>
+            <tbody>
+            @foreach (var l in lines)
+            {
+                <tr><td>@(l.No).</td>
+                    @if (colCode) { <td class="code">@l.Code</td> }
+                    <td>@if (!colCode && l.Code is not null) { <span class="code">@l.Code</span> }<span>@l.Desc</span>@if (l.Sub is not null) { <span class="sub">@l.Sub</span> }</td>
+                    @if (colDate) { <td>@l.Date?.ToString("dd/MM/yy")</td> }
+                    @if (colQty) { <td class="r">@(l.Qty is { } q ? Q(q) : "")</td> }
+                    @if (colPrice) { <td class="r">@(l.Price is { } pr ? M(pr) : "")</td> }
+                    @if (colDisc) { <td class="r">@(l.Discount is > 0 ? M(l.Discount.Value) : "")</td> }
+                    <td class="r">@M(l.Amount)</td>
+                </tr>
+            }
+            </tbody>
+        </table>
+    }
+}
+@if (!f.Compact)
+{
+    <div class="doc @f.PaperClass">
+        @if (d.Void) { <div class="wm" aria-hidden="true">ยกเลิก</div> }
+        <div class="d-top">
+            <div class="d-brand">
+                @if (f.Show("brand") && iss is not null)
+                {
+                    @Html.Raw(logo)
+                    <div><b>@iss.Name</b><span>@(string.IsNullOrWhiteSpace(iss.TaxId) ? "" : "เลขประจำตัวผู้เสียภาษี " + iss.TaxId)@(string.IsNullOrWhiteSpace(iss.Branch) ? "" : " · " + iss.Branch)</span></div>
+                }
+            </div>
+            <div class="d-title">
+                @if (f.Show("copy")) { <div class="d-copy">(@f.Cap("copy"))</div> }
+                <h1>@title</h1>
+                @if (f.Show("subtitle") && !string.IsNullOrEmpty(sub)) { <h2>@sub</h2> }
+            </div>
+        </div>
+        <div class="d-head">
+            <div>@{ Party("issuer", iss); Party("customer", d.Party); }</div>
+            <div>
+                <dl class="meta">
+                    <dt>เลขที่ :</dt><dd>@d.No</dd>
+                    <dt>วันที่ :</dt><dd>@d.Date.ToString("dd/MM/yyyy")</dd>
+                    @foreach (var m in meta) { <dt>@f.Cap(m.Key) :</dt><dd>@m.Value</dd> }
+                    @if (d.Status is not null) { <dt>สถานะ :</dt><dd style="font-family:var(--doc-font)">@d.Status</dd> }
+                </dl>
+            </div>
+        </div>
+        @{ Lines(); }
+        <div class="spacer"></div>
+        @if (f.Show("summary"))
+        {
+            <div class="sec"><h3><i class="ti ti-receipt-2"></i>@f.Cap("summary")</h3><div class="sum">
+                <div>
+                    @if (d.Facts.Count > 0) { <dl class="kv">@foreach (var x in d.Facts) { <dt>@x.Label</dt><dd class="l">@x.Value</dd> }</dl> }
+                    @if (f.Show("words")) { <div class="words"><b>@f.Cap("words")</b>(@BahtText.Of(d.Hero))</div> }
+                </div>
+                <div>
+                    <dl class="kv">@foreach (var r in d.Totals) { <dt>@r.Label</dt><dd class="mono">@(r.Neg ? "(" + M(r.Value) + ")" : M(r.Value))</dd> }</dl>
+                    <div class="hero" style="margin-top:6px"><b>@d.HeroLabel</b><span>@M(d.Hero)<small>บาท</small></span></div>
+                    @if (d.AfterHero.Count > 0)
+                    {
+                        <dl class="kv">@foreach (var r in d.AfterHero) { <dt>@r.Label</dt><dd class="mono" style="@(r.Neg ? "" : "font-weight:700")">@(r.Neg ? "(" + M(r.Value) + ")" : M(r.Value))</dd> }</dl>
+                    }
+                </div>
+            </div></div>
+        }
+        @if (f.Def.Part("bank") is not null && f.Show("bank") && !string.IsNullOrWhiteSpace(d.Bank))
+        {
+            <div class="sec"><h3><i class="ti ti-building-bank"></i>@f.Cap("bank")</h3><div style="white-space:pre-line">@d.Bank</div></div>
+        }
+        @if (f.Show("notes") && notes.Count > 0)
+        {
+            <div class="sec"><h3><i class="ti ti-message-2"></i>@f.Cap("notes")</h3><dl class="notes" style="grid-template-columns:auto 1fr">
+                @foreach (var n in notes) { <dt>@(n.Label == "" ? " " : n.Label)</dt><dd>@n.Text</dd> }
+            </dl></div>
+        }
+        @if (qr is not null && d.QrText is not null)
+        {
+            <div class="sec"><h3><i class="ti ti-qrcode"></i>@f.Cap("qr")</h3><div class="qrn">@Html.Raw(qr)<div>@d.QrText<span style="display:block">@d.QrUrl</span></div></div></div>
+        }
+        @await Html.PartialAsync("~/Views/Print/_PrintSign.cshtml", (f, d.SignKeys))
+        @if (f.Show("pageFoot"))
+        {
+            <div class="d-foot"><span>@d.No · พิมพ์โดย @h.PrintedBy · @T(h.PrintedAt)</span><span>Ship Code</span><span>@iss?.Name</span></div>
+        }
+    </div>
+}
+else
+{
+    <div class="doc compact @f.PaperClass">
+        @if (d.Void) { <div class="wm" aria-hidden="true">ยกเลิก</div> }
+        <div class="c-top">
+            @if (f.Show("brand")) { @Html.Raw(logo) }
+            <h1>@title@if (f.Show("subtitle") && !string.IsNullOrEmpty(sub)) { <small>@sub</small> }</h1>
+            <div class="no"><b>@d.No</b><span>@d.Date.ToString("dd/MM/yyyy")@(d.Status is null ? "" : " · " + d.Status)</span></div>
+            @if (qr is not null) { <div class="qr">@Html.Raw(qr)</div> }
+        </div>
+        <dl class="c-meta">
+            @if (iss is not null && f.Show("issuer")) { <div><dt>@f.Cap("issuer")</dt><dd>@iss.Name</dd></div> }
+            @if (d.Party is not null && f.Show("customer")) { <div><dt>@f.Cap("customer")</dt><dd>@d.Party.Name</dd></div> }
+            @foreach (var m in meta) { <div><dt>@f.Cap(m.Key)</dt><dd>@m.Value</dd></div> }
+        </dl>
+        @{ Lines(); }
+        <div class="spacer" style="min-height:2mm"></div>
+        <div class="c-bot">
+            <div class="tot">@d.HeroLabel<b>@M(d.Hero)</b> บาท</div>
+            <div class="note">@if (f.Show("words")) { <span>(@BahtText.Of(d.Hero))</span> } @string.Join(" · ", notes.Select(n => n.Text))</div>
+            @foreach (var k in d.SignKeys.Where(f.Show)) { <div class="sg"><div class="ln"></div>@f.Cap(k)</div> }
+        </div>
+        @if (f.Show("pageFoot")) { <div class="c-foot"><span>พิมพ์โดย @h.PrintedBy · @T(h.PrintedAt)</span><span>Ship Code</span></div> }
+    </div>
+}
+@if (h.AutoPrint) { <script>window.addEventListener('load', function () { setTimeout(function () { window.print(); }, 300); });</script> }
+</body>
+</html>

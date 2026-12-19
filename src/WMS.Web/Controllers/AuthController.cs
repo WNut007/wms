@@ -1,12 +1,15 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Mvc;
 using WMS.BLL.Services.Auth;
 using WMS.Common.Auth;
+using WMS.Common.Multitenancy;
 using WMS.DAL.Repositories.Master;
 using WMS.DAL.Repositories.Security;
 using WMS.Web.Models.Auth;
+using WMS.Web.Services.Auth;
 
 namespace WMS.Web.Controllers;
 
@@ -20,7 +23,7 @@ namespace WMS.Web.Controllers;
 //             POST /Auth/SelectTenant  → SignInAsync with TenantId claim
 //                                       → 302 /Auth/SelectWarehouse
 //   Step 3 — /Auth/SelectWarehouse     → A6 (stub here for now)
-public sealed class AuthController : BaseController
+public sealed partial class AuthController : BaseController
 {
     private const string PreAuthCookieName = "wms.preauth";
     private const string RememberMeCookieName = "wms.rememberme";
@@ -31,22 +34,60 @@ public sealed class AuthController : BaseController
     private readonly IUserTenantMapRepository _userTenantMapRepo;
     private readonly IUserRepositoryFactory _userRepoFactory;
     private readonly IWarehouseRepositoryFactory _warehouseRepoFactory;
+    private readonly BadgeLoginService _badge;
+    private readonly ITenantModuleReader _modules;
+    private readonly ITimeLimitedDataProtector _badgeProtector;
+
+    // Shared login (2026-12-13): one page for WMS and OMS, branded by URL (/oms/login,
+    // oms.* host or ?app=oms → OMS). The brand also decides where a tenant with BOTH
+    // products lands; OMS-only / WMS-only tenants always land in the product they own.
+    internal const string AppCookieName = "wms.app";              // last brand used (Logout goes back to it)
+    private const string WorkspaceCookieName = "wms.ws";          // remembered workspace code
+    private const string TenantPickCookieName = "wms.tpick";      // workspace chosen at Step 1 → skips the tenant picker
+    private const string BadgeCookieName = "wms.badge";           // badge scanned, waiting for the PIN
+    private static readonly TimeSpan BadgePinWindow = TimeSpan.FromMinutes(2);
+    private static readonly TimeSpan LongCookie = TimeSpan.FromDays(180);
 
     public AuthController(
         IAuthService auth,
         IUserTenantMapRepository userTenantMapRepo,
         IUserRepositoryFactory userRepoFactory,
-        IWarehouseRepositoryFactory warehouseRepoFactory)
+        IWarehouseRepositoryFactory warehouseRepoFactory,
+        BadgeLoginService badge,
+        ITenantModuleReader modules,
+        IDataProtectionProvider dataProtection)
     {
         _auth = auth;
         _userTenantMapRepo = userTenantMapRepo;
         _userRepoFactory = userRepoFactory;
         _warehouseRepoFactory = warehouseRepoFactory;
+        _badge = badge;
+        _modules = modules;
+        _badgeProtector = dataProtection.CreateProtector("WMS.Auth.BadgeLogin.v1").ToTimeLimitedDataProtector();
     }
 
     [HttpGet]
-    public IActionResult Login(string? returnUrl = null) =>
-        View(new LoginViewModel { ReturnUrl = returnUrl });
+    public IActionResult Login(string? returnUrl = null, string? app = null) =>
+        View(BuildLoginModel(ResolveApp(app), returnUrl));
+
+    [HttpGet("/oms/login")]
+    public IActionResult OmsLogin(string? returnUrl = null) =>
+        View(nameof(Login), BuildLoginModel("oms", returnUrl));
+
+    private LoginViewModel BuildLoginModel(string app, string? returnUrl) => new()
+    {
+        App = app,
+        ReturnUrl = returnUrl,
+        Workspace = Request.Cookies[WorkspaceCookieName] ?? "",
+    };
+
+    // "oms" when asked for (?app=oms, the hidden field) or when served from an oms.* host.
+    private string ResolveApp(string? app)
+    {
+        if (string.Equals(app, "oms", StringComparison.OrdinalIgnoreCase)) return "oms";
+        if (string.Equals(app, "wms", StringComparison.OrdinalIgnoreCase)) return "wms";
+        return Request.Host.Host.StartsWith("oms.", StringComparison.OrdinalIgnoreCase) ? "oms" : "wms";
+    }
 
     [HttpPost]
     [ValidateAntiForgeryToken]
@@ -79,8 +120,39 @@ public sealed class AuthController : BaseController
             return View(model);
         }
 
+        model.App = ResolveApp(model.App);
+        var identifier = model.Email.Trim();
+        // select-v2 (2026-12-13): an email never needs a workspace — the company is picked on the
+        // next page. OMS signs in by email only (no employee codes / badges).
+        if (identifier.Contains('@')) model.Workspace = null;
+        else if (model.App == "oms")
+            return FieldFailure(model, wantsJson, nameof(model.Email), "เข้าระบบ OMS ด้วยอีเมลเท่านั้น");
+        WorkspaceInfo? workspace = null;
+        if (BadgeLoginService.Clean(model.Workspace) is { } wsCode)
+        {
+            workspace = await _badge.FindWorkspaceAsync(wsCode, ct);
+            if (workspace is null)
+                return FieldFailure(model, wantsJson, nameof(model.Workspace), "ไม่พบพื้นที่ทำงานนี้ ตรวจสอบรหัสอีกครั้ง");
+        }
+
+        // Employee code instead of an email → needs the workspace to know which tenant DB to look in.
+        var email = identifier;
+        if (!identifier.Contains('@'))
+        {
+            if (workspace is null)
+                return FieldFailure(model, wantsJson, nameof(model.Workspace), "ใส่รหัสพื้นที่ทำงานเมื่อเข้าด้วยรหัสพนักงาน");
+            email = await _badge.EmailForEmployeeCodeAsync(workspace.TenantId, identifier, ct) ?? "";
+        }
+        // Workspace given → the account must belong to it. Unknown code / wrong workspace get the
+        // same generic answer as a wrong password (no account enumeration).
+        if (email.Length == 0 || (workspace is not null
+            && !(await _userTenantMapRepo.GetByEmailAsync(email, ct)).Any(t => t.TenantId == workspace.TenantId)))
+        {
+            return await GenericFailureAsync(model, wantsJson, email, ct);
+        }
+
         var result = await _auth.AuthenticateAsync(
-            model.Email,
+            email,
             model.Password,
             HttpContext.Connection.RemoteIpAddress?.ToString(),
             Request.Headers.UserAgent.ToString(),
@@ -97,17 +169,19 @@ public sealed class AuthController : BaseController
             // should not.
             if (wantsJson)
             {
-                return await BuildFailureJsonAsync(model.Email, result.FailureReason, ct);
+                return await BuildFailureJsonAsync(email, result.FailureReason, ct);
             }
 
             ModelState.AddModelError(string.Empty,
                 result.FailureReason == "RateLimited"
-                    ? "Too many login attempts. Please wait a minute and try again."
-                    : "Invalid email or password.");
+                    ? MsgRateLimited
+                    : MsgInvalid);
             return View(model);
         }
 
         WritePreAuthCookie(result.PreAuthToken!);
+        WriteLoginContextCookies(model.App, workspace);
+        if (workspace is not null) WriteAuthCookie(TenantPickCookieName, workspace.TenantId.ToString());
         // Phase 25 — stash Remember Me intent in a parallel cookie so it
         // survives the 3-step flow. Read + cleared at SignInAsync time.
         if (model.RememberMe) WriteRememberMeCookie();
@@ -149,6 +223,30 @@ public sealed class AuthController : BaseController
         Request.Headers["X-Requested-With"].ToString() == "XMLHttpRequest"
         || (Request.Headers["Accept"].ToString()?.Contains("application/json") ?? false);
 
+    private const string MsgInvalid = "อีเมล/รหัสพนักงาน หรือรหัสผ่านไม่ถูกต้อง";
+    private const string MsgRateLimited = "ลองเข้าระบบบ่อยเกินไป กรุณารอสักครู่แล้วลองใหม่";
+
+    private IActionResult FieldFailure(LoginViewModel model, bool wantsJson, string field, string message)
+    {
+        if (wantsJson) return Json(new { status = "format_invalid", field, message });
+        ModelState.AddModelError(field, message);
+        return View(model);
+    }
+
+    // Unknown employee code / account outside the given workspace. Still counts against the
+    // per-IP throttle (AuthenticateAsync never ran) and answers like a wrong password.
+    private async Task<IActionResult> GenericFailureAsync(LoginViewModel model, bool wantsJson, string email, CancellationToken ct)
+    {
+        var limiter = HttpContext.RequestServices.GetRequiredService<ILoginRateLimiter>();
+        var allowed = limiter.TryRegisterAttempt(HttpContext.Connection.RemoteIpAddress?.ToString());
+        if (wantsJson)
+            return allowed
+                ? Json(new { status = "auth_failed", message = MsgInvalid })
+                : await BuildFailureJsonAsync(email, "RateLimited", ct);
+        ModelState.AddModelError(string.Empty, allowed ? MsgInvalid : MsgRateLimited);
+        return View(model);
+    }
+
     // TD-116 — builds the JSON failure body for the AJAX login path.
     // Reads the failed user's current FailedLoginAttempts + LockedUntil
     // from the user repo so the frontend can render attempts-remaining
@@ -163,7 +261,7 @@ public sealed class AuthController : BaseController
             return Json(new
             {
                 status = "rate_limited",
-                message = "Too many login attempts. Please wait a minute and try again."
+                message = MsgRateLimited
             });
         }
 
@@ -178,7 +276,7 @@ public sealed class AuthController : BaseController
             return Json(new
             {
                 status = "auth_failed",
-                message = "Invalid email or password."
+                message = MsgInvalid
             });
         }
 
@@ -194,7 +292,7 @@ public sealed class AuthController : BaseController
             return Json(new
             {
                 status = "locked",
-                message = "Account temporarily locked due to repeated failed sign-in attempts.",
+                message = "บัญชีถูกล็อกชั่วคราว เพราะใส่รหัสผิดหลายครั้ง",
                 lockoutUntil = user.LockedUntil.Value.ToString("o")
             });
         }
@@ -206,7 +304,7 @@ public sealed class AuthController : BaseController
         return Json(new
         {
             status = "auth_failed",
-            message = "Invalid email or password.",
+            message = MsgInvalid,
             attemptsRemaining
         });
     }
@@ -307,15 +405,19 @@ public sealed class AuthController : BaseController
             return RedirectToAction(nameof(Login));
         }
 
-        if (tenants.Count == 1)
+        // Workspace typed at Step 1 → go straight to it (already checked against the map there).
+        if (Guid.TryParse(Request.Cookies[TenantPickCookieName], out var pickedId)
+            && tenants.FirstOrDefault(t => t.TenantId == pickedId) is { } picked)
         {
-            // Smart-skip — single tenant, no picker. GET-with-side-effect
-            // is acceptable here because pre-auth tokens are one-shot
-            // anyway: re-running the GET wouldn't re-issue anything.
-            return await CompleteTenantSelectionAsync(token!, preAuth, tenants[0], ct);
+            return await CompleteTenantSelectionAsync(token!, preAuth, picked, ct);
         }
 
-        return View(new TenantSelectViewModel { Tenants = tenants });
+        // Login v2 (2026-12-13): no separate company picker any more. Enter the company used last
+        // on this device (else the user's default) and let the select page switch companies
+        // next to the warehouse / owner list. GET-with-side-effect is fine: pre-auth tokens are one-shot.
+        var last = Guid.TryParse(Request.Cookies[LastTenantCookieName], out var lastId)
+            ? tenants.FirstOrDefault(t => t.TenantId == lastId) : null;
+        return await CompleteTenantSelectionAsync(token!, preAuth, last ?? tenants[0], ct);
     }
 
     [HttpPost]
@@ -339,76 +441,6 @@ public sealed class AuthController : BaseController
         return await CompleteTenantSelectionAsync(token!, preAuth, selected, ct);
     }
 
-    [HttpGet]
-    public async Task<IActionResult> SelectWarehouse(CancellationToken ct)
-    {
-        if (User.Identity?.IsAuthenticated != true)
-            return RedirectToAction(nameof(Login));
-
-        if (!TryGetTenantId(out var tenantId))
-            return RedirectToAction(nameof(Login));
-
-        var repo = _warehouseRepoFactory.For(tenantId);
-
-        // Phase 8.5 picker uses the richer projection (Code, Name,
-        // Address, Type) for region grouping. The 0-warehouse + 1-
-        // warehouse smart-skip branches still drive off the lighter
-        // GetActiveAsync — those paths don't render the picker UI
-        // and the projection difference is noise.
-        var lightInfo = await repo.GetActiveAsync(ct);
-
-        if (lightInfo.Count == 0)
-        {
-            // Defensive: tenant has no active warehouses configured. Sign
-            // the user out so they're not stuck holding a half-good cookie,
-            // and render an explicit "ask your admin" page.
-            await HttpContext.SignOutAsync();
-            return View("NoWarehouseAccess");
-        }
-
-        if (lightInfo.Count == 1)
-        {
-            // Smart-skip — single warehouse, no picker.
-            return await CompleteWarehouseSelectionAsync(lightInfo[0]);
-        }
-
-        var items = await repo.GetPickerItemsAsync(ct);
-        return View(new WarehouseSelectViewModel
-        {
-            Items = items,
-            TenantCode = User.FindFirst(WmsClaimTypes.TenantCode)?.Value ?? "",
-        });
-    }
-
-    [HttpPost]
-    [ValidateAntiForgeryToken]
-    public async Task<IActionResult> SelectWarehouse(WarehouseSelectViewModel model, CancellationToken ct)
-    {
-        if (User.Identity?.IsAuthenticated != true)
-            return RedirectToAction(nameof(Login));
-
-        if (!TryGetTenantId(out var tenantId))
-            return RedirectToAction(nameof(Login));
-
-        var repo = _warehouseRepoFactory.For(tenantId);
-        var warehouses = await repo.GetActiveAsync(ct);
-        var selected = warehouses.FirstOrDefault(w => w.Id == model.SelectedWarehouseId);
-        if (selected is null)
-        {
-            // Authoritative check — re-fetch and confirm. Never trust the
-            // posted Id alone.
-            ModelState.AddModelError(string.Empty, "Please select a warehouse.");
-            var items = await repo.GetPickerItemsAsync(ct);
-            return View(new WarehouseSelectViewModel
-            {
-                Items = items,
-                TenantCode = User.FindFirst(WmsClaimTypes.TenantCode)?.Value ?? "",
-            });
-        }
-
-        return await CompleteWarehouseSelectionAsync(selected);
-    }
-
     // POST + antiforgery so a cross-site link can't sign someone out.
     [HttpPost]
     [ValidateAntiForgeryToken]
@@ -416,7 +448,9 @@ public sealed class AuthController : BaseController
     {
         await HttpContext.SignOutAsync();
         ClearPreAuthCookie();
-        return RedirectToAction(nameof(Login));
+        return Request.Cookies[AppCookieName] == "oms"
+            ? Redirect("/oms/login")
+            : RedirectToAction(nameof(Login));
     }
 
     [HttpGet]
@@ -427,7 +461,7 @@ public sealed class AuthController : BaseController
     // *replaces* the principal, so existing claims must be carried
     // forward explicitly; any prior WarehouseId claim is dropped before
     // the new one is appended.
-    private async Task<IActionResult> CompleteWarehouseSelectionAsync(WarehouseInfo warehouse)
+    private async Task<IActionResult> CompleteWarehouseSelectionAsync(WarehouseInfo warehouse, string? returnUrl = null)
     {
         // SignInAsync replaces the principal — carry every existing claim
         // forward, drop any prior Warehouse* claims (covers re-pick), and
@@ -451,7 +485,32 @@ public sealed class AuthController : BaseController
             new ClaimsPrincipal(identity),
             authProps);
 
-        return Redirect("/");
+        RememberPick("wh", warehouse.Id, warehouse.Code, warehouse.Name);
+        return Redirect(returnUrl ?? await LandingUrlAsync());
+    }
+
+    // OMS landing: finalise the session (Remember Me) without a warehouse claim.
+    private async Task<IActionResult> FinishWithoutWarehouseAsync()
+    {
+        var identity = new ClaimsIdentity(User.Claims, CookieAuthenticationDefaults.AuthenticationScheme);
+        var authProps = BuildAuthProperties();
+        ClearRememberMeCookie();
+        await HttpContext.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme,
+            new ClaimsPrincipal(identity), authProps);
+        return Redirect(await LandingUrlAsync());
+    }
+
+    // Where a finished login lands. OMS-only → OMS, WMS-only → WMS, both → the product whose
+    // login page was used (switch later from the profile menu).
+    private async Task<string> LandingUrlAsync()
+    {
+        if (!TryGetTenantId(out var tenantId)) return "/";
+        var modules = await _modules.GetAsync(tenantId);
+        if (!modules.Wms) return "/Oms/Orders";
+        if (!modules.Oms) return "/";
+        // Storer (3PL customer) users have no warehouse work: they always land in OMS.
+        if ((await AccessAsync(tenantId, HttpContext.RequestAborted))?.UserType == "Storer") return "/Oms/Orders";
+        return Request.Cookies[AppCookieName] == "oms" ? "/Oms/Orders" : "/";
     }
 
     private AuthenticationProperties BuildAuthProperties()
@@ -508,14 +567,29 @@ public sealed class AuthController : BaseController
 
         await _auth.MarkPreAuthTokenUsedAsync(preAuthToken, ct);
         ClearPreAuthCookie();
+        Response.Cookies.Delete(TenantPickCookieName, new CookieOptions { Path = "/Auth" });
 
+        await SignInTenantSessionAsync(user.Id, user.Email, user.FullName, user.MustChangePassword,
+            selected.TenantId, selected.TenantCode);
+
+        if (user.MustChangePassword)
+            return Redirect("/Account/ChangePassword");
+
+        return RedirectToAction(nameof(SelectWarehouse));
+    }
+
+    // Issues the tenant-scoped session cookie (no warehouse yet — Step 3 adds it). Shared by the
+    // password flow and the badge + PIN flow.
+    private async Task SignInTenantSessionAsync(Guid userId, string email, string? fullName, bool mustChangePassword,
+        Guid tenantId, string tenantCode, bool workspaceLocked = false)
+    {
         var claims = new List<Claim>
         {
-            new(ClaimTypes.NameIdentifier, user.Id.ToString()),
-            new(ClaimTypes.Email, user.Email),
-            new(ClaimTypes.Name, user.FullName ?? user.Email),
-            new(WmsClaimTypes.TenantId, selected.TenantId.ToString()),
-            new(WmsClaimTypes.TenantCode, selected.TenantCode),
+            new(ClaimTypes.NameIdentifier, userId.ToString()),
+            new(ClaimTypes.Email, email),
+            new(ClaimTypes.Name, fullName ?? email),
+            new(WmsClaimTypes.TenantId, tenantId.ToString()),
+            new(WmsClaimTypes.TenantCode, tenantCode),
         };
         // P0 #4 post-30A — both branches below are now BELT-AND-SUSPENDERS.
         // The in-flow forced-change path (AuthController.ChangePassword)
@@ -525,7 +599,9 @@ public sealed class AuthController : BaseController
         // for the rare race where the User row's flag isn't yet cleared
         // when we re-read it (e.g. read replica lag in a future hot path) —
         // MustChangePasswordMiddleware then catches the next request.
-        if (user.MustChangePassword)
+        if (workspaceLocked)
+            claims.Add(new Claim(WorkspaceLockClaim, "1"));
+        if (mustChangePassword)
             claims.Add(new Claim(WMS.Web.Multitenancy.MustChangePasswordMiddleware.ClaimType,
                 WMS.Web.Multitenancy.MustChangePasswordMiddleware.TrueValue));
 
@@ -533,11 +609,6 @@ public sealed class AuthController : BaseController
         await HttpContext.SignInAsync(
             CookieAuthenticationDefaults.AuthenticationScheme,
             new ClaimsPrincipal(identity));
-
-        if (user.MustChangePassword)
-            return Redirect("/Account/ChangePassword");
-
-        return RedirectToAction(nameof(SelectWarehouse));
     }
 
     // Reads + validates the pre-auth cookie. Returns (token, payload) on

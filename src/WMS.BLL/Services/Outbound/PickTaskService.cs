@@ -1,5 +1,6 @@
 using System.Transactions;
 using Microsoft.Extensions.Logging;
+using WMS.BLL.Services.Inventory;
 using WMS.Common.Inventory;
 using WMS.DAL.Repositories.Inventory;
 using WMS.DAL.Repositories.Outbound;
@@ -25,14 +26,20 @@ public sealed class PickTaskService : IPickTaskService
     private readonly IStockRepositoryFactory _stockRepoFactory;
     private readonly IPickTaskRepositoryFactory _pickRepoFactory;
     private readonly ILogger<PickTaskService> _logger;
+    private readonly IPickShortHandler? _shortHandler;
+    private readonly ISerialScanService? _serials;
 
     public PickTaskService(
         ISalesOrderRepositoryFactory soRepoFactory,
         IOrderAllocationRepositoryFactory allocRepoFactory,
         IStockRepositoryFactory stockRepoFactory,
         IPickTaskRepositoryFactory pickRepoFactory,
-        ILogger<PickTaskService> logger)
+        ILogger<PickTaskService> logger,
+        IPickShortHandler? shortHandler = null,
+        ISerialScanService? serials = null)
     {
+        _shortHandler = shortHandler;
+        _serials = serials;
         _soRepoFactory = soRepoFactory;
         _allocRepoFactory = allocRepoFactory;
         _stockRepoFactory = stockRepoFactory;
@@ -186,6 +193,16 @@ public sealed class PickTaskService : IPickTaskService
                 $"Cannot submit pick task in '{taskStatus}' state — only Pending or InProgress allowed.");
 
         var entriesByLineId = ValidateRequestShape(request, detail.Lines);
+
+        // SKUs that scan serials at pick: the scanned count must equal the picked qty (serials are already
+        // saved per scan, so this only checks they are all there).
+        if (_serials is not null)
+        {
+            var bad = await _serials.PickSerialMismatchAsync(tenantId, request.PickTaskId,
+                entriesByLineId.ToDictionary(e => e.Key, e => e.Value.LineStatus == "Skipped" ? 0m : e.Value.PickedQuantity ?? 0m), ct);
+            if (bad.Count > 0)
+                throw new InvalidOperationException("ยิง Serial ไม่ตรงกับจำนวนที่หยิบ: " + string.Join(", ", bad));
+        }
 
         // Resolve SalesOrderLineId per allocation (PickTaskLine doesn't
         // carry it — snapshot intentionally narrow). One read covers
@@ -345,6 +362,10 @@ public sealed class PickTaskService : IPickTaskService
                 $"Failed to flip SO {detail.Header.SalesOrderId} Picking→'{targetSoStatus}' — concurrent state change?");
 
         scope.Complete();
+        scope.Dispose();
+
+        if (targetSoStatus == "PartiallyPicked" && _shortHandler is not null)
+            await _shortHandler.OnShortPickedAsync(tenantId, request.PickTaskId, detail.Header.SalesOrderId, currentUserId, ct);
 
         _logger.LogInformation(
             "Submitted pick task {PickNumber} ({PickId}) — task={TaskStatus} so={SoStatus} full={Full} short={Short} skip={Skip} totalPicked={Total}",
@@ -419,6 +440,14 @@ public sealed class PickTaskService : IPickTaskService
                 $"Failed to flip SO {detail.Header.SalesOrderId} Picking→Allocated — concurrent state change?");
 
         scope.Complete();
+
+        // Serials scanned for this task go back to stock. Outside any ambient transaction (separate connection,
+        // no MSDTC); if an outer transaction later rolls back, the picker just scans them again.
+        if (_serials is not null)
+        {
+            using var free = new TransactionScope(TransactionScopeOption.Suppress, TransactionScopeAsyncFlowOption.Enabled);
+            await _serials.ReleasePickTaskAsync(tenantId, pickTaskId, currentUserId, ct);
+        }
 
         _logger.LogInformation(
             "Cancelled pick task {PickNumber} ({PickId}) from '{FromStatus}' — reason: {Reason}",

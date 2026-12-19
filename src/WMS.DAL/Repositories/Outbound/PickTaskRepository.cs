@@ -41,11 +41,12 @@ internal sealed class PickTaskRepository : IPickTaskRepository
         Guid? userId,
         CancellationToken ct = default)
     {
-        if (_connection.State != ConnectionState.Open)
-            (_connection as SqlConnection)?.Open();
-
-        // TD-022 ambient-detection pattern (Phase 10B/13/14A precedent).
+        // TD-022 ambient-detection pattern (Phase 10B/13/14A precedent). Inside an ambient TX leave the
+        // connection closed: Dapper opens/closes per command so the pooled connection is reused and the
+        // TX is not promoted to MSDTC (not available on Linux / .NET 8 without ImplicitDistributedTransactions).
         var hasAmbient = Transaction.Current is not null;
+        if (!hasAmbient && _connection.State != ConnectionState.Open)
+            (_connection as SqlConnection)?.Open();
         using IDbTransaction? tx = hasAmbient ? null : _connection.BeginTransaction();
         try
         {
@@ -139,6 +140,25 @@ internal sealed class PickTaskRepository : IPickTaskRepository
         if (header is null) return null;
         var lines = (await multi.ReadAsync<PickTaskLine>()).AsList();
         return new PickTaskDetail(header, lines);
+    }
+
+    public async Task<IReadOnlyList<PickTaskLine>> GetPickedLinesBySalesOrderAsync(
+        Guid salesOrderId, CancellationToken ct = default)
+    {
+        const string sql = @"
+SELECT l.Id, l.PickTaskId, l.LineNumber, l.OrderAllocationId,
+       l.StockId, l.ProductId, l.OwnerId, l.UomId, l.LocationId, l.LotId, l.PalletId,
+       l.ExpectedQuantity, l.PickedQuantity, l.LineStatus, l.ShortPickReason, l.Notes,
+       l.CreatedAt, l.UpdatedAt, l.CreatedBy, l.UpdatedBy
+FROM outbound.PickTaskLines l
+JOIN outbound.PickTasks t ON t.Id = l.PickTaskId
+WHERE t.SalesOrderId = @soId
+  AND t.Status IN ('Picked', 'PartiallyPicked')
+  AND l.PickedQuantity > 0
+ORDER BY t.GeneratedAt, l.LineNumber;";
+        var rows = await _connection.QueryAsync<PickTaskLine>(
+            new CommandDefinition(sql, new { soId = salesOrderId }, cancellationToken: ct));
+        return rows.ToList();
     }
 
     public async Task<PickTask?> GetActiveBySalesOrderAsync(

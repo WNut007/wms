@@ -8,7 +8,7 @@ namespace WMS.DAL.Repositories.Inventory;
 // Dapper-backed reader for inventory.Stock. Bound to a single tenant
 // DB connection; the factory creates one per tenantId via
 // ITenantConnectionFactory.
-internal sealed class StockRepository : IStockRepository
+internal sealed partial class StockRepository : IStockRepository
 {
     // Column list shared across all SELECTs so the dapper materializer
     // hits properties by name without surprises.
@@ -21,6 +21,111 @@ internal sealed class StockRepository : IStockRepository
     private readonly IDbConnection _connection;
 
     public StockRepository(IDbConnection connection) => _connection = connection;
+
+    // ---- Phase 1: bin limits -------------------------------------------------------------
+    // Pre: serialise puts into the same bin (applock held until the outer transaction ends)
+    // so two receipts cannot both pass the check. Post: after the stock change, re-sum the
+    // bin and THROW 50010..50014 when a limit is broken (XACT_ABORT rolls everything back).
+    // Stock is in the base unit; weight / volume per base unit come from the product's Pack Key
+    // (lowest level that has a size or weight, divided by its quantity);
+    // units without dimensions count as 0. Covered by IX_Stock_Location (LocationId INCLUDE ...).
+    // Migration 040: stock is always kept in the product's base unit. A write that names
+    // another unit (receive in BOX, adjust in CTN ...) is converted with the Pack Key factor
+    // before the MERGE, so the key, the delta and the movement row are all base.
+    private const string BaseUnitNormalize = @"
+DECLARE @uf DECIMAL(18,4), @ub UNIQUEIDENTIFIER;
+SELECT @uf = x.Factor, @ub = x.BaseUomId FROM master.tvf_UomFactor(@ProductId, @UomId) x;
+IF @uf IS NULL OR @uf <= 0
+    THROW 50020, 'Unit is not on the product Pack Key.', 1;
+-- parameters keep the precision SqlClient inferred from the value, so work in a local
+DECLARE @d DECIMAL(18,4) = CAST(@Delta AS DECIMAL(18,4)) * @uf;
+SET @UomId = @ub;";
+
+    private const string CapacityGuardPre = @"
+IF @EnforceCap = 1
+BEGIN
+    DECLARE @capRes NVARCHAR(100) = N'wms:loc:' + CONVERT(NVARCHAR(36), @CapLoc), @capLock INT;
+    EXEC @capLock = sys.sp_getapplock @Resource = @capRes, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 10000;
+    IF @capLock < 0 THROW 50013, 'Location is busy with another put-away, please try again.', 1;
+END;";
+
+    private const string CapacityGuardPost = @"
+IF @EnforceCap = 1
+BEGIN
+    DECLARE @capMsg NVARCHAR(400), @capCode VARCHAR(20), @capStatus VARCHAR(20), @capActive BIT,
+            @capPolicy VARCHAR(20), @capMaxQty DECIMAL(18,4), @capMaxKg DECIMAL(18,2), @capMaxCm3 DECIMAL(18,2),
+            @capMulti BIT, @capMaxLpn INT, @capLpns INT, @capQty DECIMAL(18,4), @capKg DECIMAL(38,4), @capCm3 DECIMAL(38,4), @capSkus INT;
+    SELECT @capCode = Code, @capStatus = Status, @capActive = IsActive, @capPolicy = CapacityPolicy,
+           @capMaxQty = MaxQuantity, @capMaxKg = CapacityWeightKg, @capMaxCm3 = CapacityVolumeCubicCm,
+           @capMulti = AllowMultipleItems, @capMaxLpn = MaxLpnCount
+    FROM master.Locations WHERE Id = @CapLoc;
+
+    IF @capStatus <> 'Active' OR @capActive = 0
+    BEGIN
+        SET @capMsg = CONCAT(N'Location ', @capCode, N' is ', CASE WHEN @capActive = 0 THEN 'inactive' ELSE @capStatus END,
+                             N' - stock cannot be put into it.');
+        THROW 50014, @capMsg, 1;
+    END;
+
+    SELECT @capQty = SUM(s.QuantityOnHand),
+           @capSkus = COUNT(DISTINCT s.ProductId),
+           @capKg = SUM(s.QuantityOnHand * ISNULL(u.WeightKg, 0)),
+           @capCm3 = SUM(s.QuantityOnHand * ISNULL(u.VolumeCubicCm, 0))
+    FROM inventory.Stock s
+    JOIN master.Products pr ON pr.Id = s.ProductId
+    OUTER APPLY (SELECT TOP (1) l.WeightKg / l.QtyPerBase AS WeightKg,
+                        (l.LengthCm * l.WidthCm * l.HeightCm) / l.QtyPerBase AS VolumeCubicCm
+                 FROM master.PackKeyLevels l
+                 WHERE l.PackKeyId = pr.PackKeyId AND l.IsActive = 1
+                   AND (l.WeightKg IS NOT NULL OR l.LengthCm IS NOT NULL)
+                 ORDER BY l.LevelNo) u
+    WHERE s.LocationId = @CapLoc AND s.QuantityOnHand > 0;
+
+    IF @capMaxQty IS NOT NULL AND @capQty > @capMaxQty
+    BEGIN
+        SET @capMsg = CONCAT(N'Location ', @capCode, N' holds at most ', FORMAT(@capMaxQty, 'G29'),
+                             N' units; this would make ', FORMAT(@capQty, 'G29'), N'.');
+        THROW 50010, @capMsg, 1;
+    END;
+    IF @capMulti = 0 AND @capSkus > 1
+    BEGIN
+        SET @capMsg = CONCAT(N'Location ', @capCode, N' allows only one product (SKU).');
+        THROW 50011, @capMsg, 1;
+    END;
+    IF @capMaxLpn IS NOT NULL
+    BEGIN
+        SELECT @capLpns = COUNT(DISTINCT COALESCE(p.ParentPalletId, p.Id))
+        FROM inventory.Stock s JOIN inventory.Pallets p ON p.Id = s.PalletId
+        WHERE s.LocationId = @CapLoc AND s.QuantityOnHand > 0;
+        IF @capLpns > @capMaxLpn
+        BEGIN
+            SET @capMsg = CONCAT(N'Location ', @capCode, N' holds at most ', @capMaxLpn, N' ID(s) (pallet / carton); this would make ', @capLpns, N'.');
+            THROW 50015, @capMsg, 1;
+        END;
+    END;
+    IF @capPolicy IN ('ByWeight', 'ByEither', 'ByBoth') AND @capMaxKg IS NOT NULL AND @capKg > @capMaxKg
+    BEGIN
+        SET @capMsg = CONCAT(N'Location ', @capCode, N' weight limit is ', FORMAT(@capMaxKg, 'G29'),
+                             N' kg; this would make ', FORMAT(CAST(@capKg AS DECIMAL(18,2)), 'G29'), N' kg.');
+        THROW 50012, @capMsg, 1;
+    END;
+    IF @capPolicy IN ('ByVolume', 'ByEither', 'ByBoth') AND @capMaxCm3 IS NOT NULL AND @capCm3 > @capMaxCm3
+    BEGIN
+        SET @capMsg = CONCAT(N'Location ', @capCode, N' volume limit is ', FORMAT(@capMaxCm3, 'G29'),
+                             N' cm3; this would make ', FORMAT(CAST(@capCm3 AS DECIMAL(18,2)), 'G29'), N' cm3.');
+        THROW 50012, @capMsg, 1;
+    END;
+END;";
+
+    private static async Task<T> GuardCapacity<T>(Func<Task<T>> run)
+    {
+        try { return await run(); }
+        catch (Microsoft.Data.SqlClient.SqlException ex)
+            when (ex.Number is >= LocationCapacityException.FirstErrorNumber and <= LocationCapacityException.LastErrorNumber)
+        {
+            throw new LocationCapacityException(ex.Message, ex);
+        }
+    }
 
     public Task<Stock?> GetByIdAsync(Guid id, CancellationToken ct = default) =>
         _connection.QuerySingleOrDefaultAsync<Stock?>(new CommandDefinition(
@@ -84,10 +189,12 @@ internal sealed class StockRepository : IStockRepository
         StockKey key,
         decimal quantityDelta,
         StockMovementContext movementCtx,
-        CancellationToken ct = default) =>
+        CancellationToken ct = default) => GuardCapacity(() =>
         _connection.QuerySingleAsync<Stock>(new CommandDefinition(
             @"SET XACT_ABORT ON;
+" + BaseUnitNormalize + @"
               BEGIN TRAN;
+" + CapacityGuardPre + @"
 
               DECLARE @merged TABLE (
                   Id                UNIQUEIDENTIFIER,
@@ -124,7 +231,7 @@ internal sealed class StockRepository : IStockRepository
               AND target.UomId      = src.UomId
               WHEN MATCHED THEN
                   UPDATE SET
-                      QuantityOnHand = target.QuantityOnHand + @Delta,
+                      QuantityOnHand = target.QuantityOnHand + @d,
                       LastMovementAt = SYSUTCDATETIME(),
                       UpdatedAt      = SYSUTCDATETIME(),
                       UpdatedBy      = @PerformedBy,
@@ -135,7 +242,7 @@ internal sealed class StockRepository : IStockRepository
                           CreatedAt, CreatedBy)
                   VALUES (src.LocationId, src.ProductId, src.LotId, src.PalletId,
                           src.OwnerId, src.UomId,
-                          @Delta, 0, SYSUTCDATETIME(),
+                          @d, 0, SYSUTCDATETIME(),
                           SYSUTCDATETIME(), @PerformedBy)
               OUTPUT inserted.Id, inserted.LocationId, inserted.ProductId,
                      inserted.LotId, inserted.PalletId,
@@ -155,10 +262,10 @@ internal sealed class StockRepository : IStockRepository
                    QuantityDelta, UomId, OwnerId,
                    ReferenceType, ReferenceId, Notes, PerformedBy)
               SELECT m.Id, @MovementType, NULL, m.LocationId,
-                     @Delta, m.UomId, m.OwnerId,
+                     @d, m.UomId, m.OwnerId,
                      @ReferenceType, @ReferenceId, @Notes, @PerformedBy
               FROM @merged m;
-
+" + CapacityGuardPost + @"
               COMMIT TRAN;
 
               SELECT * FROM @merged;",
@@ -176,8 +283,10 @@ internal sealed class StockRepository : IStockRepository
                 ReferenceId   = movementCtx.ReferenceId,
                 Notes         = movementCtx.Notes,
                 PerformedBy   = movementCtx.PerformedBy,
+                CapLoc        = key.LocationId,
+                EnforceCap    = movementCtx.EnforceLocationCapacity && quantityDelta > 0,
             },
-            cancellationToken: ct));
+            cancellationToken: ct)));
 
     // Putaway / move primitive. The whole batch runs inside one
     // BEGIN...COMMIT TRAN with XACT_ABORT ON so a THROW (or any other
@@ -195,7 +304,10 @@ internal sealed class StockRepository : IStockRepository
         StockMovementContext movementCtx,
         CancellationToken ct = default)
     {
-        if (_connection.State != ConnectionState.Open)
+        // Opened here -> closed again at the end, so a caller mixing this repo with another repo inside one
+        // TransactionScope never has two enlisted connections open at once (that would promote to MSDTC).
+        var openedHere = _connection.State != ConnectionState.Open;
+        if (openedHere)
             (_connection as Microsoft.Data.SqlClient.SqlConnection)?.Open();
 
         // Two StockMovements rows pair with the source UPDATE +
@@ -214,7 +326,7 @@ internal sealed class StockRepository : IStockRepository
         const string sql = @"
 SET XACT_ABORT ON;
 BEGIN TRAN;
-
+" + CapacityGuardPre + @"
 DECLARE @prodId    UNIQUEIDENTIFIER,
         @lotId     UNIQUEIDENTIFIER,
         @palletId  UNIQUEIDENTIFIER,
@@ -307,7 +419,7 @@ SELECT m.Id, @MovementType, @currentLoc, @ToLocationId,
        @Quantity, m.UomId, m.OwnerId,
        @ReferenceType, @ReferenceId, @Notes, @PerformedBy
 FROM @destMerged m;
-
+" + CapacityGuardPost + @"
 COMMIT TRAN;
 
 -- Source after the transfer.
@@ -330,10 +442,16 @@ WHERE LocationId = @ToLocationId
   AND UomId      = @uomId;
 ";
 
+        try
+        {
+        return await GuardCapacity(async () =>
+        {
         using var multi = await _connection.QueryMultipleAsync(new CommandDefinition(
             sql,
             new
             {
+                CapLoc        = toLocationId,
+                EnforceCap    = movementCtx.EnforceLocationCapacity,
                 FromStockId   = fromStockId,
                 ToLocationId  = toLocationId,
                 Quantity      = quantity,
@@ -348,6 +466,12 @@ WHERE LocationId = @ToLocationId
         var source = await multi.ReadSingleAsync<Stock>();
         var destination = await multi.ReadSingleAsync<Stock>();
         return (source, destination);
+        });
+        }
+        finally
+        {
+            if (openedHere) _connection.Close();
+        }
     }
 
     public async Task<IReadOnlyList<Stock>> GetPositiveOnHandByWarehouseAsync(
@@ -373,34 +497,103 @@ ORDER BY loc.Code, s.ProductId;";
         return rows.AsList();
     }
 
+    public Task<IReadOnlyList<Stock>> GetAllocationCandidatesAsync(
+        Guid warehouseId,
+        Guid productId,
+        Guid ownerId,
+        Guid uomId,
+        DateOnly? minExpiryDate = null,
+        CancellationToken ct = default) =>
+        GetAllocationCandidatesAsync(warehouseId, productId, ownerId, uomId, minExpiryDate, new Dictionary<string, string>(), ct);
+
     public async Task<IReadOnlyList<Stock>> GetAllocationCandidatesAsync(
         Guid warehouseId,
         Guid productId,
         Guid ownerId,
         Guid uomId,
+        DateOnly? minExpiryDate,
+        IReadOnlyDictionary<string, string> lotCriteria,
         CancellationToken ct = default)
     {
-        // Available = OnHand - Allocated. CK_Stock_Allocated_NotOver-
-        // OnHand keeps that non-negative; the > 0 predicate filters
-        // fully-allocated rows. Sort CreatedAt ASC = FIFO-friendly
-        // default; strategies may re-order in memory before picking.
-        const string sql = @"
+        // Available = OnHand - Allocated > 0, and the stock must be allocatable (Phase 1
+        // "stock status"): bin Active + IsActive, zone not Quarantine / Transit, lot Active
+        // and not expiring before @minExpiry (today + the policy's min remaining shelf life).
+        // Seek on IX_Stock_AllocPool (ProductId, OwnerId, UomId) WHERE OnHand > 0; locations,
+        // zones and lots are PK lookups. Sort CreatedAt ASC = FIFO default; FEFO re-sorts.
+        // Lot criteria (order line Lot1 = x AND Lot2 = y ...): whitelisted column names, values as parameters.
+        var (lotSql, lotParams) = LotCriteria.ToSql(lotCriteria);
+        var sql = @"
 SELECT s.Id, s.LocationId, s.ProductId, s.LotId, s.PalletId, s.OwnerId, s.UomId,
        s.QuantityOnHand, s.QuantityAllocated, s.LastMovementAt,
        s.CreatedAt, s.UpdatedAt, s.CreatedBy, s.UpdatedBy, s.Version
 FROM inventory.Stock s
 JOIN master.Locations loc ON loc.Id = s.LocationId
+JOIN master.Zones z ON z.Id = loc.ZoneId
+LEFT JOIN inventory.Lots lot ON lot.Id = s.LotId
+LEFT JOIN inventory.Pallets lpn ON lpn.Id = s.PalletId
+LEFT JOIN inventory.Pallets lpnp ON lpnp.Id = lpn.ParentPalletId
 WHERE loc.WarehouseId = @warehouseId
   AND s.ProductId     = @productId
   AND s.OwnerId       = @ownerId
   AND s.UomId         = @uomId
+  AND s.QuantityOnHand > 0
   AND (s.QuantityOnHand - s.QuantityAllocated) > 0
+  AND loc.IsActive = 1 AND loc.Status = 'Active'
+  AND z.Type NOT IN ('Quarantine', 'Transit')
+  AND (s.PalletId IS NULL OR (lpn.Status NOT IN ('Hold', 'Damaged') AND (lpnp.Id IS NULL OR lpnp.Status NOT IN ('Hold', 'Damaged'))))
+  AND (s.LotId IS NULL OR (lot.Status = 'Active'
+       AND (lot.ExpiryDate IS NULL OR @minExpiry IS NULL OR lot.ExpiryDate >= @minExpiry)))" +
+            (lotSql.Length == 0 ? "" : "\n  AND s.LotId IS NOT NULL" + lotSql) + @"
 ORDER BY s.CreatedAt;";
 
-        var rows = await _connection.QueryAsync<Stock>(new CommandDefinition(
-            sql, new { warehouseId, productId, ownerId, uomId },
-            cancellationToken: ct));
+        var p = new DynamicParameters(new { warehouseId, productId, ownerId, uomId, minExpiry = minExpiryDate });
+        foreach (var (k, v) in lotParams) p.Add(k, v);
+        var rows = await _connection.QueryAsync<Stock>(new CommandDefinition(sql, p, cancellationToken: ct));
         return rows.AsList();
+    }
+
+    public async Task<IReadOnlyDictionary<Guid, LotDates>> GetLotDatesAsync(
+        IReadOnlyCollection<Guid> lotIds, CancellationToken ct = default)
+    {
+        if (lotIds.Count == 0) return new Dictionary<Guid, LotDates>();
+        var rows = await _connection.QueryAsync<LotDatesRow>(new CommandDefinition(
+            "SELECT Id, ExpiryDate, ReceivedDate, ManufactureDate FROM inventory.Lots WHERE Id IN @ids;",
+            new { ids = lotIds.Distinct().ToArray() }, cancellationToken: ct));
+        return rows.ToDictionary(r => r.Id, r => new LotDates(
+            r.ExpiryDate is { } e ? DateOnly.FromDateTime(e) : null,
+            r.ReceivedDate is { } rc ? DateOnly.FromDateTime(rc) : null,
+            r.ManufactureDate is { } m ? DateOnly.FromDateTime(m) : null));
+    }
+
+    private sealed class LotDatesRow
+    {
+        public Guid Id { get; set; }
+        public DateTime? ExpiryDate { get; set; }
+        public DateTime? ReceivedDate { get; set; }
+        public DateTime? ManufactureDate { get; set; }
+    }
+
+    // Phase 1 allocation locking. sp_getapplock with LockOwner = Transaction: the caller
+    // must be inside a TransactionScope; locks are released when it commits / rolls back.
+    // Callers pass resources in a stable sorted order so two allocators never deadlock.
+    public async Task AcquireAppLocksAsync(
+        IReadOnlyList<string> resources, int timeoutMs = 15000, CancellationToken ct = default)
+    {
+        foreach (var res in resources)
+        {
+            try
+            {
+                await _connection.ExecuteAsync(new CommandDefinition(@"
+DECLARE @r INT;
+EXEC @r = sys.sp_getapplock @Resource = @res, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = @timeoutMs;
+IF @r < 0 THROW 50020, 'Another allocation for the same order or items is still running. Please try again.', 1;",
+                    new { res, timeoutMs }, cancellationToken: ct));
+            }
+            catch (Microsoft.Data.SqlClient.SqlException ex) when (ex.Number == AllocationBusyException.ErrorNumber)
+            {
+                throw new AllocationBusyException(ex.Message, ex);
+            }
+        }
     }
 
     public Task AdjustQuantityAllocatedAsync(

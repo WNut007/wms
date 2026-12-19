@@ -44,4 +44,18 @@ public sealed class Product : BaseEntity
     // Brand display label. Added by migration 003 (Phase 6B Q2).
     // NULL for private-label / generic SKUs.
     public string? Brand { get; set; }
+
+    // Storer (master.Owners). Required since migration 040 — every SKU belongs to one
+    // owner; ProductOwners was dropped. Guid.Empty on insert = resolve the tenant's
+    // own (Self) owner server-side (old admin form has no owner field yet).
+    public Guid OwnerId { get; set; }
+
+    // master.PackKeys. Required since migration 040. Guid.Empty on insert = the shared
+    // base-only key for BaseUomId (PK-<unit code>, created when missing).
+    public Guid PackKeyId { get; set; }
+
+    public decimal? SellPrice { get; set; }
+    public decimal? CostPrice { get; set; }
+    public string? Currency { get; set; }
+    public int? ShelfLifeDays { get; set; }
 }

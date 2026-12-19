@@ -38,7 +38,9 @@ internal sealed class PurchaseOrderRepository : IPurchaseOrderRepository
     {
         // Connection might be closed by the factory; open it before
         // beginning a transaction.
-        if (_connection.State != ConnectionState.Open)
+        // Inside an ambient TransactionScope leave the connection closed: Dapper opens/closes per
+            // command, so pooled reuse keeps one enlisted connection (no MSDTC promotion).
+        if (Transaction.Current is null && _connection.State != ConnectionState.Open)
             (_connection as SqlConnection)?.Open();
 
         // TD-022 — defer to ambient TransactionScope when one exists
@@ -149,6 +151,10 @@ internal sealed class PurchaseOrderRepository : IPurchaseOrderRepository
         _connection.ExecuteAsync(new CommandDefinition(
             @"UPDATE inbound.PurchaseOrderLines
               SET ReceivedQuantity = ReceivedQuantity + @Delta,
+                  Status           = CASE WHEN Status = 'Cancelled' THEN Status
+                                          WHEN ReceivedQuantity + @Delta <= 0 THEN 'Open'
+                                          WHEN ReceivedQuantity + @Delta < ExpectedQuantity THEN 'PartiallyReceived'
+                                          ELSE 'Closed' END,
                   UpdatedAt        = SYSUTCDATETIME(),
                   UpdatedBy        = @UserId,
                   Version          = Version + 1
@@ -277,7 +283,9 @@ WHERE Id = @Id;";
         Guid? userId,
         CancellationToken ct = default)
     {
-        if (_connection.State != ConnectionState.Open)
+        // Inside an ambient TransactionScope leave the connection closed: Dapper opens/closes per
+            // command, so pooled reuse keeps one enlisted connection (no MSDTC promotion).
+        if (Transaction.Current is null && _connection.State != ConnectionState.Open)
             (_connection as SqlConnection)?.Open();
 
         // TD-022 — same ambient-aware pattern as CreateAsync.

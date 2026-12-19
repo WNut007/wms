@@ -1,0 +1,10 @@
+@* Shown until /Home/Board answers; fades in only after 150 ms so a fast load never flashes it. *@
+<div class="db-skel" aria-busy="true" aria-label="กำลังโหลด">
+    <div class="kstrip" style="--kn:5">
+        @for (var i = 0; i < 5; i++) { <div class="kc"><span class="skel" style="width:45%"></span><span class="skel" style="width:30%;height:30px;margin-top:12px"></span><span class="skel" style="width:60%;margin-top:10px"></span></div> }
+    </div>
+    <div class="db-row r2">
+        <div class="of-sec"><div class="db-sk-h"><span class="skel" style="width:180px"></span></div><div class="sec-b"><span class="skel" style="height:220px"></span></div></div>
+        <div class="of-sec"><div class="db-sk-h"><span class="skel" style="width:140px"></span></div><div class="sec-b">@for (var i = 0; i < 6; i++) { <span class="skel" style="margin:10px 0 22px"></span> }</div></div>
+    </div>
+</div>

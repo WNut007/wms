@@ -1,0 +1,312 @@
+@{
+    Layout = "_WmsShellLayout";
+    ViewData["Title"] = "โซนและตำแหน่ง";
+    ViewData["WmsNav"] = "locations";
+    var whLabel = (string?)ViewBag.WhLabel ?? "คลังที่เลือก";
+    var locCards = new[]
+    {
+        (Key: "all", Label: "ตำแหน่งทั้งหมด", Pill: "รวม", Tone: "acc", Caption: whLabel, Art: "all", Unit: "ช่อง"),
+        (Key: "empty", Label: "ว่าง", Pill: "เก็บได้", Tone: "ok", Caption: "พร้อมรับของเข้า", Art: "new", Unit: "ช่อง"),
+        (Key: "used", Label: "มีของ", Pill: "ใช้อยู่", Tone: "info", Caption: "มีสต็อกอย่างน้อย 1 รายการ", Art: "ship", Unit: "ช่อง"),
+        (Key: "full", Label: "เกือบเต็ม", Pill: "≥ 90%", Tone: "warn", Caption: "เก็บเพิ่มไม่ได้แล้ว", Art: "chk", Unit: "ช่อง"),
+        (Key: "blocked", Label: "บล็อก / ซ่อม", Pill: "ห้ามใช้", Tone: "bad", Caption: "ห้ามเก็บ ห้ามหยิบ", Art: "run", Unit: "ช่อง"),
+    };
+    var zoneCards = new[]
+    {
+        (Key: "all", Label: "โซนทั้งหมด", Pill: "รวม", Tone: "acc", Caption: whLabel, Art: "all", Unit: "โซน"),
+        (Key: "store", Label: "จัดเก็บ / หยิบ", Pill: "สต็อก", Tone: "ok", Caption: "ของที่ขายได้อยู่ที่นี่", Art: "ship", Unit: "โซน"),
+        (Key: "flow", Label: "พื้นที่ทำงาน", Pill: "ผ่านทาง", Tone: "info", Caption: "รับเข้า แพ็ก พักส่ง รับคืน", Art: "run", Unit: "โซน"),
+        (Key: "full", Label: "เกือบเต็ม", Pill: "≥ 85%", Tone: "warn", Caption: "ขยายหรือย้ายของ", Art: "chk", Unit: "โซน"),
+        (Key: "hold", Label: "กักตรวจ", Pill: "ห้ามขาย", Tone: "bad", Caption: "ของรอ QC / เสียหาย", Art: "new", Unit: "โซน"),
+    };
+}
+@section Head {
+    <script>window.WMS_ZONES = @Html.Raw(ViewBag.ZonesJson ?? "[]");</script>
+    <script defer src="~/js/wms-master.js" asp-append-version="true"></script>
+    <script defer src="~/js/wms-site.js" asp-append-version="true"></script>
+}
+<div class="pg" x-data="locPage()" @@keydown.window="listKey($event)" @@keydown.window.v="!$event.ctrlKey && !$event.metaKey && !/INPUT|SELECT|TEXTAREA/.test($event.target.tagName) && !open && setView(view === 'loc' ? 'zone' : 'loc')" @@keydown.window.g="!$event.ctrlKey && !/INPUT|SELECT|TEXTAREA/.test($event.target.tagName) && !open && genOpen()">
+    <div x-show="view === 'loc'"><partial name="~/Views/Inventory/_StockKpis.cshtml" model="locCards" /></div>
+    <div x-show="view === 'zone'" x-cloak><partial name="~/Views/Inventory/_StockKpis.cshtml" model="zoneCards" /></div>
+
+    <section class="card" aria-label="โซนและตำแหน่ง" style="flex: 1 1 auto">
+        <div class="flts">
+            <span class="seg"><button type="button" :aria-pressed="view === 'zone'" @@click="setView('zone')"><i class="ti ti-layout-grid"></i>โซน</button><button type="button" :aria-pressed="view === 'loc'" @@click="setView('loc')"><i class="ti ti-grid-dots"></i>ตำแหน่ง</button></span>
+            <input class="f q" x-ref="q" :placeholder="view === 'loc' ? 'ตำแหน่ง 03-12-04-02 / SKU / ล็อต / Storer' : 'รหัส / ชื่อโซน'" x-model="q" @@keydown.enter.prevent="search()" aria-label="ค้นหา">
+            <template x-if="view === 'loc'"><select class="f" style="width:150px" x-model="zone" @@change="search()" aria-label="โซน"><option value="">โซน: ทั้งหมด</option><template x-for="z in ZONES" :key="z"><option :value="z" x-text="z + ' ' + zoneName(z)" :selected="z === zone"></option></template></select></template>
+            <template x-if="view === 'loc'"><select class="f" style="width:160px" x-model="kind" @@change="search()" aria-label="ชนิด"><option value="">ชนิด: ทั้งหมด</option><option value="rack">ชั้นวางพาเลท</option><option value="shelf">ชั้นหยิบ</option><option value="floor">พื้นวางกอง</option><option value="lane">ช่องพักพื้น</option></select></template>
+            <button type="button" class="bt" @@click="search()"><i class="ti ti-search"></i>ค้นหา</button>
+            <span class="sp"></span>
+            <span class="hint" x-text="total.toLocaleString() + (view === 'loc' ? ' ช่อง' : ' โซน')"></span>
+            <a class="bt" href="/Site/Floor" title="วาดผังคลัง แล้วสร้างแร็ก + ตำแหน่งจากผัง"><i class="ti ti-layout-board-split"></i>ผังคลัง</a>
+            <button type="button" class="bt" @@click="excel()"><i class="ti ti-file-spreadsheet"></i>Excel</button>
+            <button type="button" class="bt" x-show="view === 'loc'" @@click="genOpen()"><i class="ti ti-wand"></i>สร้างอัตโนมัติ<kbd>G</kbd></button>
+            <button type="button" class="bt pri" @@click="add()"><i class="ti ti-plus"></i><span x-text="view === 'loc' ? 'เพิ่มตำแหน่ง' : 'เพิ่มโซน'"></span><kbd>N</kbd></button>
+        </div>
+        <div role="toolbar" aria-label="คำสั่งกับแถวที่เลือก" class="rbbar" x-show="sel.length" x-cloak>
+            <span class="selc"><b x-text="sel.length"></b> ตำแหน่งที่เลือก</span>
+            <span class="div" aria-hidden="true"></span>
+            <button type="button" class="rb" @@click="bulk('label')"><i class="ti ti-barcode"></i>พิมพ์ป้าย</button>
+            <button type="button" class="rb" @@click="bulk('cap')"><i class="ti ti-ruler-measure"></i>แก้ความจุ</button>
+            <button type="button" class="rb" @@click="bulk('count')"><i class="ti ti-checklist"></i>สร้างรอบนับ</button>
+            <button type="button" class="rb" @@click="bulk('unblock')"><i class="ti ti-lock-open"></i>ปลดบล็อก</button>
+            <span class="div" aria-hidden="true"></span>
+            <button type="button" class="rb dan" @@click="bulk('block')"><i class="ti ti-lock"></i>บล็อก</button>
+            <span class="sp" style="flex:1"></span>
+            <button type="button" class="rb" @@click="clearSel()"><i class="ti ti-x"></i>ล้างที่เลือก</button>
+        </div>
+        <div class="gw gfix gfull">
+            <template x-if="view === 'loc'">
+            <table class="g">
+                <colgroup><col style="width:40px"><col style="width:130px"><col style="width:70px"><col style="width:120px"><col style="width:100px"><col style="width:260px"><col style="width:80px"><col style="width:100px"><col style="width:80px"><col style="width:150px"><col style="width:90px"><col></colgroup>
+                <thead><tr>
+                    <th class="ck"><input type="checkbox" aria-label="เลือกทั้งหน้า" :checked="pageSel()" :indeterminate.prop="pageSome()" @@change="selectPage($event.target.checked)"></th>
+                    <th>ตำแหน่ง</th><th>โซน</th><th>ชนิด</th><th>สถานะ</th><th>สินค้าในช่อง</th><th>Storer</th><th class="num">จำนวน</th><th class="num">LPN</th><th>ความจุที่ใช้</th><th>ลำดับหยิบ</th><th>เคลื่อนไหวล่าสุด</th></tr></thead>
+                <tbody>
+                    <template x-for="i in (slowList ? 8 : 0)" :key="'sk' + i"><tr class="skr" x-init="omsSkelRow($el)"></tr></template>
+                    <template x-for="(r, i) in rows" :key="r.id">
+                        <tr :class="{ sel: i === selIdx, chk: isSel(r.id) }" x-show="!slowList" @@click="openRow(i)">
+                            <td class="ck" @@click.stop><input type="checkbox" :aria-label="'เลือก ' + r.code" :checked="isSel(r.id)" @@change="toggleSel(r.id, $event.target.checked)"></td>
+                            <td class="mono"><b x-text="r.code"></b></td>
+                            <td class="mono" x-text="r.zone"></td>
+                            <td x-text="kindText(r.kind)"></td>
+                            <td><span class="chip" :class="stChip(r.status)" x-text="stText(r.status)"></span></td>
+                            <td><template x-if="r.sku"><span class="pc"><b class="mono" x-text="r.sku"></b><span class="pn" x-text="r.name"></span></span></template><span class="dim" x-show="!r.sku">ว่าง</span></td>
+                            <td class="mono" x-text="r.owner || '—'"></td>
+                            <td class="num mono" x-text="r.qty ? n(r.qty) : '—'"></td>
+                            <td class="num mono" x-text="r.maxLpn ? r.lpn + '/' + r.maxLpn : '—'"></td>
+                            <td><span class="fillw"><span class="fillb"><i :style="fillBar(r.fill)"></i></span><span class="mono" :class="fillCls(r.fill)" x-text="r.fill + '%'"></span></span></td>
+                            <td class="mono dim" x-text="r.rank"></td>
+                            <td class="mono dim" x-text="r.lastMove ? dt(r.lastMove) : '—'"></td>
+                        </tr>
+                    </template>
+                    <tr class="emp" x-show="!loading && rows.length === 0" x-cloak><td colspan="12"><div class="empty">@EmptyTray.Icon<h3 x-text="emptyTitle('ตำแหน่ง')"></h3><p>ลองเปลี่ยนการ์ด โซน หรือคำค้นหา</p><button type="button" class="bt" x-show="filtered()" @@click="clearFilters()">ล้างตัวกรอง</button></div></td></tr>
+                <tr class="gfill" aria-hidden="true"><td colspan="12"></td></tr></tbody>
+                <tfoot x-show="rows.length"><tr><td></td><td class="dim" colspan="6" x-text="'รวมหน้านี้ ' + rows.length + ' ช่อง · มีของ ' + rows.filter(r => r.sku).length"></td><td class="num mono" x-text="n(sum('qty'))"></td><td class="num mono" x-text="n(sum('lpn'))"></td><td colspan="3"></td></tr></tfoot>
+            </table>
+            </template>
+            <template x-if="view === 'zone'">
+            <table class="g">
+                <colgroup><col style="width:90px"><col style="width:220px"><col style="width:110px"><col style="width:90px"><col style="width:260px"><col style="width:90px"><col style="width:160px"><col style="width:80px"><col style="width:110px"><col></colgroup>
+                <thead><tr><th>โซน</th><th>ชื่อ</th><th>ประเภท</th><th>อุณหภูมิ</th><th>โครงสร้าง</th><th class="num">ตำแหน่ง</th><th>ใช้แล้ว</th><th class="num">บล็อก</th><th>หมุนเวียน</th><th>Storer ที่ใช้ได้</th></tr></thead>
+                <tbody>
+                    <template x-for="i in (slowList ? 8 : 0)" :key="'sk' + i"><tr class="skr" x-init="omsSkelRow($el)"></tr></template>
+                    <template x-for="(r, i) in rows" :key="r.id">
+                        <tr :class="{ sel: i === selIdx }" x-show="!slowList" @@click="openRow(i)">
+                            <td class="mono"><b x-text="r.code"></b></td>
+                            <td x-text="r.name"></td>
+                            <td x-text="ztText(r.type)"></td>
+                            <td x-text="r.temp"></td>
+                            <td class="dim" x-text="r.layout"></td>
+                            <td class="num mono" x-text="n(r.locs)"></td>
+                            <td><span class="fillw"><span class="fillb"><i :style="fillBar(r.fill)"></i></span><span class="mono" :class="fillCls(r.fill)" x-text="r.fill + '%'"></span></span></td>
+                            <td class="num mono" :class="{ bad: r.blocked }" x-text="r.blocked || '—'"></td>
+                            <td class="mono" x-text="r.rotation"></td>
+                            <td class="mono dim" x-text="r.storers"></td>
+                        </tr>
+                    </template>
+                    <tr class="emp" x-show="!loading && rows.length === 0" x-cloak><td colspan="10"><div class="empty">@EmptyTray.Icon<h3 x-text="emptyTitle('โซน')"></h3><p>ลองเปลี่ยนการ์ดหรือคำค้นหา</p><button type="button" class="bt" x-show="filtered()" @@click="clearFilters()">ล้างตัวกรอง</button></div></td></tr>
+                <tr class="gfill" aria-hidden="true"><td colspan="10"></td></tr></tbody>
+                <tfoot x-show="rows.length"><tr><td class="dim" colspan="5" x-text="'รวม ' + rows.length + ' โซน'"></td><td class="num mono" x-text="n(sum('locs'))"></td><td></td><td class="num mono" x-text="n(sum('blocked'))"></td><td colspan="2"></td></tr></tfoot>
+            </table>
+            </template>
+        </div>
+        <nav class="pager" aria-label="เปลี่ยนหน้า">
+            <span class="info mono" x-html="rangeHtml()"></span>
+            <span class="pg-b" x-show="view === 'loc'">
+                <label class="mono pg-sz">แถวต่อหน้า <select class="pb" x-model.number="size" @@change="search()"><option value="25">25</option><option value="50">50</option><option value="100">100</option></select></label>
+                <button type="button" class="pb" :disabled="page <= 1" @@click="go(1)">« หน้าแรก</button>
+                <button type="button" class="pb" :disabled="page <= 1" @@click="go(page - 1)">‹ ก่อนหน้า</button>
+                <button type="button" class="pb" :disabled="page >= pages" @@click="go(page + 1)">ถัดไป ›</button>
+            </span>
+        </nav>
+    </section>
+
+    <template x-if="open">
+        <div>
+            <aside class="dr" :class="{ full, loading: recLoading && slowRec && !stale }" role="complementary" aria-labelledby="drT" :aria-busy="recLoading">
+                @{ ViewData["Chip"] = "isNew ? 'ใหม่ ยังไม่บันทึก' : (isZone() ? ztText(rec.head.type) : stText(rec.head.status))"; ViewData["ChipCls"] = "isNew ? 'warn' : (isZone() ? 'info' : stChip(rec.head.status))"; ViewData["Sub"] = "isZone() ? (rec.head.name || 'โซนใหม่') + ' · ' + n(rec.head.locs) + ' ตำแหน่ง' : 'โซน ' + rec.head.zone + ' · ' + kindText(rec.head.kind) + (rec.head.blockReason ? ' · ' + rec.head.blockReason : '')"; }
+                <partial name="~/Views/Inventory/_StockPaneHead.cshtml" model="@("isNew ? (isZone() ? 'โซนใหม่' : codeOf(rec.head)) : rec.head.code")" view-data="ViewData" />
+                <div class="dr-body" x-ref="body">
+                    <template x-if="stale && slowRec"><div class="dr-sk" aria-busy="true"><span class="skel" style="width:45%"></span><span class="skel" style="width:90%"></span></div></template>
+                    <template x-if="rec && !stale && isZone()">
+                        <div style="display:contents">
+                            <div class="bkpis" x-show="!isNew">
+                                <div class="bkpi"><div class="eb">ตำแหน่ง</div><div class="val"><span x-text="n(rec.head.locs)"></span><small>ช่อง</small></div><div class="sub" x-text="rec.head.aisles + ' ทางเดิน × ' + rec.head.racks + ' แร็ก × ' + rec.head.levels + ' ชั้น'"></div></div>
+                                <div class="bkpi"><div class="eb">ใช้แล้ว</div><div class="val"><span x-text="rec.head.fill"></span><small>%</small></div><div class="sub" x-text="n(rec.head.used) + ' ช่องมีของ'"></div></div>
+                                <div class="bkpi"><div class="eb">บล็อก</div><div class="val"><span x-text="rec.head.blocked"></span><small>ช่อง</small></div><div class="sub">ห้ามเก็บ ห้ามหยิบ</div></div>
+                                <div class="bkpi"><div class="eb">ลำดับหยิบ</div><div class="val"><span x-text="rec.head.pickSeq || '—'"></span></div><div class="sub" x-text="'กลุ่ม ABC ' + rec.head.abc"></div></div>
+                            </div>
+                            <section class="of-sec" data-sec="zn.info" :class="{ on: tab === 0 }">
+                                <h2><span class="n">1</span>ข้อมูลโซน</h2>
+                                <div class="sec-b"><div class="fg">
+                                    <label class="fld"><span>รหัสโซน <span class="rq">*</span></span><input class="f mono" maxlength="10" x-model.trim="rec.head.code" :readonly="!isNew" :class="{ bad: bad('code') }"></label>
+                                    <label class="fld"><span>ประเภท</span><select class="f" x-model="rec.head.type"><template x-for="(v, k) in ZT" :key="k"><option :value="k" x-text="v" :selected="k === rec.head.type"></option></template></select></label>
+                                    <label class="fld w2"><span>ชื่อโซน <span class="rq">*</span></span><input class="f" maxlength="100" x-model="rec.head.name" :class="{ bad: bad('name') }"></label>
+                                    <label class="fld"><span>อุณหภูมิ</span><select class="f" x-model="rec.head.temp"><option value="Ambient">ห้อง</option><option value="Chilled">เย็น 2-8 °C</option><option value="Frozen">แช่แข็ง</option></select></label>
+                                    <label class="fld"><span>ชั้นอาคาร</span><input class="f mono" style="text-align:right" x-model="rec.head.floor"></label>
+                                    <label class="fld"><span>กล้องที่เห็นโซนนี้</span><input class="f mono" x-model="rec.head.camera"></label>
+                                    <label class="fld"><span>เซนเซอร์</span><input class="f mono" x-model="rec.head.sensor" placeholder="—"></label>
+                                    <label class="fld w2"><span>Storer ที่เก็บในโซนนี้ได้</span><input class="f mono" x-model="rec.head.storers" placeholder="ทุกราย"></label>
+                                </div></div>
+                            </section>
+                            <section class="of-sec" data-sec="zn.rule" :class="{ on: tab === 1 }">
+                                <h2><span class="n">2</span>กฎจัดเก็บ / หยิบ<small class="sec-sum">ใช้ร่วมกับกลยุทธ์จัดเก็บและหยิบ</small></h2>
+                                <div class="sec-b"><div class="fg">
+                                    <label class="fld"><span>&nbsp;</span><span class="ck"><input type="checkbox" x-model="rec.head.allowPutaway">ระบบแนะนำให้เก็บเข้าโซนนี้ได้</span></label>
+                                    <label class="fld"><span>&nbsp;</span><span class="ck"><input type="checkbox" x-model="rec.head.allowPick">จัดสรรของให้ออเดอร์จากโซนนี้ได้</span></label>
+                                    <label class="fld"><span>ลำดับเดินหยิบ</span><input class="f mono" style="text-align:right" x-model="rec.head.pickSeq"></label>
+                                    <label class="fld"><span>การหมุนเวียน</span><select class="f" x-model="rec.head.rotation"><option value="">ตาม Storer</option><option value="FIFO">FIFO</option><option value="FEFO">FEFO</option></select></label>
+                                    <label class="fld"><span>&nbsp;</span><span class="ck"><input type="checkbox" x-model="rec.head.mixSku">หลาย SKU ในช่องเดียวกันได้</span></label>
+                                    <label class="fld"><span>&nbsp;</span><span class="ck"><input type="checkbox" x-model="rec.head.mixLot">หลายล็อตในช่องเดียวกันได้</span></label>
+                                    <div class="fgh"><i class="ti ti-refresh"></i>เติมของหน้าหยิบ</div>
+                                    <label class="fld"><span>&nbsp;</span><span class="ck"><input type="checkbox" x-model="rec.head.minMax">เติมอัตโนมัติเมื่อต่ำกว่าขั้นต่ำ</span></label>
+                                    <label class="fld"><span>เติมจากโซน</span><input class="f mono" x-model="rec.head.replenFrom" :disabled="!rec.head.minMax"></label>
+                                </div></div>
+                            </section>
+                            <section class="of-sec" data-sec="zn.lv" :class="{ on: tab === 2 }">
+                                <h2><span class="n">3</span>ชั้น + ความจุ<small class="sec-sum">ค่าตั้งต้นให้ตำแหน่งที่สร้างใหม่ในโซนนี้</small></h2>
+                                <div class="sec-b flush"><div class="dg"><div class="gs dg-s dgx" style="height:auto"><table class="g tl-g">
+                                    <colgroup><col style="width:80px"><col style="width:100px"><col style="width:100px"><col style="width:140px"><col></colgroup>
+                                    <thead><tr><th>ชั้น</th><th class="num">ตำแหน่ง</th><th class="num">มีของ</th><th class="num">น้ำหนักต่อช่อง (กก.)</th><th class="num">ความสูง (ม.)</th></tr></thead>
+                                    <tbody><template x-for="l in rec.levels" :key="l.level"><tr><td class="mono"><b x-text="l.level"></b></td><td class="num mono" x-text="l.locs"></td><td class="num mono" x-text="l.used"></td><td class="e"><input class="in mono num" x-model="l.maxKg"></td><td class="e"><input class="in mono num" x-model="l.height"></td></tr></template>
+                                        <tr class="emp" x-show="!rec.levels.length"><td colspan="5"><div class="empty">@EmptyTray.Icon<h3>ยังไม่มีตำแหน่ง</h3><p>บันทึกโซนแล้วกด "สร้างอัตโนมัติ"</p></div></td></tr></tbody>
+                                </table></div></div></div>
+                            </section>
+                            <section class="of-sec" data-sec="zn.hist" :class="{ on: tab === 3 }" x-show="!isNew">
+                                <h2><span class="n">4</span>ประวัติ</h2>
+                                <div class="sec-b"><div x-html="historyHtml()"></div></div>
+                            </section>
+                        </div>
+                    </template>
+                    <template x-if="rec && !stale && !isZone()">
+                        <div style="display:contents">
+                            <div class="bkpis" x-show="!isNew">
+                                <div class="bkpi"><div class="eb">ของในช่อง</div><div class="val"><span x-text="n(rec.head.qty)"></span><small>ชิ้น</small></div><div class="sub" x-text="rec.stock.length ? rec.stock[0].sku : 'ช่องว่าง'"></div></div>
+                                <div class="bkpi"><div class="eb">ความจุที่ใช้</div><div class="val"><span x-text="rec.head.fill"></span><small>%</small></div><div class="sub" x-text="'สูงสุด ' + n(rec.head.maxQty) + ' ชิ้น'"></div></div>
+                                <div class="bkpi"><div class="eb">น้ำหนัก</div><div class="val"><span x-text="n(rec.head.kg)"></span><small>กก.</small></div><div class="sub" x-text="'รับได้ ' + n(rec.head.maxKg) + ' กก.'"></div></div>
+                                <div class="bkpi"><div class="eb">นับล่าสุด</div><div class="val"><span x-text="dt(rec.head.lastCount)"></span></div><div class="sub" x-text="'เคลื่อนไหว ' + dt(rec.head.lastMove)"></div></div>
+                            </div>
+                            <section class="of-sec" data-sec="lc.info" :class="{ on: tab === 0 }">
+                                <h2><span class="n">1</span>ตำแหน่ง<small class="sec-sum">รหัส = ทางเดิน-แร็ก-ชั้น-ช่อง</small></h2>
+                                <div class="sec-b"><div class="fg">
+                                    <label class="fld"><span>ทางเดิน (AA)</span><input class="f mono" maxlength="2" x-model="rec.head.aisle" :readonly="!isNew" :class="{ bad: bad('aisle') }"></label>
+                                    <label class="fld"><span>แร็ก (RR)</span><input class="f mono" maxlength="2" x-model="rec.head.rack" :readonly="!isNew" :class="{ bad: bad('rack') }"></label>
+                                    <label class="fld"><span>ชั้น (LL) · 01 = พื้น</span><input class="f mono" maxlength="2" x-model="rec.head.level" :readonly="!isNew" :class="{ bad: bad('level') }"></label>
+                                    <label class="fld"><span>ช่อง (PP)</span><input class="f mono" maxlength="2" x-model="rec.head.pos" :readonly="!isNew" :class="{ bad: bad('pos') }"></label>
+                                    <label class="fld"><span>รหัสตำแหน่ง</span><input class="f mono" :value="isNew ? codeOf(rec.head) : rec.head.code" readonly></label>
+                                    <label class="fld"><span>บาร์โค้ดบนป้าย</span><input class="f mono" :value="isNew ? codeOf(rec.head).replace(/-/g, '') : rec.head.barcode" readonly></label>
+                                    <label class="fld"><span>เลขตรวจ (check digit)</span><input class="f mono" x-model="rec.head.check" readonly></label>
+                                    <label class="fld"><span>โซน</span><select class="f mono" x-model="rec.head.zone" :class="{ bad: bad('zone') }"><template x-for="z in ZONES" :key="z"><option :value="z" x-text="z + ' ' + zoneName(z)" :selected="z === rec.head.zone"></option></template></select></label>
+                                    <label class="fld"><span>ชนิด</span><select class="f" x-model="rec.head.kind"><template x-for="(v, k) in KIND" :key="k"><option :value="k" x-text="v" :selected="k === rec.head.kind"></option></template></select></label>
+                                    <label class="fld"><span>สถานะ</span><select class="f" x-model="rec.head.status"><option value="Active">ใช้งาน</option><option value="Blocked">บล็อก</option><option value="Maintenance">ซ่อมบำรุง</option></select></label>
+                                    <label class="fld w2" x-show="rec.head.status !== 'Active'"><span>เหตุผลที่บล็อก</span><input class="f" maxlength="200" x-model="rec.head.blockReason" :class="{ bad: bad('blockReason') }"></label>
+                                    <label class="fld"><span>ลำดับเดินหยิบ</span><input class="f mono" style="text-align:right" x-model="rec.head.pickSeq"></label>
+                                    <label class="fld"><span>กลุ่ม ABC</span><select class="f mono" x-model="rec.head.abc"><option value="">—</option><option>A</option><option>B</option><option>C</option></select></label>
+                                    <div class="fgh"><i class="ti ti-3d-cube-sphere"></i>พิกัดในผัง 3D (เมตร)</div>
+                                    <label class="fld"><span>X</span><input class="f mono" style="text-align:right" x-model="rec.head.x"></label>
+                                    <label class="fld"><span>Y</span><input class="f mono" style="text-align:right" x-model="rec.head.y"></label>
+                                    <label class="fld"><span>Z (ความสูง)</span><input class="f mono" style="text-align:right" x-model="rec.head.z"></label>
+                                </div></div>
+                            </section>
+                            <section class="of-sec" data-sec="lc.cap" :class="{ on: tab === 1 }">
+                                <h2><span class="n">2</span>ความจุ + ข้อจำกัด<small class="sec-sum">ตรวจตอนรับเข้า จัดเก็บ และรับโอน</small></h2>
+                                <div class="sec-b"><div class="fg">
+                                    <label class="fld"><span>จำนวนสูงสุด (ชิ้นฐาน)</span><input class="f mono" style="text-align:right" x-model="rec.head.maxQty"></label>
+                                    <label class="fld"><span>น้ำหนักสูงสุด (กก.)</span><input class="f mono" style="text-align:right" x-model="rec.head.maxKg"></label>
+                                    <label class="fld"><span>LPN สูงสุด</span><input class="f mono" style="text-align:right" x-model="rec.head.maxLpn"></label>
+                                    <label class="fld"><span>กว้าง × ลึก × สูง (ซม.)</span><span style="display:flex;gap:4px"><input class="f mono" style="text-align:right" x-model="rec.head.w"><input class="f mono" style="text-align:right" x-model="rec.head.d"><input class="f mono" style="text-align:right" x-model="rec.head.h"></span></label>
+                                    <label class="fld"><span>&nbsp;</span><span class="ck"><input type="checkbox" x-model="rec.head.singleSku">เก็บได้ SKU เดียว</span></label>
+                                    <label class="fld"><span>&nbsp;</span><span class="ck"><input type="checkbox" x-model="rec.head.mixLot">หลายล็อตในช่องได้</span></label>
+                                </div></div>
+                            </section>
+                            <section class="of-sec" data-sec="lc.stk" :class="{ on: tab === 2 }">
+                                <h2><span class="n">3</span>ของในช่อง<small class="sec-sum" x-text="rec.stock.length + ' รายการ'"></small></h2>
+                                <div class="sec-b flush"><div class="dg"><div class="gs dg-s dgx" style="height:auto"><table class="g tl-g">
+                                    <colgroup><col><col style="width:80px"><col style="width:90px"><col style="width:90px"><col style="width:110px"><col style="width:90px"><col style="width:80px"></colgroup>
+                                    <thead><tr><th>สินค้า</th><th>Storer</th><th>ล็อต</th><th>หมดอายุ</th><th>LPN</th><th class="num">คงเหลือ</th><th class="num">จอง</th></tr></thead>
+                                    <tbody><template x-for="(s, k) in rec.stock" :key="k"><tr><td><span class="pc"><b class="mono" x-text="s.sku"></b><span class="pn" x-text="s.name"></span></span></td><td class="mono" x-text="s.owner"></td><td class="mono" x-text="s.lot"></td><td class="mono" x-text="dt(s.exp)"></td><td class="mono dim" x-text="s.lpn || '—'"></td><td class="num mono" x-text="n(s.qty)"></td><td class="num mono" x-text="n(s.alloc)"></td></tr></template>
+                                        <tr class="emp" x-show="!rec.stock.length"><td colspan="7"><div class="empty">@EmptyTray.Icon<h3>ช่องว่าง</h3><p>ยังไม่มีของในตำแหน่งนี้</p></div></td></tr></tbody>
+                                </table></div></div></div>
+                            </section>
+                            <section class="of-sec" data-sec="lc.mv" :class="{ on: tab === 3 }">
+                                <h2><span class="n">4</span>ความเคลื่อนไหว</h2>
+                                <div class="sec-b flush"><div class="dg"><div class="gs dg-s dgx" style="height:auto"><table class="g tl-g">
+                                    <colgroup><col style="width:110px"><col style="width:100px"><col style="width:100px"><col style="width:140px"><col></colgroup>
+                                    <thead><tr><th>เวลา</th><th>ประเภท</th><th class="num">จำนวน</th><th>เอกสาร</th><th>โดย</th></tr></thead>
+                                    <tbody><template x-for="(m, k) in rec.moves" :key="k"><tr><td class="mono" x-text="dt(m.at)"></td><td x-text="{ Pick: 'หยิบ', Putaway: 'จัดเก็บ', Receive: 'รับเข้า', Adjust: 'ปรับยอด', Transfer: 'โอนย้าย', Cycle: 'นับสต็อก', Return: 'รับคืน' }[m.type] || m.type"></td><td class="num mono" :class="m.qty < 0 ? 'bad' : ''" x-text="(m.qty > 0 ? '+' : '') + n(m.qty)"></td><td class="mono" x-text="m.doc"></td><td x-text="m.by"></td></tr></template>
+                                        <tr class="emp" x-show="!rec.moves.length"><td colspan="5"><div class="empty">@EmptyTray.Icon<h3>ยังไม่มีความเคลื่อนไหว</h3><p>จะขึ้นเมื่อมีการรับ เก็บ หยิบ หรือย้าย</p></div></td></tr></tbody>
+                                </table></div></div></div>
+                            </section>
+                            <section class="of-sec" data-sec="lc.hist" :class="{ on: tab === 4 }" x-show="!isNew">
+                                <h2><span class="n">5</span>ประวัติ</h2>
+                                <div class="sec-b"><div x-html="historyHtml()"></div></div>
+                            </section>
+                        </div>
+                    </template>
+                </div>
+                <div class="sbar">
+                    <template x-if="err"><span class="err"><i class="ti ti-alert-circle"></i> <span x-text="err"></span></span></template>
+                    <template x-if="!err && dirty()"><span style="display:contents"><i class="ti ti-pencil" style="color:var(--warn)"></i><small>มีการแก้ไข · ยังไม่บันทึก</small></span></template>
+                    <template x-if="!err && !dirty()"><small>ยังไม่มีการแก้ไข</small></template>
+                    <span class="sp"></span>
+                    <button type="button" class="bt" x-show="!isNew && !isZone()" @@click="bulk('label')"><i class="ti ti-barcode"></i>พิมพ์ป้าย</button>
+                    <button type="button" class="bt" x-show="!isNew && isZone()" @@click="close(); openZone(rec.head.code)"><i class="ti ti-grid-dots"></i>ดูตำแหน่งในโซน</button>
+                                        <button type="button" class="bt" @@click="close()">ยกเลิก<kbd>Esc</kbd></button>
+                    <template x-if="isNew"><button type="button" class="bt" :disabled="saving" @@click="save(true)">บันทึกแล้วเพิ่มต่อ<kbd>Ctrl+Shift+S</kbd></button></template>
+                    <button type="button" class="bt pri" :disabled="saving" @@click="save(false)"><i class="ti" :class="saving ? 'ti-loader-2' : 'ti-device-floppy'"></i><span x-text="saving ? 'กำลังบันทึก…' : 'บันทึก'"></span><kbd>Ctrl+S</kbd></button>
+                </div>
+            </aside>
+        </div>
+    </template>
+
+    <template x-if="gen.open">
+        <div class="pkm mk-batch" @@keydown.escape.stop="gen.open = false" @@click.self="gen.open = false">
+            <div class="box" role="dialog" aria-modal="true" aria-labelledby="genT" style="width:920px;height:auto;max-height:88vh">
+                <div class="hd"><i class="ti ti-wand" style="font-size:20px"></i><h3 id="genT">สร้างตำแหน่งอัตโนมัติ</h3><small>ทางเดิน × แร็ก × ชั้น × ช่อง</small><span class="sp" style="flex:1"></span>
+                    <button type="button" class="ib" title="ปิด (Esc)" @@click="gen.open = false"><i class="ti ti-x"></i></button></div>
+                <div class="bd dr-body" style="padding:14px 16px;display:flex;flex-direction:column;gap:12px">
+                    <div class="fg" style="grid-template-columns:repeat(4,1fr)">
+                        <label class="fld"><span>โซน</span><select class="f mono" x-model="gen.zone"><template x-for="z in ZONES" :key="z"><option :value="z" x-text="z + ' ' + zoneName(z)" :selected="z === gen.zone"></option></template></select></label>
+                        <label class="fld"><span>ชนิด</span><select class="f" x-model="gen.kind"><template x-for="(v, k) in KIND" :key="k"><option :value="k" x-text="v" :selected="k === gen.kind"></option></template></select></label>
+                        <label class="fld"><span>คำนำหน้า (ไม่บังคับ)</span><input class="f mono" maxlength="4" x-model="gen.prefix" placeholder="—"></label>
+                        <label class="fld"><span>&nbsp;</span><span class="ck"><input type="checkbox" x-model="gen.skipExisting">ข้ามช่องที่มีอยู่แล้ว</span></label>
+                        <div class="fgh"><i class="ti ti-arrows-horizontal"></i>ช่วงรหัส (จาก - ถึง)</div>
+                        <label class="fld"><span>ทางเดิน AA</span><span style="display:flex;gap:4px"><input class="f mono" style="text-align:right" x-model.number="gen.aFrom"><input class="f mono" style="text-align:right" x-model.number="gen.aTo"></span></label>
+                        <label class="fld"><span>แร็ก RR</span><span style="display:flex;gap:4px"><input class="f mono" style="text-align:right" x-model.number="gen.rFrom"><input class="f mono" style="text-align:right" x-model.number="gen.rTo"></span></label>
+                        <label class="fld"><span>ชั้น LL</span><span style="display:flex;gap:4px"><input class="f mono" style="text-align:right" x-model.number="gen.lFrom"><input class="f mono" style="text-align:right" x-model.number="gen.lTo"></span></label>
+                        <label class="fld"><span>ช่อง PP</span><span style="display:flex;gap:4px"><input class="f mono" style="text-align:right" x-model.number="gen.pFrom"><input class="f mono" style="text-align:right" x-model.number="gen.pTo"></span></label>
+                        <label class="fld"><span>&nbsp;</span><span class="ck"><input type="checkbox" x-model="gen.skipOdd">เฉพาะแร็กเลขคี่ (ฝั่งซ้าย)</span></label>
+                        <label class="fld"><span>&nbsp;</span><span class="ck"><input type="checkbox" x-model="gen.level1Floor">ชั้น 01 = วางพื้น</span></label>
+                        <div class="fgh"><i class="ti ti-ruler-measure"></i>ความจุต่อช่อง</div>
+                        <label class="fld"><span>จำนวนสูงสุด</span><input class="f mono" style="text-align:right" x-model="gen.maxQty"></label>
+                        <label class="fld"><span>น้ำหนักสูงสุด (กก.)</span><input class="f mono" style="text-align:right" x-model="gen.maxKg"></label>
+                        <label class="fld"><span>LPN สูงสุด</span><input class="f mono" style="text-align:right" x-model="gen.maxLpn"></label>
+                        <label class="fld"><span>&nbsp;</span><span class="ck"><input type="checkbox" x-model="gen.single">เก็บได้ SKU เดียว</span></label>
+                    </div>
+                    <div class="fgh out"><i class="ti ti-eye"></i>ตัวอย่างรหัสที่จะสร้าง<span class="sp" style="flex:1"></span><span class="mono" x-text="genCodes().length.toLocaleString() + ' ช่อง' + (gen.skipExisting && genExisting() ? ' · มีแล้ว ' + genExisting() : '')"></span></div>
+                    <div style="display:grid;grid-template-columns:repeat(8,1fr);gap:4px;max-height:180px;overflow:auto">
+                        <template x-for="c in genPreview()" :key="c"><span class="mono" style="border:1px solid var(--border);padding:4px 6px;font-size:12px;text-align:center" :style="{ color: gen.skipExisting && genHas(c) ? 'var(--text-muted)' : 'var(--text)', textDecoration: gen.skipExisting && genHas(c) ? 'line-through' : 'none' }" x-text="c"></span></template>
+                    </div>
+                </div>
+                <div class="ft"><span class="dim" x-text="genCodes().length ? genCodes()[0] + ' ถึง ' + genCodes()[genCodes().length - 1] : 'ช่วงไม่ถูกต้อง'"></span><span class="sp" style="flex:1"></span><button type="button" class="bt" @@click="gen.open = false">ยกเลิก<kbd>Esc</kbd></button>
+                    <button type="button" class="bt pri" :disabled="!genCodes().length || gen.busy" @@click="genRun()"><i class="ti" :class="gen.busy ? 'ti-loader-2' : 'ti-wand'"></i><span x-text="gen.busy ? 'กำลังสร้าง…' : 'สร้างตำแหน่ง'"></span></button></div>
+            </div>
+        </div>
+    </template>
+    <template x-if="cap.open">
+        <div class="pkm mk-batch" @@keydown.escape.stop="cap.open = false" @@click.self="cap.open = false">
+            <div class="box" role="dialog" aria-modal="true" aria-labelledby="capT" style="width:560px;height:auto">
+                <div class="hd"><i class="ti ti-ruler-measure" style="font-size:20px"></i><h3 id="capT">แก้ความจุ</h3><small x-text="sel.length + ' ตำแหน่ง · เว้นว่าง = ไม่เปลี่ยน'"></small><span class="sp" style="flex:1"></span>
+                    <button type="button" class="ib" title="ปิด (Esc)" @@click="cap.open = false"><i class="ti ti-x"></i></button></div>
+                <div class="bd" style="padding:14px 16px"><div class="fg" style="grid-template-columns:repeat(3,1fr)">
+                    <label class="fld"><span>จำนวนสูงสุด (ชิ้นฐาน)</span><input class="f mono" style="text-align:right" x-model="cap.maxQty" x-init="$nextTick(() => $el.focus())"></label>
+                    <label class="fld"><span>น้ำหนักสูงสุด (กก.)</span><input class="f mono" style="text-align:right" x-model="cap.maxKg"></label>
+                    <label class="fld"><span>LPN สูงสุด</span><input class="f mono" style="text-align:right" x-model="cap.maxLpn"></label>
+                </div></div>
+                <div class="ft"><span class="sp" style="flex:1"></span><button type="button" class="bt" @@click="cap.open = false">ยกเลิก<kbd>Esc</kbd></button>
+                    <button type="button" class="bt pri" :disabled="!cap.maxQty && !cap.maxKg && !cap.maxLpn" @@click="capRun()"><i class="ti ti-device-floppy"></i>บันทึก</button></div>
+            </div>
+        </div>
+    </template>
+</div>

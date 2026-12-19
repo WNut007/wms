@@ -27,7 +27,14 @@ public class SalesOrderServiceTests
     // cancel-after-allocate tests can verify reversal calls.
     private static SalesOrderService NewService(
         out Mock<ISalesOrderRepository> repo,
-        out Mock<IAllocationService> allocationService)
+        out Mock<IAllocationService> allocationService) =>
+        NewService(out repo, out allocationService, out _);
+
+    // OMS Part C3c — exposes the pick task repo for cancel-while-picking.
+    private static SalesOrderService NewService(
+        out Mock<ISalesOrderRepository> repo,
+        out Mock<IAllocationService> allocationService,
+        out Mock<IPickTaskRepository> pickRepo)
     {
         repo = new Mock<ISalesOrderRepository>();
         var factory = new Mock<ISalesOrderRepositoryFactory>();
@@ -39,9 +46,14 @@ public class SalesOrderServiceTests
                 It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(0);
 
+        pickRepo = new Mock<IPickTaskRepository>();
+        var pickFactory = new Mock<IPickTaskRepositoryFactory>();
+        pickFactory.Setup(f => f.For(It.IsAny<Guid>())).Returns(pickRepo.Object);
+
         return new SalesOrderService(
             factory.Object,
             allocationService.Object,
+            pickFactory.Object,
             NullLogger<SalesOrderService>.Instance);
     }
 
@@ -355,6 +367,67 @@ public class SalesOrderServiceTests
             It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(),
             It.IsAny<Guid>(), It.IsAny<CancellationToken>()),
             Times.Never);
+    }
+
+    // OMS Part C3c — cancel while picking
+    [Fact]
+    public async Task Cancel_FromPicking_CancelsPickTask_ReleasesAllocations()
+    {
+        var sut = NewService(out var repo, out var allocService, out var pickRepo);
+        var id = Guid.NewGuid();
+        var userId = Guid.NewGuid();
+        var taskId = Guid.NewGuid();
+        repo.Setup(r => r.GetByIdAsync(id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SalesOrderDetail(NewHeader(id, "Picking"), new List<SalesOrderLine>()));
+        pickRepo.Setup(r => r.GetActiveBySalesOrderAsync(id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new PickTask { Id = taskId, PickNumber = "PICK-1", Status = "Pending" });
+        pickRepo.Setup(r => r.SetCancelledAsync(taskId, "Pending", It.IsAny<string>(), userId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+        repo.Setup(r => r.SetStatusAsync(id, "Picking", "Cancelled", userId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+
+        var ok = await sut.CancelAsync(TenantId, id, userId);
+
+        Assert.True(ok);
+        pickRepo.Verify(r => r.SetCancelledAsync(taskId, "Pending", It.IsAny<string>(), userId, It.IsAny<CancellationToken>()), Times.Once);
+        allocService.Verify(s => s.ReleaseAllForSalesOrderAsync(
+            TenantId, id, "SO cancelled", userId, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task Cancel_FromPicking_PickTaskRace_Throws()
+    {
+        var sut = NewService(out var repo, out var allocService, out var pickRepo);
+        var id = Guid.NewGuid();
+        repo.Setup(r => r.GetByIdAsync(id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SalesOrderDetail(NewHeader(id, "Picking"), new List<SalesOrderLine>()));
+        pickRepo.Setup(r => r.GetActiveBySalesOrderAsync(id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new PickTask { Id = Guid.NewGuid(), PickNumber = "PICK-1", Status = "InProgress" });
+        pickRepo.Setup(r => r.SetCancelledAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(false);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => sut.CancelAsync(TenantId, id, Guid.NewGuid()));
+        allocService.Verify(s => s.ReleaseAllForSalesOrderAsync(
+            It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+    [Theory]
+    [InlineData("Picked")]
+    [InlineData("PartiallyPicked")]
+    [InlineData("Packed")]
+    [InlineData("Shipped")]
+    public async Task Cancel_AfterStockLeft_Throws(string status)
+    {
+        var sut = NewService(out var repo, out _);
+        var id = Guid.NewGuid();
+        repo.Setup(r => r.GetByIdAsync(id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SalesOrderDetail(NewHeader(id, status), new List<SalesOrderLine>()));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => sut.CancelAsync(TenantId, id, Guid.NewGuid()));
+        repo.Verify(r => r.SetStatusAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(),
+            It.IsAny<Guid?>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     // ================================================================

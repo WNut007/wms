@@ -1,0 +1,136 @@
+@{
+    Layout = "_WmsShellLayout";
+    ViewData["Title"] = "ช่องโหลด";
+    ViewData["WmsNav"] = "docks";
+    var cfg = System.Text.Json.JsonSerializer.Serialize(new { wh = (string?)ViewBag.WarehouseCode });
+    var cards = new[]
+    {
+        (Key: "all", Label: "ทั้งหมด", Pill: "รวม", Tone: "acc", Caption: "ช่องโหลด / ประตูของคลังนี้", Art: "all"),
+        (Key: "free", Label: "ว่าง", Pill: "พร้อม", Tone: "ok", Caption: "รับรถเข้าได้", Art: "ship"),
+        (Key: "busy", Label: "มีรถอยู่", Pill: "หน้างาน", Tone: "info", Caption: "กำลังโหลด / ปิดรถรอออก", Art: "run"),
+        (Key: "maint", Label: "ซ่อมบำรุง", Pill: "งด", Tone: "warn", Caption: "ไม่ให้เลือกในรอบรถ", Art: "chk"),
+        (Key: "off", Label: "ปิดใช้งาน", Pill: "ปิด", Tone: "mute", Caption: "เก็บไว้ดูย้อนหลัง", Art: "new"),
+    };
+}
+@section Head {
+    <script defer src="~/js/kpi-stacks.js" asp-append-version="true"></script>
+    <script defer src="~/js/ship-badges.js" asp-append-version="true"></script>
+    <script defer src="~/js/wms-master.js" asp-append-version="true"></script>
+    <script defer src="~/js/wms-ship.js" asp-append-version="true"></script>
+    <script defer src="~/js/wms-dock.js" asp-append-version="true"></script>
+}
+<div class="pg" x-data='dockPage(@Html.Raw(cfg))' @@keydown.window="listKey($event)">
+    <div role="tablist" aria-label="ช่องโหลด" class="kstrip" style="--kn: @cards.Length">
+        @foreach (var c in cards)
+        {
+            <button type="button" role="tab" class="kc @c.Tone" :class="{ on: stage === '@c.Key' }" :aria-selected="stage === '@c.Key'" @@click="setTab('@c.Key')">
+                <span class="kt">@c.Label<span class="pill">@c.Pill</span></span>
+                <b><span x-text="(counts['@c.Key'] || 0).toLocaleString()">0</span><u>ช่อง</u></b>
+                <small>@c.Caption</small>
+                <partial name="_OmsKpiArt" model="c.Art" />
+            </button>
+        }
+    </div>
+
+    <section class="card" aria-label="ช่องโหลด" style="flex: 1 1 auto">
+        <div class="flts">
+            <input class="f q" x-ref="q" placeholder="รหัส / ชื่อช่องโหลด" x-model="q" @@keydown.enter.prevent="search()" aria-label="ค้นหา">
+            <button type="button" class="bt" @@click="search()"><i class="ti ti-search"></i>ค้นหา</button>
+            <span class="sp"></span>
+            <span class="hint" x-text="total + ' ช่อง'"></span>
+            <a class="bt" href="/Outbound/Loads"><i class="ti ti-truck-loading"></i>รอบรถ / โหลดขึ้นรถ</a>
+            <button type="button" class="bt pri" @@click="add()"><i class="ti ti-plus"></i>เพิ่มช่องโหลด<kbd>N</kbd></button>
+        </div>
+        <div class="gw gfix gfull">
+            <table class="g">
+                <colgroup><col style="width:130px"><col><col style="width:150px"><col style="width:130px"><col style="width:110px"><col style="width:160px"><col style="width:110px"><col style="width:90px"></colgroup>
+                <thead><tr><th>รหัส</th><th>ชื่อ</th><th>ใช้สำหรับ</th><th>สถานะ</th><th class="num">ความจุ (รถ)</th><th>รถที่อยู่ตอนนี้</th><th class="num">รอบรถวันนี้</th><th>ใช้งาน</th></tr></thead>
+                <tbody>
+                    <template x-for="i in (slowList ? 6 : 0)" :key="'sk' + i"><tr class="skr" x-init="omsSkelRow($el)"></tr></template>
+                    <template x-for="(r, i) in rows" :key="r.id">
+                        <tr :class="{ sel: i === selIdx, off: !r.active }" x-show="!slowList" @@click="openRow(i)">
+                            <td class="mono"><b x-text="r.code"></b></td>
+                            <td x-text="r.name || '—'"></td>
+                            <td x-text="typeText(r.type)"></td>
+                            <td><span class="chip" :class="stChip(r.status)" x-text="stText(r.status)"></span></td>
+                            <td class="num mono" x-text="r.capacity == null ? '—' : r.capacity"></td>
+                            <td class="mono"><a x-show="r.currentLoad" href="/Outbound/Loads" @@click.stop x-text="r.currentLoad"></a><span class="dim" x-show="!r.currentLoad">—</span></td>
+                            <td class="num mono" x-text="r.loadsToday"></td>
+                            <td><span class="chip" :class="r.active ? 'ok' : 'mute'" x-text="r.active ? 'ใช้งาน' : 'ปิด'"></span></td>
+                        </tr>
+                    </template>
+                    <tr class="emp" x-show="!loading && rows.length === 0" x-cloak><td colspan="8"><div class="empty">@EmptyTray.Icon<h3 x-text="emptyTitle('ช่องโหลด')"></h3><p x-text="filtered() ? 'ลองเปลี่ยนการ์ดหรือคำค้นหา' : 'กดเพิ่มช่องโหลด เช่น D1, D2 เพื่อใช้ตอนสร้างรอบรถ'"></p><button type="button" class="bt" x-show="filtered()" @@click="clearFilters()">ล้างตัวกรอง</button></div></td></tr>
+                </tbody>
+            </table>
+        </div>
+        <nav class="pager" aria-label="เปลี่ยนหน้า"><span class="info mono" x-html="rangeHtml()"></span></nav>
+    </section>
+
+    <template x-if="open">
+        <div>
+            <aside class="dr" :class="{ full, loading: recLoading && slowRec && !stale }" role="complementary" aria-labelledby="drT" :aria-busy="recLoading">
+                <div class="dr-head">
+                    <button type="button" class="bt dr-bk" x-show="full" title="กลับไปหน้ารายการ (Alt+←)" @@click="back()"><i class="ti ti-arrow-left"></i>รายการ</button>
+                    <div><h2 id="drT"><span class="mono" x-text="rec ? (rec.head.code || 'ช่องโหลดใหม่') : ''"></span>
+                        <template x-if="rec"><span class="chip" style="margin-left:8px;vertical-align:2px" :class="isNew ? 'info' : stChip(rec.head.status)" x-text="isNew ? 'ใหม่ · ยังไม่บันทึก' : stText(rec.head.status)"></span></template></h2>
+                        <div class="sub" x-text="rec ? (rec.head.name || '') + ' · คลัง ' + (cfg.wh || '') : ''"></div></div>
+                    <div class="acts">
+                        <span style="display:flex;gap:4px;align-items:center">
+                            <span class="pos mono" x-text="posText()"></span>
+                            <button type="button" class="ib" title="ก่อนหน้า (Alt+↑)" :disabled="!canStep(-1)" @@click="step(-1)"><i class="ti ti-chevron-up"></i></button>
+                            <button type="button" class="ib" title="ถัดไป (Alt+↓)" :disabled="!canStep(1)" @@click="step(1)"><i class="ti ti-chevron-down"></i></button>
+                        </span>
+                        <button type="button" class="ib" :title="full ? 'ย่อเป็นแผงข้าง (F11)' : 'เต็มจอ (F11)'" @@click="toggleFull()"><i class="ti" :class="full ? 'ti-arrows-diagonal-minimize-2' : 'ti-arrows-diagonal'"></i></button>
+                        <button type="button" class="ib" title="ปิด (Esc)" @@click="close()"><i class="ti ti-x"></i></button>
+                    </div>
+                </div>
+                <div class="dr-tabs" role="tablist">
+                    <template x-for="(t, i) in tabs()" :key="t"><a role="tab" :class="{ on: tab === i }" :aria-selected="tab === i" @@click="goTab(i)"><span class="n" x-text="i + 1"></span><span x-text="t"></span></a></template>
+                    <span class="sp"></span>
+                    <button type="button" class="gb" title="คีย์ลัดทั้งหมด  F1" @@click="wmsPage.kbHelp()"><i class="ti ti-keyboard"></i></button>
+                </div>
+                <div class="dr-body" x-ref="body">
+                    <template x-if="stale && slowRec"><div class="dr-sk" aria-busy="true"><span class="skel" style="width:45%"></span><span class="skel" style="width:90%"></span></div></template>
+                    <template x-if="rec && !stale">
+                        <div style="display:contents">
+                            <section class="of-sec" data-sec="dk.head" :class="{ on: tab === 0 }">
+                                <h2><span class="n">1</span>ช่องโหลด<small class="sec-sum" x-text="typeText(rec.head.type)"></small></h2>
+                                <div class="sec-b"><div class="fg">
+                                    <label class="fld"><span>รหัส</span><input class="f mono" :class="{ bad: bad('code') }" x-model="rec.head.code" maxlength="20" placeholder="เช่น D1"></label>
+                                    <label class="fld"><span>ชื่อ</span><input class="f" x-model="rec.head.name" maxlength="100" placeholder="เช่น ประตู 1 ฝั่งถนน"></label>
+                                    <label class="fld"><span>ใช้สำหรับ</span><select class="f" x-model="rec.head.type"><template x-for="o in TYPES" :key="o[0]"><option :value="o[0]" :selected="o[0] === rec.head.type" x-text="o[1]"></option></template></select></label>
+                                    <label class="fld"><span>สถานะ</span><select class="f" x-model="rec.head.status"><template x-for="o in STS" :key="o[0]"><option :value="o[0]" :selected="o[0] === rec.head.status" x-text="o[1]"></option></template></select></label>
+                                    <label class="fld"><span>ความจุ (รถพร้อมกัน)</span><input class="f mono" type="number" min="0" x-model.number="rec.head.capacity"></label>
+                                    <label class="fld"><span>ใช้งาน</span><select class="f" @@change="rec.head.active = $event.target.value === 'true'"><option value="true" :selected="rec.head.active">ใช้งาน</option><option value="false" :selected="!rec.head.active">ปิดใช้งาน</option></select></label>
+                                </div></div>
+                            </section>
+                            <section class="of-sec" data-sec="dk.loads" :class="{ on: tab === 1 }">
+                                <h2><span class="n">2</span>รอบรถที่ใช้ช่องนี้<small class="sec-sum" x-text="rec.loads.length + ' รอบล่าสุด'"></small></h2>
+                                <div class="sec-b flush">
+                                    <div class="dg"><div class="gs dg-s dgx" style="height:auto;max-height:420px"><table class="g tl-g" :style="'min-width:' + (full ? 900 : 620) + 'px'">
+                                        <colgroup><col style="width:140px"><col style="width:130px"><col><col style="width:90px"><col style="width:110px"></colgroup>
+                                        <thead><tr><th>เลขรอบรถ</th><th>สถานะ</th><th>ขนส่ง · รถ</th><th class="num">ออเดอร์</th><th>Cut-off</th></tr></thead>
+                                        <tbody>
+                                            <template x-for="l in rec.loads" :key="l.id">
+                                                <tr><td class="mono"><a :href="'/Outbound/Loads?id=' + l.id"><b x-text="l.no"></b></a></td><td><span class="chip" :class="ldChip(l.status)" x-text="ldText(l.status)"></span></td>
+                                                    <td style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><span x-text="l.carrier"></span><span class="dim" x-text="l.plate ? ' · ' + l.plate : ''"></span></td>
+                                                    <td class="num mono" x-text="l.ships"></td><td class="mono" x-text="l.cutOff ? dd(l.cutOff) + ' ' + hm(l.cutOff) : '—'"></td></tr>
+                                            </template>
+                                            <tr class="emp" x-show="!rec.loads.length"><td colspan="5"><div class="empty">@EmptyTray.Icon<h3>ยังไม่มีรอบรถที่ใช้ช่องนี้</h3><p>เลือกช่องโหลดตอนสร้างรอบรถ</p></div></td></tr>
+                                        </tbody>
+                                    </table></div></div>
+                                </div>
+                            </section>
+                        </div>
+                    </template>
+                </div>
+                <div class="sbar">
+                    <template x-if="rec"><small x-text="isNew ? 'ช่องโหลดใหม่' : (rec.head.openLoads ? 'มีรอบรถเปิดอยู่ ' + rec.head.openLoads + ' รอบ' : 'ไม่มีรอบรถเปิดอยู่')"></small></template>
+                    <partial name="_ErrNav" />
+                    <span class="sp"></span>
+                    <button type="button" class="bt pri" :disabled="(!dirty() && !isNew) || saving" @@click="save()"><i class="ti ti-device-floppy"></i>บันทึก<kbd>Ctrl+S</kbd></button>
+                </div>
+            </aside>
+        </div>
+    </template>
+</div>

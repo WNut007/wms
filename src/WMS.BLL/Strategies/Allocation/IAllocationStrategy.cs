@@ -1,3 +1,4 @@
+using WMS.DAL.Repositories.Inventory;
 using WMS.Domain.Entities.Inventory;
 
 namespace WMS.BLL.Strategies.Allocation;
@@ -26,6 +27,10 @@ public interface IAllocationStrategy
     // PascalCase short name (e.g. "FIFO", "FEFO", "Tier", "ATP").
     string Name { get; }
 
+    // Phase 1: strategies that sort by lot dates (FEFO) set this so the service loads
+    // LotDates for the candidates (one extra query); FIFO skips it.
+    bool NeedsLotDates => false;
+
     AllocationDecision Allocate(AllocationContext context);
 }
 
@@ -36,7 +41,9 @@ public interface IAllocationStrategy
 public sealed record AllocationContext(
     Guid SalesOrderLineId,
     decimal OutstandingQuantity,
-    IReadOnlyList<Stock> Candidates);
+    IReadOnlyList<Stock> Candidates,
+    // Keyed by LotId; filled only when the strategy NeedsLotDates.
+    IReadOnlyDictionary<Guid, LotDates>? Lots = null);
 
 // Per-line output. Picks sum to ≤ OutstandingQuantity. Shortfall =
 // OutstandingQuantity - sum(Picks) ≥ 0. Empty Picks + Shortfall =

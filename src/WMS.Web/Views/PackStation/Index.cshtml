@@ -1,0 +1,447 @@
+@using WMS.DAL.Repositories.Outbound.PackStation
+@{
+    Layout = "_WmsShellLayout";
+    ViewData["Title"] = "สถานีแพ็ก";
+    ViewData["WmsNav"] = "pack";
+    ViewData["MainClass"] = "pkfit";
+    ViewData["NavDefault"] = "1";
+    var stations = (IReadOnlyList<PackStationRow>)ViewBag.Stations;
+    var stationId = (Guid?)ViewBag.StationId;
+    var station = stations.FirstOrDefault(s => s.Id == stationId);
+    var boot = new
+    {
+        station = station is null ? null : new { station.Id, station.Code, station.Name, station.HasScale, station.HasWebcam, station.HasPrinter, station.ManifestPrinter, station.LabelPrinter },
+        stations = stations.Select(s => new { s.Id, s.Code, s.Name }),
+        task = (Guid?)ViewBag.InitialTask,
+        canSettings = (bool)ViewBag.CanSettings,
+    };
+    var bootJson = System.Text.Json.JsonSerializer.Serialize(boot, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
+    var userName = User.FindFirst(System.Security.Claims.ClaimTypes.Name)?.Value ?? User.Identity?.Name ?? "";
+    var initials = string.Concat(userName.Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(2).Select(p => p[0]));
+    var stationOpts = System.Text.Json.JsonSerializer.Serialize(stations.Select(s => new { id = s.Id, code = s.Code, name = s.Name ?? "" }), new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
+    const string EmptyBox = "<span class=\"eb\"><svg viewBox=\"0 0 64 64\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linejoin=\"round\" stroke-linecap=\"round\"><path d=\"M10 26 L32 34 L54 26 L54 50 L32 58 L10 50 Z\"/><path d=\"M32 34 L32 58\"/><path d=\"M10 26 L4 16 L26 8 L32 18\"/><path d=\"M54 26 L60 16 L38 8 L32 18\"/><path d=\"M10 26 L32 18 L54 26\" stroke-dasharray=\"3 3\" opacity=\".6\"/></svg></span>";
+}
+@section Head {
+    <link rel="stylesheet" href="~/css/pack-station.css" asp-append-version="true" />
+    <script src="~/js/ship-badges.js" asp-append-version="true"></script>
+    <script src="~/js/pack-station.js" asp-append-version="true"></script>
+}
+<script>try { if (localStorage.getItem('wms.pack.max.@(station?.Code ?? "-")') === '1') document.body.classList.add('pk-max'); } catch (e) { }</script>
+<div class="pk-app" x-data='packApp(@Html.Raw(bootJson))'>
+
+    @* ---------- station bar ---------- *@
+    <div class="card pk-sess2">
+        @if (station is not null)
+        {
+            var tblNo = System.Text.RegularExpressions.Regex.Match(station.Code, @"(\d+)\D*$") is { Success: true } mm ? int.Parse(mm.Groups[1].Value).ToString() : station.Code;
+            <span class="code num @(tblNo.Length > 3 ? "long" : "")" title="โต๊ะ @station.Code">@tblNo</span>
+            <div class="who"><b>@(station.Name ?? station.Code)</b><small><span class="mono">@station.Code</span> · @userName</small></div>
+        }
+        else
+        {
+            <span class="code" style="background:var(--surface-3);color:var(--text-dim)">—</span>
+            <form method="post" action="@Url.Action("Station", "PackStation")" style="display:flex;gap:8px;align-items:center">
+                @Html.AntiForgeryToken()
+                @if (stations.Count == 0)
+                {
+                    <div class="who"><b>ไม่มีสถานีในคลังนี้</b><small>แพ็กได้ แต่ไม่ผูกอุปกรณ์ · เพิ่มที่ <a href="/PackStation/Stations">ตั้งค่าคลัง › โต๊ะแพ็ก</a></small></div>
+                }
+                else
+                {
+                    @* OMS-style combo (not the native list): ↑↓ / Enter / Esc, type a code to jump *@
+                    <div class="pkc" x-data='pkCombo(@Html.Raw(stationOpts))' @@click.outside="open = false" @@keydown="key($event)">
+                        <input type="hidden" name="stationId" :value="opts[sel]?.id" />
+                        <button type="button" class="pkc-t" x-ref="t" @@click="toggle()" role="combobox" :aria-expanded="open" aria-haspopup="listbox" aria-label="เลือกโต๊ะแพ็ก">
+                            <b class="mono" x-text="opts[sel]?.code"></b><span x-text="opts[sel]?.name"></span><i class="ti ti-chevron-down" aria-hidden="true"></i>
+                        </button>
+                        <div class="pkc-l" x-show="open" x-cloak role="listbox">
+                            <template x-for="(o, i) in opts" :key="o.id">
+                                <button type="button" class="pkc-o" role="option" :aria-selected="i === sel" :class="{ hi: i === hi, on: i === sel }" @@mouseenter="hi = i" @@click="pick(i)">
+                                    <b class="mono" x-text="o.code"></b><span x-text="o.name"></span><i class="ti ti-check" x-show="i === sel"></i>
+                                </button>
+                            </template>
+                        </div>
+                    </div>
+                    <button class="bt sm" type="submit">เข้ากะ</button>
+                }
+            </form>
+        }
+        <span class="vr"></span>
+        <span class="camm" :class="{ on: cam.state === 'rec' }" :title="settings.proofMode === 'Video' ? 'บังคับวิดีโอ' : 'หลักฐานการแพ็ก: ' + (settings.proofMode || 'None')">
+            <span class="led" :class="camLed()"></span>
+            <video class="pk-live" muted playsinline x-show="cam.stream"></video><span class="th" x-show="!cam.stream"><i class="ti ti-video-off"></i></span>
+            <b x-text="camText()" :class="{ mono: cam.state === 'rec' }"></b>
+        </span>
+        <span class="sd @(station?.LabelPrinter is null ? "warn" : "ok")" title="@(station?.LabelPrinter ?? "ยังไม่ตั้งเครื่องพิมพ์ป้าย · ใช้หน้าพิมพ์ของเบราว์เซอร์")"><span class="led @(station?.LabelPrinter is null ? "warn" : "ok")"></span>ป้าย 100×150</span>
+        <span class="sd @(station?.ManifestPrinter is null ? "warn" : "ok")" title="@(station?.ManifestPrinter ?? "ยังไม่ตั้งเครื่องพิมพ์ A5 · ใช้หน้าพิมพ์ของเบราว์เซอร์")"><span class="led @(station?.ManifestPrinter is null ? "warn" : "ok")"></span>A5</span>
+        @if (station?.HasScale == true)
+        {
+            <span class="sd warn" title="ยังไม่เชื่อมตาชั่งอัตโนมัติ · ใส่น้ำหนักตอนปิดกล่อง"><span class="led warn"></span>ตาชั่ง</span>
+        }
+        <span class="sp"></span>
+        <button type="button" class="ib2" :class="{ on: max }" :title="max ? 'ออกจากโหมดเต็มจอ (กลับมีเมนู)' : 'เต็มจอ: ซ่อนเมนูและแถบบน'" @@click="toggleMax()"><i class="ti" :class="max ? 'ti-minimize' : 'ti-maximize'"></i><span x-text="max ? 'ย่อ' : 'เต็มจอ'"></span><kbd>F4</kbd></button>
+        <button type="button" class="ib2" title="ปุ่มลัด" @@click="dlg = 'help'"><i class="ti ti-keyboard"></i><kbd>F1</kbd></button>
+        <button type="button" class="ib2" title="พักงาน" @@click="paused = true"><i class="ti ti-player-pause"></i>พัก<kbd>Alt+P</kbd></button>
+        <span class="pk-who" title="ผู้ใช้ที่ล็อกอินอยู่"><span class="sx-av">@initials</span><span class="nm">@userName</span></span>
+        @if (station is not null)
+        {
+            <form method="post" action="@Url.Action("EndShift", "PackStation")" style="margin:0">
+                @Html.AntiForgeryToken()
+                <button class="ib2" type="submit" title="ปิดกะ"><i class="ti ti-logout"></i>ปิดกะ</button>
+            </form>
+        }
+    </div>
+
+    <div class="pk-wrap">
+        @* ---------- left: order + lines ---------- *@
+        <div class="pk-col">
+            <div class="card">
+                <div class="pk-ord" :style="order ? '' : 'opacity:.55'">
+                    <div class="pk-own">
+                        <span class="av" :style="order ? '' : 'background:var(--surface-3);color:var(--text-muted)'" x-text="ownerAv()"></span>
+                        <div class="nm"><small>เจ้าของสินค้า (ลูกค้า)</small><b :title="order ? order.ownerName : ''" :style="order ? '' : 'color:var(--text-muted)'" x-text="order ? order.ownerCode + ' · ' + order.ownerName : 'ยังไม่มีออเดอร์'"></b></div>
+                    </div>
+                    <dl class="meta">
+                        <div><dt>ออเดอร์ WMS</dt><dd class="no" x-text="order ? order.soNumber : '—'"></dd></div>
+                        <div><dt>OMS / ช่องทาง</dt><dd><template x-if="order"><span><span class="mono" x-text="order.externalOrderNumber || '—'"></span> <span x-html="ch()"></span></span></template><template x-if="!order"><span>—</span></template></dd></div>
+                        <div><dt>ผู้รับ</dt><dd x-text="order ? [order.recipientName || order.customerName, order.province].filter(Boolean).join(' · ') : '—'"></dd></div>
+                        <div><dt>ขนส่ง / ส่งก่อน</dt><dd><template x-if="order"><span><span x-html="cr()"></span> <span class="chip error" style="height:20px" x-show="deadline()" x-text="deadline()"></span><span class="chip warn" style="height:20px" x-show="order.codAmount > 0" x-text="'COD ' + n(order.codAmount)"></span></span></template><template x-if="!order"><span>—</span></template></dd></div>
+                    </dl>
+                    <span class="chip" :class="open ? 'info' : 'ok'" x-show="order" x-text="open ? order.packNumber : 'แพ็กแล้ว'"></span>
+                </div>
+                <div class="pk-prog" x-show="order"><span>แพ็กแล้ว</span><div class="bar"><i :style="'width:' + pct + '%'"></i></div><span><b x-text="n(st?.packedPieces) + ' / ' + n(st?.totalPieces)"></b> ชิ้น · <span x-text="(st?.cartonCount || 0) + ' กล่อง'"></span></span></div>
+            </div>
+
+            <div class="card lns" :class="{ 'busy-dim': loading }">
+                <div class="pk-full" x-show="order && st?.isComplete && open"><i class="ti ti-circle-check-filled"></i><div><b x-text="'ครบทั้งออเดอร์แล้ว · ' + n(st?.packedPieces) + ' / ' + n(st?.totalPieces) + ' ชิ้น'"></b><small>ปิดกล่องสุดท้าย แล้วกดปิดออเดอร์</small></div><kbd>F10</kbd></div>
+                <div class="card-h">รายการในออเดอร์
+                    <small x-show="order" x-text="lines.length + ' รายการ · ' + n(st?.totalPieces) + ' ชิ้น · ยิงสินค้าตัวไหนก็ได้ ระบบจับคู่ให้'"></small>
+                    <span class="sp"></span>
+                    <span class="sw2" :class="{ on: showDone }" @@click="toggleDone(); focus()" x-show="order"><span class="t"></span>แสดงรายการที่ครบแล้ว<kbd class="hk">F3</kbd></span>
+                </div>
+                <template x-if="!order">
+                    <div class="empty" style="padding:70px 16px">@Html.Raw(EmptyBox)<h3>ยิงออเดอร์เพื่อเริ่มแพ็ก</h3><div>SO · เลข OMS · เลขพัสดุ · ใบแพ็ก (PACK-…) · รายการสินค้าจะขึ้นตรงนี้</div></div>
+                </template>
+                <template x-if="order">
+                    <div class="gw">
+                        <table class="g">
+                            <colgroup><col style="width:44px"><col style="width:120px"><col><col style="width:70px"><col style="width:80px"><col style="width:80px"><col style="width:70px"><col style="width:110px"></colgroup>
+                            <thead><tr><th>#</th><th>SKU</th><th>สินค้า</th><th>หน่วย</th><th class="num">หยิบมา</th><th class="num">แพ็กแล้ว</th><th class="num">เหลือ</th><th>สถานะ</th></tr></thead>
+                            <tbody>
+                                <template x-for="l in visibleLines" :key="l.id">
+                                    <tr :class="{ hit: l.productId === lastHit, done: l.remaining <= 0 && l.productId !== lastHit }">
+                                        <td class="q" x-text="l.lineNumber"></td>
+                                        <td class="mono" style="font-weight:600" x-text="l.productCode"></td>
+                                        <td><span x-text="l.productName"></span> <span class="chip info" style="height:18px;font-size:11px" x-show="l.trackingMethod === 'LotAndSerial'">Serial</span></td>
+                                        <td x-text="l.uomCode"></td>
+                                        <td class="num q" x-text="n(l.pickedQuantity)"></td>
+                                        <td class="num q"><b x-text="n(l.packedSoFar)"></b></td>
+                                        <td class="num q" x-text="n(l.remaining)"></td>
+                                        <td><span class="chip" :class="lineState(l)[0]" x-text="lineState(l)[1]"></span></td>
+                                    </tr>
+                                </template>
+                            </tbody>
+                        </table>
+                    </div>
+                </template>
+                <div class="hid" x-show="order && hiddenCount > 0"><i class="ti ti-eye-off"></i> <span x-text="'ซ่อน ' + hiddenCount + ' รายการที่แพ็กครบแล้ว · เปิดสวิตช์ด้านบนเพื่อดู'"></span></div>
+            </div>
+
+            <div class="card lg2" x-show="order && (st.log || []).length">
+                <div class="card-h"><i class="ti ti-history" style="color:var(--accent)"></i>ประวัติการยิง (audit) <small>เวลา · ผู้ใช้ · กล่อง · ผลลัพธ์</small></div>
+                <div class="gw">
+                    <table class="g lg">
+                        <colgroup><col style="width:80px"><col style="width:110px"><col style="width:170px"><col><col style="width:90px"></colgroup>
+                        <thead><tr><th>เวลา</th><th>การทำงาน</th><th>ค่าที่ยิง</th><th>รายละเอียด</th><th>ผล</th></tr></thead>
+                        <tbody>
+                            <template x-for="r in (st?.log || [])" :key="r.id">
+                                <tr>
+                                    <td class="mono" x-text="fmtT(r.at)"></td>
+                                    <td x-text="r.action"></td>
+                                    <td class="mono" x-text="r.rawValue || ''"></td>
+                                    <td x-text="[r.quantity ? '× ' + n(r.quantity) : '', r.cartonNumber, r.reason, r.userName].filter(Boolean).join(' · ')"></td>
+                                    <td class="res" :style="'color:var(' + (r.result === 'Ok' ? '--ok' : '--error') + ')'" x-text="r.result === 'Ok' ? '✓ สำเร็จ' : '✕ ปฏิเสธ'"></td>
+                                </tr>
+                            </template>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        @* ---------- right: carton + scan ---------- *@
+        <div class="pk-col">
+            <div class="card pk-box">
+                <div class="pk-ldbar" x-show="loading" x-cloak></div>
+
+                @* carton navigator *@
+                <div class="pk-cartons cnav" x-show="order && (st?.cartonCount || 0) > 0">
+                    <button type="button" class="pk-ct nv" title="กล่องก่อนหน้า (Alt+←)" @@click="nav(-1)"><i class="ti ti-chevron-left"></i></button>
+                    <button type="button" class="pk-ct cmb" :class="{ on: dlg === 'list' }" @@click="openList()">
+                        <i class="ti" :class="cartonOpen ? 'ti-package' : 'ti-lock'"></i>
+                        <span>กล่อง <b x-text="carton?.seq || '—'"></b> <small x-text="'/ ' + (st?.cartonCount || 0)"></small></span>
+                        <span class="chip" :class="cartonOpen ? 'ok' : 'mute'" style="height:20px" x-text="carton ? (cartonOpen ? 'เปิดอยู่' : 'ปิดแล้ว') : 'ไม่มีกล่องเปิด'"></span>
+                        <small x-show="carton" x-text="n(carton?.pieces) + ' ชิ้น'"></small>
+                        <span style="flex:1"></span><i class="ti ti-selector"></i><kbd class="hk">Ctrl+G</kbd><kbd class="hk">Alt+←→</kbd>
+                    </button>
+                    <button type="button" class="pk-ct nv" title="กล่องถัดไป (Alt+→)" @@click="nav(1)"><i class="ti ti-chevron-right"></i></button>
+                    <button type="button" class="pk-ct add" @@click="newBox()" x-show="open"><i class="ti ti-plus"></i>ใหม่<kbd class="hk">F8</kbd></button>
+                </div>
+
+                @* carton list dropdown (Ctrl+G) *@
+                <div class="cdd" x-show="dlg === 'list'" x-cloak @@click.outside="dlg = ''; focus()">
+                    <div class="sr"><div class="in"><i class="ti ti-search"></i><input x-ref="cq" x-model="ctl.q" placeholder="เลขกล่อง / ยิงป้ายกล่อง / SKU" @@input.debounce.300ms="searchList()"><span class="spin" x-show="ctl.busy"></span></div></div>
+                    <div class="ls">
+                        <template x-for="(c, i) in ctl.rows" :key="c.id">
+                            <div class="cr" :class="{ k: i === ctl.k }" @@click="view(c.id)" @@mouseenter="ctl.k = i">
+                                <span class="n" x-text="'#' + c.seq"></span>
+                                <span class="c" x-text="c.cartonNumber"></span>
+                                <span x-text="c.boxCode || '—'"></span>
+                                <span class="mono" x-text="n(c.pieces) + ' ชิ้น'"></span>
+                                <span class="chip" :class="c.status === 'Open' ? 'ok' : 'mute'" style="height:20px" x-text="c.status === 'Open' ? 'เปิดอยู่' : 'ปิดแล้ว'"></span>
+                                <i class="ti ti-chevron-right" style="color:var(--text-muted)"></i>
+                            </div>
+                        </template>
+                        <div class="empty" style="padding:24px" x-show="!ctl.rows.length">ไม่พบกล่อง</div>
+                    </div>
+                    <div class="ft"><span><kbd class="hk">↑↓</kbd> เลือก</span><span><kbd class="hk">Enter</kbd> เปิดดู</span><span><kbd class="hk">Esc</kbd> ปิด</span><span style="margin-left:auto" x-text="ctl.rows.length + ' กล่อง'"></span></div>
+                </div>
+
+                @* header *@
+                <div class="pk-bh">
+                    <template x-if="!order || !open">
+                        <span style="display:contents"><span class="ic"><i class="ti ti-scan"></i></span><div><b>ยิงออเดอร์</b><small>SO · เลข OMS · เลขพัสดุ · ใบแพ็ก</small></div></span>
+                    </template>
+                    <template x-if="open && !carton">
+                        <span style="display:contents"><span class="ic" style="background:var(--surface-3);color:var(--text-dim)"><i class="ti ti-package-import"></i></span><div><b x-text="'เปิดกล่องที่ ' + ((st?.cartonCount || 0) + 1)"></b><small>ยังไม่มีกล่องเปิดอยู่ · กด F8 หรือยิงบาร์โค้ดกล่อง</small></div></span>
+                    </template>
+                    <template x-if="open && carton">
+                        <span style="display:contents">
+                            <span class="ic" :style="cartonOpen ? '' : 'background:var(--info-bg);color:var(--info)'"><i class="ti" :class="cartonOpen ? 'ti-package' : 'ti-lock'"></i></span>
+                            <div><b x-text="'กล่องที่ ' + carton.seq + ' · ' + (cartonOpen ? 'เปิดอยู่' : 'ปิดแล้ว')"></b><small x-text="[carton.cartonNumber, carton.boxCode ? carton.boxCode + ' ' + (carton.boxName || '') : 'ยังไม่เลือกขนาด', carton.weightKg ? n(carton.weightKg) + ' กก.' : ''].filter(Boolean).join(' · ')"></small></div>
+                            <span class="sp"></span>
+                            <button type="button" class="bt" style="min-height:30px;font-size:12.5px" x-show="cartonOpen" @@click="changeBox()"><i class="ti ti-switch-horizontal"></i>เปลี่ยนขนาด<kbd class="hk">F2</kbd></button>
+                            <button type="button" class="bt" style="min-height:30px;font-size:12.5px" x-show="!cartonOpen" @@click="backToOpen()">กลับ<kbd class="hk">Esc</kbd></button>
+                        </span>
+                    </template>
+                </div>
+
+                @* scan box: always present, always focused *@
+                <div class="pk-scan">
+                    <label><span x-text="serialFor ? 'ยิง Serial ของ ' + serialForCode : (!open ? 'ยิงออเดอร์' : (carton && !cartonOpen ? 'ยิงสินค้า (ไปที่กล่องที่เปิดอยู่) / ป้ายกล่อง' : 'ยิงบาร์โค้ดสินค้า / Serial'))"></span><span style="font-weight:400;color:var(--text-muted)">ช่องนี้รับโฟกัสตลอด</span></label>
+                    <div class="pk-in" :style="serialFor ? 'border-color:var(--info)' : ''">
+                        <i class="ti" :class="serialFor ? 'ti-hash' : 'ti-barcode'" :style="serialFor ? 'color:var(--info)' : ''"></i>
+                        <input x-ref="scan" x-model="scan" @@keydown.enter.prevent="submitScan()" autocomplete="off" spellcheck="false" aria-label="ช่องยิงบาร์โค้ด"
+                               :placeholder="serialFor ? 'Serial…' : (!open ? 'ยิงเลขออเดอร์…' : 'ยิงสินค้า…')">
+                        <span class="st" x-show="loading || queue.length" x-cloak><span class="spin"></span><span x-text="queue.length ? 'คิว ' + queue.length : 'กำลังบันทึก'"></span></span>
+                        <span class="qty" x-show="!loading && !queue.length" x-text="/^-/.test(scan) ? '− 1' : (/^\d+\*/.test(scan) ? '× ' + scan.split('*')[0] : (open ? '× 1' : 'Enter'))"></span>
+                    </div>
+                    <div class="pk-hint" x-show="open">พิมพ์ <kbd>5*</kbd> แล้วยิง = 5 ชิ้น · <kbd>-</kbd> แล้วยิง = เอาออก · <kbd>F9</kbd> ปิดกล่อง · <kbd>F8</kbd> กล่องใหม่ · <kbd>F1</kbd> ปุ่มลัด</div>
+                    <div class="pk-hint" x-show="!open">ยิงบาร์โค้ดบนใบหยิบ / ใบแพ็ก ได้เลย · ระบบหาออเดอร์ที่หยิบเสร็จแล้วให้</div>
+                    <div class="pk-hint" x-show="slow" x-cloak style="color:var(--warn)"><i class="ti ti-clock"></i> ยังทำงานอยู่ ใช้เวลานานกว่าปกติ…</div>
+                </div>
+
+                @* feedback banner *@
+                <div class="pk-fb" :class="fbClass()" x-show="fb.kind !== 'idle' && fb.message">
+                    <i class="ti" :class="fbIcon()"></i>
+                    <div><b x-text="fb.message"></b>
+                        <span class="sub" x-show="fb.kind === 'needCarton'">กด 1–9 เลือกกล่อง หรือยิงบาร์โค้ดกล่อง · สินค้าที่ยิงไว้จะเข้ากล่องให้อัตโนมัติ</span>
+                        <span class="sub" x-show="fb.kind === 'needSerial'">ยิง Serial ที่ติดบนตัวสินค้า · Esc = ยกเลิก</span>
+                        <span class="sub" x-show="!fb.ok && fb.kind === 'error'">ไม่ได้นำเข้ากล่อง · วางคืนที่ตะกร้าปัญหา แล้วยิงชิ้นต่อไป</span>
+                    </div>
+                </div>
+
+                @* done state *@
+                <template x-if="order && !open">
+                    <div class="pk-done">
+                        <span class="ic"><i class="ti ti-circle-check"></i></span>
+                        <h2 x-text="'ออเดอร์ ' + order.soNumber + ' แพ็กแล้ว'"></h2>
+                        <div style="color:var(--text-dim);font-size:13px" x-text="(st?.cartonCount || 0) + ' กล่อง · ' + n(st?.packedPieces) + ' ชิ้น'"></div>
+                        <div class="cap" style="align-self:flex-start;margin-top:6px">หลังปิดออเดอร์ ระบบทำแล้ว</div>
+                        <div class="pk-next">
+                            <div><b><i class="ti ti-check"></i>WMS</b>ออเดอร์ = แพ็กแล้ว · พร้อมสร้างใบส่งของ</div>
+                            <div><b><i class="ti ti-receipt-2"></i>ค่าบริการ</b>ค่ากล่องบันทึกเข้าโมดูลค่าบริการ 3PL ต่อกล่อง</div>
+                            <div><b><i class="ti ti-plug-connected"></i>API</b>event order.packed เข้าคิวส่ง (ส่งซ้ำได้)</div>
+                        </div>
+                        <div class="pk-hint">ยิงออเดอร์ถัดไปได้เลย</div>
+                    </div>
+                </template>
+
+                @* empty state for scan-order *@
+                <template x-if="!order">
+                    <div class="empty pk-wait" style="padding:28px 16px"><img src="~/img/iso/packing-station.svg" alt="" aria-hidden="true" /><h3>รอยิงออเดอร์</h3><div>ยิงแล้วข้อมูลขึ้นที่เดิม ไม่เปลี่ยนหน้า</div></div>
+                </template>
+
+                @* no open carton yet *@
+                <template x-if="open && !carton">
+                    <div class="empty" style="padding:30px 16px">@Html.Raw(EmptyBox)<h3>ยังไม่มีกล่อง</h3><div>กด <kbd class="hk">F8</kbd> เลือกขนาดกล่อง (กดเลข 1–9) หรือยิงบาร์โค้ดหน้าชั้นกล่อง</div>
+                        <button type="button" class="bt pri" style="margin-top:12px" @@click="newBox()"><i class="ti ti-package"></i>เปิดกล่อง<kbd>F8</kbd></button></div>
+                </template>
+
+                @* carton contents *@
+                <template x-if="open && carton">
+                    <div class="pk-lst">
+                        <template x-for="(it, i) in (st.items || [])" :key="it.id">
+                            <div class="r" :class="{ new: it.productId === lastHit && i === 0, sel: i === selRow }" :style="i === selRow ? 'box-shadow:inset 2px 0 0 var(--accent);background:var(--accent-bg)' : ''" @@click="selRow = i; focus()">
+                                <span class="c" x-text="it.productCode"></span>
+                                <span class="x"><template x-if="cartonOpen"><span class="stp" style="display:inline-flex;align-items:center;gap:6px;font-size:13px;margin-right:8px;vertical-align:middle">
+                                    <button type="button" class="ib" title="ลด 1" @@click.stop="adjust(it, -1)"><i class="ti ti-minus"></i></button>
+                                    <button type="button" class="ib" title="เพิ่ม 1" @@click.stop="adjust(it, 1)"><i class="ti ti-plus"></i></button>
+                                    <button type="button" class="ib" title="เอาออกทั้งแถว (Del)" @@click.stop="adjust(it, -it.quantity)"><i class="ti ti-trash"></i></button>
+                                </span></template><span x-text="n(it.quantity)"></span></span>
+                                <span class="n"><span x-text="it.productName"></span>
+                                    <template x-for="sn in serialsOf(it)" :key="sn"><span class="sn"><i class="ti ti-hash"></i> <span x-text="sn"></span></span></template>
+                                </span>
+                            </div>
+                        </template>
+                        <div class="empty" style="padding:30px 16px" x-show="!(st.items || []).length">กล่องว่าง · ยิงสินค้าเข้ากล่องนี้</div>
+                    </div>
+                </template>
+
+                <div class="pk-tot" x-show="open && carton"><span>ในกล่อง <b x-text="n(carton?.pieces)"></b> ชิ้น</span><span>ทั้งออเดอร์เหลือ <b x-text="n(remainingAll)"></b> ชิ้น</span><span x-show="cartonOpen && selRow >= 0" style="margin-left:auto"><kbd class="hk">↑↓</kbd> เลือก <kbd class="hk">+ −</kbd> ปรับ <kbd class="hk">Del</kbd> เอาออก</span></div>
+
+                <div class="pk-act" x-show="open">
+                    <template x-if="!carton || cartonOpen">
+                        <span style="display:contents">
+                            <button type="button" class="bt" @@click="newBox()"><i class="ti ti-package-import"></i>กล่องใหม่<kbd>F8</kbd></button>
+                            <button type="button" class="bt pri" style="flex:1.6" :disabled="!cartonOpen" @@click="closeBox()"><i class="ti ti-printer"></i>ปิดกล่อง + พิมพ์<kbd>F9</kbd></button>
+                        </span>
+                    </template>
+                    <template x-if="carton && !cartonOpen">
+                        <span style="display:contents">
+                            <button type="button" class="bt" @@click="reprint()"><i class="ti ti-printer"></i>พิมพ์ซ้ำ<kbd>F7</kbd></button>
+                            <button type="button" class="bt pri" style="flex:1.4" @@click="reopen()"><i class="ti ti-lock-open"></i>เปิดกล่องเพื่อแก้ไข<kbd>F6</kbd></button>
+                        </span>
+                    </template>
+                </div>
+                <div class="pk-act" x-show="open" style="padding-top:0;box-shadow:none">
+                    <button type="button" class="bt" @@click="shortClose()"><i class="ti ti-alert-triangle"></i>ปิดแบบขาด<kbd>Shift+F10</kbd></button>
+                    <button type="button" class="bt" :class="{ pri: st?.isComplete }" style="flex:1.6" @@click="closeOrder()"><i class="ti ti-lock"></i>ปิดออเดอร์<kbd>F10</kbd></button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    @* ---------- modals ---------- *@
+    <div class="mdl" x-show="dlg === 'box'" x-cloak>
+        <div class="mdl-box wide" role="dialog" aria-modal="true">
+            <div class="mdl-h"><i class="ti ti-package"></i><b x-text="boxMode === 'change' ? 'เปลี่ยนขนาดกล่อง' : 'เปิดกล่องที่ ' + ((st?.cartonCount || 0) + 1)"></b></div>
+            <div class="mdl-b plain">
+                <label style="font-size:12px;font-weight:600;color:var(--text-dim)">เลือกกล่อง (กดเลข 1–9 · ลูกศร + Enter)</label>
+                <div class="pk-bt" style="margin-top:6px">
+                    <template x-for="(b, i) in boxes" :key="b.id">
+                        <button type="button" :class="{ on: i === boxSel }" :style="b.isShared ? '' : 'border-color:var(--warn)'" @@click="pickBox(i)">
+                            <kbd x-text="b.hotkey || (i < 9 ? i + 1 : '')"></kbd><span x-text="b.code"></span><small x-text="boxDims(b) || b.name"></small>
+                        </button>
+                    </template>
+                </div>
+                <div class="pk-hint" x-show="!boxes.length" style="color:var(--warn)">ยังไม่มีกล่องที่ใช้ได้ · ตั้งค่าที่ "กล่องบรรจุ"</div>
+                <div class="pk-hint" style="margin-top:6px">โชว์เฉพาะกล่องที่เจ้าของสินค้านี้ใช้ได้ · ขอบส้ม = กล่องของลูกค้าเอง</div>
+                <div style="margin-top:12px"><label style="font-size:12px;font-weight:600;color:var(--text-dim);display:block;margin-bottom:6px">หรือยิงบาร์โค้ดกล่อง (หน้าชั้นกล่อง)</label>
+                    <div class="pk-in" style="height:48px"><i class="ti ti-barcode" style="font-size:22px"></i><input id="boxScan" style="font-size:17px" placeholder="BOX-…" @@keydown.enter.prevent="boxScan($event)" autocomplete="off"></div></div>
+            </div>
+            <div class="mdl-f"><button type="button" class="bt" @@click="dlg = ''; focus()">ยกเลิก<kbd>Esc</kbd></button><button type="button" class="bt pri" @@click="pickBox(boxSel)"><i class="ti ti-package"></i><span x-text="boxMode === 'change' ? 'เปลี่ยนเป็น ' : 'เปิดกล่อง '"></span><span x-text="boxes[boxSel]?.code || ''"></span><kbd>Enter</kbd></button></div>
+        </div>
+    </div>
+
+    <div class="mdl" x-show="dlg === 'close'" x-cloak>
+        <div class="mdl-box wide" role="dialog" aria-modal="true">
+            <div class="mdl-h"><i class="ti ti-package"></i><b x-text="'ปิดกล่องที่ ' + (carton?.seq || '') + ' · ' + (carton?.cartonNumber || '')"></b></div>
+            <div class="mdl-b plain">
+                <div class="fg">
+                    <div><label>ขนาดกล่อง</label><div class="f" style="display:flex;align-items:center;justify-content:space-between"><span x-text="carton?.boxCode ? carton.boxCode + ' · ' + (carton.boxName || '') : 'ยังไม่เลือก'"></span><button type="button" class="rb" @@click="dlg=''; _closeAfterBox = true; openBoxDlg('change')">F2 เปลี่ยน</button></div></div>
+                    <div><label>น้ำหนัก (กก.)<span x-show="settings.requireWeight" style="color:var(--error)"> *</span></label><div class="wt"><input class="f" x-ref="wt" x-model="weight" inputmode="decimal" placeholder="0.00"><span class="chip mute"><i class="ti ti-scale"></i>ใส่เอง</span></div></div>
+                </div>
+                <div style="margin-top:12px;font-size:12px;font-weight:600;color:var(--text-dim)">พิมพ์</div>
+                <label class="chk"><input type="checkbox" x-model="p1"><div><kbd class="hk" style="margin:0 6px 0 0">1</kbd>ใบรายการในกล่อง (Carton manifest)<small>ใส่ในกล่อง · รายการ SKU / จำนวน / Serial</small></div><span class="pr">A5</span></label>
+                <label class="chk"><input type="checkbox" x-model="p2"><div><kbd class="hk" style="margin:0 6px 0 0">2</kbd>ป้ายหน้ากล่อง (Case mark)<small>แปะหน้ากล่อง · กล่อง n/N · ผู้รับ · บาร์โค้ดเลขกล่อง</small></div><span class="pr">100×150</span></label>
+                <label class="chk" style="opacity:.6"><input type="checkbox" disabled><div><kbd class="hk" style="margin:0 6px 0 0">3</kbd>ใบปะหน้าขนส่ง<small>ดึงจาก OMS เมื่อเชื่อม API ขนส่งแล้ว</small></div><span class="pr">ภายหลัง</span></label>
+                <div class="alert ok" style="margin-top:12px;display:flex;gap:8px" x-show="st?.isComplete"><i class="ti ti-circle-check"></i>สินค้าครบทั้งออเดอร์แล้ว · ปิดกล่องนี้แล้วไปปิดออเดอร์ได้เลย</div>
+                <div class="alert error" style="margin-top:12px" x-show="closeErr" x-text="closeErr"></div>
+            </div>
+            <div class="mdl-f"><button type="button" class="bt" @@click="dlg = ''; focus()">ยกเลิก<kbd>Esc</kbd></button><button type="button" class="bt pri" @@click="confirmClose()"><i class="ti ti-printer"></i>ปิดกล่องและพิมพ์<kbd>Enter</kbd></button></div>
+        </div>
+    </div>
+
+    <div class="mdl" x-show="dlg === 'short'" x-cloak>
+        <div class="mdl-box wide" role="dialog" aria-modal="true">
+            <div class="mdl-h"><i class="ti ti-alert-triangle" style="color:var(--warn)"></i><b>ปิดออเดอร์แบบขาด</b></div>
+            <div class="mdl-b plain">
+                <div class="alert warn" style="display:flex;gap:8px" x-text="'ยังขาดอีก ' + n(remainingAll) + ' ชิ้น · ระบบบันทึกส่วนที่ขาดต่อรายการ พร้อมเหตุผล'"></div>
+                <label style="display:block;font-size:12px;font-weight:600;color:var(--text-dim);margin:12px 0 4px">เหตุผล (อย่างน้อย 3 ตัวอักษร)</label>
+                <textarea class="f" x-ref="sr" x-model="shortReason" rows="3" style="width:100%;height:auto;padding:8px" placeholder="เช่น สินค้าชำรุด 1 ชิ้น / ของไม่พอที่โลเคชัน"></textarea>
+            </div>
+            <div class="mdl-f"><button type="button" class="bt" @@click="dlg = ''; focus()">ยกเลิก<kbd>Esc</kbd></button><button type="button" class="bt pri" :disabled="shortReason.trim().length < 3" @@click="confirmShort()"><i class="ti ti-lock"></i>ปิดแบบขาด<kbd>Enter</kbd></button></div>
+        </div>
+    </div>
+
+    <div class="mdl" x-show="dlg === 'react'" x-cloak>
+        <div class="mdl-box wide" role="dialog" aria-modal="true">
+            <div class="mdl-h"><i class="ti ti-refresh-alert" style="color:var(--warn)"></i><b x-text="'Serial ' + (react.serial?.serialNo || '') + ' เคยส่งออกไปแล้ว'"></b></div>
+            <div class="mdl-b plain">
+                <div class="alert warn" x-text="'รอบที่ ' + (react.serial?.cycleNo || 1) + ' · สถานะ ' + (react.serial?.status || '') + ' · ' + (react.serial?.productCode || '') + ' · ถ้าเป็นของที่กลับเข้ามาจริง ให้ปลดล็อกเป็นรอบใหม่ (ประวัติรอบเดิมยังอยู่)'"></div>
+                <div class="opts" style="margin-top:12px">
+                    <label class="opt2" :class="{ on: react.kind === 'CustomerReturn' }"><input type="radio" value="CustomerReturn" x-model="react.kind"><div>ลูกค้าคืนสินค้า<small>กลับเข้าสต็อก รอบใหม่</small></div></label>
+                    <label class="opt2" :class="{ on: react.kind === 'RepairClaim' }"><input type="radio" value="RepairClaim" x-model="react.kind"><div>ส่งซ่อม / เคลม<small>กักไว้ ตรวจก่อน</small></div></label>
+                    <label class="opt2" :class="{ on: react.kind === 'DataFix' }"><input type="radio" value="DataFix" x-model="react.kind"><div>แก้ข้อมูลผิด<small>ต้องมีสิทธิ์หัวหน้า</small></div></label>
+                </div>
+                <label style="display:block;font-size:12px;font-weight:600;color:var(--text-dim);margin:12px 0 4px">เหตุผล</label>
+                <textarea class="f" x-model="react.reason" rows="2" style="width:100%;height:auto;padding:8px" placeholder="เช่น RMA-1234 ลูกค้าคืน"></textarea>
+                <div class="pk-hint" x-show="react.serial"><a :href="'/PackStation/Serial?no=' + encodeURIComponent(react.serial?.serialNo || '')" target="_blank">ดูประวัติ Serial นี้ทุกรอบ</a></div>
+            </div>
+            <div class="mdl-f"><button type="button" class="bt" @@click="dlg = ''; focus()">ไม่ใช้ชิ้นนี้<kbd>Esc</kbd></button><button type="button" class="bt pri" :disabled="react.reason.trim().length < 3" @@click="confirmReact()"><i class="ti ti-lock-open"></i>ปลดล็อกแล้วแพ็ก<kbd>Enter</kbd></button></div>
+        </div>
+    </div>
+
+    <div class="mdl" x-show="dlg === 'help'" x-cloak style="padding-top:7vh">
+        <div class="mdl-box" style="width:min(960px,100%)" role="dialog" aria-modal="true">
+            <div class="mdl-h"><i class="ti ti-keyboard"></i><b>ปุ่มลัดสถานีแพ็ก</b><span style="margin-left:auto;font-size:12px;color:var(--text-muted)">F1 หรือ Esc เพื่อปิด</span></div>
+            <div class="mdl-scroll">
+                <div class="cheat">
+                    <div><h4>ออเดอร์</h4>
+                        <div class="k"><span>ยิงออเดอร์ / สินค้า / Serial</span><kbd>ยิง (Enter)</kbd></div>
+                        <div class="k"><span>ปิดออเดอร์</span><kbd>F10</kbd></div>
+                        <div class="k"><span>ปิดแบบขาด (ใส่เหตุผล)</span><kbd>Shift+F10</kbd></div>
+                        <div class="k"><span>ยกเลิก / กลับช่องยิง</span><kbd>Esc</kbd></div>
+                        <div class="k"><span>แสดง/ซ่อนรายการที่ครบ</span><kbd>F3</kbd></div>
+                        <h4>สถานี</h4>
+                        <div class="k"><span>พักงาน</span><kbd>Alt+P</kbd></div>
+                        <div class="k"><span>เต็มจอ / ย่อ (จำต่อโต๊ะ)</span><kbd>F4</kbd></div>
+                        <div class="k"><span>ปุ่มลัดทั้งหมด</span><kbd>F1</kbd></div></div>
+                    <div><h4>กล่อง</h4>
+                        <div class="k"><span>กล่องใหม่</span><kbd>F8</kbd></div>
+                        <div class="k"><span>เลือกขนาดกล่อง (ตอนเปิด)</span><kbd>1 – 9</kbd></div>
+                        <div class="k"><span>เปลี่ยนขนาดกล่องที่เปิดอยู่</span><kbd>F2</kbd></div>
+                        <div class="k"><span>ปิดกล่อง + พิมพ์</span><kbd>F9</kbd></div>
+                        <div class="k"><span>กล่องก่อนหน้า / ถัดไป</span><kbd>Alt+← →</kbd></div>
+                        <div class="k"><span>ไปกล่อง (พิมพ์เลข / ยิงป้าย)</span><kbd>Ctrl+G</kbd></div>
+                        <div class="k"><span>เปิดกล่องที่เลือกเพื่อแก้</span><kbd>F6</kbd></div>
+                        <div class="k"><span>พิมพ์ซ้ำ</span><kbd>F7</kbd></div></div>
+                    <div><h4>ยิงสินค้า</h4>
+                        <div class="k"><span>ยิงหลายชิ้น</span><kbd>5* แล้วยิง</kbd></div>
+                        <div class="k"><span>เอาออก 1 ชิ้น</span><kbd>- แล้วยิง</kbd></div>
+                        <h4>แก้ในกล่อง / หน้าต่าง</h4>
+                        <div class="k"><span>เลือกแถว (ช่องยิงว่าง)</span><kbd>↑ ↓</kbd></div>
+                        <div class="k"><span>ปรับจำนวน</span><kbd>+ −</kbd></div>
+                        <div class="k"><span>เอาออกทั้งแถว</span><kbd>Del</kbd></div>
+                        <div class="k"><span>ติ๊กเอกสารที่จะพิมพ์</span><kbd>1 2</kbd></div>
+                        <div class="k"><span>ยืนยัน</span><kbd>Enter</kbd></div></div>
+                </div>
+                <div style="padding:0 20px 6px;font-size:12px;font-weight:600;color:var(--text-muted)">บาร์โค้ดคำสั่ง (พิมพ์แปะที่โต๊ะ ยิงแทนกดคีย์ได้)</div>
+                <div class="cmdbc">
+                    <div><b>กล่องใหม่</b><br><span class="mono">#CMD:NEWBOX</span></div>
+                    <div><b>ปิดกล่อง + พิมพ์</b><br><span class="mono">#CMD:CLOSEBOX</span></div>
+                    <div><b>พิมพ์ซ้ำ</b><br><span class="mono">#CMD:REPRINT</span></div>
+                    <div><b>ปิดออเดอร์</b><br><span class="mono">#CMD:CLOSEORDER</span></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="mdl" x-show="paused" x-cloak>
+        <div class="mdl-box" style="width:min(440px,100%)"><div class="pk-done"><span class="ic" style="background:var(--surface-3);color:var(--text-dim)"><i class="ti ti-player-pause"></i></span><h2>พักงาน</h2><div style="color:var(--text-dim)">กด Enter หรือยิงอะไรก็ได้เพื่อกลับมาทำงานต่อ</div>
+            <button type="button" class="bt pri" @@click="paused = false; focus()">ทำงานต่อ<kbd>Enter</kbd></button></div></div>
+    </div>
+
+    <div class="tst" x-show="toast" x-cloak x-transition.opacity><i class="ti ti-info-circle"></i><span x-text="toast"></span></div>
+</div>

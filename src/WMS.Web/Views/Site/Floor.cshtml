@@ -1,0 +1,338 @@
+@{
+    Layout = "_WmsShellLayout";
+    ViewData["Title"] = "ผังคลัง (Floor plan)";
+    ViewData["WmsNav"] = "floor";
+    var cfg = System.Text.Json.JsonSerializer.Serialize(new { wh = (string?)ViewBag.WarehouseCode });
+}
+@section Head {
+    <link rel="stylesheet" href="~/css/wms-3d.css" asp-append-version="true">
+    <link rel="stylesheet" href="~/css/wms-cr.css" asp-append-version="true">
+    <script src="~/js/wms-eqtypes.js" asp-append-version="true"></script>
+    <script defer src="~/js/wms-floor-levels.js" asp-append-version="true"></script>
+    <script defer src="~/js/wms-floor-import.js" asp-append-version="true"></script>
+    <script defer src="~/js/wms-floor.js" asp-append-version="true"></script>
+}
+<div class="pg ide" style="height: calc(100vh - 92px)" x-data='floorPage(@Html.Raw(cfg))' @@keydown.window="keys($event)" @@pointermove.window="moveDrag($event)" @@pointerup.window="up()">
+    <!-- toolbar (Visual Studio style: icon buttons in groups, tooltips carry the hotkey) -->
+    <div class="ide-tb" role="toolbar" aria-label="เครื่องมือผังคลัง">
+        <span class="grip" aria-hidden="true"></span>
+        <button type="button" title="บันทึก (Ctrl+S)" :disabled="!dirty() || saving" @@click="save()"><i class="ti ti-device-floppy"></i></button>
+        <button type="button" title="นำเข้าแบบ: DXF / รูป / AI อ่านแบบ (Ctrl+I)" @@click="openImport()"><i class="ti ti-file-import"></i><span>นำเข้าแบบ</span></button>
+        <i class="sep"></i>
+        <button type="button" title="เลือก / ย้าย (V)" :class="{ on: tool === 'sel' }" @@click="tool = 'sel'"><i class="ti ti-pointer"></i></button>
+        <button type="button" title="เลื่อนมุมมอง (H) · หรือลากด้วยปุ่มกลางเมาส์" :class="{ on: tool === 'pan' }" @@click="tool = 'pan'"><i class="ti ti-hand-stop"></i></button>
+        <i class="sep"></i>
+        <button type="button" title="ซูมออก (-)" @@click="zoomBy(1 / 1.25)"><i class="ti ti-zoom-out"></i></button>
+        <select class="zsel" title="ระดับซูม" :value="String(Math.round(zoom * 100))" @@change="zoomTo(+$event.target.value / 100)">
+            <template x-for="z in [25, 50, 75, 100, 150, 200, 300, 400, 800]" :key="z"><option :value="String(z)" x-text="z + '%'"></option></template>
+            <option :value="String(Math.round(zoom * 100))" x-show="[25, 50, 75, 100, 150, 200, 300, 400, 800].indexOf(Math.round(zoom * 100)) < 0" x-text="Math.round(zoom * 100) + '%'"></option>
+        </select>
+        <button type="button" title="ซูมเข้า (+)" @@click="zoomBy(1.25)"><i class="ti ti-zoom-in"></i></button>
+        <button type="button" title="พอดีจอ (Ctrl+0)" @@click="fit()"><i class="ti ti-arrows-maximize"></i></button>
+        <button type="button" title="ซูมไปที่ของที่เลือก (F)" :disabled="!sel || sel.w == null" @@click="zoomSel()"><i class="ti ti-focus-2"></i></button>
+        <i class="sep"></i>
+        <button type="button" title="แสดงกริด (G)" :class="{ on: grid }" @@click="grid = !grid"><i class="ti ti-grid-dots"></i></button>
+        <label class="lb" title="ระยะ snap เวลาลาก (Shift = 1 ม.)"><i class="ti ti-magnet"></i>
+            <select class="zsel" x-model.number="snap"><option value="0.1">0.1 ม.</option><option value="0.5">0.5 ม.</option><option value="1">1 ม.</option></select></label>
+        <i class="sep"></i>
+        <button type="button" title="หมุน 90° (R)" :disabled="!sel" @@click="rotate()"><i class="ti ti-rotate-clockwise"></i></button>
+        <button type="button" title="ทำสำเนา (Ctrl+D)" :disabled="!sel || isZone(sel)" @@click="dup()"><i class="ti ti-copy"></i></button>
+        <button type="button" title="ลบ (Delete)" :disabled="!sel || isZone(sel)" @@click="remove()"><i class="ti ti-trash"></i></button>
+        <template x-if="bg">
+            <span class="grp"><i class="sep"></i>
+                <button type="button" :title="'แบบพื้นหลัง: ' + bg.name" :class="{ on: bgOn }" @@click="bgOn = !bgOn"><i class="ti ti-photo-scan"></i></button>
+                <input type="range" min="0.1" max="1" step="0.05" x-model.number="bgOp" title="ความเข้มของแบบพื้นหลัง">
+                <button type="button" title="เอาแบบพื้นหลังออก" @@click="clearBg()"><i class="ti ti-photo-off"></i></button></span>
+        </template>
+        <span class="fill"></span>
+        <a href="/Site/Layout" title="แถวชั้นวาง → โลเคชัน"><i class="ti ti-stack-2"></i><span>แถวชั้นวาง</span></a>
+        <a href="/Master/Equipment" title="อุปกรณ์"><i class="ti ti-forklift"></i><span>อุปกรณ์</span></a>
+        <a href="/ControlRoom" title="Control Room 3D"><i class="ti ti-view-360"></i><span>Control Room</span></a>
+        <i class="sep"></i>
+        <button type="button" title="คีย์ลัด (F1)" @@click="window.wmsPage.kbHelp && window.wmsPage.kbHelp()"><i class="ti ti-help"></i></button>
+    </div>
+    <div class="ide-body">
+        <!-- left: Toolbox + Zones -->
+        <aside class="ide-pane">
+            <div class="ide-ph"><span>Toolbox</span><i class="ti ti-pin"></i></div>
+            <div class="ide-tool">
+                <div class="cat">▾ วางบนผัง</div>
+                <template x-for="k in KINDS.filter(x => LINKS.indexOf(x[0]) < 0)" :key="k[0]">
+                    <button type="button" @@click="add(k[0])" :title="'วาง' + k[1] + 'กลางผัง'"><i class="ti" :class="k[2]"></i><span x-text="k[1]"></span></button>
+                </template>
+                <div class="cat">▾ ต่อระหว่างชั้น</div>
+                <template x-for="k in KINDS.filter(x => LINKS.indexOf(x[0]) >= 0)" :key="k[0]">
+                    <button type="button" @@click="add(k[0])"><i class="ti" :class="k[2]"></i><span x-text="k[1]"></span></button>
+                </template>
+            </div>
+            <div class="ide-ph ide-ptab">
+                <button type="button" :class="{ on: ptab === 'z' }" @@click="ptab = 'z'" x-text="'โซน ' + zones.filter(z => z.w != null).length + '/' + zones.length"></button>
+                <button type="button" :class="{ on: ptab === 'q' }" @@click="ptab = 'q'" x-text="'อุปกรณ์ ' + eqPlaced() + '/' + eqs.length"></button>
+                <i class="ti ti-pin"></i></div>
+            <div class="ide-tree ide-tool" x-show="ptab === 'q'">
+                <template x-for="q in eqs" :key="q.eqId">
+                    <button type="button" class="eqb" :class="{ on: sel === q, off: q.x == null }" @@click="placeEq(q)" :title="q.x == null ? 'คลิกเพื่อวาง ' + q.code + ' กลางผัง แล้วลากไปที่จริง' : 'เลือก ' + q.code + ' บนผัง'">
+                        <i class="ti" :class="WMS_EQ.of(q.type).icon"></i><b x-text="q.code"></b><span x-text="q.name"></span><small x-text="q.x == null ? 'ยังไม่วาง' : '✓'"></small>
+                    </button>
+                </template>
+                <a class="eqadd" href="/Master/Equipment" target="_blank"><i class="ti ti-plus"></i>เพิ่มอุปกรณ์ใหม่ในทะเบียน</a>
+            </div>
+            <div class="ide-tree" x-show="ptab === 'z'">
+                <template x-for="z in zones" :key="z.id || ('new-' + z.code)">
+                    <div class="r" :class="{ on: sel === z, off: z.w == null }" @@click="placeZone(z)" :title="z.w == null ? 'คลิกเพื่อวางโซนนี้บนชั้นนี้' : ''">
+                        <i :style="'background:' + z.color"></i><b x-text="z.code"></b><span x-text="z.name"></span>
+                        <small x-text="z.w != null ? z.w + '×' + z.l : 'ยังไม่วาง'"></small>
+                    </div>
+                </template>
+            </div>
+        </aside>
+        <!-- centre: floors as document tabs + canvas -->
+        <section class="ide-doc">
+            <div class="ide-tabs" role="tablist" aria-label="ชั้นของอาคาร">
+                <template x-for="f in levels" :key="f.code">
+                    <button type="button" role="tab" :class="{ on: cur === f.code }" @@click="lvGo(f.code)" :title="f.name + ' · พื้นสูง +' + lvElev(f.code) + ' ม.'">
+                        <i class="ti ti-building-skyscraper"></i><span x-text="f.name"></span><small x-text="'+' + lvElev(f.code) + ' ม.'"></small><span x-show="cur === f.code && dirty()">*</span></button>
+                </template>
+                <button type="button" class="add" title="เพิ่มชั้นของอาคาร" @@click="lvAddOpen()"><i class="ti ti-plus"></i></button>
+                <span class="fill"></span>
+                <button type="button" class="add" title="ลบชั้นนี้" x-show="cur !== 'G'" @@click="lvRemove()"><i class="ti ti-trash"></i></button>
+            </div>
+            <div class="fp-stage">
+                <template x-if="loading"><div class="sk" style="position:absolute;inset:16px"></div></template>
+            <svg x-ref="svg" :view-box.camel="vb()" preserveAspectRatio="xMidYMid meet" @@pointerdown="hit($event)" @@pointermove="hover($event)" @@pointerleave="mx = null" @@wheel.prevent="wheel($event)" :class="{ pan: tool === 'pan' || drag && drag.pan }">
+                <defs>
+                    <pattern id="fpg" width="1" height="1" patternUnits="userSpaceOnUse"><path d="M1 0H0V1" fill="none" stroke="#e3e7ee" stroke-width=".03"/></pattern>
+                    <pattern id="fpg5" width="5" height="5" patternUnits="userSpaceOnUse"><path d="M5 0H0V5" fill="none" stroke="#cfd5e0" stroke-width=".06"/></pattern>
+                    <pattern id="hatch" width=".6" height=".6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><path d="M0 0V.6" stroke="#9aa3b2" stroke-width=".12"/></pattern>
+                </defs>
+                <!-- building -->
+                <rect x="0" :y="0" :width="w" :height="l" fill="#fff"/>
+                <rect x="0" :y="0" :width="w" :height="l" fill="url(#fpg)" x-show="grid"/>
+                <rect x="0" :y="0" :width="w" :height="l" fill="url(#fpg5)" x-show="grid"/>
+                <g x-html="bgSvg()" pointer-events="none"></g>
+                <rect class="fp-out" x="0" :y="0" :width="w" :height="l" fill="none" stroke="#8a93a6" stroke-width="1" vector-effect="non-scaling-stroke"/>
+                <!-- yard below the dock wall -->
+                <rect x="0" :y="l + .6" :width="w" height="4" fill="#e9ecf2"/>
+                <text :x="w / 2" :y="l + 3" text-anchor="middle" font-size="1.1" fill="#6b7385" x-text="lvYard ? lvYard() : 'ลานจอดรถบรรทุก · ด้าน Dock (Y = 0)'"></text>
+                <g x-html="layers()"></g>
+            </svg>
+            </div>
+        </section>
+        <!-- right: Properties (property grid) -->
+        <aside class="ide-pane">
+            <div class="ide-ph"><span>Properties</span><i class="ti ti-pin"></i></div>
+            <div class="ide-obj">
+                <i class="ti" :class="sel ? (isZone(sel) ? 'ti-layout-grid' : kindIcon(sel.kind)) : 'ti-building-warehouse'"></i>
+                <b x-text="sel ? (isZone(sel) ? sel.code : (sel.label || kindText(sel.kind))) : (lvOf(cur) ? lvOf(cur).name : 'อาคาร')"></b>
+                <small x-text="sel ? (isZone(sel) ? 'โซน' : kindText(sel.kind)) : 'ชั้นของอาคาร'"></small>
+            </div>
+            <div class="ide-pg">
+                <template x-if="!sel">
+                    <div>
+                        <div class="cat">▾ ขนาด</div>
+                        <label class="r"><span>กว้าง X (ม.)</span><input type="number" min="5" step="0.5" x-model.number="w"></label>
+                        <label class="r"><span>ลึก Y (ม.)</span><input type="number" min="5" step="0.5" x-model.number="l"></label>
+                        <label class="r" x-show="lvOf(cur)"><span>สูงพื้นถึงพื้น (ม.)</span><input type="number" step="0.1" :value="lvOf(cur) && lvOf(cur).h" @@change="lvOf(cur).h = +$event.target.value; lvStore()"></label>
+                        <div class="r"><span>ระดับพื้น</span><em x-text="'+' + lvElev(cur) + ' ม. จากพื้นดิน'"></em></div>
+                        <div class="cat">▾ แกน</div>
+                        <div class="r"><span>จุด (0,0)</span><em>มุมซ้ายหน้า ฝั่ง Dock</em></div>
+                        <div class="r"><span>แกน</span><em>X ขวา · Y เข้าอาคาร</em></div>
+                        <div class="cat">▾ บนชั้นนี้</div>
+                        <div class="r"><span>ชิ้นบนผัง</span><em x-text="els.length"></em></div>
+                        <div class="r"><span>แถวชั้นวาง</span><em x-text="runs.length"></em></div>
+                        <div class="r"><span>ลิฟต์ / ทางลาด</span><em x-text="els.filter(e => LINKS.indexOf(e.kind) >= 0).length"></em></div>
+                    </div>
+                </template>
+                <template x-if="sel">
+                    <div>
+                        <div class="cat">▾ ทั่วไป</div>
+                        <template x-if="S.kind === 'Dock'">
+                            <label class="r"><span>ช่องโหลด</span><select :value="S.dockId" @@change="setDock($event.target.value)">
+                                <option value="">— เลือก —</option>
+                                <template x-for="d in freeDocks()" :key="d.id"><option :value="d.id" :selected="d.id === S.dockId" x-text="d.code + ' · ' + (d.name || d.type)"></option></template>
+                            </select></label>
+                        </template>
+                        <template x-if="S.kind === 'Equip'">
+                            <div><div class="r"><span>รหัส</span><em x-text="S.code"></em></div>
+                                <div class="r"><span>ชื่อ</span><em x-text="S.name"></em></div>
+                                <div class="r"><span>ชนิด</span><em x-text="WMS_EQ.of(S.type).name"></em></div>
+                                <div class="r"><span>ข้อมูลอุปกรณ์</span><em><a :href="'/Master/Equipment?id=' + S.eqId" target="_blank">เปิดในทะเบียน ↗</a></em></div></div>
+                        </template>
+                        <template x-if="!isZone(S) && S.kind !== 'Dock' && S.kind !== 'Equip'">
+                            <label class="r"><span>ป้ายชื่อ</span><input x-model="S.label" maxlength="60"></label>
+                        </template>
+                        <template x-if="isZone(S)"><div class="r"><span>ชื่อโซน</span><em x-text="S.name"></em></div></template>
+                        <template x-if="LINKS.indexOf(S.kind) >= 0"><div class="r"><span>ใช้ได้ที่ชั้น</span><em x-text="lvLinkText(S)"></em></div></template>
+                        <template x-if="S.kind !== 'Dock' && S.kind !== 'Equip'">
+                            <label class="r"><span>สี</span><input type="color" :value="S.color || (isZone(S) ? S.color : fill(S))" @@input="S.color = $event.target.value"></label>
+                        </template>
+                        <div class="cat">▾ ตำแหน่งและขนาด</div>
+                        <label class="r"><span>X (ม.)</span><input type="number" step="0.1" x-model.number="S.x" @@change="clamp(S)"></label>
+                        <label class="r"><span>Y (ม.)</span><input type="number" step="0.1" x-model.number="S.y" @@change="clamp(S)"></label>
+                        <template x-if="S.kind !== 'Equip'"><div>
+                        <label class="r"><span>กว้าง (ม.)</span><input type="number" step="0.1" x-model.number="S.w" @@change="clamp(S)"></label>
+                        <label class="r"><span>ลึก (ม.)</span><input type="number" step="0.1" x-model.number="S.l" @@change="clamp(S)"></label></div></template>
+                        <template x-if="S.kind === 'Equip'"><div class="r"><span>ขนาดตามชนิด</span><em x-text="S.w + ' × ' + S.l + ' ม. · สูง ' + WMS_EQ.of(S.type).h + ' ม.'"></em></div></template>
+                        <template x-if="!isZone(S)"><div class="r"><span>มุมหมุน</span><em x-text="(S.rotation || 0) + '°'"></em></div></template>
+                        <template x-if="S.kind === 'Dock' && dockOf(S)">
+                            <div><div class="cat">▾ สถานะสด</div>
+                                <div class="r"><span>สถานะ</span><em x-text="(dockOf(S) || {}).state"></em></div>
+                                <div class="r" x-show="(dockOf(S) || {}).loadNumber"><span>รอบรถ</span><em x-text="(dockOf(S) || {}).loadNumber + ' · ' + ((dockOf(S) || {}).carrier || '')"></em></div></div>
+                        </template>
+                    </div>
+                </template>
+            </div>
+            <div class="ide-desc" x-text="sel && sel.kind === 'Equip' ? 'ลากไปวางตำแหน่งจริง · R หมุน · Delete เอาออกจากผัง (อุปกรณ์ยังอยู่ในทะเบียน) · บันทึกแล้วจะแสดงใน 3D Control Room ด้วยโมเดลตามชนิด' : sel ? (isZone(sel) ? 'โซนผูกกับชั้นนี้ ลากเพื่อย้าย ลากมุมขวาล่างเพื่อปรับขนาด' : 'ลากเพื่อย้าย · ลูกศรขยับทีละ snap · Shift = 1 ม. · R หมุน · Delete ลบ') : 'ไม่ได้เลือกอะไร: แก้ขนาดชั้นนี้ได้ที่นี่ · แถวชั้นวางแก้ที่หน้าแถวชั้นวาง → โลเคชัน'"></div>
+        </aside>
+    </div>
+    <!-- status bar -->
+    <div class="ide-sb">
+        <span x-text="saving ? 'กำลังบันทึก…' : err ? err : dirty() ? 'มีการแก้ไขที่ยังไม่บันทึก' : 'พร้อม'" :class="{ bad: err }"></span>
+        <span class="fill"></span>
+        <span x-text="lvOf(cur) ? lvOf(cur).name : ''"></span>
+        <span x-text="w + ' × ' + l + ' ม.'"></span>
+        <span x-text="mx != null ? 'X ' + mx.toFixed(1) + '  Y ' + my.toFixed(1) : 'X –  Y –'" style="min-width:120px"></span>
+        <span x-text="'ซูม ' + Math.round(zoom * 100) + '%'"></span>
+        <span x-text="'snap ' + snap + ' ม.'"></span>
+    </div>
+    <div class="mdl" x-show="lvNew.open" x-cloak @@keydown.escape.window="lvNew.open = false">
+        <div class="mdl-box" style="width:min(460px,100%)" role="dialog" aria-modal="true" aria-label="เพิ่มชั้นของอาคาร">
+            <div class="mdl-h"><i class="ti ti-building-skyscraper"></i><b>เพิ่มชั้นของอาคาร</b></div>
+            <div style="padding:6px 20px 14px;display:grid;grid-template-columns:90px 1fr 120px;gap:10px;font-size:13px">
+                <div class="fld"><label class="dim">รหัสชั้น</label><input class="inp fpi" x-model="lvNew.code" maxlength="4"></div>
+                <div class="fld"><label class="dim">ชื่อ</label><input class="inp fpi" x-model="lvNew.name" maxlength="40"></div>
+                <div class="fld"><label class="dim">สูงพื้นถึงพื้น (ม.)</label><input class="inp fpi" type="number" step="0.1" x-model.number="lvNew.h"></div>
+                <label style="grid-column:1/-1;display:flex;gap:6px;align-items:center"><input type="checkbox" x-model="lvNew.copyLinks">ต่อลิฟต์ ทางลาด บันได จากชั้นล่างขึ้นมาด้วย</label>
+                <p class="dim" style="grid-column:1/-1;margin:0">ขนาดชั้นเริ่มจากชั้น G แก้ได้ภายหลัง หรือกด "นำเข้าแบบ" เพื่อใส่ผังของชั้นนี้ · โซนและแถวชั้นวางผูกกับชั้น ตำแหน่งที่ตั้งจะรู้ว่าอยู่ชั้นไหน</p>
+                <p class="mdl-err" x-show="lvNew.err" x-text="lvNew.err" style="grid-column:1/-1;margin:0"></p>
+            </div>
+            <div class="mdl-f"><span style="flex:1"></span><button type="button" class="bt" @@click="lvNew.open = false">ยกเลิก<kbd>Esc</kbd></button><button type="button" class="bt pri" @@click="lvAdd()"><i class="ti ti-check"></i>เพิ่มชั้น</button></div>
+        </div>
+    </div>
+    <div class="mdl" x-show="imp.open" x-cloak @@keydown.escape.window="imp.open = false">
+        <div class="mdl-box" style="width:min(980px,100%)" role="dialog" aria-modal="true" aria-label="นำเข้าแบบผังคลัง">
+            <div class="mdl-h"><i class="ti ti-file-import"></i><b>นำเข้าแบบผังคลังที่วาดจากโปรแกรมอื่น</b><span style="flex:1"></span><small class="dim" x-text="imp.name"></small></div>
+            <div style="padding:4px 20px 16px;max-height:calc(100vh - 190px);overflow:auto">
+                <template x-if="imp.step === 1">
+                    <div>
+                        <label class="fp-drop">
+                            <input type="file" accept=".dxf,.dwg,.svg,.png,.jpg,.jpeg,.webp,.pdf" @@change="pickFile($event)" hidden>
+                            <i class="ti ti-cloud-upload"></i><b>เลือกไฟล์แบบ หรือลากมาวาง</b>
+                            <small>DXF (AutoCAD / CAD อื่นๆ) · SVG · PNG · JPG · สูงสุด 25 MB</small>
+                        </label>
+                        <div class="fp-opts">
+                            <div><b><i class="ti ti-vector-bezier-2"></i> DXF — แนะนำ</b><p>ได้ขนาดจริงทันที อ่านเลเยอร์ในแบบ แล้วเลือกว่าเลเยอร์ไหนคือ ผนัง เสา ประตู Dock ห้อง ชั้นวาง ระบบสร้างของบนผังให้ แก้ต่อได้</p><small>DWG: Save as DXF ก่อน</small></div>
+                            <div><b><i class="ti ti-photo"></i> รูป / สแกน / SVG</b><p>วางเป็นพื้นหลัง กำหนดสเกลโดยคลิก 2 จุดที่รู้ระยะ แล้วคลิกมุมอาคารฝั่ง Dock จากนั้นลากวางของทับตามแบบ</p><small>PDF: export หน้าแบบเป็น PNG ก่อน</small></div>
+                            <div class="ai"><b><i class="ti ti-sparkles"></i> รูปที่มีตัวเลขขนาด → AI สร้างผังให้</b><p>เช่นสไลด์หรือแบบพิมพ์ที่มีเส้นบอกขนาด AI อ่านขนาดอาคาร โซน แถวชั้นวาง ประตู Dock ห้อง แล้วสร้างผังตามสเกลจริง ให้ตรวจก่อนนำเข้า</p><small>เลือกไฟล์รูป ระบบเริ่มอ่านให้ทันที</small></div>
+                        </div>
+                        <p class="mdl-err" x-show="imp.err" x-text="imp.err" style="margin:10px 0 0"></p>
+                    </div>
+                </template>
+                <template x-if="imp.step === 2 && imp.kind === 'dxf'">
+                    <div style="display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:14px">
+                        <div class="fp-prev"><svg :view-box.camel="dxfViewBox()" preserveAspectRatio="xMidYMid meet" x-html="dxfPreviewSvg()"></svg></div>
+                        <div style="display:flex;flex-direction:column;gap:10px;min-width:0">
+                            <div style="display:flex;gap:8px;align-items:end">
+                                <div class="fld" style="flex:1"><label style="font-size:12px;color:var(--text-dim)">หน่วยในแบบ</label>
+                                    <select class="inp fpi" x-model.number="imp.unit"><option value="4">มม.</option><option value="5">ซม.</option><option value="6">ม.</option><option value="1">นิ้ว</option><option value="2">ฟุต</option></select></div>
+                                <button type="button" class="bt" title="หมุน 90° (ให้ฝั่ง Dock อยู่ล่าง)" @@click="imp.rot = (imp.rot + 90) % 360"><i class="ti ti-rotate-clockwise"></i>หมุน</button>
+                            </div>
+                            <div style="font-size:12px;color:var(--text-dim)" x-text="dxfPlan() ? 'ขนาดอาคารจากแบบ ' + dxfPlan().geo.w + ' × ' + dxfPlan().geo.l + ' ม.' : ''"></div>
+                            <div class="fp-lay">
+                                <div class="hd"><span>เลเยอร์ในแบบ</span><span>ใช้เป็น</span></div>
+                                <template x-for="L in imp.layers" :key="L.name">
+                                    <div class="r"><i :style="'background:' + MAPCOL[L.map]"></i><span class="mono" x-text="L.name"></span><small x-text="L.count"></small>
+                                        <select class="inp fpi" x-model="L.map"><template x-for="m in MAPS" :key="m[0]"><option :value="m[0]" :selected="m[0] === L.map" x-text="m[1]"></option></template></select></div>
+                                </template>
+                            </div>
+                            <template x-if="dxfPlan()">
+                                <div class="fp-sum">
+                                    <b>จะสร้างบนผัง</b>
+                                    <span>ผนัง <b x-text="dxfPlan().n.Wall"></b></span><span>เสา <b x-text="dxfPlan().n.Column"></b></span><span>ประตู Dock <b x-text="dxfPlan().n.Dock"></b></span>
+                                    <span>ออฟฟิศ <b x-text="dxfPlan().n.Office"></b></span><span>Staging <b x-text="dxfPlan().n.Staging"></b></span><span>ร่างชั้นวาง <b x-text="dxfPlan().racks"></b></span>
+                                    <small>Dock ผูกกับช่องโหลดตามลำดับจากซ้ายไปขวา · ชั้นวางเป็นเส้นอ้างอิงให้สร้างแถวชั้นวางทับ · เส้นทั้งหมดยังเป็นพื้นหลังให้ลากตาม</small>
+                                </div>
+                            </template>
+                            <label style="font-size:12px;display:flex;gap:6px;align-items:center"><input type="checkbox" x-model="imp.keepOld">เก็บของเดิมบนผังไว้ด้วย (ปกติแทนที่ผนัง เสา Dock ห้อง เดิม)</label>
+                        </div>
+                    </div>
+                </template>
+                <template x-if="imp.step === 2 && imp.kind === 'img'">
+                    <div class="fp-how">
+                        <button type="button" :class="{ on: imp.how === 'ai' }" @@click="aiRead()"><i class="ti ti-sparkles"></i>ให้ AI อ่านแบบแล้วสร้างผัง</button>
+                        <button type="button" :class="{ on: imp.how === 'manual' }" @@click="imp.how = 'manual'"><i class="ti ti-ruler-measure"></i>ตั้งสเกลเอง แล้ววาดทับ</button>
+                    </div>
+                </template>
+                <template x-if="imp.step === 2 && imp.kind === 'img' && imp.how === 'ai'">
+                    <div style="display:grid;grid-template-columns:minmax(0,1fr) 370px;gap:14px">
+                        <div class="fp-img ai">
+                            <img :src="imp.img.src" alt="แบบผังคลัง">
+                            <svg class="ln" :view-box.camel="'0 0 ' + imp.img.w + ' ' + imp.img.h" preserveAspectRatio="none" x-html="aiOverlay()"></svg>
+                            <div class="fp-scan" x-show="imp.aiBusy"></div>
+                        </div>
+                        <div style="display:flex;flex-direction:column;gap:10px;font-size:13px;min-width:0">
+                            <template x-if="imp.aiBusy">
+                                <div class="fp-ai-run">
+                                    <b><i class="ti ti-sparkles"></i> AI กำลังอ่านแบบ…</b>
+                                    <template x-for="(t, i) in AI_STEPS" :key="i">
+                                        <div class="st" :class="{ ok: i < imp.aiDone, cur: i === imp.aiDone }"><i class="ti" :class="i < imp.aiDone ? 'ti-circle-check' : i === imp.aiDone ? 'ti-loader-2' : 'ti-circle'"></i><span x-text="t"></span></div>
+                                    </template>
+                                    <div class="sk"></div><div class="sk" style="width:70%"></div><div class="sk" style="width:85%"></div>
+                                </div>
+                            </template>
+                            <template x-if="imp.ai && !imp.aiBusy">
+                                <div style="display:flex;flex-direction:column;gap:10px;min-width:0">
+                                    <div class="fp-ai-hd">
+                                        <div class="fld"><label>กว้าง (X) ม.</label><input class="inp fpi" type="number" step="0.1" x-model.number="imp.ai.w"></div>
+                                        <div class="fld"><label>ลึก (Y) ม.</label><input class="inp fpi" type="number" step="0.1" x-model.number="imp.ai.l"></div>
+                                        <label class="chk"><input type="checkbox" x-model="imp.aiShow">แสดงสิ่งที่ AI เห็น</label>
+                                    </div>
+                                    <div class="fp-dims"><template x-for="d in imp.ai.dims" :key="d[0]"><span><small x-text="d[0]"></small><b x-text="d[1]"></b></span></template></div>
+                                    <div class="fp-lay">
+                                        <div class="hd"><span>โซนที่พบ</span><span>ขนาด · แถวชั้นวาง</span></div>
+                                        <template x-for="z in imp.ai.zones" :key="z.code">
+                                            <label class="r z"><input type="checkbox" x-model="z.on"><i :style="'background:' + z.color"></i><span><b class="mono" x-text="z.code"></b> <span x-text="z.name"></span></span><small x-text="z.w + '×' + z.l + ' ม. · ' + z.rows + ' แถว'"></small></label>
+                                        </template>
+                                    </div>
+                                    <div class="fp-sum" x-show="aiCount()">
+                                        <b>จะสร้างบนผัง</b>
+                                        <span>โซนใหม่ <b x-text="aiCount().zones"></b></span><span>ร่างแถวชั้นวาง <b x-text="aiCount().rows"></b></span>
+                                        <span>ประตู Dock <b x-text="aiCount().docks"></b></span><span>ห้อง / พื้นที่ <b x-text="aiCount().rooms"></b></span>
+                                        <span>ผนังกันไฟ <b x-text="aiCount().walls"></b></span><span>ทางเชื่อม <b x-text="aiCount().walks"></b></span>
+                                        <small x-text="'Dock ผูกช่องโหลดเดิม ' + aiCount().link + ' บาน' + (aiCount().add ? ' · เสนอสร้างช่องโหลดใหม่ ' + aiCount().add + ' ช่อง' : '')"></small>
+                                    </div>
+                                    <div class="fp-warn"><b><i class="ti ti-alert-triangle"></i> ต้องตรวจ</b><template x-for="t in imp.ai.warn" :key="t"><span x-text="t"></span></template></div>
+                                    <label style="font-size:12px;display:flex;gap:6px;align-items:center"><input type="checkbox" x-model="imp.keepOld">เก็บของเดิมบนผังไว้ด้วย (ปกติแทนที่ทั้งผัง)</label>
+                                </div>
+                            </template>
+                        </div>
+                    </div>
+                </template>
+                <template x-if="imp.step === 2 && imp.kind === 'img' && imp.how === 'manual'">
+                    <div style="display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:14px">
+                        <div class="fp-img" @@click="imgClick($event)">
+                            <img :src="imp.img.src" alt="แบบผังคลัง">
+                            <template x-for="(p, i) in imp.pts" :key="'p' + i"><span class="mk" :style="mark(p)" x-text="i + 1"></span></template>
+                            <template x-if="imp.pts.length === 2"><svg class="ln" :view-box.camel="'0 0 ' + imp.img.w + ' ' + imp.img.h" preserveAspectRatio="none" x-html="'<line x1=&quot;' + imp.pts[0][0] + '&quot; y1=&quot;' + imp.pts[0][1] + '&quot; x2=&quot;' + imp.pts[1][0] + '&quot; y2=&quot;' + imp.pts[1][1] + '&quot; stroke=&quot;#0a7cc4&quot; stroke-width=&quot;3&quot; stroke-dasharray=&quot;10 6&quot;/>'"></svg></template>
+                            <template x-if="imp.origin"><span class="mk o" :style="mark(imp.origin)">0</span></template>
+                        </div>
+                        <div style="display:flex;flex-direction:column;gap:10px;font-size:13px">
+                            <div class="fp-step" :class="{ on: imp.mode === 'scale' }" @@click="imp.mode = 'scale'"><b>1 · กำหนดสเกล</b><span>คลิก 2 จุดบนแบบที่รู้ระยะจริง เช่น ความกว้างอาคาร</span>
+                                <div style="display:flex;gap:6px;align-items:center;margin-top:6px"><span>ระยะจริง</span><input class="inp fpi" type="number" step="0.1" min="0.1" style="width:90px" x-model.number="imp.dist" @@click.stop><span>ม.</span></div>
+                                <small x-text="imgScale() ? '1 พิกเซล = ' + (imgScale() * 100).toFixed(2) + ' ซม.' : 'จุดที่ ' + (imp.pts.length + 1) + ' จาก 2'"></small></div>
+                            <div class="fp-step" :class="{ on: imp.mode === 'origin' }" @@click="imp.mode = 'origin'"><b>2 · จุดเริ่ม (0,0)</b><span>คลิกมุมซ้ายล่างของอาคาร ฝั่ง Dock</span>
+                                <small x-text="imp.origin ? 'วางแล้ว' : 'ยังไม่วาง'"></small></div>
+                            <div class="fp-sum" x-show="imgSize()"><b>ขนาดอาคารจากแบบ</b><span x-text="imgSize() ? imgSize().w + ' × ' + imgSize().l + ' ม.' : ''"></span><small>แบบจะเป็นพื้นหลังให้ลากวางผนัง Dock เสา ห้อง ทับตามแบบ</small></div>
+                        </div>
+                    </div>
+                </template>
+            </div>
+            <div class="mdl-f">
+                <button type="button" class="bt" x-show="imp.step === 2" @@click="imp.step = 1"><i class="ti ti-arrow-left"></i>เลือกไฟล์อื่น</button>
+                <span style="flex:1"></span>
+                <button type="button" class="bt" @@click="imp.open = false">ยกเลิก<kbd>Esc</kbd></button>
+                <button type="button" class="bt pri" x-show="imp.step === 2" :disabled="!canImport()" @@click="doImport()"><i class="ti ti-check"></i>นำเข้าผัง</button>
+            </div>
+        </div>
+    </div>
+</div>

@@ -1,0 +1,27 @@
+@model (WMS.Web.Services.Printing.PrintForm Form, string[] Keys)
+@* Sign-off block of full documents: optional QR + signature slots + stamp. *@
+@{
+    var f = Model.Form;
+    var keys = Model.Keys.Where(f.Show).ToList();
+    var qr = ViewData["SignQr"] as string;
+    var n = keys.Count + (qr is null ? 0 : 1) + (f.Show("stamp") ? 1 : 0);
+}
+@if (n > 0)
+{
+    <div class="sign"><h3><i class="ti ti-signature"></i>รับรอง</h3>
+        <div class="sign-grid n@(Math.Clamp(n, 2, 6))">
+            @if (qr is not null)
+            {
+                <div><div class="h">สแกนเพื่อเปิดเอกสารในระบบ</div><div class="slot qr d-qr">@Html.Raw(qr)</div></div>
+            }
+            @foreach (var k in keys)
+            {
+                <div><div class="h">@f.Cap(k)</div><div class="slot"><div class="line"></div><div class="nm">&nbsp;</div><div class="dt">วันที่ ____/____/______</div></div></div>
+            }
+            @if (f.Show("stamp"))
+            {
+                <div><div class="h">ตราประทับ</div><div class="slot"><div class="stamp"></div></div></div>
+            }
+        </div>
+    </div>
+}

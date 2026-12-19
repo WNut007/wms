@@ -20,7 +20,7 @@ internal sealed class CycleCountRepository : ICycleCountRepository
     private const string LineColumns = @"
         Id, CycleCountId, LineNumber,
         StockId, LocationId, ProductId, LotId, PalletId, OwnerId, UomId,
-        ExpectedQuantity, CountedQuantity, LineStatus, Notes,
+        ExpectedQuantity, CountedQuantity, RecountQuantity, CountedBy, RecountBy, LineStatus, Notes,
         CreatedAt, UpdatedAt, CreatedBy, UpdatedBy
         FROM counts.CycleCountLines";
 
@@ -182,6 +182,7 @@ ORDER BY cl.LineNumber;";
         const string whereClause = @"
 WHERE (@Status        IS NULL OR c.Status   = @Status)
   AND (@WarehouseCode IS NULL OR wh.Code    = @WarehouseCode)
+  AND (@WarehouseId   IS NULL OR c.WarehouseId = @WarehouseId)
   AND (@SearchLike    IS NULL OR c.CountNumber LIKE @SearchLike)";
 
         var sql = $@"
@@ -219,7 +220,7 @@ FROM counts.CycleCounts c
 JOIN master.Warehouses wh ON wh.Id = c.WarehouseId
 {whereClause};";
 
-        var args = new { f.Status, f.WarehouseCode, SearchLike = searchLike, Skip = skip, Take = take };
+        var args = new { f.Status, f.WarehouseCode, f.WarehouseId, SearchLike = searchLike, Skip = skip, Take = take };
 
         using var multi = await _connection.QueryMultipleAsync(new CommandDefinition(
             sql, args, cancellationToken: ct));

@@ -1,0 +1,29 @@
+@model OmsOrderListViewModel
+@{
+    ViewData["Title"] = "ออเดอร์";
+}
+<div class="oms-head">
+    <div style="min-width: 0; flex: 1 1 100%">
+        <p class="oms-eyebrow mono">OMS · @Model.Owner.Name · อัปเดตล่าสุด @OmsText.Local(DateTime.UtcNow).ToString("d MMM HH:mm", new System.Globalization.CultureInfo("th-TH"))</p>
+        <h1>ออเดอร์</h1>
+    </div>
+</div>
+
+<aside id="omsPanelHost" class="fla" aria-label="รายละเอียดออเดอร์" data-panel-url="@Url.Action("Panel", new { id = Guid.Empty })"></aside>
+<div id="omsOver"></div>
+<form id="omsBulk" hidden hx-post="@Url.Action("Bulk")" hx-swap="none"></form>
+
+<partial name="_Grid" model="Model" />
+
+@if (Model.Query.Open is { } open)
+{
+    <script>document.addEventListener('DOMContentLoaded', function () { oms.openPanel('@open'); });</script>
+}
+@if (Context.Request.Query["create"] == "1")
+{
+    @* "ย่อเป็นแผง" from the full-page form: reopen the create slide-over on top of the list. *@
+    <script>document.addEventListener('DOMContentLoaded', function () {
+        htmx.ajax('GET', '@Url.Action("CreatePanel")', { target: '#omsOver', swap: 'innerHTML' });
+        var u = new URL(location.href); u.searchParams.delete('create'); history.replaceState(null, '', u.pathname + u.search);
+    });</script>
+}

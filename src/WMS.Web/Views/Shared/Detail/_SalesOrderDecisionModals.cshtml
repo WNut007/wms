@@ -208,7 +208,12 @@
             <p class="lead">
                 Terminates the sales order. Status flips to
                 <strong>Cancelled</strong>.
-                @if (ViewBag.IsAllocating is true || ViewBag.IsAllocated is true)
+                @if (ViewBag.IsPicking is true)
+                {
+                    <span>The open pick task is <strong>cancelled</strong> (nothing has
+                    been picked yet) and its allocations are <strong>released</strong>.</span>
+                }
+                else if (ViewBag.IsAllocating is true || ViewBag.IsAllocated is true)
                 {
                     <span>Any active allocations are <strong>released</strong>:
                     Stock.QuantityAllocated is decremented atomically and

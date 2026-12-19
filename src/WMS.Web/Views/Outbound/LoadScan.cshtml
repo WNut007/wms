@@ -1,0 +1,153 @@
+@{
+    Layout = "_WmsShellLayout";
+    ViewData["Title"] = "สแกนโหลดขึ้นรถ";
+    ViewData["WmsNav"] = "load";
+}
+@section Head {
+    <script defer src="~/js/ship-badges.js" asp-append-version="true"></script>
+    <style>
+        .ls { display: grid; grid-template-columns: 1fr minmax(520px, 40%); gap: 16px; height: calc(100vh - 92px); min-height: 0; }
+        .ls .card { display: flex; flex-direction: column; min-height: 0; }
+        .ls-bar { display: flex; align-items: center; gap: 16px; padding: 10px 16px; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+        .ls-bar .no { font: 700 18px/1 var(--mono, monospace); }
+        .ls-bar .kv { display: flex; flex-direction: column; font-size: 12px; color: var(--text-muted); }
+        .ls-bar .kv b { font-size: 14px; color: var(--text); }
+        .ls-prog { padding: 14px 16px; border-bottom: 1px solid var(--border); display: grid; grid-template-columns: auto 1fr auto; gap: 14px; align-items: center; }
+        .ls-prog .big { font: 700 34px/1 var(--mono, monospace); } .ls-prog .big small { font-size: 16px; color: var(--text-muted); }
+        .ls-prog .bar { height: 12px; border-radius: 6px; background: var(--bg); overflow: hidden; } .ls-prog .bar i { display: block; height: 100%; background: var(--ok); transition: width .25s; }
+        .ls-list { overflow: auto; flex: 1 1 auto; scrollbar-width: thin; }
+        .ls-o { border-bottom: 1px solid var(--border); padding: 8px 16px; }
+        .ls-o .oh { display: flex; gap: 10px; align-items: center; font-size: 13px; }
+        .ls-o .oh b { font-family: var(--mono, monospace); }
+        .ls-o .cts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+        .ls-c { font: 12.5px var(--mono, monospace); padding: 3px 8px; border: 1px solid var(--border); border-radius: 5px; color: var(--text-muted); background: var(--surface); }
+        .ls-c.ok { border-color: var(--ok); color: var(--ok); background: var(--ok-bg); }
+        .ls-c.just { outline: 1px solid var(--ok); }
+        .ls-o.done .oh { color: var(--text-muted); }
+        .ls-scan { padding: 20px; display: flex; flex-direction: column; gap: 14px; min-height: 0; }
+        .ls-scan label { font-weight: 600; }
+        .ls-scan input { height: 68px; font: 600 24px var(--mono, monospace); padding: 0 18px; border: 1px solid var(--border-bright); border-radius: 8px; width: 100%; }
+        .ls-scan input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+        .ls-msg { padding: 14px 16px; border-radius: 8px; font-size: 15px; display: flex; gap: 12px; align-items: flex-start; }
+        .ls-msg i { font-size: 26px; } .ls-msg b { display: block; font-size: 17px; }
+        .ls-msg.ok { background: var(--ok-bg); color: var(--ok); } .ls-msg.err { background: var(--error-bg); color: var(--error); } .ls-msg.warn { background: var(--warn-bg); color: var(--warn); }
+        .ls-msg.idle { background: var(--bg); color: var(--text-muted); }
+        .ls-log { flex: 1 1 auto; overflow: auto; font-size: 13px; border-top: 1px solid var(--border); padding-top: 8px; scrollbar-width: thin; }
+        .ls-log div { display: grid; grid-template-columns: 64px 150px 1fr; gap: 8px; padding: 3px 0; }
+        .ls-log .e { color: var(--error); }
+        .ls-act { display: flex; gap: 8px; flex-wrap: wrap; border-top: 1px solid var(--border); padding-top: 12px; }
+        .ls-act .bt { height: 40px; }
+    </style>
+}
+<div x-data='loadScan(@Html.Raw(ViewBag.Load))' @@keydown.window="key($event)">
+    <div class="ls">
+        <section class="card" aria-label="กล่องที่ต้องขึ้นรถ">
+            <div class="ls-bar">
+                <a class="bt" href="/Outbound/Loads" title="กลับ (Esc)"><i class="ti ti-arrow-left"></i>รอบรถ</a>
+                <span class="no" x-text="d.head.no"></span>
+                <span x-html="carrierBadge(d.head.carrier)"></span>
+                <span class="kv">ช่องโหลด<b class="mono" x-text="d.head.dock || '—'"></b></span>
+                <span class="kv">ทะเบียน<b class="mono" x-text="d.head.plate || '—'"></b></span>
+                <span class="kv">คนขับ<b x-text="d.head.driver || '—'"></b></span>
+                <span class="kv">Cut-off<b class="mono" x-text="hm(d.head.cutOff) || '—'"></b></span>
+            </div>
+            <div class="ls-prog">
+                <span class="big"><span x-text="loaded()"></span><small x-text="' / ' + d.cartons.length + ' กล่อง'"></small></span>
+                <span class="bar"><i :style="'width:' + Math.round(loaded() / Math.max(1, d.cartons.length) * 100) + '%'"></i></span>
+                <span class="seg"><button type="button" :aria-pressed="!showDone" @@click="showDone = false" x-text="'ยังไม่ขึ้น ' + (d.cartons.length - loaded())"></button><button type="button" :aria-pressed="showDone" @@click="showDone = true">ทั้งหมด</button></span>
+            </div>
+            <div class="ls-list">
+                <template x-for="o in orders()" :key="o.so">
+                    <div class="ls-o" :class="{ done: o.left === 0 }" x-show="showDone || o.left > 0">
+                        <div class="oh"><b x-text="o.so"></b><span x-text="o.customer"></span><span class="dim" x-text="o.province"></span><span class="sp" style="flex:1"></span>
+                            <span class="mono dim" x-text="o.tracking || ''"></span><span class="chip" :class="o.left ? 'mute' : 'ok'" x-text="o.left ? 'เหลือ ' + o.left + ' กล่อง' : 'ครบ'"></span></div>
+                        <div class="cts"><template x-for="c in o.cts" :key="c.no"><span class="ls-c" :class="{ ok: c.loadedAt, just: c.no === last }" x-text="c.no"></span></template></div>
+                    </div>
+                </template>
+                <div class="empty" x-show="d.cartons.length && !showDone && loaded() === d.cartons.length" style="min-height:220px">@EmptyTray.Icon<h3>ทุกกล่องขึ้นรถแล้ว</h3><p>ใส่เลขซีล แล้วกด F8 ปิดรถ และพิมพ์ใบส่งมอบ</p></div>
+                <div class="empty" x-show="!d.cartons.length" style="min-height:220px">@EmptyTray.Icon<h3>ยังไม่มีออเดอร์ในรอบนี้</h3><p>สแกนป้ายกล่องของออเดอร์ที่พร้อมโหลด (ขนส่งเดียวกัน) ระบบจะเพิ่มเข้ารอบให้เอง</p></div>
+            </div>
+        </section>
+        <section class="card ls-scan" aria-label="สแกน">
+            <label for="scan">สแกนป้ายกล่อง / เลขพัสดุ <kbd>F2</kbd></label>
+            <input id="scan" x-ref="scan" autocomplete="off" x-model="code" @@keydown.enter.prevent="scan()" placeholder="CTN-… / เลขพัสดุ / SO">
+            <div class="ls-msg" :class="msg.t">
+                <i class="ti" :class="{ ok: 'ti-circle-check', err: 'ti-alert-octagon', warn: 'ti-alert-triangle', idle: 'ti-scan' }[msg.t]"></i>
+                <div><b x-text="msg.h"></b><span x-text="msg.s"></span></div>
+            </div>
+            <div class="ls-log">
+                <template x-for="(e, i) in log" :key="i"><div :class="{ e: e.err }"><span class="mono dim" x-text="e.t"></span><span class="mono" x-text="e.code"></span><span x-text="e.text"></span></div></template>
+            </div>
+            <label class="fld" style="margin:0"><span>เลขซีลรถ (กรอกตอนปิดรถ)</span><input class="f mono" style="height:36px;font-size:14px" x-model="seal" placeholder="เช่น S550120"></label>
+            <div class="ls-act">
+                <button type="button" class="bt" @@click="undo()" :disabled="!last || busy"><i class="ti ti-arrow-back-up"></i>ยกกล่องล่าสุดลง<kbd>F4</kbd></button>
+                <a class="bt" :href="'/Outbound/Loads/Manifest/' + d.head.id" target="_blank"><i class="ti ti-printer"></i>ใบส่งมอบ<kbd>F9</kbd></a>
+                <span class="sp" style="flex:1"></span>
+                <button type="button" class="bt pri" :disabled="busy" @@click="closeAsk()"><i class="ti ti-lock"></i>ปิดรถ<kbd>F8</kbd></button>
+            </div>
+        </section>
+    </div>
+</div>
+<script>
+    window.loadScan = function (d) {
+        var utc = function (x) { return new Date(/Z$|[+-]\d\d:\d\d$/.test(x) ? x : x + 'Z'); };
+        var now = function () { return new Date().toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit', second: '2-digit' }); };
+        return {
+            d: d, code: '', last: '', showDone: false, log: [], busy: false, seal: d.head.seal || '',
+            msg: { t: 'idle', h: 'พร้อมสแกน', s: 'ยิงป้ายกล่อง เลขพัสดุ หรือเลขที่ SO ตอนยกขึ้นรถ ระบบเช็กว่าเป็นของรอบนี้ ขนส่งนี้' },
+            init: function () { var self = this; this.$nextTick(function () { self.$refs.scan.focus(); }); },
+            hm: function (x) { return x ? utc(x).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' }) : ''; },
+            carrierBadge: function (c) { return window.shipBadge ? shipBadge.carrier(c) : c; },
+            loaded: function () { return this.d.cartons.filter(function (c) { return c.loadedAt; }).length; },
+            orders: function () {
+                var m = {};
+                this.d.cartons.forEach(function (c) { (m[c.so] = m[c.so] || { so: c.so, customer: c.customer, province: c.province, tracking: c.tracking, cts: [], left: 0 }).cts.push(c); if (!c.loadedAt) m[c.so].left++; });
+                return Object.keys(m).map(function (k) { return m[k]; }).sort(function (a, b) { return (b.left > 0) - (a.left > 0) || a.so.localeCompare(b.so); });
+            },
+            say: function (t, h, s, code) { this.msg = { t: t, h: h, s: s }; this.log.unshift({ t: now(), code: code, text: h + (s ? ' · ' + s : ''), err: t === 'err' }); },
+            post: function (url, body) {
+                var self = this; this.busy = true;
+                return window.wmsPage.postJson(url, body)
+                    .finally(function () { self.busy = false; self.$nextTick(function () { self.$refs.scan.focus(); }); });
+            },
+            scan: function () {
+                var self = this, v = (this.code || '').trim().toUpperCase(); this.code = ''; if (!v || this.busy) return;
+                this.post('/Outbound/Loads/Scan', { id: this.d.head.id, code: v }).then(function (r) {
+                    if (r.load) self.d = r.load;
+                    if (r.kind === 'ok') { self.last = r.carton; self.beep(true); }
+                    else self.beep(false);
+                    self.say(r.kind === 'dup' ? 'warn' : r.kind, r.title, r.detail, v);
+                }).catch(function (e) { self.beep(false); self.say('err', 'สแกนไม่สำเร็จ', e.message, v); });
+            },
+            undo: function () {
+                var self = this, no = this.last; if (!no || this.busy) return;
+                this.post('/Outbound/Loads/Unscan', { id: this.d.head.id, code: no }).then(function (r) {
+                    if (r.load) self.d = r.load; self.last = '';
+                    self.say(r.kind === 'err' ? 'err' : 'warn', r.title, r.detail, no);
+                }).catch(function (e) { self.say('err', 'ยกกล่องลงไม่สำเร็จ', e.message, no); });
+            },
+            beep: function (ok) {
+                try { var a = new (window.AudioContext || window.webkitAudioContext)(), o = a.createOscillator(), g = a.createGain(); o.frequency.value = ok ? 880 : 220; g.gain.value = .08; o.connect(g); g.connect(a.destination); o.start(); o.stop(a.currentTime + (ok ? .08 : .3)); } catch (e) { }
+            },
+            closeAsk: function () {
+                var self = this, left = this.d.cartons.length - this.loaded();
+                oms.ask({ title: 'ปิดรถ ' + this.d.head.no + '?', message: left ? 'ยังมี ' + left + ' กล่องไม่ขึ้นรถ ออเดอร์ที่ไม่ครบจะถูกย้ายออกจากรอบนี้ไปรอรอบถัดไป' : 'ทุกกล่องขึ้นรถแล้ว · ปิดรถแล้วพิมพ์ใบส่งมอบให้คนขับเซ็น', ok: 'ปิดรถ', cancel: 'โหลดต่อ' })
+                    .then(function (y) {
+                        if (!y) return;
+                        self.post('/Outbound/Loads/Close', { id: self.d.head.id, seal: self.seal }).then(function (r) {
+                            oms.toast('ปิดรถ ' + self.d.head.no + ' แล้ว' + (r.removed ? ' · ย้าย ' + r.removed + ' ออเดอร์ที่ไม่ครบออกจากรอบ' : ''));
+                            window.open('/Outbound/Loads/Manifest/' + self.d.head.id, '_blank');
+                            location.href = '/Outbound/Loads?id=' + self.d.head.id;
+                        }).catch(function (e) { self.say('err', 'ปิดรถไม่ได้', e.message, ''); });
+                    });
+            },
+            key: function (e) {
+                if (e.key === 'F2') { e.preventDefault(); this.$refs.scan.focus(); }
+                else if (e.key === 'F4') { e.preventDefault(); this.undo(); }
+                else if (e.key === 'F8') { e.preventDefault(); this.closeAsk(); }
+                else if (e.key === 'F9') { e.preventDefault(); window.open('/Outbound/Loads/Manifest/' + this.d.head.id, '_blank'); }
+                else if (e.key === 'Escape' && !document.querySelector('.mdl, .oms-ask')) location.href = '/Outbound/Loads';
+            },
+        };
+    };
+</script>

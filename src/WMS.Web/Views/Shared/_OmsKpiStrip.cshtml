@@ -1,0 +1,12 @@
+@model IReadOnlyList<WMS.Web.ViewModels.Oms.OmsKpiCard>
+<div role="tablist" aria-label="สรุปงานและตัวกรองสถานะ" class="kstrip" style="--kn: @Model.Count">
+    @foreach (var c in Model)
+    {
+        <button type="button" role="tab" class="kc @c.Tone@(c.Selected ? " on" : "")" aria-selected="@(c.Selected ? "true" : "false")" hx-get="@c.Url">
+            <span class="kt">@c.Label<span class="pill">@c.Pill</span></span>
+            <b>@c.Count.ToString("N0")<u>@c.Unit</u></b>
+            <small>@c.Caption</small>
+            <partial name="_OmsKpiArt" model="c.Art" />
+        </button>
+    }
+</div>

@@ -15,6 +15,10 @@ public enum StockMovementType
     Transfer,
     Return,
     Cycle,
+    LotSplit,   // Phase 1b: part of a stock row moved to a split child lot (pair -qty / +qty)
+    Move,       // Phase 1b: internal move of a balance row or a whole LPN to another bin / LPN
+    KitConsume, // kitting work order: component used to build a kit (negative)
+    KitProduce, // kitting work order: kit stock made from components (positive)
 }
 
 // Carries the movement-only fields that flow into IStockRepository
@@ -36,4 +40,8 @@ public sealed record StockMovementContext(
     Guid? PerformedBy,
     string? ReferenceType = null,
     Guid? ReferenceId = null,
-    string? Notes = null);
+    string? Notes = null,
+    // Phase 1: check the destination bin's limits (status, MaxQuantity, single-SKU,
+    // weight/volume per CapacityPolicy) after the put. Receive / Putaway / Transfer-in
+    // set this; Adjust / Cycle / Return reflect physical reality and do not.
+    bool EnforceLocationCapacity = false);

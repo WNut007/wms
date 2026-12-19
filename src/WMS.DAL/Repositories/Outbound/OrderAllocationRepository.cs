@@ -14,7 +14,7 @@ internal sealed class OrderAllocationRepository : IOrderAllocationRepository
         AllocatedAt, AllocatedBy,
         ReleasedAt, ReleasedBy, ReleaseReason,
         PickedAt, PickedBy,
-        CreatedAt, UpdatedAt, CreatedBy, UpdatedBy, Version
+        CreatedAt, UpdatedAt, CreatedBy, UpdatedBy
         FROM outbound.OrderAllocations";
 
     private readonly IDbConnection _connection;
@@ -26,14 +26,14 @@ internal sealed class OrderAllocationRepository : IOrderAllocationRepository
         _connection.ExecuteAsync(new CommandDefinition(
             @"INSERT INTO outbound.OrderAllocations
                   (Id, SalesOrderLineId, StockId, AllocatedQuantity,
-                   Status, AllocatedBy, CreatedBy)
+                   Status, AllocatedBy, CreatedBy, StrategyId)
               VALUES
                   (@Id, @SalesOrderLineId, @StockId, @AllocatedQuantity,
-                   'Active', @UserId, @UserId);",
+                   'Active', @UserId, @UserId, @StrategyId);",
             new
             {
                 a.Id, a.SalesOrderLineId, a.StockId, a.AllocatedQuantity,
-                UserId = userId,
+                UserId = userId, a.StrategyId,
             },
             cancellationToken: ct));
 
@@ -143,8 +143,7 @@ SET Status        = 'Released',
     ReleasedBy    = @UserId,
     ReleaseReason = @Reason,
     UpdatedAt     = SYSUTCDATETIME(),
-    UpdatedBy     = @UserId,
-    Version       = Version + 1
+    UpdatedBy     = @UserId
 WHERE Id = @Id AND Status = 'Active';";
 
         var rows = await _connection.ExecuteAsync(new CommandDefinition(
@@ -166,8 +165,7 @@ SET Status    = 'Picked',
     PickedAt  = SYSUTCDATETIME(),
     PickedBy  = @UserId,
     UpdatedAt = SYSUTCDATETIME(),
-    UpdatedBy = @UserId,
-    Version   = Version + 1
+    UpdatedBy = @UserId
 WHERE Id = @Id AND Status = 'Active';";
 
         var rows = await _connection.ExecuteAsync(new CommandDefinition(
@@ -190,8 +188,7 @@ SET Status        = 'Released',
     ReleasedBy    = @UserId,
     ReleaseReason = @Reason,
     UpdatedAt     = SYSUTCDATETIME(),
-    UpdatedBy     = @UserId,
-    Version       = Version + 1
+    UpdatedBy     = @UserId
 WHERE Status = 'Active'
   AND SalesOrderLineId IN (
       SELECT Id FROM outbound.SalesOrderLines WHERE SalesOrderId = @soId

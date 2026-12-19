@@ -1,0 +1,107 @@
+@model OmsCreditNoteViewModel
+@using System.Globalization
+@{
+    var b = Model.Basis;
+    var d = b.Original.Doc;
+    ViewData["Title"] = "ใบลดหนี้ · " + d.DocNumber;
+    string Q(decimal v) => v.ToString("0.####", CultureInfo.InvariantCulture);
+    var allLines = b.Original.Lines.Sum(l => l.Amount);
+    var originalBase = allLines + d.ShippingFee - d.Discount;
+}
+<div class="oms-head">
+    <div style="min-width: 0; flex: 1 1 auto">
+        <p class="oms-eyebrow mono"><a href="@Url.Action("Doc", new { id = d.Id })">@d.DocNumber</a> · ออเดอร์ @d.OrderNumber</p>
+        <h1>ออกใบลดหนี้</h1>
+        <p style="margin: 0; color: var(--text-dim); font-size: 13px; max-width: 860px">
+            เลือกรายการและจำนวนที่ลูกค้าคืนหรือได้ส่วนลดเพิ่ม ออกได้หลายใบจนกว่าจะครบยอดใบกำกับ
+            ยอดเงินคิดตามสัดส่วนของใบกำกับเดิม (รวมส่วนลดท้ายบิล) แล้วแยก VAT @d.VatRate.ToString("0.##")%
+        </p>
+    </div>
+</div>
+<partial name="_Flash" />
+
+<form method="post" action="@Url.Action("CreditNote", new { id = d.Id })" x-data="creditNote()" style="display: flex; flex-direction: column; gap: 12px">
+    @Html.AntiForgeryToken()
+    <div class="gw">
+        <table class="g" style="min-width: 860px">
+            <thead><tr>
+                <th scope="col" style="width: 48px">#</th><th scope="col">รายการ</th>
+                <th scope="col" class="num" style="width: 110px">ในใบกำกับ</th><th scope="col" class="num" style="width: 110px">ลดหนี้แล้ว</th>
+                <th scope="col" class="num" style="width: 130px">จำนวนเงิน</th><th scope="col" class="num" style="width: 150px">จำนวนที่ลดหนี้</th>
+            </tr></thead>
+            <tbody>
+                @foreach (var l in b.Lines)
+                {
+                    var done = l.Line.Quantity - l.QuantityLeft;
+                    <tr>
+                        <td class="num mono">@l.Line.LineNo</td>
+                        <td>@l.Line.Description @if (!string.IsNullOrEmpty(l.Line.Sku)) {<span class="mono" style="color: var(--text-muted); font-size: 11px">@l.Line.Sku</span>}</td>
+                        <td class="num mono">@l.Line.Quantity.ToString("#,0.##")</td>
+                        <td class="num mono">@(done == 0 ? "" : done.ToString("#,0.##"))</td>
+                        <td class="num mono">@l.Line.Amount.ToString("#,0.00")</td>
+                        <td class="num">
+                            @if (l.QuantityLeft > 0)
+                            {
+                                <input class="f mono" style="width: 110px; text-align: right" type="number" min="0" step="any" max="@Q(l.QuantityLeft)"
+                                       name="qty_@l.Line.LineNo" value="0" aria-label="จำนวนที่ลดหนี้ รายการ @l.Line.LineNo (เหลือ @Q(l.QuantityLeft))"
+                                       x-model.number="q[@l.Line.LineNo]" />
+                                <div style="font-size: 11px; color: var(--text-muted)">เหลือ @l.QuantityLeft.ToString("#,0.##")</div>
+                            }
+                            else {<span class="chip mute">ครบแล้ว</span>}
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+
+    <section class="card" style="padding: 16px; display: grid; grid-template-columns: 220px 1fr 260px; gap: 16px; align-items: start">
+        <label class="fld"><span>ค่าส่งที่ลดหนี้ (เหลือ @b.ShippingLeft.ToString("#,0.00"))</span>
+            <input class="f mono" type="number" name="shipping" min="0" step="0.01" max="@Q(b.ShippingLeft)" value="0" x-model.number="ship" @(b.ShippingLeft <= 0 ? "disabled" : "") /></label>
+        <label class="fld"><span>เหตุผล <span class="req">*</span></span>
+            <input class="f" name="reason" required minlength="3" maxlength="500" placeholder="เช่น ลูกค้าคืนสินค้า 1 ชิ้น" /></label>
+        <div style="font-size: 13px">
+            <div style="display: flex; justify-content: space-between"><span>ยอดลดหนี้โดยประมาณ</span><b class="mono" x-text="money(estimate())"></b></div>
+            <div style="display: flex; justify-content: space-between; color: var(--text-dim)"><span>ยอดที่ยังลดหนี้ได้</span><span class="mono">@b.GrandLeft.ToString("#,0.00")</span></div>
+            <small style="color: var(--text-muted)">ระบบคำนวณยอดจริงตอนออก</small>
+        </div>
+    </section>
+
+    <div style="display: flex; gap: 8px; flex-wrap: wrap">
+        <button class="bt pri" type="submit" :disabled="estimate() <= 0"><i class="ti ti-receipt-refund" aria-hidden="true"></i>ออกใบลดหนี้ตามที่เลือก</button>
+        <button class="bt" type="submit" name="mode" value="all" formnovalidate
+                onclick="var r=this.form.reason.value; if(!r||r.trim().length<3){r=prompt('เหตุผลของใบลดหนี้');if(!r)return false;this.form.reason.value=r}">
+            ลดหนี้ทั้งหมดที่เหลือ (@b.GrandLeft.ToString("#,0.00"))</button>
+        <a class="bt" href="@Url.Action("Doc", new { id = d.Id })">กลับ</a>
+    </div>
+
+    @if (b.Credits.Count > 0)
+    {
+        <section class="card" style="padding: 16px">
+            <h2 style="margin: 0 0 8px; font-size: 15px">ใบลดหนี้ที่ออกแล้ว</h2>
+            @foreach (var c in b.Credits)
+            {
+                <div style="display: flex; gap: 12px; font-size: 13px"><a class="mono" href="@Url.Action("Doc", new { id = c.Doc.Id })">@c.Doc.DocNumber</a>
+                    <span class="mono">@c.Doc.GrandTotal.ToString("#,0.00")</span><span style="color: var(--text-dim)">@c.Doc.Reason</span></div>
+            }
+        </section>
+    }
+</form>
+
+<script>
+    function creditNote() {
+        const lines = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(b.Lines.ToDictionary(l => l.Line.LineNo.ToString(CultureInfo.InvariantCulture), l => new { qty = l.Line.Quantity, amount = l.Line.Amount })));
+        const allLines = @Q(allLines), discount = @Q(d.Discount), base = @Q(originalBase), grand = @Q(d.GrandTotal), left = @Q(b.GrandLeft);
+        return {
+            q: Object.fromEntries(Object.keys(lines).map(k => [k, 0])), ship: 0,
+            estimate() {
+                let amount = 0;
+                for (const [k, l] of Object.entries(lines)) amount += l.qty ? l.amount * (Number(this.q[k]) || 0) / l.qty : 0;
+                const disc = allLines ? discount * amount / allLines : 0;
+                const credit = amount + (Number(this.ship) || 0) - disc;
+                return base > 0 ? Math.min(Math.round(grand * credit / base * 100) / 100, left) : 0;
+            },
+            money(v) { return (v || 0).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); },
+        };
+    }
+</script>

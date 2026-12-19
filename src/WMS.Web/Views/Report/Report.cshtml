@@ -1,0 +1,100 @@
+@model WMS.Web.Services.Reports.ReportVm
+@{
+    // One report template for stock / orders / KPI. Data: WmsReportController -> WmsReportBuilder (same model as the Excel file).
+    Layout = "_WmsShellLayout";
+    ViewData["Title"] = Model.Title;
+    ViewData["WmsNav"] = "rep-" + Model.Kind;
+    var links = new[] { ("stock", "/Report/Stock", "ti-stack-2", "สต็อก"), ("orders", "/Report/Orders", "ti-file-text", "ออเดอร์"), ("kpi", "/Report/Kpi", "ti-gauge", "KPI งานคลัง") };
+    string Fmt(decimal v, string unit) => unit == "%" ? v.ToString("0.00") : unit == "k" ? v.ToString("#,0") + "k" : v.ToString("#,0.#");
+}
+@section Head {
+    <script defer src="~/js/wms-report.js" asp-append-version="true"></script>
+}
+<div class="pg rp" x-data="reportPage({ range: '@Model.Days', own: '@Model.OwnerId' })">
+    <section class="card">
+        <div class="flts">
+            <span class="seg" role="tablist" aria-label="รายงาน">
+                @foreach (var l in links)
+                {
+                    <a role="tab" href="@l.Item2" aria-selected="@(l.Item1 == Model.Kind ? "true" : "false")" class="sg @(l.Item1 == Model.Kind ? "on" : "")"><i class="ti @l.Item3"></i>@l.Item4</a>
+                }
+            </span>
+            <div class="drp" data-label="ช่วงเวลา" data-days="1" data-presets="0,7,14,30,90"><input type="hidden" data-role="days" x-model="range" @@change="go()" /></div>
+            <select class="f" style="width:170px" aria-label="Storer" x-model="own" @@change="go()">
+                <option value="">Storer: ทั้งหมด</option>
+                @foreach (var o in Model.Owners) { <option value="@o.Id" selected="@(Model.OwnerId == o.Id)">@o.Code · @o.Name</option> }
+            </select>
+            <button type="button" class="bt" @@click="go()"><i class="ti ti-refresh"></i>ดูรายงาน</button>
+            <span class="sp"></span>
+            <span class="hint">ข้อมูล ณ @Model.AsOf</span>
+            <a class="bt" :href="'/Report/@Model.Kind/Export?' + qs()"><i class="ti ti-file-spreadsheet"></i>Excel</a>
+            <button type="button" class="bt" @@click="window.print()"><i class="ti ti-printer"></i>พิมพ์ / PDF</button>
+        </div>
+        <div class="rp-h"><h1>@Model.Title</h1><span class="dim">@Model.Sub</span></div>
+    </section>
+
+    <div class="bkpis rp-k" style="grid-template-columns:repeat(@Model.Tiles.Count,1fr);margin:0">
+        @foreach (var t in Model.Tiles)
+        {
+            <div class="bkpi tone-@t.Tone"><div class="eb"><i class="dot"></i>@t.Label</div><div class="val">@t.Value<small>@t.Unit</small></div><div class="sub" style="max-width:none">@t.Sub</div></div>
+        }
+    </div>
+
+    <div class="rp-cs">
+        @foreach (var c in Model.Charts)
+        {
+            var max = c.Bars.Count == 0 ? 0 : c.Bars.Max(b => Math.Max(b.A, b.B));
+            var min = c.Unit == "%" ? Math.Floor(c.Bars.Where(b => b.A > 0).Select(b => b.A).DefaultIfEmpty(1).Min() - 0.2m) : 0m;
+            var span = max - min == 0 ? 1 : max - min;
+            <section class="card rp-c">
+                <header><div><h2>@c.Title</h2><small>@c.Sub</small></div><span class="sp"></span>
+                    <span class="lg"><i class="a"></i>@c.LegendA</span>
+                    @if (c.LegendB is not null) { <span class="lg"><i class="b"></i>@c.LegendB</span> }
+                </header>
+                <div class="bars" style="--n:@c.Bars.Count">
+                    @foreach (var b in c.Bars)
+                    {
+                        <div class="col" title="@b.Label · @c.LegendA @Fmt(b.A, c.Unit)@(c.LegendB is null ? "" : " · " + c.LegendB + " " + Fmt(b.B, c.Unit))">
+                            <div class="st">
+                                <span class="b1" style="height:@(Math.Max(0, (int)Math.Round((b.A - min) * 100 / span)))%">@if (b.A != 0) { <em>@Fmt(b.A, c.Unit)</em> }</span>
+                                @if (c.LegendB is not null) { <span class="b2" style="height:@(Math.Max(0, (int)Math.Round((b.B - min) * 100 / span)))%"></span> }
+                            </div>
+                            <label>@b.Label</label>
+                        </div>
+                    }
+                </div>
+            </section>
+        }
+    </div>
+
+    <section class="card" style="flex:1 1 auto">
+        <div class="flts"><b>@Model.TableTitle</b><span class="hint">@(Model.Rows.Count > WMS.Web.Services.Reports.WmsReportBuilder.ShowRows ? $"แสดง {WMS.Web.Services.Reports.WmsReportBuilder.ShowRows:#,0} จาก {Model.Rows.Count:#,0} รายการ · ทั้งหมดอยู่ใน Excel" : $"{Model.Rows.Count:#,0} รายการ")</span><span class="sp"></span><input class="f q" style="max-width:260px" placeholder="กรองในตาราง" x-model="tq" aria-label="กรองในตาราง"></div>
+        <div class="gw gfix">
+            <table class="g">
+                <colgroup>@for (var i = 0; i < Model.Cols.Count; i++) { if (i == 1) { <col> } else { <col style="width:@(Model.Cols[i].Num ? 120 : i == 0 ? 150 : 110)px"> } }</colgroup>
+                <thead><tr>@foreach (var col in Model.Cols) { <th class="@(col.Num ? "num" : "")">@col.H</th> }</tr></thead>
+                <tbody>
+                    @if (Model.Rows.Count == 0)
+                    {
+                        <tr class="emp"><td colspan="@Model.Cols.Count"><div class="empty">@EmptyTray.Icon<h3>ไม่มีข้อมูลในช่วงนี้</h3><p>ลองเลือกช่วงเวลาที่ยาวขึ้น หรือเลือก Storer ทั้งหมด</p></div></td></tr>
+                    }
+                    @foreach (var row in Model.Rows.Take(WMS.Web.Services.Reports.WmsReportBuilder.ShowRows))
+                    {
+                        <tr x-show="!tq || $el.textContent.toLowerCase().includes(tq.toLowerCase())">
+                            @for (var i = 0; i < row.Length; i++)
+                            {
+                                var num = Model.Cols[i].Num; var mono = num || i == 0 && Model.Kind == "stock";
+                                <td class="@(num ? "num " : "")@(mono ? "mono" : "")">@if (Model.Kind == "stock" && i == 9) { <span class="chip @(row[i] == "A" ? "ok" : row[i] == "B" ? "info" : "mute")">@row[i]</span> } else { @row[i] }</td>
+                            }
+                        </tr>
+                    }
+                </tbody>
+                @if (Model.Foot is not null)
+                {
+                    <tfoot><tr>@for (var i = 0; i < Model.Foot.Length; i++) { <td class="@(Model.Cols[i].Num ? "num mono" : "")"><b>@Model.Foot[i]</b></td> }</tr></tfoot>
+                }
+            </table>
+        </div>
+    </section>
+
+</div>

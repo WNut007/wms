@@ -1,0 +1,31 @@
+@model WMS.Web.Filters.ModuleUnavailableModel
+@{
+    Layout = null;
+}
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ไม่อยู่ในแพ็กเกจ</title>
+    <style>
+        body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
+               font-family: Inter, "Noto Sans Thai", system-ui, sans-serif; background: #F5F4EF; color: #1F2937; }
+        .box { max-width: 460px; padding: 36px 32px; background: #fff; border: 1px solid #E5E3DA; border-radius: 4px; text-align: center; }
+        h1 { font-size: 20px; margin: 0 0 10px; }
+        p { color: #6B7280; margin: 0 0 8px; line-height: 1.6; }
+        .plan { font-family: "JetBrains Mono", monospace; font-size: 12px; color: #6B7280; margin-bottom: 20px; }
+        a { display: inline-block; padding: 9px 16px; border: 1px solid #1F2937; border-radius: 3px; color: #1F2937; text-decoration: none; }
+        a:hover { background: #1F2937; color: #fff; }
+    </style>
+</head>
+<body>
+    <main class="box" role="alert">
+        <h1>หน้านี้ไม่อยู่ในแพ็กเกจของคุณ</h1>
+        <p>@Model.Message</p>
+        <p>ติดต่อผู้ให้บริการเพื่อเพิ่มโมดูล</p>
+        <div class="plan">แพ็กเกจปัจจุบัน: @Model.Modules.Label</div>
+        <a href="@Model.HomeUrl">กลับหน้าหลัก</a>
+    </main>
+</body>
+</html>

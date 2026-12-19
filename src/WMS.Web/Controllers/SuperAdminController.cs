@@ -103,6 +103,8 @@ FROM [master].[Tenants];", cancellationToken: ct));
         TenantCreateViewModel model,
         CancellationToken ct = default)
     {
+        if (!model.ModuleWms && !model.ModuleOms)
+            ModelState.AddModelError(nameof(model.ModuleWms), "Choose at least one module (OMS or WMS).");
         if (!ModelState.IsValid) return View(model);
 
         if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var actorId))
@@ -118,7 +120,8 @@ FROM [master].[Tenants];", cancellationToken: ct));
                 actorSuperAdminId: actorId,
                 ipAddress: HttpContext.Connection.RemoteIpAddress?.ToString(),
                 userAgent: Request.Headers.UserAgent.ToString(),
-                ct);
+                ct,
+                new WMS.Common.Multitenancy.TenantModules(model.ModuleWms, model.ModuleOms));
 
             // TempData carries the temp password through the redirect.
             // Displayed ONCE on the success page; never logged.
@@ -168,7 +171,7 @@ FROM [master].[Tenants];", cancellationToken: ct));
         var row = await conn.QuerySingleOrDefaultAsync<TenantDetailViewModel>(
             new CommandDefinition(@"
 SELECT
-    t.Id, t.Code, t.Name, t.DatabaseName, t.Status, t.CreatedAt, t.UpdatedAt,
+    t.Id, t.Code, t.Name, t.DatabaseName, t.Status, t.CreatedAt, t.UpdatedAt, t.ModuleWms, t.ModuleOms,
     (SELECT COUNT(*) FROM [master].[UserTenantMap] m WHERE m.TenantId = t.Id) AS UserCount,
     (SELECT TOP 1 m.UserEmail FROM [master].[UserTenantMap] m
        WHERE m.TenantId = t.Id AND m.IsDefault = 1) AS AdminEmail
@@ -222,6 +225,29 @@ WHERE t.Id = @id;",
             TempData["SuperAdminMessage"] = "Tenant reactivated.";
         }
         catch (InvalidOperationException ex)
+        {
+            TempData["SuperAdminError"] = ex.Message;
+        }
+        return RedirectToAction(nameof(TenantDetail), new { id });
+    }
+
+    // Product modules: OMS only / WMS only / both. A bundle-only offer is just
+    // both boxes ticked for every tenant.
+    [HttpPost("Tenants/{id:guid}/Modules")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> Modules(Guid id, bool moduleWms, bool moduleOms, CancellationToken ct = default)
+    {
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var actorId))
+            return RedirectToAction("Login", "SuperAdminAuth");
+
+        try
+        {
+            await _provisioning.SetModulesAsync(id, new WMS.Common.Multitenancy.TenantModules(moduleWms, moduleOms), actorId,
+                HttpContext.Connection.RemoteIpAddress?.ToString(),
+                Request.Headers.UserAgent.ToString(), ct);
+            TempData["SuperAdminMessage"] = "Modules updated.";
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
         {
             TempData["SuperAdminError"] = ex.Message;
         }

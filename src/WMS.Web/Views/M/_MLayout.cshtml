@@ -1,0 +1,38 @@
+@using System.Security.Claims
+@{
+    // Scan app layout: phone-first, same theme tokens as the desktop (oms.css), no sidebar. wms-m.js = shared helpers.
+    var whCode = User.FindFirst(WMS.Common.Auth.WmsClaimTypes.WarehouseCode)?.Value ?? "WH-DM01";
+    var userName = User.FindFirst(ClaimTypes.Name)?.Value ?? User.Identity?.Name ?? "";
+    var back = ViewData["Back"] as string;
+    var csrf = Context.RequestServices.GetRequiredService<Microsoft.AspNetCore.Antiforgery.IAntiforgery>().GetAndStoreTokens(Context).RequestToken;
+}
+<!DOCTYPE html>
+<html lang="th" data-theme="light">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#1f4d2b" />
+    <meta name="csrf" content="@csrf" />
+    <title>@ViewData["Title"] · WMS Scan</title>
+    <script>(function () { try { var t = localStorage.getItem('wms.theme'); if (t === 'light' || t === 'midnight' || t === 'slate' || t === 'purple') document.documentElement.setAttribute('data-theme', t); } catch (e) { } })();</script>
+    <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@@400;500;700&family=Roboto+Mono:wght@@400;500;600&family=IBM+Plex+Sans+Thai:wght@@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@@tabler/icons-webfont@@3.19.0/dist/tabler-icons.min.css" />
+    <link rel="stylesheet" href="~/css/oms.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/wms-mobile.css" asp-append-version="true" />
+    @RenderSection("Head", required: false)
+    <script defer src="~/js/wms-m.js" asp-append-version="true"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@@3.14.1/dist/cdn.min.js"></script>
+</head>
+<body class="mb">
+    <header class="mb-top">
+        @if (back is not null) { <a class="mb-ib" href="@back" aria-label="กลับ"><i class="ti ti-arrow-left"></i></a> } else { <span class="mb-logo">WMS</span> }
+        <div class="mb-tt"><b>@ViewData["Title"]</b>@if (ViewData["Sub"] is string sub) { <small>@sub</small> }</div>
+        <span class="mb-wh mono">@whCode</span>
+        <span class="mb-net" title="ออนไลน์ · ไม่มีรายการค้างส่ง"><i class="ti ti-wifi"></i></span>
+    </header>
+    <main class="mb-main">@RenderBody()</main>
+    @RenderSection("Bar", required: false)
+    <div class="mb-toast" x-data="{ m: '' }" x-show="m" x-cloak x-text="m" @@mtoast.window="m = $event.detail; setTimeout(() => m = '', 2200)"></div>
+    <script>window.mt = function (m) { window.dispatchEvent(new CustomEvent('mtoast', { detail: m + ' · ตัวอย่างหน้าจอ' })); };</script>
+</body>
+</html>

@@ -24,7 +24,8 @@ public sealed record CycleCountFilter(
     string? Status = null,         // 'Counting'|'Review'|'Applied'|'Cancelled'
     string? WarehouseCode = null,
     string SortBy = "startedAt",
-    bool SortDesc = true);
+    bool SortDesc = true,
+    Guid? WarehouseId = null);     // scan app: the signed-in warehouse (IX_CycleCounts_Warehouse)
 
 // Phase 12 — chip-count aggregate (Phase 10A pattern). Counts share
 // search + warehouse filter; ignore status.

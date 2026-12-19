@@ -20,6 +20,12 @@ using WMS.BLL.Services.Counts;
 using WMS.BLL.Services.Inbound;
 using WMS.BLL.Services.Inventory;
 using WMS.BLL.Services.Outbound;
+using WMS.BLL.Services.Oms;
+using WMS.DAL.Repositories.Oms;
+using WMS.Web.Services.Oms;
+using WMS.Web.Services.Oms.Platforms;
+using WMS.BLL.Services.Oms.Platforms;
+using Microsoft.AspNetCore.DataProtection;
 using WMS.BLL.Strategies.Allocation;
 using WMS.DAL.Repositories.Counts;
 using WMS.DAL.Multitenancy;
@@ -48,7 +54,8 @@ builder.Host.UseSerilog((context, services, configuration) =>
         .Enrich.FromLogContext();
 });
 
-builder.Services.AddControllersWithViews();
+// Product modules per tenant (OMS only / WMS only / both): one global gate.
+builder.Services.AddControllersWithViews(o => { o.Filters.Add<WMS.Web.Filters.ModuleGateFilter>(); o.Filters.Add<WMS.Web.Filters.ListSizeClampFilter>(); });
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddMemoryCache();
 
@@ -72,6 +79,20 @@ builder.Services
         opts.AccessDeniedPath = "/Auth/Forbidden";
         opts.ExpireTimeSpan = TimeSpan.FromHours(8);
         opts.SlidingExpiration = true;
+        // Shared login: an OMS page asking for sign-in sends the user to the OMS-branded page.
+        opts.Events.OnRedirectToLogin = ctx =>
+        {
+            if (ctx.Request.Headers.XRequestedWith == "XMLHttpRequest")
+            {
+                ctx.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                return Task.CompletedTask;
+            }
+            var uri = ctx.RedirectUri;
+            if (ctx.Request.Path.StartsWithSegments("/Oms", StringComparison.OrdinalIgnoreCase))
+                uri = uri.Replace("/Auth/Login", "/oms/login", StringComparison.OrdinalIgnoreCase);
+            ctx.Response.Redirect(uri);
+            return Task.CompletedTask;
+        };
     })
     .AddCookie(SuperAdminAuthScheme.Name, opts =>
     {
@@ -95,6 +116,7 @@ builder.Services.AddScoped<ITenantContext, TenantContext>();
 // Tenant connection factory uses IMemoryCache (5-min sliding) so we hit
 // master.Tenants at most once per tenant per 5 minutes. Singleton so the
 // cache reference is shared across all requests.
+builder.Services.AddSingleton<WMS.Common.Auditing.IAuditContextProvider, WMS.Web.Auth.HttpAuditContextProvider>();
 builder.Services.AddSingleton<ITenantConnectionFactory>(sp =>
 {
     var cfg = sp.GetRequiredService<IConfiguration>();
@@ -106,7 +128,8 @@ builder.Services.AddSingleton<ITenantConnectionFactory>(sp =>
         ?? throw new InvalidOperationException(
             "ConnectionString 'TenantTemplate' is not configured. " +
             "Expected a template containing '{0}' for the database name.");
-    return new TenantConnectionFactory(master, template, cache);
+    return new TenantConnectionFactory(master, template, cache,
+        sp.GetRequiredService<WMS.Common.Auditing.IAuditContextProvider>());
 });
 
 // Master DB factory — singleton because the connection string is fixed.
@@ -120,20 +143,56 @@ builder.Services.AddSingleton<IMasterConnectionFactory>(sp =>
 });
 
 builder.Services.AddScoped<IUserRepositoryFactory, UserRepositoryFactory>();
+builder.Services.AddScoped<IUserBadgeRepositoryFactory, UserBadgeRepositoryFactory>();
+builder.Services.AddScoped<WMS.Web.Services.Auth.BadgeLoginService>();
 builder.Services.AddScoped<IUserTenantMapRepository, UserTenantMapRepository>();
 builder.Services.AddScoped<IWarehouseRepositoryFactory, WarehouseRepositoryFactory>();
 builder.Services.AddScoped<IPermissionRepositoryFactory, PermissionRepositoryFactory>();
 builder.Services.AddScoped<IStockRepositoryFactory, StockRepositoryFactory>();
 builder.Services.AddScoped<IStockMovementRepositoryFactory, StockMovementRepositoryFactory>();
 builder.Services.AddScoped<ILotRepositoryFactory, LotRepositoryFactory>();
+// Phase 1 enterprise: inventory policies, lot attribute templates, audit trail search.
+builder.Services.AddScoped<WMS.DAL.Repositories.Master.IInventoryPolicyRepositoryFactory, WMS.DAL.Repositories.Master.InventoryPolicyRepositoryFactory>();
+builder.Services.AddScoped<WMS.DAL.Repositories.Master.ILotAttributeRepositoryFactory, WMS.DAL.Repositories.Master.LotAttributeRepositoryFactory>();
+builder.Services.AddScoped<WMS.DAL.Repositories.Audit.IChangeLogRepositoryFactory, WMS.DAL.Repositories.Audit.ChangeLogRepositoryFactory>();
+builder.Services.AddScoped<WMS.DAL.Repositories.Audit.IAuditViewRepositoryFactory, WMS.DAL.Repositories.Audit.AuditViewRepositoryFactory>();
+builder.Services.AddScoped<WMS.DAL.Repositories.Reports.IWmsReportRepositoryFactory, WMS.DAL.Repositories.Reports.WmsReportRepositoryFactory>();
+builder.Services.AddScoped<WMS.DAL.Repositories.Mobile.IMobileScanRepositoryFactory, WMS.DAL.Repositories.Mobile.MobileScanRepositoryFactory>();
+builder.Services.AddScoped<WMS.BLL.Services.Inventory.ILotAttributeRulesService, WMS.BLL.Services.Inventory.LotAttributeRulesService>();
+builder.Services.AddScoped<WMS.DAL.Repositories.Inventory.Serials.ISerialScanRepositoryFactory, WMS.DAL.Repositories.Inventory.Serials.SerialScanRepositoryFactory>();
+builder.Services.AddScoped<WMS.DAL.Repositories.Inventory.Serials.ISerialRegisterRepositoryFactory, WMS.DAL.Repositories.Inventory.Serials.SerialRegisterRepositoryFactory>();
+builder.Services.AddScoped<WMS.DAL.Repositories.Inventory.Serials.IMobileSerialRepositoryFactory, WMS.DAL.Repositories.Inventory.Serials.MobileSerialRepositoryFactory>();
+builder.Services.AddScoped<WMS.BLL.Services.Inventory.ISerialScanService, WMS.BLL.Services.Inventory.SerialScanService>();
+builder.Services.AddScoped<WMS.BLL.Services.Inventory.IStockMoveService, WMS.BLL.Services.Inventory.StockMoveService>();
 builder.Services.AddScoped<IPalletRepositoryFactory, PalletRepositoryFactory>();
 builder.Services.AddScoped<IProductRepositoryFactory, ProductRepositoryFactory>();
+builder.Services.AddScoped<WMS.DAL.Repositories.Printing.IPrintTemplateRepositoryFactory, WMS.DAL.Repositories.Printing.PrintTemplateRepositoryFactory>();
+builder.Services.AddScoped<WMS.Web.Services.Printing.PrintDocService>();
+builder.Services.AddScoped<WMS.DAL.Repositories.Master.PackKeys.IPackKeyRepositoryFactory, WMS.DAL.Repositories.Master.PackKeys.PackKeyRepositoryFactory>();
+builder.Services.AddScoped<WMS.DAL.Repositories.Master.Parties.IPartyRepositoryFactory, WMS.DAL.Repositories.Master.Parties.PartyRepositoryFactory>();
+builder.Services.AddScoped<WMS.DAL.Repositories.Master.Site.ISiteRepositoryFactory, WMS.DAL.Repositories.Master.Site.SiteRepositoryFactory>();
+builder.Services.AddScoped<WMS.DAL.Repositories.Inventory.Flow.IInventoryFlowRepositoryFactory, WMS.DAL.Repositories.Inventory.Flow.InventoryFlowRepositoryFactory>();
+builder.Services.AddScoped<WMS.DAL.Repositories.Inventory.Kitting.IKitWorkOrderRepositoryFactory, WMS.DAL.Repositories.Inventory.Kitting.KitWorkOrderRepositoryFactory>();
+builder.Services.AddScoped<WMS.DAL.Repositories.Inventory.Kitting.IKitSerialRepositoryFactory, WMS.DAL.Repositories.Inventory.Kitting.KitSerialRepositoryFactory>();
+builder.Services.AddScoped<WMS.BLL.Services.Inventory.IKitSerialService, WMS.BLL.Services.Inventory.KitSerialService>();
+builder.Services.AddScoped<WMS.BLL.Services.Inventory.IKitWorkOrderService, WMS.BLL.Services.Inventory.KitWorkOrderService>();
+builder.Services.AddScoped<WMS.DAL.Repositories.Master.Skus.ISkuRepositoryFactory, WMS.DAL.Repositories.Master.Skus.SkuRepositoryFactory>();
+builder.Services.AddScoped<WMS.DAL.Repositories.Inventory.TransferDocs.ITransferDocRepositoryFactory, WMS.DAL.Repositories.Inventory.TransferDocs.TransferDocRepositoryFactory>();
+builder.Services.AddScoped<WMS.DAL.Repositories.Inbound.Docs.IPoDocRepositoryFactory, WMS.DAL.Repositories.Inbound.Docs.PoDocRepositoryFactory>();
+builder.Services.AddScoped<WMS.DAL.Repositories.Outbound.Docs.ISoDocRepositoryFactory, WMS.DAL.Repositories.Outbound.Docs.SoDocRepositoryFactory>();
+builder.Services.AddScoped<WMS.DAL.Repositories.Dashboard.IWmsDashboardRepositoryFactory, WMS.DAL.Repositories.Dashboard.WmsDashboardRepositoryFactory>();
+builder.Services.AddScoped<WMS.Web.Services.Wms.WmsNavCounts>();
+builder.Services.AddScoped<WMS.DAL.Repositories.Inbound.Docs.IReceiptDocRepositoryFactory, WMS.DAL.Repositories.Inbound.Docs.ReceiptDocRepositoryFactory>();
+builder.Services.AddScoped<WMS.DAL.Repositories.Inbound.Docs.IAsnDocRepositoryFactory, WMS.DAL.Repositories.Inbound.Docs.AsnDocRepositoryFactory>();
 builder.Services.AddScoped<ICustomerRepositoryFactory, CustomerRepositoryFactory>();
 builder.Services.AddScoped<IProductCategoryRepositoryFactory, ProductCategoryRepositoryFactory>();
 builder.Services.AddScoped<IUomRepositoryFactory, UomRepositoryFactory>();
 builder.Services.AddScoped<ICarrierRepositoryFactory, CarrierRepositoryFactory>();
 builder.Services.AddScoped<IOwnerRepositoryFactory, OwnerRepositoryFactory>();
 builder.Services.AddScoped<ILocationRepositoryFactory, LocationRepositoryFactory>();
+builder.Services.AddScoped<WMS.DAL.Repositories.Master.Layout.ILayoutRepositoryFactory, WMS.DAL.Repositories.Master.Layout.LayoutRepositoryFactory>();
+builder.Services.AddScoped<WMS.DAL.Repositories.Master.Equipment.IEquipmentRepositoryFactory, WMS.DAL.Repositories.Master.Equipment.EquipmentRepositoryFactory>();
+builder.Services.AddScoped<WMS.DAL.Repositories.Security.Org.IOrgRepositoryFactory, WMS.DAL.Repositories.Security.Org.OrgRepositoryFactory>();
 builder.Services.AddScoped<IStockService, StockService>();
 builder.Services.AddScoped<IReceivingService, ReceivingService>();
 builder.Services.AddScoped<IPurchaseOrderRepositoryFactory, PurchaseOrderRepositoryFactory>();
@@ -149,6 +208,13 @@ builder.Services.AddScoped<IAdjustmentService, AdjustmentService>();
 // Phase 12 — Cycle Counts (counts.* domain).
 builder.Services.AddScoped<ICycleCountRepositoryFactory, CycleCountRepositoryFactory>();
 builder.Services.AddScoped<ICycleCountService, CycleCountService>();
+builder.Services.AddScoped<ICountPlanRepositoryFactory, CountPlanRepositoryFactory>();
+builder.Services.AddScoped<ICountPlanService, CountPlanService>();
+builder.Services.AddScoped<WMS.DAL.Repositories.Inventory.Balance.IBalanceRepositoryFactory, WMS.DAL.Repositories.Inventory.Balance.BalanceRepositoryFactory>();
+builder.Services.AddScoped<WMS.DAL.Repositories.Inventory.Putaway.IPutawayDeskRepositoryFactory, WMS.DAL.Repositories.Inventory.Putaway.PutawayDeskRepositoryFactory>();
+builder.Services.AddScoped<WMS.DAL.Repositories.Master.Policies.IPolicyDeskRepositoryFactory, WMS.DAL.Repositories.Master.Policies.PolicyDeskRepositoryFactory>();
+builder.Services.AddScoped<WMS.DAL.Repositories.Inventory.AdjustDocs.IAdjustDocRepositoryFactory, WMS.DAL.Repositories.Inventory.AdjustDocs.AdjustDocRepositoryFactory>();
+builder.Services.AddScoped<WMS.BLL.Services.Inventory.IAdjustDocService, WMS.BLL.Services.Inventory.AdjustDocService>();
 
 // Phase 13 — Inter-warehouse Transfers (ADR-012).
 builder.Services.AddScoped<ITransferOrderRepositoryFactory, TransferOrderRepositoryFactory>();
@@ -161,21 +227,34 @@ builder.Services.AddScoped<ISalesOrderService, SalesOrderService>();
 // Phase 14B — Allocation primitive (ADR-005).
 builder.Services.AddScoped<IOrderAllocationRepositoryFactory, OrderAllocationRepositoryFactory>();
 builder.Services.AddScoped<IAllocationService, AllocationService>();
+builder.Services.AddScoped<IAllocationReleaseService, AllocationReleaseService>();
+builder.Services.AddScoped<WMS.DAL.Repositories.Outbound.Docs.IAllocRoundRepositoryFactory, WMS.DAL.Repositories.Outbound.Docs.AllocRoundRepositoryFactory>();
+builder.Services.AddSingleton<IAllocationRoundQueue, WMS.Web.Services.Outbound.HangfireAllocationRoundQueue>();
+builder.Services.AddScoped<IAllocationRoundService, AllocationRoundService>();
+builder.Services.AddScoped<WMS.Web.Services.Outbound.AllocationRoundJob>();
 // Strategy registrations — every IAllocationStrategy here flows into
 // the resolver's DI-injected IEnumerable<>. Adding FEFO/Tier/etc.
 // later is one more AddScoped line; no service-code change.
 builder.Services.AddScoped<IAllocationStrategy, FifoAllocationStrategy>();
+builder.Services.AddScoped<IAllocationStrategy, FefoAllocationStrategy>();
 builder.Services.AddScoped<IAllocationStrategyResolver, AllocationStrategyResolver>();
 
 // Phase 14C — Pick task generation + execution.
 builder.Services.AddScoped<IPickTaskRepositoryFactory, PickTaskRepositoryFactory>();
 builder.Services.AddScoped<IPickTaskService, PickTaskService>();
+builder.Services.AddScoped<WMS.DAL.Repositories.Outbound.Docs.IStrategyRepositoryFactory, WMS.DAL.Repositories.Outbound.Docs.StrategyRepositoryFactory>();
+builder.Services.AddScoped<WMS.DAL.Repositories.Outbound.Docs.IPickWaveRepositoryFactory, WMS.DAL.Repositories.Outbound.Docs.PickWaveRepositoryFactory>();
+builder.Services.AddScoped<WMS.DAL.Repositories.Outbound.Docs.IShipLoadRepositoryFactory, WMS.DAL.Repositories.Outbound.Docs.ShipLoadRepositoryFactory>();
+builder.Services.AddScoped<IPickShortHandler, WMS.BLL.Services.Outbound.Picking.PickShortHandler>();
+builder.Services.AddScoped<WMS.BLL.Services.Outbound.Picking.IPickWaveService, WMS.BLL.Services.Outbound.Picking.PickWaveService>();
 
 // Phase 14D — Pack task workflow.
 builder.Services.AddScoped<IPackTaskRepositoryFactory, PackTaskRepositoryFactory>();
 builder.Services.AddScoped<ICartonRepositoryFactory, CartonRepositoryFactory>();
 builder.Services.AddScoped<IBoxTypeRepositoryFactory, BoxTypeRepositoryFactory>();
 builder.Services.AddScoped<IPackTaskService, PackTaskService>();
+builder.Services.AddScoped<WMS.DAL.Repositories.Outbound.PackStation.IPackStationRepositoryFactory, WMS.DAL.Repositories.Outbound.PackStation.PackStationRepositoryFactory>();
+builder.Services.AddScoped<WMS.BLL.Services.Outbound.PackStation.IPackStationService, WMS.BLL.Services.Outbound.PackStation.PackStationService>();
 
 // Phase 14E — Ship workflow.
 builder.Services.AddScoped<IShipmentRepositoryFactory, ShipmentRepositoryFactory>();
@@ -184,6 +263,81 @@ builder.Services.AddScoped<IShipmentService, ShipmentService>();
 // Phase 17 (ADR-009) — Pack video.
 builder.Services.AddScoped<IPackVideoRepositoryFactory, PackVideoRepositoryFactory>();
 builder.Services.AddScoped<IPackVideoService, PackVideoService>();
+
+// OMS — off-platform orders (docs/oms). Own layout + Owner context.
+builder.Services.AddScoped<IOmsRepositoryFactory, OmsRepositoryFactory>();
+builder.Services.AddScoped<IChannelOrderService, ChannelOrderService>();
+builder.Services.AddScoped<WMS.BLL.Services.Oms.Drafts.IOrderDraftService, WMS.BLL.Services.Oms.Drafts.OrderDraftService>();
+builder.Services.AddScoped<IOrderImportService, OrderImportService>();
+builder.Services.AddScoped<IOmsOwnerContext, OmsOwnerContext>();
+builder.Services.AddSingleton<OmsBulkFileStore>();
+builder.Services.AddScoped<OmsBulkJobRunner>();
+builder.Services.AddScoped<IOrderReleaseService, OrderReleaseService>();
+builder.Services.AddScoped<ISalesOrderReturnToStockService, SalesOrderReturnToStockService>();
+builder.Services.AddScoped<IOrderCancelService, OrderCancelService>();
+builder.Services.AddScoped<ISkuMappingService, SkuMappingService>();
+builder.Services.AddScoped<OmsWmsSyncJob>();
+
+// OMS marketplace connectors (Shopee / Lazada / TikTok). Each tenant brings its
+// own developer app; secrets + tokens are encrypted with Data Protection. In
+// production set DataProtection:KeysPath so keys survive restarts and are shared
+// across instances (the platform tokens can't be decrypted without them).
+{
+    var dp = builder.Services.AddDataProtection();
+    var keysPath = builder.Configuration["DataProtection:KeysPath"];
+    if (!string.IsNullOrWhiteSpace(keysPath))
+        dp.PersistKeysToFileSystem(new DirectoryInfo(keysPath));
+}
+builder.Services.AddHttpClient(HttpClientPlatformProvider.ClientName, c =>
+{
+    c.Timeout = TimeSpan.FromSeconds(60);
+    c.DefaultRequestHeaders.UserAgent.ParseAdd("WMS-OMS/1.0");
+});
+builder.Services.AddSingleton<ISecretProtector, DataProtectionSecretProtector>();
+builder.Services.AddSingleton<IPlatformHttpClientProvider, HttpClientPlatformProvider>();
+builder.Services.AddSingleton<IPlatformAdapter, ShopeeAdapter>();
+builder.Services.AddSingleton<IPlatformAdapter, LazadaAdapter>();
+builder.Services.AddSingleton<IPlatformAdapter, TikTokAdapter>();
+builder.Services.AddSingleton<IPlatformAdapterRegistry, PlatformAdapterRegistry>();
+builder.Services.AddScoped<PlatformContextFactory>();
+builder.Services.AddScoped<PlatformOrderIngestor>();
+builder.Services.AddScoped<OmsLabelFileStore>();
+builder.Services.AddScoped<ILabelFileStore>(sp => sp.GetRequiredService<OmsLabelFileStore>());
+builder.Services.AddScoped<IPlatformSyncService, PlatformSyncService>();
+builder.Services.AddScoped<IPlatformConnectService, PlatformConnectService>();
+builder.Services.AddScoped<WMS.BLL.Services.Oms.Stock.IStockSyncService, WMS.BLL.Services.Oms.Stock.StockSyncService>();
+// Carrier APIs register as ICarrierAdapter when a carrier's keys arrive; until then every carrier works without API.
+builder.Services.AddScoped<WMS.BLL.Services.Oms.Carriers.ICarrierShippingService>(sp => new WMS.BLL.Services.Oms.Carriers.CarrierShippingService(
+    sp.GetRequiredService<IOmsRepositoryFactory>(), sp.GetServices<WMS.BLL.Services.Oms.Carriers.ICarrierAdapter>(),
+    sp.GetRequiredService<ISecretProtector>(), sp.GetRequiredService<ILabelFileStore>(),
+    sp.GetRequiredService<ILogger<WMS.BLL.Services.Oms.Carriers.CarrierShippingService>>()));
+// Hand-off to a customer's own warehouse system (OMS-only plan): API /api/oms/v1 + signed webhooks.
+builder.Services.Configure<WMS.BLL.Services.Oms.External.ExternalWmsOptions>(builder.Configuration.GetSection(WMS.BLL.Services.Oms.External.ExternalWmsOptions.SectionName));
+builder.Services.AddHttpClient(WMS.Web.Services.Oms.External.ExternalWmsWebhookSender.ClientName, c =>
+{
+    c.Timeout = TimeSpan.FromSeconds(15);
+    c.DefaultRequestHeaders.UserAgent.ParseAdd("WMS-OMS-Webhook/1.0");
+}).ConfigurePrimaryHttpMessageHandler(WMS.Web.Services.Oms.External.ExternalWmsWebhookSender.CreateHandler);
+builder.Services.AddSingleton<WMS.BLL.Services.Oms.External.IExternalWmsWebhookSender, WMS.Web.Services.Oms.External.ExternalWmsWebhookSender>();
+builder.Services.AddScoped<WMS.BLL.Services.Oms.External.IExternalWmsPushService, WMS.BLL.Services.Oms.External.ExternalWmsPushService>();
+builder.Services.AddScoped<WMS.BLL.Services.Oms.External.IExternalWmsApiService, WMS.BLL.Services.Oms.External.ExternalWmsApiService>();
+builder.Services.AddScoped<WMS.BLL.Services.Oms.External.IExternalWmsSettingsService, WMS.BLL.Services.Oms.External.ExternalWmsSettingsService>();
+builder.Services.AddScoped<WMS.BLL.Services.Oms.Returns.IReturnService, WMS.BLL.Services.Oms.Returns.ReturnService>();
+builder.Services.AddScoped<WMS.BLL.Services.Oms.TaxDocs.ITaxDocService, WMS.BLL.Services.Oms.TaxDocs.TaxDocService>();
+// Item 9: slip + order verification. The AI key (Oms:Ai:AnthropicApiKey) is app-wide; empty = staff type slip values.
+builder.Services.Configure<WMS.BLL.Services.Oms.Verification.OmsAiOptions>(builder.Configuration.GetSection(WMS.BLL.Services.Oms.Verification.OmsAiOptions.SectionName));
+builder.Services.AddSingleton<WMS.BLL.Services.Oms.Verification.IVerificationAi, WMS.BLL.Services.Oms.Verification.ClaudeVerificationAi>();
+builder.Services.AddScoped<WMS.BLL.Services.Oms.Verification.ISlipImageSource, OmsSlipImageSource>();
+builder.Services.AddScoped<WMS.BLL.Services.Oms.Verification.VerificationService>();
+builder.Services.AddScoped<WMS.BLL.Services.Oms.Verification.IVerificationService>(sp => sp.GetRequiredService<WMS.BLL.Services.Oms.Verification.VerificationService>());
+builder.Services.AddScoped<WMS.BLL.Services.Oms.Verification.IOrderVerifier>(sp => sp.GetRequiredService<WMS.BLL.Services.Oms.Verification.VerificationService>());
+builder.Services.AddScoped<OmsVerifyJob>();
+builder.Services.AddScoped<WMS.BLL.Services.Oms.Billing.IBillingService>(sp =>
+    new WMS.BLL.Services.Oms.Billing.BillingService(sp.GetRequiredService<WMS.DAL.Repositories.Oms.IOmsRepositoryFactory>()));
+builder.Services.AddScoped<WMS.BLL.Services.Oms.Carriers.ICodPayoutService>(sp =>
+    new WMS.BLL.Services.Oms.Carriers.CodPayoutService(sp.GetRequiredService<WMS.DAL.Repositories.Oms.IOmsRepositoryFactory>()));
+builder.Services.AddSingleton<IOmsTenantResolver, OmsTenantResolver>();
+builder.Services.AddScoped<OmsPlatformSyncJob>();
 
 // Phase 23 — Reports aggregation surface.
 builder.Services.AddScoped<IReportRepositoryFactory, ReportRepositoryFactory>();
@@ -251,6 +405,7 @@ else
 // is shared. TenantValidationMiddleware reads through this on every
 // authenticated request.
 builder.Services.AddSingleton<ITenantStatusReader, TenantStatusReader>();
+builder.Services.AddSingleton<ITenantModuleReader, TenantModuleReader>();
 
 // FluentValidation — server-side validators for Phase 7 admin CRUD
 // view-models. DataAnnotations on the view-models drive jQuery
@@ -321,6 +476,20 @@ builder.Configuration.GetSection(SecurityHeadersOptions.SectionName)
     .Bind(securityHeaders);
 builder.Services.AddSingleton(securityHeaders);
 
+// Speed review 2026-12-17: compress HTML / JSON / CSS / JS (Orders HTML ~100 KB -> ~15 KB). Fastest level keeps CPU low.
+builder.Services.AddResponseCompression(o =>
+{
+    o.EnableForHttps = true;
+    o.Providers.Add<Microsoft.AspNetCore.ResponseCompression.BrotliCompressionProvider>();
+    o.Providers.Add<Microsoft.AspNetCore.ResponseCompression.GzipCompressionProvider>();
+    o.MimeTypes = Microsoft.AspNetCore.ResponseCompression.ResponseCompressionDefaults.MimeTypes
+        .Concat(new[] { "image/svg+xml", "application/manifest+json" });
+});
+builder.Services.Configure<Microsoft.AspNetCore.ResponseCompression.BrotliCompressionProviderOptions>(o =>
+    o.Level = System.IO.Compression.CompressionLevel.Fastest);
+builder.Services.Configure<Microsoft.AspNetCore.ResponseCompression.GzipCompressionProviderOptions>(o =>
+    o.Level = System.IO.Compression.CompressionLevel.Fastest);
+
 var app = builder.Build();
 
 if (!app.Environment.IsDevelopment())
@@ -341,7 +510,22 @@ if (!app.Environment.IsDevelopment())
 app.UseSecurityHeaders(securityHeaders);
 
 app.UseHttpsRedirection();
-app.UseStaticFiles();
+app.UseResponseCompression();
+// Static files: "?v=" (asp-append-version) URLs change whenever the file changes, so the browser may keep them a year
+// without asking again; before this every page click re-validated ~10 css/js files. lib/fonts/img: 7 days.
+app.UseStaticFiles(new StaticFileOptions
+{
+    OnPrepareResponse = ctx =>
+    {
+        var req = ctx.Context.Request;
+        var path = req.Path.Value ?? "";
+        ctx.Context.Response.Headers.CacheControl =
+            req.Query.ContainsKey("v") ? "public, max-age=31536000, immutable"
+            : path.StartsWith("/lib/", StringComparison.OrdinalIgnoreCase) || path.StartsWith("/fonts/", StringComparison.OrdinalIgnoreCase)
+              || path.StartsWith("/img/", StringComparison.OrdinalIgnoreCase) ? "public, max-age=604800"
+            : "no-cache";
+    },
+});
 app.UseSerilogRequestLogging();
 app.UseRouting();
 
@@ -389,11 +573,51 @@ app.MapHangfireDashboard("/hangfire", new Hangfire.DashboardOptions
 // stable JobId from PackVideoRetentionOptions). Cron resolved from
 // config; default is "0 3 * * *" (03:00 UTC daily).
 {
+    // Leftover id from before Billing moved to "oms-billing-collect": its type no longer loads (JobLoadException).
+    RecurringJob.RemoveIfExists("billing-collect");
     var retentionOptions = app.Services.GetRequiredService<IOptions<PackVideoRetentionOptions>>().Value;
     RecurringJob.AddOrUpdate<PackVideoRetentionCleanupJob>(
         retentionOptions.JobId,
         job => job.ExecuteAsync(CancellationToken.None),
         retentionOptions.CronSchedule,
+        new RecurringJobOptions { TimeZone = TimeZoneInfo.Utc });
+
+    // WMS allocation rounds: auto-round rules + restart recovery every minute (rounds themselves run as enqueued jobs).
+    RecurringJob.AddOrUpdate<WMS.Web.Services.Outbound.AllocationRoundJob>(
+        WMS.Web.Services.Outbound.AllocationRoundJob.JobId,
+        job => job.TickAsync(CancellationToken.None),
+        Cron.Minutely(),
+        new RecurringJobOptions { TimeZone = TimeZoneInfo.Utc });
+
+    // OMS: follow WMS sales order statuses every minute (until outbox events exist).
+    RecurringJob.AddOrUpdate<OmsWmsSyncJob>(
+        OmsWmsSyncJob.JobId,
+        job => job.ExecuteAsync(CancellationToken.None),
+        Cron.Minutely(),
+        new RecurringJobOptions { TimeZone = TimeZoneInfo.Utc });
+
+    // OMS marketplace connectors: inbox / polling / label jobs every minute,
+    // tracking every 30 minutes.
+    RecurringJob.AddOrUpdate<OmsPlatformSyncJob>(
+        OmsPlatformSyncJob.SyncJobId,
+        job => job.SyncAsync(CancellationToken.None),
+        Cron.Minutely(),
+        new RecurringJobOptions { TimeZone = TimeZoneInfo.Utc });
+    RecurringJob.AddOrUpdate<OmsPlatformSyncJob>(
+        OmsPlatformSyncJob.TrackingJobId,
+        job => job.TrackingAsync(CancellationToken.None),
+        "*/30 * * * *",
+        new RecurringJobOptions { TimeZone = TimeZoneInfo.Utc });
+    // OMS verification: read new slips, run order rules on orders not yet checked.
+    RecurringJob.AddOrUpdate<OmsVerifyJob>(
+        OmsVerifyJob.JobId,
+        job => job.ExecuteAsync(CancellationToken.None),
+        Cron.Minutely(),
+        new RecurringJobOptions { TimeZone = TimeZoneInfo.Utc });
+    RecurringJob.AddOrUpdate<OmsPlatformSyncJob>(
+        OmsPlatformSyncJob.BillingJobId,
+        job => job.BillingAsync(CancellationToken.None),
+        "7 * * * *",
         new RecurringJobOptions { TimeZone = TimeZoneInfo.Utc });
 }
 

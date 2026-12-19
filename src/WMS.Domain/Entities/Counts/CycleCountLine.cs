@@ -27,6 +27,9 @@ public sealed class CycleCountLine
 
     public decimal ExpectedQuantity { get; set; }
     public decimal? CountedQuantity { get; set; }
+    public decimal? RecountQuantity { get; set; }   // second count (migration 104); final qty = RecountQuantity ?? CountedQuantity
+    public Guid? CountedBy { get; set; }
+    public Guid? RecountBy { get; set; }
 
     public string LineStatus { get; set; } = "Pending";
     public string? Notes { get; set; }

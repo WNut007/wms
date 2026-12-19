@@ -1,0 +1,15 @@
+@model OmsSkuListViewModel
+@{
+    ViewData["Title"] = "จับคู่ SKU";
+}
+<div class="oms-head">
+    <div style="min-width: 0; flex: 1 1 100%">
+        <p class="oms-eyebrow mono">OMS · @Model.Owner.Name</p>
+        <h1>จับคู่ SKU</h1>
+        <p style="margin: 4px 0 0; color: var(--text-dim); font-size: 13px">สินค้าที่ขายในแต่ละช่องทาง 1 ชิ้น = สินค้าในคลังกี่ชิ้น หรือเป็นชุดที่มีหลายสินค้า ออเดอร์ที่มีสินค้ายังไม่จับคู่จะค้างไว้ และปล่อยกลับเข้าคิวเองเมื่อจับคู่ครบ</p>
+    </div>
+</div>
+
+<aside id="omsPanelHost" class="fla" aria-label="รายละเอียดการจับคู่" data-panel-url="@Url.Action("Panel", new { id = Guid.Empty })"></aside>
+
+<partial name="_Grid" model="Model" />

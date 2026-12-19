@@ -94,6 +94,12 @@ public interface IPickTaskRepository
     // Status so inactive chips still display their totals.
     Task<PickTaskStatusCounts> GetStatusCountsAsync(
         PickTaskFilter filter, CancellationToken ct = default);
+
+    // Lines that actually took stock off a location (submitted tasks,
+    // PickedQuantity > 0) for one SO. Used to put the stock back when a
+    // picked / packed order is cancelled.
+    Task<IReadOnlyList<PickTaskLine>> GetPickedLinesBySalesOrderAsync(
+        Guid salesOrderId, CancellationToken ct = default);
 }
 
 public interface IPickTaskRepositoryFactory

@@ -237,7 +237,7 @@ public sealed class LocalFileStorageService : IDocumentStorageService
             IsArchived = e.IsArchived,
         };
 
-    private static string ResolveRoot(string configured, string contentRoot) =>
+    internal static string ResolveRoot(string configured, string contentRoot) =>
         Path.IsPathRooted(configured)
             ? configured
             : Path.GetFullPath(Path.Combine(contentRoot, configured));

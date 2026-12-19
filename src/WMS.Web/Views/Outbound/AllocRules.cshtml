@@ -1,0 +1,192 @@
+@using WMS.DAL.Repositories.Outbound.Docs
+@{
+    Layout = "_WmsShellLayout";
+    ViewData["Title"] = "รอบจัดสรรอัตโนมัติ";
+    ViewData["WmsNav"] = "alrule";
+    var lk = (SoLookups)ViewBag.Lookups;
+    var jso = new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web);
+    var cfg = System.Text.Json.JsonSerializer.Serialize(new { owners = lk.Owners, channels = lk.Channels, carriers = lk.Carriers, shops = lk.Shops, provinces = lk.Provinces, wh = (string?)ViewBag.WarehouseCode }, jso);
+    var cards = new[]
+    {
+        (Key: "all", Label: "ทั้งหมด", Pill: "รวม", Tone: "acc", Caption: "รอบอัตโนมัติของคลังนี้", Art: "all"),
+        (Key: "schedule", Label: "ตามรอบเวลา", Pill: "ตั้งเวลา", Tone: "ok", Caption: "ทุก N นาที / ตามเวลา / ก่อน cut-off", Art: "run"),
+        (Key: "instant", Label: "ทันทีที่ออเดอร์เข้า", Pill: "อัตโนมัติ", Tone: "info", Caption: "OMS จัดสรรทันทีเมื่อส่งออเดอร์เข้าคลัง", Art: "new"),
+        (Key: "manual", Label: "คลังกดเอง", Pill: "ด้วยมือ", Tone: "warn", Caption: "ไม่มีรอบอัตโนมัติ · ปิดจัดสรรอัตโนมัติของ OMS", Art: "chk"),
+    };
+}
+@section Head {
+    <script defer src="~/js/kpi-stacks.js" asp-append-version="true"></script>
+    <script defer src="~/js/ship-badges.js" asp-append-version="true"></script>
+    <script defer src="~/js/wms-master.js" asp-append-version="true"></script>
+    <script defer src="~/js/wms-alloc.js" asp-append-version="true"></script>
+}
+<div class="pg" x-data='rulePage(@Html.Raw(cfg))' @@keydown.window="listKey($event)">
+    <div role="tablist" aria-label="โหมดจัดสรร" class="kstrip" style="--kn: @cards.Length">
+        @foreach (var c in cards)
+        {
+            <button type="button" role="tab" class="kc @c.Tone" :class="{ on: stage === '@c.Key' }" :aria-selected="stage === '@c.Key'" @@click="setTab('@c.Key')">
+                <span class="kt">@c.Label<span class="pill">@c.Pill</span></span>
+                <b><span x-text="kpi('@c.Key').toLocaleString()">0</span><u>รอบ</u></b>
+                <small>@c.Caption</small>
+                <partial name="_OmsKpiArt" model="c.Art" />
+            </button>
+        }
+    </div>
+
+    <section class="card" aria-label="รอบจัดสรรอัตโนมัติ" style="flex: 1 1 auto">
+        <div class="flts">
+            <input class="f q" placeholder="ชื่อรอบ / Storer" x-model="q" @@keydown.enter.prevent="search()" aria-label="ค้นหา">
+            <button type="button" class="bt" @@click="search()"><i class="ti ti-search"></i>ค้นหา</button>
+            <span class="sp"></span>
+            <span class="hint" x-text="total.toLocaleString() + ' รอบ'"></span>
+            <a class="bt" href="/Outbound/Orders/Rounds"><i class="ti ti-history"></i>ประวัติรอบจัดสรร</a>
+            <button type="button" class="bt pri" @@click="add()"><i class="ti ti-plus"></i>สร้างรอบอัตโนมัติ<kbd>N</kbd></button>
+        </div>
+        <div class="gw gfix gfull">
+            <table class="g">
+                <colgroup><col style="width:210px"><col style="width:96px"><col style="width:164px"><col style="width:170px"><col><col style="width:170px"><col style="width:200px"><col style="width:80px"></colgroup>
+                <thead><tr><th>ชื่อรอบ</th><th>Storer</th><th>โหมด</th><th>ตารางเวลา</th><th>เงื่อนไข · ลำดับ</th><th>รอบถัดไป</th><th>รอบล่าสุด</th><th>ใช้งาน</th></tr></thead>
+                <tbody>
+                    <template x-for="i in (slowList ? 8 : 0)" :key="'sk' + i"><tr class="skr" x-init="omsSkelRow($el)"></tr></template>
+                    <template x-for="(r, i) in rows" :key="r.id">
+                        <tr :class="{ sel: i === selIdx, off: !r.enabled }" x-show="!slowList" @@click="openRow(i)">
+                            <td style="overflow:hidden;text-overflow:ellipsis"><span class="chb-row"><span x-html="r.channel ? badge(r.channel, r.channel) : ''"></span><b x-text="r.name"></b></span></td>
+                            <td class="mono" x-text="r.ownerCode || 'ทุก Storer'"></td>
+                            <td><span class="chip" :class="modeChip(r.mode)"><i class="ti" :class="modeIco(r.mode)" style="margin-right:3px"></i><span x-text="modeLabel(r.mode)"></span></span></td>
+                            <td style="overflow:hidden;text-overflow:ellipsis" x-text="schedText(r)"></td>
+                            <td><div class="ell" x-text="r.criteria"></div><div class="p2 ell" x-text="r.mode === 'manual' ? '' : orderText(r.order) + ' · ' + fullText(r.fullMode)"></div></td>
+                            <td class="mono" x-text="!r.enabled ? 'ปิดอยู่' : r.nextRun ? hm(r.nextRun) + ' · ' + inMin(r.nextRun) : r.mode === 'instant' ? 'ต่อเนื่อง' : '—'"></td>
+                            <td><template x-if="r.lastNo"><span><span class="mono" x-text="r.lastNo"></span> <span class="mono"><span class="rn ok" x-text="r.lastOk"></span>·<span class="rn warn" x-text="r.lastPart"></span>·<span class="rn err" x-text="r.lastFail"></span></span><div class="p2" x-text="ago(r.lastAt)"></div></span></template><span class="dim" x-show="!r.lastNo">—</span></td>
+                            <td @@click.stop><label class="sw" :title="r.enabled ? 'ปิดรอบนี้' : 'เปิดรอบนี้'"><input type="checkbox" :checked="r.enabled" @@change="toggle(r, $event.target.checked)"><span></span></label></td>
+                        </tr>
+                    </template>
+                    <tr class="emp" x-show="!loading && rows.length === 0" x-cloak><td colspan="8"><div class="empty">@EmptyTray.Icon<h3 x-text="emptyTitle('รอบอัตโนมัติ')"></h3><p>สร้างรอบใหม่ หรือบันทึกจากหน้าต่างจัดสรรแบบกลุ่ม</p></div></td></tr>
+                </tbody>
+            </table>
+        </div>
+        <nav class="pager" aria-label="เปลี่ยนหน้า"><span class="info mono" x-html="rangeHtml()"></span></nav>
+    </section>
+
+    <template x-if="open">
+        <div>
+            <aside class="dr" :class="{ full, loading: recLoading && slowRec && !stale }" role="complementary" aria-labelledby="drT" :aria-busy="recLoading">
+                <div class="dr-head">
+                    <button type="button" class="bt dr-bk" x-show="full" title="กลับไปหน้ารายการ (Alt+←)" @@click="back()"><i class="ti ti-arrow-left"></i>รายการ</button>
+                    <div><h2 id="drT"><span x-text="rec ? (rec.head.name || 'รอบอัตโนมัติใหม่') : ''"></span>
+                        <template x-if="rec"><span class="chip" style="margin-left:8px;vertical-align:2px" :class="isNew ? 'info' : rec.head.enabled ? modeChip(rec.head.mode) : 'mute'" x-text="isNew ? 'ใหม่ · ยังไม่บันทึก' : rec.head.enabled ? modeLabel(rec.head.mode) : 'ปิดอยู่'"></span></template></h2>
+                        <div class="sub" x-text="subText()"></div></div>
+                    <div class="acts">
+                        <span style="display:flex;gap:4px;align-items:center">
+                            <span class="pos mono" x-text="posText()"></span>
+                            <button type="button" class="ib" title="ก่อนหน้า (Alt+↑)" :disabled="!canStep(-1)" @@click="step(-1)"><i class="ti ti-chevron-up"></i></button>
+                            <button type="button" class="ib" title="ถัดไป (Alt+↓)" :disabled="!canStep(1)" @@click="step(1)"><i class="ti ti-chevron-down"></i></button>
+                        </span>
+                        <button type="button" class="ib" :title="full ? 'ย่อเป็นแผงข้าง (F11)' : 'เต็มจอ (F11)'" @@click="toggleFull()"><i class="ti" :class="full ? 'ti-arrows-diagonal-minimize-2' : 'ti-arrows-diagonal'"></i></button>
+                        <button type="button" class="ib" title="ปิด (Esc)" @@click="close()"><i class="ti ti-x"></i></button>
+                    </div>
+                </div>
+                <div class="dr-tabs" role="tablist">
+                    <template x-for="(t, i) in tabs()" :key="t"><a role="tab" :class="{ on: tab === i }" :aria-selected="tab === i" @@click="goTab(i)"><span class="n" x-text="i + 1"></span><span x-text="t"></span></a></template>
+                    <span class="sp"></span>
+                    <button type="button" class="gb" title="คีย์ลัดทั้งหมด  F1" @@click="wmsPage.kbHelp()"><i class="ti ti-keyboard"></i></button>
+                </div>
+                <div class="dr-body" x-ref="body">
+                    <template x-if="stale && slowRec"><div class="dr-sk" aria-busy="true"><span class="skel" style="width:45%"></span><span class="skel" style="width:90%"></span></div></template>
+                    <template x-if="rec && !stale">
+                        <div style="display:contents">
+                            <section class="of-sec" data-sec="rule.gen" :class="{ on: tab === 0 }">
+                                <h2><span class="n">1</span>ทั่วไป<small class="sec-sum" x-text="modeLabel(rec.head.mode)"></small></h2>
+                                <div class="sec-b"><div class="fg">
+                                    <label class="fld w2"><span>ชื่อรอบ</span><input class="f" x-model="rec.head.name" maxlength="100" placeholder="เช่น Shopee ทุก 30 นาที" :class="{ bad: bad('name') }"></label>
+                                    <label class="fld"><span>เจ้าของสินค้า (Storer)</span><select class="f" x-model="rec.head.ownerId" :class="{ bad: bad('ownerId') }"><option value="">ทุก Storer</option><template x-for="o in cfg.owners" :key="o.id"><option :value="o.id" :selected="o.id.toLowerCase() === String(rec.head.ownerId).toLowerCase()" x-text="o.code + ' · ' + o.name"></option></template></select></label>
+                                    <label class="fld"><span>&nbsp;</span><span class="cbx" style="display:flex;align-items:center;gap:8px;height:36px"><label class="sw"><input type="checkbox" x-model="rec.head.enabled"><span></span></label>เปิดใช้รอบนี้</span></label>
+                                    <div class="fld w4"><span>โหมดจัดสรร</span>
+                                        <div class="mode3">
+                                            <button type="button" :aria-pressed="rec.head.mode === 'instant'" @@click="rec.head.mode = 'instant'"><i class="ti ti-bolt"></i><b>ทันทีที่ออเดอร์เข้า</b><small>OMS จัดสรรให้ทันทีที่ส่งออเดอร์ของ Storer นี้เข้าคลัง (แบบเดิม)</small></button>
+                                            <button type="button" :aria-pressed="rec.head.mode === 'schedule'" @@click="rec.head.mode = 'schedule'"><i class="ti ti-clock-play"></i><b>ตามรอบเวลา</b><small>เซิร์ฟเวอร์รันเงื่อนไขที่บันทึกไว้ตามเวลาที่ตั้ง · ปิดจัดสรรทันทีของ OMS</small></button>
+                                            <button type="button" :aria-pressed="rec.head.mode === 'manual'" @@click="rec.head.mode = 'manual'"><i class="ti ti-hand-click"></i><b>คลังกดเอง</b><small>ไม่มีรอบอัตโนมัติ ใช้จัดสรรแบบกลุ่มจากหน้าออเดอร์ · ปิดจัดสรรทันทีของ OMS</small></button>
+                                        </div></div>
+                                </div></div>
+                            </section>
+                            <section class="of-sec" data-sec="rule.sched" :class="{ on: tab === 1 }" x-show="rec.head.mode === 'schedule'">
+                                <h2><span class="n">2</span>ตารางเวลา<small class="sec-sum" x-text="schedText(rec.head)"></small></h2>
+                                <div class="sec-b">
+                                    <span class="seg" style="margin-bottom:14px"><button type="button" :aria-pressed="rec.head.scheduleType === 'every'" @@click="rec.head.scheduleType = 'every'; rec.head.every = rec.head.every || 30; rec.head.from = rec.head.from || '08:00'; rec.head.to = rec.head.to || '20:00'">ทุก N นาที</button><button type="button" :aria-pressed="rec.head.scheduleType === 'times'" @@click="rec.head.scheduleType = 'times'">ตามเวลาที่กำหนด</button><button type="button" :aria-pressed="rec.head.scheduleType === 'cutoff'" @@click="rec.head.scheduleType = 'cutoff'; rec.head.beforeMin = rec.head.beforeMin || 60">ก่อนเวลาตัดรอบขนส่ง</button></span>
+                                    <div class="fg" x-show="rec.head.scheduleType === 'every'">
+                                        <label class="fld"><span>ทุก (นาที)</span><select class="f mono" x-model.number="rec.head.every"><template x-for="n in [5, 10, 15, 30, 60, 120]" :key="n"><option :value="n" :selected="n === rec.head.every" x-text="n"></option></template></select></label>
+                                        <label class="fld"><span>ตั้งแต่</span><input class="f mono" type="time" x-model="rec.head.from"></label>
+                                        <label class="fld"><span>ถึง</span><input class="f mono" type="time" x-model="rec.head.to" :class="{ bad: bad('to') }"></label>
+                                    </div>
+                                    <div x-show="rec.head.scheduleType === 'times'">
+                                        <div class="tchips" :class="{ bad: bad('times') }"><template x-for="t in rec.head.times" :key="t"><span class="tchip mono"><span x-text="t"></span><button type="button" title="ลบ" @@click="delTime(t)"><i class="ti ti-x"></i></button></span></template>
+                                            <input class="f mono" type="time" x-model="newTime" @@keydown.enter.prevent="addTime()" style="width:120px"><button type="button" class="bt" @@click="addTime()"><i class="ti ti-plus"></i>เพิ่มเวลา</button></div>
+                                    </div>
+                                    <div class="fg" x-show="rec.head.scheduleType === 'cutoff'">
+                                        <label class="fld"><span>เริ่มก่อนเวลาตัดรอบ (นาที)</span><select class="f mono" x-model.number="rec.head.beforeMin"><template x-for="n in [30, 60, 90, 120, 180, 240]" :key="n"><option :value="n" :selected="n === rec.head.beforeMin" x-text="n"></option></template></select></label>
+                                        <label class="fld w2"><span>วิธีทำงาน</span><input class="f" disabled :value="'ทุก 10 นาที จัดสรรออเดอร์ที่ต้องส่ง (Ship by) ภายใน ' + rec.head.beforeMin + ' นาทีข้างหน้า'"></label>
+                                    </div>
+                                    <div class="nruns"><b>รอบถัดไป</b><template x-for="t in nextRuns()" :key="t"><span class="mono" x-text="t"></span></template></div>
+                                </div>
+                            </section>
+                            <section class="of-sec" data-sec="rule.crit" :class="{ on: tab === 2 }" x-show="rec.head.mode === 'schedule'">
+                                <h2><span class="n">3</span>เงื่อนไขเลือกออเดอร์<small class="sec-sum" x-text="isNew ? '' : rec.head.criteria"></small></h2>
+                                <div class="sec-b"><div class="fg">
+                                    <label class="fld"><span>ช่องทางขาย</span><select class="f" x-model="rec.head.crit.channel"><option value="">ทั้งหมด</option><template x-for="c in cfg.channels" :key="c.id"><option :value="c.id" :selected="c.id === rec.head.crit.channel" x-text="c.name"></option></template></select></label>
+                                    <label class="fld"><span>ร้านค้า</span><select class="f" x-model="rec.head.crit.shopId"><option value="">ทั้งหมด</option><template x-for="x in shopsOf(rec.head.crit.channel)" :key="x.id"><option :value="x.id" :selected="x.id === rec.head.crit.shopId" x-text="x.code + ' · ' + x.name"></option></template></select></label>
+                                    <label class="fld"><span>ขนส่ง</span><select class="f" x-model="rec.head.crit.carrier"><option value="">ทั้งหมด</option><template x-for="c in cfg.carriers" :key="c"><option :value="c" :selected="c === rec.head.crit.carrier" x-text="c"></option></template></select></label>
+                                    <label class="fld"><span>จังหวัดผู้รับ</span><select class="f" x-model="rec.head.crit.province"><option value="">ทั้งหมด</option><template x-for="p in cfg.provinces" :key="p"><option :value="p" :selected="p === rec.head.crit.province" x-text="p"></option></template></select></label>
+                                    <label class="fld" x-show="rec.head.scheduleType !== 'cutoff'"><span>ต้องส่งภายใน (Ship by)</span><select class="f" x-model="rec.head.crit.shipWithin"><option value="">ไม่จำกัด</option><template x-for="n in [[60, '1 ชั่วโมงข้างหน้า'], [120, '2 ชั่วโมงข้างหน้า'], [240, '4 ชั่วโมงข้างหน้า'], [480, '8 ชั่วโมงข้างหน้า'], [1440, '24 ชั่วโมงข้างหน้า']]" :key="n[0]"><option :value="String(n[0])" :selected="String(n[0]) === rec.head.crit.shipWithin" x-text="n[1]"></option></template></select></label>
+                                    <label class="fld"><span>ประเภทออเดอร์</span><select class="f" x-model="rec.head.crit.orderType"><option value="">ทั้งหมด</option><option value="single" :selected="rec.head.crit.orderType === 'single'">ชิ้นเดียว (1 SKU 1 ชิ้น)</option><option value="multi" :selected="rec.head.crit.orderType === 'multi'">หลายชิ้น / หลาย SKU</option></select></label>
+                                    <label class="fld"><span>มี SKU นี้</span><input class="f mono" placeholder="ไม่บังคับ" x-model="rec.head.crit.sku"></label>
+                                    <label class="fld"><span>ลำดับความสำคัญลูกค้า</span><select class="f" x-model="rec.head.crit.minPriority"><option value="">ทั้งหมด</option><option value="1" :selected="rec.head.crit.minPriority === '1'">ตั้งแต่ 1 ขึ้นไป</option><option value="5" :selected="rec.head.crit.minPriority === '5'">ตั้งแต่ 5 ขึ้นไป (VIP)</option></select></label>
+                                    <label class="fld w2"><span>&nbsp;</span><span class="cbx" style="display:flex;align-items:center;gap:8px;height:36px"><input type="checkbox" x-model="rec.head.crit.overdueOnly">เฉพาะที่เลยกำหนดส่งแล้ว</span></label>
+                                </div></div>
+                            </section>
+                            <section class="of-sec" data-sec="rule.ord" :class="{ on: tab === 3 }" x-show="rec.head.mode === 'schedule'">
+                                <h2><span class="n">4</span>ลำดับ + สต็อกไม่พอ<small class="sec-sum" x-text="orderText(rec.head.order) + ' · ' + fullText(rec.head.fullMode)"></small></h2>
+                                <div class="sec-b"><div class="fg">
+                                    <label class="fld w2"><span>กลยุทธ์จัดสรร (เลือกสต็อกตัวไหน)</span><select class="f" x-model="rec.head.strategyId"><option value="">ตามที่ผูกไว้ (Storer / ช่องทาง / สินค้า) · ไม่มีจึงใช้ค่าเริ่มต้นคลัง</option><template x-for="s in (strats || [])" :key="s.id"><option :value="s.id" :selected="s.id === rec.head.strategyId" x-text="s.code + ' · ' + s.name"></option></template></select></label>
+                                    <div class="fld w2"><span>ลำดับการจัดสรร (ใครได้ก่อนเมื่อสต็อกไม่พอ)</span>
+                                        <label class="radio"><input type="radio" value="fifo" x-model="rec.head.order">สั่งก่อนได้ก่อน (FIFO ตามวันที่สั่ง) · ค่าเริ่มต้น</label>
+                                        <label class="radio"><input type="radio" value="shipby" x-model="rec.head.order">ส่งก่อนได้ก่อน (ใกล้ cut-off ก่อน)</label>
+                                        <label class="radio"><input type="radio" value="priority" x-model="rec.head.order">ลูกค้าสำคัญก่อน แล้วตามเวลาส่ง</label>
+                                        <label class="radio"><input type="radio" value="small" x-model="rec.head.order">ออเดอร์เล็กก่อน (ปิดได้มากใบที่สุด)</label></div>
+                                    <div class="fld w2"><span>ถ้าสต็อกไม่พอ</span>
+                                        <label class="radio"><input type="radio" value="config" x-model="rec.head.fullMode">ตามค่าตั้งของออเดอร์ (ร้าน / Storer ในหน้าตั้งค่าส่งเข้าคลัง)</label>
+                                        <label class="radio"><input type="radio" value="full" x-model="rec.head.fullMode">จัดสรรเฉพาะออเดอร์ที่ได้ครบทั้งใบ (ข้ามใบที่ขาด)</label>
+                                        <label class="radio"><input type="radio" value="partial" x-model="rec.head.fullMode">จัดสรรเท่าที่มี (ออเดอร์ขาดบางส่วนได้)</label>
+                                        <small class="dim">เลือก Lot / ตำแหน่งตามนโยบายสต็อกของ Storer (FIFO / FEFO, อายุคงเหลือขั้นต่ำ)</small></div>
+                                </div></div>
+                            </section>
+                            <section class="of-sec" data-sec="rule.hist" :class="{ on: tab === 4 }" x-show="!isNew">
+                                <h2><span class="n">5</span>ประวัติรอบ<small class="sec-sum" x-text="rec.rounds.length + ' รอบล่าสุด'"></small></h2>
+                                <div class="sec-b flush">
+                                    <div class="dg"><div class="gs dg-s dgx" style="height:auto;max-height:320px"><table class="g tl-g">
+                                        <colgroup><col style="width:130px"><col style="width:110px"><col style="width:140px"><col style="width:180px"><col></colgroup>
+                                        <thead><tr><th>เลขรอบ</th><th>สถานะ</th><th>เริ่ม</th><th>ครบ · บางส่วน · ไม่สำเร็จ · ข้าม</th><th>ใช้เวลา</th></tr></thead>
+                                        <tbody>
+                                            <template x-for="x in rec.rounds" :key="x.id"><tr><td class="mono"><a :href="'/Outbound/Orders/Rounds?id=' + x.id"><b x-text="x.no"></b></a></td>
+                                                <td><span class="chip" :class="{ Running: 'info', Done: 'ok', Stopped: 'warn', Failed: 'error', Queued: 'mute' }[x.status]" x-text="{ Running: 'กำลังรัน', Done: 'เสร็จ', Stopped: 'หยุดกลางทาง', Failed: 'ผิดพลาด', Queued: 'รอคิว' }[x.status]"></span></td>
+                                                <td class="mono dim" x-text="ago(x.startedAt)"></td>
+                                                <td class="mono"><span class="rn ok" x-text="x.ok"></span> · <span class="rn warn" x-text="x.part"></span> · <span class="rn err" x-text="x.fail"></span> · <span class="rn dim" x-text="x.skip"></span> <span class="dim" x-text="'/ ' + x.total"></span></td>
+                                                <td class="mono dim" x-text="dur(x.sec)"></td></tr></template>
+                                            <tr class="emp" x-show="!rec.rounds.length"><td colspan="5"><div class="empty">@EmptyTray.Icon<h3>ยังไม่เคยรัน</h3></div></td></tr>
+                                        </tbody>
+                                    </table></div></div>
+                                </div>
+                            </section>
+                        </div>
+                    </template>
+                </div>
+                <div class="sbar">
+                    <partial name="_ErrNav" />
+                    <template x-if="rec && !err"><small x-text="!isNew && rec.head.enabled && rec.head.nextRun ? 'รอบถัดไป ' + hm(rec.head.nextRun) + ' · ' + inMin(rec.head.nextRun) : ''"></small></template>
+                    <span class="sp"></span>
+                    <template x-if="rec && rec.head.mode === 'schedule'"><button type="button" class="bt" :disabled="busy" @@click="preview()"><i class="ti ti-eye"></i>พรีวิวด้วยสต็อกตอนนี้</button></template>
+                    <template x-if="rec && rec.head.mode === 'schedule' && !isNew"><button type="button" class="bt" :disabled="busy" @@click="runNow()"><i class="ti ti-player-play"></i>รันตอนนี้</button></template>
+                    <button type="button" class="bt pri" :disabled="saving" @@click="save()"><i class="ti ti-device-floppy"></i>บันทึก<kbd>Ctrl+S</kbd></button>
+                </div>
+            </aside>
+        </div>
+    </template>
+</div>

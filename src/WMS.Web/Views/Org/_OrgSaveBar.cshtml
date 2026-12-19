@@ -1,0 +1,12 @@
+@* Sticky save bar shared by the org pages. Model = extra buttons on the left of Cancel (e.g. delete). *@
+@model Microsoft.AspNetCore.Html.IHtmlContent?
+<div class="sbar">
+    <partial name="_ErrNav" />
+    <template x-if="!err && dirty()"><span style="display:contents"><i class="ti ti-pencil" style="color:var(--warn)"></i><small>มีการแก้ไข · ยังไม่บันทึก</small></span></template>
+    <template x-if="!err && !dirty()"><small>ยังไม่มีการแก้ไข</small></template>
+    <span class="sp"></span>
+    @Model
+    <button type="button" class="bt" @@click="close()">ยกเลิก<kbd>Esc</kbd></button>
+    <template x-if="isNew"><button type="button" class="bt" :disabled="saving" @@click="save(true)">บันทึกแล้วเพิ่มต่อ<kbd>Ctrl+Shift+S</kbd></button></template>
+    <button type="button" class="bt pri" :disabled="saving || readOnly()" @@click="save(false)"><i class="ti" :class="saving ? 'ti-loader-2' : 'ti-device-floppy'"></i><span x-text="saving ? 'กำลังบันทึก…' : 'บันทึก'"></span><kbd>Ctrl+S</kbd></button>
+</div>

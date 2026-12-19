@@ -1,6 +1,8 @@
 using Microsoft.Extensions.Logging;
 using WMS.Common.Inventory;
 using WMS.DAL.Repositories.Inventory;
+using WMS.BLL.Services.Inventory;
+using WMS.DAL.Repositories.Master;
 using WMS.Domain.Entities.Inventory;
 
 namespace WMS.BLL.Services.Inbound;
@@ -18,13 +20,16 @@ public sealed class ReceivingService : IReceivingService
     private readonly ILotRepositoryFactory _lotRepoFactory;
     private readonly IPalletRepositoryFactory _palletRepoFactory;
     private readonly ILogger<ReceivingService> _logger;
+    private readonly ILotAttributeRulesService? _lotRules;
 
     public ReceivingService(
         IStockRepositoryFactory stockRepoFactory,
         ILotRepositoryFactory lotRepoFactory,
         IPalletRepositoryFactory palletRepoFactory,
-        ILogger<ReceivingService> logger)
+        ILogger<ReceivingService> logger,
+        ILotAttributeRulesService? lotRules = null)
     {
+        _lotRules = lotRules;
         _stockRepoFactory = stockRepoFactory;
         _lotRepoFactory = lotRepoFactory;
         _palletRepoFactory = palletRepoFactory;
@@ -44,11 +49,19 @@ public sealed class ReceivingService : IReceivingService
         Guid? lotId = null;
         if (request.Lot is { } lot)
         {
+            var attrs = (lot.Attributes ?? LotAttributeValues.Empty) with
+            {
+                ExpiryDate = lot.ExpiryDate ?? lot.Attributes?.ExpiryDate,
+            };
+            // Phase 1: Required lot fields of the product's template (per inventory policy).
+            if (_lotRules is not null)
+                await _lotRules.EnsureValidAsync(tenantId, request.OwnerId, request.ProductId, attrs, ct);
+
             lotId = await _lotRepoFactory.For(tenantId).GetOrCreateAsync(
                 request.ProductId,
                 lot.LotNumber,
                 lot.ReceivedDate,
-                lot.ExpiryDate,
+                attrs,
                 currentUserId,
                 ct);
         }
@@ -56,10 +69,14 @@ public sealed class ReceivingService : IReceivingService
         Guid? palletId = null;
         if (request.Pallet is { } pallet)
         {
-            palletId = await _palletRepoFactory.For(tenantId).GetOrCreateAsync(
-                pallet.PalletNumber,
-                currentUserId,
-                ct);
+            var lpnRepo = _palletRepoFactory.For(tenantId);
+            palletId = string.IsNullOrWhiteSpace(pallet.PalletNumber)
+                ? (await lpnRepo.CreateAsync(new LpnCreateRequest(
+                        pallet.LpnType, OwnerId: request.OwnerId, LocationId: request.LocationId,
+                        SourceType: request.ReceivingLineId is null ? "Receive" : "ReceivingLine",
+                        SourceId: request.ReceivingLineId), currentUserId, ct)).Id
+                : await lpnRepo.GetOrCreateAsync(pallet.PalletNumber.Trim(), currentUserId, ct,
+                        pallet.LpnType, request.OwnerId, request.LocationId);
         }
 
         var key = new StockKey(
@@ -79,7 +96,8 @@ public sealed class ReceivingService : IReceivingService
             MovementType: StockMovementType.Receive,
             PerformedBy:  currentUserId,
             ReferenceType: request.ReceivingLineId is null ? null : "ReceivingLine",
-            ReferenceId:   request.ReceivingLineId);
+            ReferenceId:   request.ReceivingLineId,
+            EnforceLocationCapacity: true);
 
         var stock = await _stockRepoFactory.For(tenantId)
             .UpsertOnHandAsync(key, request.Quantity, movementCtx, ct);

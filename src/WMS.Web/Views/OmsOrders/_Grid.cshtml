@@ -1,0 +1,164 @@
+@model OmsOrderListViewModel
+@{
+    var q = Model.Query;
+    var p = Model.Page;
+    var now = DateTime.UtcNow;
+    string ListUrl(OmsOrderListQuery x) => Url.Action("List", "OmsOrders", x.Route())!;
+    string PageUrl(OmsOrderListQuery x) => Url.Action("Index", "OmsOrders", x.Route())!;
+    // A change of tab / filter / sort restarts paging at the first row.
+    OmsOrderListQuery Reset(Action<OmsOrderListQuery> f) => q.With(x => { f(x); x.After = null; x.Before = null; x.Start = 1; });
+    var from = p.Items.Count == 0 ? 0 : q.Start;
+    var to = p.Items.Count == 0 ? 0 : q.Start + p.Items.Count - 1;
+    string SortArrow(string key) => q.Sort == key ? "▼" : key == "od" && q.Sort == "oa" ? "▲" : "";
+}
+<div id="omsGrid" hx-get="@ListUrl(q)" hx-trigger="omsChanged from:body" hx-target="this" hx-swap="outerHTML" hx-indicator="#omsGrid"
+     data-url="@PageUrl(q)" style="display: flex; flex-direction: column; gap: 14px; flex: 1 1 auto">
+    @{
+        var mainTabs = new[] { "all", "hold", "new", "wip", "ship" };
+        OmsKpiCard Card(string key, string label, string pill, string tone, string caption, string art) =>
+            new(label, pill, tone, Model.Counts.GetValueOrDefault(key), "ออเดอร์", caption, art, ListUrl(Reset(x => x.Tab = key)), q.Tab == key);
+        var cards = new List<OmsKpiCard>
+        {
+            Card("all", "ทั้งหมด", "รวม", "acc", "ทุกสถานะของเจ้าของนี้", "all"),
+            Card("hold", "ค้างตรวจสอบ", "ต้องแก้", "err", "ที่อยู่ไม่ครบ · ยังไม่ชำระ", "chk"),
+            Card("new", "รอส่งเข้าคลัง", "รอทำ", "warn", "ออเดอร์ใหม่ ยังไม่ส่งให้คลัง", "new"),
+            Card("wip", "กำลังดำเนินการ", "ในคลัง", "info", "คลังกำลังหยิบ / แพ็ก", "run"),
+            Card("ship", "จัดส่งแล้ว", "ดี", "ok", "ส่งออกจากคลังแล้ว", "ship"),
+        };
+    }
+    <partial name="_OmsKpiStrip" model="cards" />
+
+    <section class="card" aria-label="รายการออเดอร์" style="flex: 1 1 auto">
+        <div class="pbar" aria-hidden="true"></div>
+        <div role="toolbar" aria-label="คำสั่งของหน้านี้" class="rbbar" x-data>
+            <button type="button" class="bt pri" hx-get="@Url.Action("CreatePanel")" hx-target="#omsOver" hx-swap="innerHTML"><i class="ti ti-plus" aria-hidden="true"></i>สร้างออเดอร์</button>
+            <a class="rb" href="@Url.Action("Index", "OmsExcel", new { mode = "import" })"><i class="ti ti-file-upload" aria-hidden="true"></i>นำเข้า Excel</a>
+            <a class="rb" href="@Url.Action("Index", "OmsExcel", new { mode = "update" })"><i class="ti ti-file-pencil" aria-hidden="true"></i>อัปเดตด้วย Excel</a>
+            <span class="div" aria-hidden="true"></span>
+            <button type="button" class="rb" :disabled="$store.oms.sel.length === 0" @@click="oms.bulk('send')" title="ส่งออเดอร์ใหม่ที่เลือกเข้าคลัง"><i class="ti ti-building-warehouse" aria-hidden="true"></i>ส่งเข้าคลัง</button>
+            <button type="button" class="rb" :disabled="$store.oms.sel.length === 0" @@click="oms.bulk('hold')" title="พักออเดอร์ที่เลือก"><i class="ti ti-player-pause" aria-hidden="true"></i>พัก</button>
+            <button type="button" class="rb dan" :disabled="$store.oms.sel.length === 0" @@click="oms.bulk('cancel')" title="ยกเลิกออเดอร์ที่เลือก"><i class="ti ti-ban" aria-hidden="true"></i>ยกเลิก</button>
+            <span class="div" aria-hidden="true"></span>
+            <button type="button" class="rb" @@click="htmx.trigger(document.body, 'omsChanged')"><i class="ti ti-refresh" aria-hidden="true"></i>รีเฟรช</button>
+            <span class="sel" x-text="$store.oms.sel.length ? 'เลือก ' + $store.oms.sel.length + ' รายการ' : 'ยังไม่ได้เลือก'"></span>
+        </div>
+        <form class="filters" hx-get="@Url.Action("List")" hx-trigger="input changed delay:350ms, change, submit" role="search">
+            <input type="hidden" name="sort" value="@q.Sort" />
+            <input type="hidden" name="size" value="@q.Size" />
+            <input class="f" type="search" name="q" value="@q.Q" aria-label="ค้นหาในรายการ" placeholder="ค้นหาเลขออเดอร์ / ผู้รับ / เบอร์โทร" style="flex: 1 1 220px; max-width: 320px" />
+            <select class="f" name="tab" aria-label="สถานะอื่น" style="max-width: 190px">
+                <option value="@(mainTabs.Contains(q.Tab) ? q.Tab : "all")">สถานะอื่น: ไม่เลือก</option>
+                <option value="cancel" selected="@(q.Tab == "cancel")">ยกเลิก (@Model.Counts.GetValueOrDefault("cancel").ToString("N0"))</option>
+                <option value="ret" selected="@(q.Tab == "ret")">คืน (@Model.Counts.GetValueOrDefault("ret").ToString("N0"))</option>
+            </select>
+            <select class="f" name="channel" aria-label="ช่องทาง" style="max-width: 200px">
+                <option value="">ทุกช่องทาง</option>
+                @foreach (var c in Model.Channels)
+                {
+                    <option value="@c.Code" selected="@(q.Channel == c.Code)">@c.Name</option>
+                }
+            </select>
+            <select class="f" name="pay" aria-label="การชำระเงิน">
+                <option value="">การชำระ: ทั้งหมด</option>
+                <option value="Prepaid" selected="@(q.Pay == "Prepaid")">ชำระแล้ว</option>
+                <option value="COD" selected="@(q.Pay == "COD")">เก็บเงินปลายทาง</option>
+                <option value="Transfer" selected="@(q.Pay == "Transfer")">โอน</option>
+            </select>
+            <div class="drp" data-label="สั่งเมื่อ"><input type="hidden" name="from" value="@q.From?.ToString("yyyy-MM-dd")" /><input type="hidden" name="to" value="@q.To?.ToString("yyyy-MM-dd")" /></div>
+            @if (!string.IsNullOrEmpty(q.Q) || q.Channel is not null || q.Pay is not null || q.From is not null || q.To is not null)
+            {
+                <button type="button" class="bt" style="font-size: 13px" hx-get="@ListUrl(Reset(x => { x.Q = null; x.Channel = null; x.Pay = null; x.From = null; x.To = null; }))">ล้างตัวกรอง</button>
+            }
+        </form>
+
+        <div class="gw gfix gfull">
+            <table class="g" style="min-width: 1080px">
+                <thead><tr>
+                    <th scope="col" class="fz" style="width: 40px; left: 0">
+                        <input type="checkbox" aria-label="เลือกทั้งหน้า" x-data @@change="oms.selectPage($event.target.checked)" />
+                    </th>
+                    <th scope="col" class="fz fzl" style="width: 150px; left: 40px">เลขออเดอร์</th>
+                    <th scope="col" style="width: 110px"><button type="button" class="sh" hx-get="@ListUrl(Reset(x => x.Sort = q.Sort == "od" ? "oa" : "od"))">สั่งเมื่อ <span aria-hidden="true">@SortArrow("od")</span></button></th>
+                    <th scope="col" style="width: 100px"><button type="button" class="sh" hx-get="@ListUrl(Reset(x => x.Sort = "sb"))">ส่งภายใน <span aria-hidden="true">@SortArrow("sb")</span></button></th>
+                    <th scope="col" style="width: 200px">ช่องทาง · ร้าน</th>
+                    <th scope="col" style="width: 170px">ผู้รับ</th>
+                    <th scope="col" class="num" style="width: 60px">ชิ้น</th>
+                    <th scope="col" class="num" style="width: 100px">ยอด (฿)</th>
+                    <th scope="col" style="width: 90px">ชำระ</th>
+                    <th scope="col" style="width: 110px">จังหวัด</th>
+                    <th scope="col" style="width: 160px">สถานะ</th>
+                </tr></thead>
+                <tbody class="dim">
+                    @foreach (var r in p.Items)
+                    {
+                        var (stLabel, stKind) = OmsText.Status(r.Status);
+                        var (payLabel, payKind) = OmsText.Payment(r.PaymentMethod, r.PaymentStatus);
+                        var (sla, hot) = OmsText.ShipBy(r.ShipByDeadline, now);
+                        var done = r.Status is "Shipped" or "Delivered" or "Cancelled" or "Returned";
+                        <tr data-id="@r.Id" x-data="{ id: '@r.Id' }" :aria-selected="$store.oms.open === id"
+                            hx-get="@Url.Action("Panel", new { id = r.Id })" hx-target="#omsPanelHost" hx-swap="innerHTML" hx-indicator="#omsPanelHost" hx-trigger="click">
+                            <td class="fz" style="left: 0" @@click.stop>
+                                <input type="checkbox" aria-label="เลือกออเดอร์ @r.ExternalOrderId" :checked="$store.oms.sel.includes(id)" @@change="oms.toggle(id, $event.target.checked)" />
+                            </td>
+                            <th scope="row" class="fz fzl" style="left: 40px"><span class="ono">@r.ExternalOrderId</span></th>
+                            <td class="mono" style="color: var(--text-dim)">@OmsText.Time(r.OrderedAt)</td>
+                            <td style="@(hot && !done ? "color: var(--error); font-weight: 600" : "color: var(--text-dim)")">@(done ? "—" : sla)</td>
+                            <td><span class="chb-row">@ShipBadges.Channel(null, r.ChannelName)@if (!r.ShopName.StartsWith(r.ChannelName, StringComparison.Ordinal)) {<span style="color: var(--text-dim)">@r.ShopName</span>}</span></td>
+                            <td>@r.RecipientName</td>
+                            <td class="mono num">@r.Pieces.ToString("0.##")</td>
+                            <td class="mono num">@r.TotalAmount.ToString("N2")</td>
+                            <td><span class="chip @payKind">@payLabel</span></td>
+                            <td>@r.Province</td>
+                            <td>
+                                @if (r.Status == "OnHold" && r.OpenHoldReason is not null)
+                                {
+                                    <span class="chip error" title="@r.OpenHoldDetail">ค้าง: @OmsText.Hold(r.OpenHoldReason)</span>
+                                }
+                                else
+                                {
+                                    <span class="chip @stKind">@stLabel</span>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+            @if (p.Items.Count == 0)
+            {
+                var filtered = q.Tab != "all" || !string.IsNullOrEmpty(q.Q) || q.Channel is not null || q.Pay is not null || q.From is not null || q.To is not null;
+                <div class="empty">
+                    @EmptyTray.Icon
+                    <h3>@(filtered ? "ไม่มีออเดอร์ตามตัวกรองนี้" : "ยังไม่มีออเดอร์ของ " + Model.Owner.Name)</h3>
+                    <p>@(filtered ? "ลองเปลี่ยนแท็บ ช่วงวันที่ หรือคำค้นหา" : "สร้างออเดอร์เอง หรือนำเข้าจากไฟล์ Excel")</p>
+                    @if (filtered)
+                    {
+                        <button type="button" class="bt" hx-get="@ListUrl(Reset(x => { x.Tab = "all"; x.Q = null; x.Channel = null; x.Pay = null; x.From = null; x.To = null; }))">ล้างตัวกรอง</button>
+                    }
+                    else
+                    {
+                        <button type="button" class="bt pri" hx-get="@Url.Action("CreatePanel")" hx-target="#omsOver" hx-swap="innerHTML">สร้างออเดอร์</button>
+                    }
+                </div>
+            }
+        </div>
+
+        <nav class="pager" aria-label="เปลี่ยนหน้า">
+            <span class="info mono">แสดง <b>@from.ToString("N0")–@to.ToString("N0")</b> จาก <b>@p.Total.ToString("N0")</b> ออเดอร์ · โหลดทีละหน้าจากเซิร์ฟเวอร์</span>
+            <span style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px">
+                <label class="mono" style="display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-dim)">แถวต่อหน้า
+                    <select class="pb" name="size" hx-get="@Url.Action("List", q.With(x => { x.After = null; x.Before = null; x.Start = 1; }).Route())" hx-include="this">
+                        @foreach (var s in new[] { 25, 50, 100 })
+                        {
+                            <option value="@s" selected="@(q.Size == s)">@s</option>
+                        }
+                    </select>
+                </label>
+                <button type="button" class="pb" disabled="@(q.Start <= 1)" hx-get="@ListUrl(Reset(_ => { }))">« หน้าแรก</button>
+                <button type="button" class="pb" disabled="@(!p.HasPrevious || p.First is null)"
+                        hx-get="@(p.First is null ? "" : ListUrl(q.With(x => { x.Before = OmsOrderListQuery.Encode(p.First); x.After = null; x.Start = Math.Max(1, q.Start - q.Size); })))">‹ ก่อนหน้า</button>
+                <button type="button" class="pb" disabled="@(!p.HasNext || p.Last is null)"
+                        hx-get="@(p.Last is null ? "" : ListUrl(q.With(x => { x.After = OmsOrderListQuery.Encode(p.Last); x.Before = null; x.Start = q.Start + p.Items.Count; })))">ถัดไป ›</button>
+            </span>
+        </nav>
+    </section>
+</div>

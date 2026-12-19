@@ -1,0 +1,278 @@
+@{
+    Layout = "_WmsShellLayout";
+    ViewData["Title"] = "Control Room";
+    ViewData["WmsNav"] = "ctrlroom";
+    var cfg = System.Text.Json.JsonSerializer.Serialize(new { wh = (string?)ViewBag.WarehouseCode, owners = ViewBag.Owners });
+}
+@section Head {
+    <link rel="stylesheet" href="~/lib/fonts/barlow/barlow.css" asp-append-version="true">
+    <link rel="stylesheet" href="~/lib/fonts/bai-jamjuree/bai-jamjuree.css" asp-append-version="true">
+    <link rel="stylesheet" href="~/css/wms-3d.css" asp-append-version="true">
+    <link rel="stylesheet" href="~/css/wms-cr.css" asp-append-version="true">
+    <script type="importmap">{ "imports": { "three": "/lib/three/three.module.min.js", "three/addons/": "/lib/three/addons/" } }</script>
+    <script type="module" src="~/js/wms-3d.js" asp-append-version="true"></script>
+    <script src="~/js/wms-eqtypes.js" asp-append-version="true"></script>
+    <script defer src="~/js/wms-floor-levels.js" asp-append-version="true"></script>
+    <script defer src="~/js/wms-ctrl.js" asp-append-version="true"></script>
+}
+<div class="cr" :class="{ noL: !showL, noR: !showR }" x-ref="root" x-data='ctrlRoom(@Html.Raw(cfg))' @@keydown.window="keys($event)">
+    <header class="cr-top">
+        <div class="cr-brand"><span class="cr-live" aria-hidden="true"></span>Control Room<small x-text="'· ' + (cfg.wh || '')"></small></div>
+        <nav class="cr-seg" role="tablist" aria-label="มุมมอง">
+            <button type="button" role="tab" :class="{ on: tab === 'wh' }" @@click="tab = 'wh'"><i class="ti ti-building-warehouse"></i>Warehouse 3D</button>
+            <button type="button" role="tab" :class="{ on: tab === 'docks' }" @@click="tab = 'docks'"><i class="ti ti-truck-loading"></i>Docks<span class="ct" x-text="docksBusy() + '/' + docks.length"></span></button>
+            <button type="button" role="tab" :class="{ on: tab === 'equip' }" @@click="tab = 'equip'"><i class="ti ti-device-cctv"></i>Equipment<span class="ct" x-text="equip.length"></span></button>
+        </nav>
+        <div class="cr-sx" @@click.outside="sugg = []">
+            <input class="cr-in" x-ref="q" placeholder="ค้นหาโลเคชัน 03-12 หรือ SKU / บาร์โค้ด" x-model="q" autocomplete="off"
+                   @@input.debounce.250ms="suggest()" @@keydown.down.prevent="move(1)" @@keydown.up.prevent="move(-1)" @@keydown.enter.prevent="choose(sel)" @@keydown.escape="sugg = []" aria-label="ค้นหา">
+            <ul x-show="sugg.length" x-cloak role="listbox">
+                <template x-for="(h, i) in sugg" :key="h.kind + h.code">
+                    <li :class="{ on: i === sel }" @@mousedown.prevent="choose(i)" role="option">
+                        <span class="k"><i class="ti" :class="h.kind === 'loc' ? 'ti-map-pin' : 'ti-package'"></i> <span x-text="h.kind === 'loc' ? 'โลเคชัน' : 'SKU'"></span></span>
+                        <b class="mono" x-text="h.code"></b><span class="n" x-text="h.name"></span>
+                        <span class="q" x-text="h.kind === 'sku' ? h.locationIds.length + ' ช่อง · ' + fmt(h.qty) : ''"></span>
+                    </li>
+                </template>
+            </ul>
+        </div>
+        <select class="cr-sel" x-model="owner" @@change="loadScene(true)" aria-label="เจ้าของสินค้า (Storer)">
+            <option value="">เจ้าของสินค้าทั้งหมด</option>
+            <template x-for="o in cfg.owners" :key="o.id"><option :value="o.id" x-text="o.code + ' · ' + o.name"></option></template>
+        </select>
+        <span class="cr-sp"></span>
+        <span class="cr-pill">Live · 30 s</span>
+        <button type="button" class="cr-ib" :class="{ on: !showL && !showR }" title="โชว์ 3D เต็มพื้นที่ ซ่อนแผงซ้าย-ขวา (\)" @@click="focusView()"><i class="ti ti-layout-distribute-vertical"></i></button>
+        <a class="cr-ib" href="/Site/Floor" title="ผังคลัง (Layout)"><i class="ti ti-layout-board-split"></i></a>
+        <a class="cr-ib" href="/Master/Equipment" title="อุปกรณ์ (Equipment)"><i class="ti ti-forklift"></i></a>
+        <button type="button" class="cr-ib" title="คีย์ลัด (F1)" @@click="wmsPage.kbHelp()"><i class="ti ti-keyboard"></i></button>
+        <span class="cr-clock" x-text="clock"></span>
+    </header>
+
+    <div class="cr-main">
+        <aside class="cr-col l" aria-label="ตัวชี้วัด">
+            <div class="cr-colh"><span>Overview</span><button type="button" title="ซ่อนแผงซ้าย ([)" @@click="toggleL()"><i class="ti ti-layout-sidebar-left-collapse"></i></button></div>
+            <button type="button" class="cr-rail" title="เปิดแผงซ้าย ([)" @@click="toggleL()"><i class="ti ti-layout-sidebar-left-expand"></i><span>Overview · Docks · Alerts</span></button>
+            <section class="cr-card">
+                <h2>Space utilization<span class="r mono" x-text="fmt(locs.length) + ' ช่อง'"></span></h2>
+                <div class="cr-score"><b x-text="fmt(pct(used(), locs.length))">0</b><span>%</span></div>
+                <div class="cr-sub" x-text="fmt(used()) + ' ช่องมีของ · ว่าง ' + fmt(locs.length - used()) + (avgFill() != null ? ' · เต็มเฉลี่ย ' + avgFill() + '%' : '')"></div>
+                <div class="cr-bar" style="margin-top:10px"><template x-for="b in BANDS" :key="b[0]"><i :style="'width:' + pct(counts[b[0]] || 0, locs.length) + '%;background:' + color(b[0])"></i></template></div>
+                <div class="cr-bands">
+                    <template x-for="b in BANDS" :key="b[0]">
+                        <button type="button" class="cr-band" :class="{ on: band === b[0] }" @@click="setBand(b[0])">
+                            <i class="sw" :style="'background:' + color(b[0])"></i><span x-text="b[1]"></span><b x-text="fmt(counts[b[0]] || 0)"></b><small x-text="pct(counts[b[0]] || 0, locs.length) + '%'"></small>
+                        </button>
+                    </template>
+                </div>
+            </section>
+            <section class="cr-card">
+                <h2>Docks now<span class="r" x-text="docksBusy() + ' จาก ' + docks.length + ' มีรถ'"></span></h2>
+                <div class="cr-kv">
+                    <div><b style="color:var(--cyan)" x-text="docksBy('Loading')"></b><small>กำลังโหลด</small></div>
+                    <div><b style="color:var(--vio)" x-text="docksBy('Ready')"></b><small>ปิดตู้ รอออก</small></div>
+                    <div><b style="color:var(--warn)" x-text="docksBy('Waiting')"></b><small>รอเข้าประตู</small></div>
+                    <div><b style="color:var(--ok)" x-text="docksBy('Free')"></b><small>ว่าง</small></div>
+                </div>
+            </section>
+            <section class="cr-card">
+                <h2>Alerts<span class="r" x-text="alerts().length + ' รายการ'"></span></h2>
+                <div class="cr-list">
+                    <template x-for="e in alerts().slice(0, 6)" :key="e.id">
+                        <div class="cr-row" @@click="tab = 'equip'; showEquip(e)">
+                            <i class="ti" :class="eqIcon(e)" :style="'color:' + stColor(e.state)"></i>
+                            <span class="t mono" x-text="e.code"></span>
+                            <span class="v" :style="'color:' + stColor(e.state)" x-text="e.value != null ? fmt(e.value) + (e.unit || '') : stText(e.state)"></span>
+                            <span class="m" x-text="eqKind(e) + ' · ' + (e.zone ? 'โซน ' + e.zone + ' · ' : '') + stText(e.state) + ' · ' + ago(e.seen)"></span>
+                        </div>
+                    </template>
+                    <div class="cr-sub" x-show="!alerts().length">ไม่มีแจ้งเตือน ทุกอุปกรณ์ปกติ</div>
+                </div>
+            </section>
+        </aside>
+
+        <section class="cr-stage gstage" x-ref="view" aria-label="คลัง 3D">
+            <div class="cr-hud"><h1 x-text="tab === 'docks' ? 'Dock board' : tab === 'equip' ? 'Equipment' : 'Warehouse heat map'"></h1>
+                <p x-text="tab === 'docks' ? 'สถานะประตูสดจากรอบรถ · คลิกรถหรือประตูเพื่อดูรายละเอียด' : tab === 'equip' ? 'ทุกอุปกรณ์จาก master ที่วางบนผัง · โต๊ะแพ็ค · กล้อง · เซนเซอร์ · รถจากการ์ดติดตาม' : 'สีกล่องตามความเต็มของช่อง · คลิกช่องเพื่อดูสินค้า'"></p></div>
+            <div class="cr-find" x-show="found" x-cloak><i class="ti ti-focus-centered"></i><span x-text="found"></span><a href="#" @@click.prevent="clearFind()" title="ล้าง"><i class="ti ti-x"></i></a></div>
+            <div class="cr-load" x-show="busy" x-cloak>Loading scene…</div>
+            <div class="cr-tip" x-show="tip" x-cloak :style="tip ? 'left:' + tip.x + 'px;top:' + tip.y + 'px' : ''"><template x-if="tip"><div><b class="mono" x-text="tip.t"></b> <span class="dim" x-text="tip.s"></span></div></template></div>
+
+            <template x-if="pop && pop.kind === 'eq'">
+                <div class="cr-pop cr-card">
+                    <h2><i class="ti" :class="eqIcon(pop.e)"></i><span x-text="pop.e.code"></span><button type="button" class="cr-x" @@click="pop = null" title="ปิด (Esc)"><i class="ti ti-x"></i></button></h2>
+                    <template x-if="pop.e.type === 'Camera'">
+                        <div class="cr-cam"><span class="rec"><span class="cr-dot blink" style="color:var(--bad)"></span>REC · <span x-text="pop.e.code"></span></span>
+                            <div style="text-align:center"><i class="ti ti-device-cctv" style="font-size:34px"></i><div style="font-size:12.5px;margin-top:6px">ภาพสดเล่นผ่าน gateway ของคลัง (RTSP → HLS)</div></div>
+                            <span class="ts" x-text="clock"></span></div>
+                    </template>
+                    <template x-if="pop.e.type === 'TempSensor' || pop.e.type === 'HumiditySensor'">
+                        <div class="cr-score"><b :style="'color:' + stColor(pop.e.state)" x-text="fmt(pop.e.value)"></b><span x-text="pop.e.unit"></span></div>
+                    </template>
+                    <dl class="cr-dl" style="margin-top:10px">
+                        <dt>ชนิด</dt><dd x-text="eqKind(pop.e) + ' · ' + pop.e.name"></dd>
+                        <dt>สถานะ</dt><dd><span class="cr-st" :style="'color:' + stColor(pop.e.state)"><span class="cr-dot" :class="{ blink: pop.e.state === 'warn' || pop.e.state === 'error' }"></span><span x-text="stText(pop.e.state)"></span></span></dd>
+                        <dt>โซน</dt><dd class="mono" x-text="pop.e.zone || '—'"></dd>
+                        <template x-if="pop.e.min != null || pop.e.max != null"><dt>เกณฑ์</dt></template>
+                        <template x-if="pop.e.min != null || pop.e.max != null"><dd class="mono" x-text="fmt(pop.e.min) + ' ถึง ' + fmt(pop.e.max) + ' ' + (pop.e.unit || '')"></dd></template>
+                        <template x-if="pop.e.tag"><dt>การ์ด</dt></template><template x-if="pop.e.tag"><dd class="mono" x-text="pop.e.tag + (pop.e.battery != null ? ' · แบต ' + pop.e.battery + '%' : '')"></dd></template>
+                        <dt>ข้อมูลล่าสุด</dt><dd x-text="ago(pop.e.seen)"></dd>
+                    </dl>
+                    <a class="cr-btn" :href="'/Master/Equipment?id=' + pop.e.id"><i class="ti ti-external-link"></i>เปิดข้อมูลอุปกรณ์</a>
+                </div>
+            </template>
+            <template x-if="pop && pop.kind === 'dock'">
+                <div class="cr-pop cr-card">
+                    <h2><i class="ti ti-truck-loading"></i><span x-text="pop.d.code + ' · ' + (pop.d.name || '')"></span><button type="button" class="cr-x" @@click="pop = null" title="ปิด (Esc)"><i class="ti ti-x"></i></button></h2>
+                    <span class="cr-st" :style="'color:' + dockColor(pop.d.state)"><span class="cr-dot"></span><span x-text="dockTh(pop.d.state)"></span></span>
+                    <dl class="cr-dl" style="margin-top:10px">
+                        <dt>รอบรถ</dt><dd class="mono"><a style="color:var(--cyan)" :href="pop.d.loadId ? '/Outbound/Loads?id=' + pop.d.loadId : '/Outbound/Loads'" x-text="pop.d.loadNumber || '—'"></a></dd>
+                        <dt>ขนส่ง · ทะเบียน</dt><dd x-text="(pop.d.carrier || '—') + (pop.d.plate ? ' · ' + pop.d.plate : '')"></dd>
+                        <dt>ออเดอร์บนรถ</dt><dd class="mono" x-text="pop.d.loaded + ' / ' + pop.d.shipments"></dd>
+                        <dt>Cut-off</dt><dd x-text="pop.d.cutOffAt ? hm(pop.d.cutOffAt) + ' · ' + cutText(pop.d.cutOffAt) : '—'"></dd>
+                        <dt>เริ่มตั้งแต่</dt><dd x-text="pop.d.since ? hm(pop.d.since) : '—'"></dd>
+                    </dl>
+                </div>
+            </template>
+
+            <div class="cr-lv" x-show="lvls.length" x-cloak aria-label="ชั้นของอาคาร">
+                <button type="button" :class="{ on: lv === 'all' }" @@click="goLevel('all')">ALL</button>
+                <template x-for="f in lvls.slice().reverse()" :key="f.code"><button type="button" :class="{ on: lv === f.code }" :title="f.name" @@click="goLevel(f.code)" x-text="f.code"></button></template>
+                <small>FLOOR</small>
+            </div>
+            <div class="cr-ctl" role="toolbar" aria-label="ควบคุมมุมมอง">
+                <div class="vc-seg" title="ลากเมาส์ซ้าย = หมุน หรือ เลื่อน (V / H)">
+                    <button type="button" :class="{ on: drag === 'rotate' }" @@click="setDrag('rotate')" title="ลาก = หมุน (V)"><i class="ti ti-rotate-clockwise-2"></i></button>
+                    <button type="button" :class="{ on: drag === 'pan' }" @@click="setDrag('pan')" title="ลาก = เลื่อน (H)"><i class="ti ti-hand-stop"></i></button>
+                </div>
+                <button type="button" class="vc-play" :class="{ on: spinning }" @@click="spin()" :title="spinning ? 'หยุดหมุน (O)' : 'หมุนรอบอัตโนมัติ (O)'"><i class="ti" :class="spinning ? 'ti-player-pause-filled' : 'ti-player-play-filled'"></i></button>
+                <div class="vc-knob" @@pointerdown="knobDown($event)" @@wheel.prevent="setSpeed(speed * ($event.deltaY < 0 ? 1.25 : 0.8))" title="ความเร็วหมุน · ลากขึ้นลง หรือหมุนลูกกลิ้ง (, / .)">
+                    <svg viewBox="0 0 36 36" aria-hidden="true"><path class="tr" d="M9.5 28.5 A13 13 0 1 1 26.5 28.5"/><path class="v" :d="knobArc()"/><circle class="c" cx="18" cy="18" r="8.5"/><line class="n" x1="18" y1="18" :x2="knobTip()[0]" :y2="knobTip()[1]"/></svg>
+                    <div><b x-text="speed.toFixed(1) + '×'"></b><small>Speed</small></div>
+                </div>
+                <div class="vc-pre"><template x-for="v in [1, 2, 5, 10]" :key="v"><button type="button" :class="{ on: Math.abs(speed - v) < .05 }" @@click="setSpeed(v)" x-text="v + '×'"></button></template></div>
+                <i class="vc-sep"></i>
+                <button type="button" class="vc-lbl" :class="{ on: labels }" @@click="setLabelsOn(!labels)" title="ป้ายชื่อ เปิด/ปิด (L)"><i class="ti ti-tag"></i>Labels</button>
+                <i class="vc-sep"></i>
+                <button type="button" class="vc-ic" title="มุมบน (T)" @@click="view && view.top()"><i class="ti ti-layout-grid"></i></button>
+                <button type="button" class="vc-ic" title="มุมมองเริ่มต้น (R)" @@click="view && view.reset()"><i class="ti ti-zoom-reset"></i></button>
+                <button type="button" class="vc-ic" title="เต็มจอ (F)" @@click="fullscreen()"><i class="ti ti-arrows-maximize"></i></button>
+            </div>
+            <div class="cr-lg" x-show="locs.length" x-cloak>
+                <h3 x-text="tab === 'docks' ? 'Dock' : 'Fill'"></h3>
+                <template x-if="tab !== 'docks'"><div style="display:contents"><template x-for="b in [['empty','ว่าง'],['low','ต่ำกว่า ' + mid + '%'],['mid', mid + '–' + (high - 1) + '%'],['high', high + '%+'],['over','เกินความจุ'],['blocked','งดใช้'],['unknown','ไม่ทราบความจุ']]" :key="b[0]"><span><i :style="'background:' + color(b[0])"></i><span x-text="b[1]"></span></span></template></div></template>
+                <template x-if="tab === 'docks'"><div style="display:contents"><template x-for="s in ['Free','Waiting','Loading','Ready','Blocked']" :key="s"><span><i :style="'background:' + dockColor(s)"></i><span x-text="dockTh(s)"></span></span></template></div></template>
+            </div>
+            <div class="cr-empty" x-show="!busy && loaded && !locs.length" x-cloak>
+                <div>@EmptyTray.Icon<h3>ยังไม่มีโลเคชันที่มีพิกัด 3D</h3>
+                    <p>วาดผังคลังแล้วตั้งแถวชั้นวาง กดสร้างโลเคชัน ระบบจะใส่พิกัด X / Y / Z ให้เอง</p>
+                    <a class="cr-ib" href="/Site/Floor"><i class="ti ti-layout-board-split"></i>ไปวาดผังคลัง</a></div>
+            </div>
+            <div class="cr-empty" x-show="err" x-cloak><div><i class="ti ti-alert-triangle" style="font-size:40px"></i><h3 x-text="err"></h3></div></div>
+        </section>
+
+        <aside class="cr-col r" aria-label="รายละเอียด">
+            <div class="cr-colh"><span x-text="tab === 'docks' ? 'Dock board' : tab === 'equip' ? 'Equipment' : 'Zones'"></span><button type="button" title="ซ่อนแผงขวา (])" @@click="toggleR()"><i class="ti ti-layout-sidebar-right-collapse"></i></button></div>
+            <button type="button" class="cr-rail" title="เปิดแผงขวา (])" @@click="toggleR()"><i class="ti ti-layout-sidebar-right-expand"></i><span x-text="tab === 'docks' ? 'Dock board' : tab === 'equip' ? 'Equipment' : 'Zones'"></span></button>
+            <template x-if="tab === 'wh'">
+                <section class="cr-card">
+                    <div class="cr-sub" style="margin:0 0 7px">คลิกโซนเพื่อไฮไลต์ในคลัง 3D</div>
+                    <div class="cr-list">
+                        <template x-for="z in zoneRows()" :key="z.id">
+                            <div class="cr-row" :class="{ on: zone === z.id }" @@click="setZone(z.id)">
+                                <i class="cr-dot" :style="'color:' + z.color"></i><span class="t" x-text="z.code"></span><span class="v" x-text="z.pct + '%'"></span>
+                                <span class="m" x-text="z.name + ' · ว่าง ' + fmt(z.free) + ' จาก ' + fmt(z.n) + ' ช่อง'"></span>
+                                <div class="cr-bar"><i :style="'width:' + z.pct + '%;background:' + (z.pct >= high ? color('high') : z.pct >= mid ? color('mid') : color('low'))"></i></div>
+                            </div>
+                        </template>
+                    </div>
+                </section>
+            </template>
+            <template x-if="tab === 'docks'">
+                <section class="cr-card">
+                    <div class="cr-sub" style="margin:0 0 7px" x-text="docksBusy() + ' จาก ' + docks.length + ' ประตูมีรถ · คลิกเพื่อดูรอบรถ'"></div>
+                    <div class="cr-list">
+                        <template x-for="d in docks" :key="d.id">
+                            <div class="cr-row" :class="{ on: pop && pop.d && pop.d.id === d.id }" @@click="focusDock(d)">
+                                <i class="ti" :class="d.type === 'Receiving' ? 'ti-truck-return' : 'ti-truck-delivery'" :style="'color:' + dockColor(d.state)"></i>
+                                <span class="t mono" x-text="d.code"></span>
+                                <span class="cr-st" :style="'color:' + dockColor(d.state)"><span class="cr-dot" :class="{ blink: d.state === 'Loading' || d.state === 'Blocked' }"></span><span x-text="dockTh(d.state)"></span></span>
+                                <span class="m" x-text="d.carrier ? d.carrier + (d.plate ? ' · ' + d.plate : '') + (d.cutOffAt ? ' · ' + cutText(d.cutOffAt) : '') : (d.type === 'Receiving' ? 'รับเข้า' : 'ส่งออก') + ' · ไม่มีรถ'"></span>
+                                <template x-if="d.shipments"><div class="cr-bar"><i :style="'width:' + pct(d.loaded, d.shipments) + '%;background:' + dockColor(d.state)"></i></div></template>
+                            </div>
+                        </template>
+                        <div class="cr-sub" x-show="!docks.length">ยังไม่มีช่องโหลด · เพิ่มที่หน้าช่องโหลด แล้ววางบนผังคลัง</div>
+                    </div>
+                </section>
+            </template>
+            <template x-if="tab === 'equip'">
+                <div style="display:contents">
+                    <template x-for="g in EQG" :key="g[0]">
+                        <section class="cr-card">
+                            <h2><span x-text="g[0]"></span><span class="r" x-text="eqIn(g[1]).length"></span></h2>
+                            <div class="cr-list">
+                                <template x-for="e in eqIn(g[1])" :key="e.id">
+                                    <div class="cr-row" :class="{ on: pop && pop.e && pop.e.id === e.id }" @@click="showEquip(e)">
+                                        <i class="ti" :class="eqIcon(e)" :style="'color:' + stColor(e.state)"></i>
+                                        <span class="t mono" x-text="e.code"></span>
+                                        <span class="v" :style="'color:' + stColor(e.state)" x-text="e.value != null ? fmt(e.value) + ' ' + (e.unit || '') : stText(e.state)"></span>
+                                        <span class="m" x-text="e.name + (e.zone ? ' · โซน ' + e.zone : '') + (e.tag ? ' · ' + ago(e.seen) : '')"></span>
+                                    </div>
+                                </template>
+                                <div class="cr-sub" x-show="!eqIn(g[1]).length">ยังไม่มี · เพิ่มที่หน้าอุปกรณ์</div>
+                            </div>
+                        </section>
+                    </template>
+                </div>
+            </template>
+        </aside>
+    </div>
+
+    <template x-if="bin">
+        <div>
+            <aside class="dr" :class="{ loading: binBusy }" role="complementary" aria-labelledby="drT">
+                <div class="dr-head">
+                    <div><h2 id="drT"><span class="mono" x-text="bin.code"></span>
+                        <span class="chip" style="margin-left:8px;vertical-align:2px" :class="bin.status === 'Active' ? 'ok' : 'warn'" x-text="bin.status === 'Active' ? 'ใช้งาน' : bin.status"></span></h2>
+                        <div class="sub" x-text="'โซน ' + bin.zone + ' · ' + bin.zoneName + ' · คลัง ' + (cfg.wh || '')"></div></div>
+                    <div class="acts">
+                        <button type="button" class="ib" title="ซูมไปที่ช่องนี้" @@click="view.flyTo([bin.id], cover())"><i class="ti ti-focus-centered"></i></button>
+                        <button type="button" class="ib" title="ปิด (Esc)" @@click="closeBin()"><i class="ti ti-x"></i></button>
+                    </div>
+                </div>
+                <div class="dr-body">
+                    <section class="of-sec on" data-sec="cr.loc">
+                        <h2><span class="n">1</span>โลเคชัน<small class="sec-sum" x-text="fillText(bin.fill)"></small></h2>
+                        <div class="sec-b">
+                            <dl class="dl3">
+                                <dt>แถว (Aisle)</dt><dd class="mono" x-text="bin.aisle || '—'"></dd>
+                                <dt>ตู้ / ชั้น / ช่อง</dt><dd class="mono" x-text="[bin.bay, bin.level, bin.positionNo].map(v => v == null ? '—' : v).join(' / ')"></dd>
+                                <dt>รับได้สูงสุด</dt><dd class="mono" x-text="bin.maxQuantity == null ? 'ตาม Pack Key (1 พาเลท)' : fmt(bin.maxQuantity)"></dd>
+                                <dt>ความเต็ม</dt><dd><span x-text="fillText(bin.fill)"></span><div class="fillbar"><i :style="'width:' + Math.min(100, bin.fill || 0) + '%;background:' + color(binKey())"></i></div></dd>
+                            </dl>
+                        </div>
+                    </section>
+                    <section class="of-sec on" data-sec="cr.stock">
+                        <h2><span class="n">2</span>สินค้าในช่อง<small class="sec-sum" x-text="bin.rows.length + ' รายการ'"></small></h2>
+                        <div class="sec-b flush">
+                            <div class="dg"><div class="gs dg-s dgx" style="height:auto;max-height:460px"><table class="g tl-g" style="min-width:620px">
+                                <colgroup><col><col style="width:110px"><col style="width:120px"><col style="width:90px"><col style="width:90px"></colgroup>
+                                <thead><tr><th>สินค้า</th><th>เจ้าของ</th><th>Lot · หมดอายุ</th><th class="num">คงเหลือ</th><th class="num">จองแล้ว</th></tr></thead>
+                                <tbody>
+                                    <template x-for="(r, i) in bin.rows" :key="i">
+                                        <tr><td><span class="pc"><b class="mono" x-text="r.sku"></b><span class="pn" x-text="r.name"></span></span></td>
+                                            <td class="mono" x-text="r.owner"></td>
+                                            <td class="mono"><span x-text="r.lot || '—'"></span><span class="dim" x-text="r.expiry ? ' · ' + r.expiry.substring(0, 10) : ''"></span></td>
+                                            <td class="num mono"><span x-text="fmt(r.onHand)"></span> <span class="dim" x-text="r.unit || ''"></span></td>
+                                            <td class="num mono" x-text="fmt(r.allocated)"></td></tr>
+                                    </template>
+                                    <tr class="emp" x-show="!bin.rows.length"><td colspan="5"><div class="empty">@EmptyTray.Icon<h3>ช่องนี้ว่าง</h3><p x-text="owner ? 'ไม่มีสินค้าของเจ้าของที่เลือก' : 'ยังไม่มีสินค้าในช่องนี้'"></p></div></td></tr>
+                                </tbody>
+                            </table></div></div>
+                        </div>
+                    </section>
+                </div>
+            </aside>
+        </div>
+    </template>
+</div>

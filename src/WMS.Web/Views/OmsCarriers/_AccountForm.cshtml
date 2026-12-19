@@ -1,0 +1,41 @@
+@model (OmsCarriersViewModel Vm, CarrierAccountRow? A)
+@{
+    var a = Model.A;
+    var vm = Model.Vm;
+}
+<form hx-post="@Url.Action("Account", "OmsCarriers")" hx-swap="none" x-data="{ cod: @((a?.CodEnabled ?? false) ? "true" : "false") }"
+      style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px; margin-top: 10px; padding: 12px; border: 1px solid var(--border); border-radius: 8px; font-size: 13px">
+    @if (a is not null) { <input type="hidden" name="Id" value="@a.Id" /> }
+    <label>ขนส่ง
+        <select class="f" name="CarrierId" required @(a is null ? "" : "disabled")>
+            @foreach (var c in vm.Carriers)
+            {
+                <option value="@c.Id" selected="@(a?.CarrierId == c.Id)">@c.Name</option>
+            }
+        </select>
+        @if (a is not null) { <input type="hidden" name="CarrierId" value="@a.CarrierId" /> }
+    </label>
+    <label>รหัสบัญชี<input class="f mono" name="AccountCode" maxlength="50" required value="@a?.AccountCode" placeholder="เช่น FLASH-MAIN" /></label>
+    <label>ชื่อบัญชี<input class="f" name="AccountName" maxlength="200" required value="@a?.AccountName" placeholder="เช่น แฟลช บัญชีคลังบางนา" /></label>
+    @if (a is null)
+    {
+        <label style="display: flex; align-items: center; gap: 6px"><input type="checkbox" name="Shared" value="true" /> ใช้ร่วมกับทุกเจ้าของสินค้า</label>
+    }
+    <label style="display: flex; align-items: center; gap: 6px"><input type="checkbox" name="CodEnabled" value="true" x-model="cod" @((a?.CodEnabled ?? false) ? "checked" : "") /> รับ COD</label>
+    <label x-show="cod">ขนส่งโอนเงิน COD ให้
+        <select class="f" name="CodRemitTo">
+            <option value="Owner" selected="@(a?.CodRemitTo == "Owner")">เจ้าของสินค้า (โอนตรง)</option>
+            <option value="Operator" selected="@(a?.CodRemitTo == "Operator")">คลัง (แล้วคลังโอนต่อ)</option>
+        </select>
+    </label>
+    <label style="display: flex; align-items: center; gap: 6px"><input type="checkbox" name="IsDefault" value="true" @((a?.IsDefault ?? false) ? "checked" : "") /> ใช้เป็นค่าเริ่มต้น</label>
+    <label style="display: flex; align-items: center; gap: 6px"><input type="checkbox" name="IsActive" value="true" @((a?.IsActive ?? true) ? "checked" : "") /> ใช้งาน</label>
+    <label style="grid-column: 1 / -1">คีย์ API ของขนส่ง (ถ้ามี) บรรทัดละ 1 ค่า แบบ ชื่อ=ค่า
+        <textarea class="f mono" name="Credentials" rows="3" autocomplete="off" spellcheck="false" placeholder="@(a?.HasCredentials == true ? "เก็บคีย์ไว้แล้ว (เข้ารหัส) เว้นว่างเพื่อใช้คีย์เดิม" : "เช่น mchId=...\nsecret=...")"></textarea>
+    </label>
+    @if (a?.HasCredentials == true)
+    {
+        <label style="display: flex; align-items: center; gap: 6px"><input type="checkbox" name="ClearCredentials" value="true" /> ลบคีย์ที่เก็บไว้</label>
+    }
+    <div style="grid-column: 1 / -1"><button type="submit" class="bt pri"><i class="ti ti-device-floppy" aria-hidden="true"></i>บันทึก</button></div>
+</form>

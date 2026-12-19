@@ -1,0 +1,39 @@
+@{
+    Layout = "~/Views/M/_MLayout.cshtml";
+    ViewData["Title"] = "ค้นหา";
+    ViewData["Sub"] = "สินค้า · ตำแหน่ง · LPN · บาร์โค้ด";
+    ViewData["Back"] = "/M";
+}
+<div x-data="mLocate()" style="display:contents">
+    <label class="scan" :class="{ ok: d && !err }"><i class="ti" :class="d && !err ? 'ti-circle-check' : 'ti-search'"></i>
+        <input :placeholder="last ? last + ' · สแกนอันใหม่ได้เลย' : 'สแกนหรือพิมพ์ แล้วกด Enter'" x-model="code" @@keydown.enter.prevent="scan()" autocomplete="off" autocapitalize="characters">
+        <span class="hint" x-text="loading ? 'กำลังหา…' : kindText()"></span></label>
+    <div class="warnbox" x-show="err" x-cloak><i class="ti ti-alert-triangle"></i><span x-text="err"></span></div>
+    <template x-if="d">
+        <div style="display:contents">
+            <div class="mc">
+                <div class="mrow"><b class="mono" style="font-size:18px" x-text="d.code"></b><span class="sp"></span><span class="pill" x-text="kindText()"></span></div>
+                <div x-show="d.name" x-text="d.name"></div>
+                <div class="kv" style="grid-template-columns:1fr 1fr 1fr">
+                    <div><span>คงเหลือ</span><b class="mono" x-text="M.n(sum('qty'))"></b></div>
+                    <div><span>จองแล้ว</span><b class="mono" style="color:var(--warn)" x-text="M.n(sum('alloc'))"></b></div>
+                    <div><span>ว่างจ่าย</span><b class="mono" style="color:var(--ok)" x-text="M.n(sum('qty') - sum('alloc'))"></b></div>
+                </div>
+            </div>
+            <div class="ml">
+                <div class="hd" x-text="d.kind === 'sku' ? 'อยู่ที่ (เรียงตามวันหมดอายุ)' : 'ของที่อยู่ที่นี่'"></div>
+                <template x-for="r in d.rows" :key="r.stock">
+                    <a class="it" href="#" @@click.prevent="go(d.kind === 'sku' ? r.loc : r.sku)">
+                        <span class="ico" :class="{ warn: r.hold }"><i class="ti" :class="icon(r)"></i></span>
+                        <div class="tx">
+                            <b class="mono" x-text="d.kind === 'sku' ? r.loc : r.sku"></b>
+                            <small x-text="[d.kind === 'sku' ? (r.zone || '') : r.name, r.owner, r.lpn, r.lot, r.exp ? 'หมด ' + r.exp : ''].filter(Boolean).join(' · ')"></small>
+                        </div>
+                        <span class="n"><span x-text="M.n(r.qty)"></span> <span class="pill warn" x-show="r.hold">กัก</span></span>
+                    </a>
+                </template>
+                <div class="it" x-show="!d.rows.length"><span class="ico"><i class="ti ti-square-off"></i></span><div class="tx"><b>ไม่มีของ</b><small>ยังไม่มีสต็อกในคลังนี้</small></div></div>
+            </div>
+        </div>
+    </template>
+</div>

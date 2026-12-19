@@ -206,7 +206,8 @@ public sealed class CycleCountService : ICycleCountService
         foreach (var line in detail.Lines)
         {
             if (line.LineStatus != "Counted") continue;
-            if (line.CountedQuantity is not { } counted) continue;
+            // a recount (second counter) replaces the first count
+            if ((line.RecountQuantity ?? line.CountedQuantity) is not { } counted) continue;
 
             var variance = counted - line.ExpectedQuantity;
             if (variance == 0m) continue;  // verified-as-correct
@@ -261,9 +262,10 @@ public sealed class CycleCountService : ICycleCountService
             throw new InvalidOperationException(
                 "Cannot cancel an applied cycle count.");
 
-        // Allow from Counting OR Review.
+        // Allow from Planned, Counting OR Review.
         var changed =
-               await repo.SetCancelledAsync(cycleCountId, "Counting", reason.Trim(), currentUserId, ct)
+               await repo.SetCancelledAsync(cycleCountId, "Planned", reason.Trim(), currentUserId, ct)
+            || await repo.SetCancelledAsync(cycleCountId, "Counting", reason.Trim(), currentUserId, ct)
             || await repo.SetCancelledAsync(cycleCountId, "Review",   reason.Trim(), currentUserId, ct);
 
         if (changed)

@@ -1,0 +1,43 @@
+@model IssuerProfileRow
+@{
+    ViewData["Title"] = "ข้อมูลบริษัทผู้ออกใบแจ้งหนี้";
+    var canEdit = ViewData["CanEdit"] is true;
+}
+<div class="oms-head">
+    <div style="min-width: 0; flex: 1 1 auto">
+        <p class="oms-eyebrow mono"><a href="@Url.Action("Index")">ค่าบริการ 3PL</a></p>
+        <h1>ข้อมูลบริษัทผู้ออกใบแจ้งหนี้</h1>
+        <p style="margin: 0; color: var(--text-dim); font-size: 13px; max-width: 860px">
+            พิมพ์เป็นหัวใบแจ้งหนี้ค่าบริการที่ส่งให้เจ้าของสินค้า ใบที่ออกไปแล้วเก็บข้อมูล ณ วันที่ออกไว้ แก้ตรงนี้ไม่กระทบใบเดิม
+        </p>
+    </div>
+</div>
+@if (ViewData["Error"] is string err)
+{
+    <div class="card" role="alert" style="padding: 10px 14px; border-color: var(--error); background: var(--error-bg)">@err</div>
+}
+<form method="post" class="card" style="padding: 16px; display: flex; flex-direction: column; gap: 12px; max-width: 760px">
+    @Html.AntiForgeryToken()
+    <input type="hidden" name="Version" value="@Model.Version" />
+    <fieldset style="border: 0; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 12px" disabled="@(!canEdit)">
+        <label class="fld"><span>ชื่อบริษัท <span class="req">*</span></span><input class="f" name="LegalName" value="@Model.LegalName" required maxlength="200" /></label>
+        <div style="display: grid; grid-template-columns: 1fr 160px; gap: 12px">
+            <label class="fld"><span>เลขประจำตัวผู้เสียภาษี</span><input class="f mono" name="TaxId" value="@Model.TaxId" inputmode="numeric" maxlength="17" placeholder="13 หลัก" /></label>
+            <label class="fld"><span>สาขา</span><input class="f mono" name="BranchCode" value="@Model.BranchCode" maxlength="5" placeholder="00000" /><small>00000 = สำนักงานใหญ่</small></label>
+        </div>
+        <label class="fld"><span>ที่อยู่</span><textarea class="f" name="Address" rows="3" maxlength="500">@Model.Address</textarea></label>
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px">
+            <label class="fld"><span>โทร</span><input class="f mono" name="Phone" value="@Model.Phone" maxlength="30" /></label>
+            <label class="fld"><span>อีเมล</span><input class="f" type="email" name="Email" value="@Model.Email" maxlength="200" /></label>
+        </div>
+        <label class="fld"><span>บัญชีรับชำระ</span><textarea class="f" name="BankDetails" rows="3" maxlength="500" placeholder="ธนาคาร / ชื่อบัญชี / เลขที่บัญชี">@Model.BankDetails</textarea>
+            <small>พิมพ์ท้ายใบแจ้งหนี้</small></label>
+    </fieldset>
+    @if (canEdit)
+    {
+        <div style="display: flex; gap: 8px">
+            <button class="bt pri" type="submit"><i class="ti ti-device-floppy" aria-hidden="true"></i>บันทึก</button>
+            <a class="bt" href="@Url.Action("Index")">ยกเลิก</a>
+        </div>
+    }
+</form>

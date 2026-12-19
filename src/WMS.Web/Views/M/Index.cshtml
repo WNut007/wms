@@ -1,0 +1,29 @@
+@using System.Security.Claims
+@{
+    Layout = "~/Views/M/_MLayout.cshtml";
+    ViewData["Title"] = "งานของฉัน";
+    ViewData["Sub"] = User.FindFirst(ClaimTypes.Name)?.Value ?? User.Identity?.Name;
+}
+<div class="mhome" x-data="mHome()" style="display:contents">
+    <label class="scan"><i class="ti ti-scan"></i><input placeholder="สแกนตำแหน่ง LPN SKU หรือบาร์โค้ด" x-model="code" @@keydown.enter.prevent="scan()" autocomplete="off"><span class="hint">ค้นหา</span></label>
+    <div class="warnbox" x-show="err" x-cloak><i class="ti ti-alert-triangle"></i><span x-text="err"></span></div>
+    <div class="tiles">
+        <template x-for="t in tiles" :key="t.href">
+            <a class="tile" :href="t.href"><i class="ti" :class="t.icon"></i><b x-text="t.t"></b><small x-text="t.s"></small>
+                <span class="cnt" :class="{ warn: t.warn && count(t) > 0 }" x-show="t.k" x-text="c ? count(t) : '…'"></span><kbd x-text="t.key"></kbd></a>
+        </template>
+    </div>
+    <div class="ml" x-show="recent.length" x-cloak>
+        <div class="hd">ล่าสุดของฉัน (เครื่องนี้)</div>
+        <template x-for="(r, i) in recent" :key="i">
+            <div class="it"><span class="ico ok"><i class="ti" :class="r.i"></i></span><div class="tx"><b x-text="r.t"></b><small x-text="r.s"></small></div></div>
+        </template>
+    </div>
+</div>
+@section Bar {
+    <form method="post" action="/Auth/Logout" class="mb-bar" style="margin:0">@Html.AntiForgeryToken()
+        <a href="/Auth/SelectWarehouse"><i class="ti ti-building-warehouse"></i><span>เปลี่ยนคลัง</span></a>
+        <a href="/M/Locate"><i class="ti ti-map-search"></i><span>ค้นหา <kbd>F6</kbd></span></a>
+        <button type="submit"><i class="ti ti-logout"></i><span>ออกจากระบบ</span></button>
+    </form>
+}
