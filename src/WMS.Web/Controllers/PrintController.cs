@@ -124,6 +124,17 @@ public sealed partial class PrintController : Controller
             return View("~/Views/Print/Pick.cshtml", new PickPrintModel(form, head, PrintSamples.Pick(head.Warehouse?.Code)));
         if (def.Key == "manifest")
             return View("~/Views/Print/Manifest.cshtml", new ManifestPrintModel(form, head, PrintSamples.Manifest(head.Warehouse?.Code)));
+        if (def.Key == "count")
+        {
+            var (ch, cl) = PrintSamples.Count();
+            return View("~/Views/Print/Count.cshtml", new CountPrintModel(form, head, ch, cl, false));
+        }
+        if (def.Key == "adjust")
+        {
+            var (ah, al) = PrintSamples.Adjust();
+            if (storer is not null) { ah.Owner = storer.Code; ah.OwnerName = storer.Name; }
+            return View("~/Views/Print/Adjust.cshtml", new AdjustPrintModel(form, head, ah, al));
+        }
         if (def.Key == "packlist")
         {
             var (carton, order, items) = PrintSamples.PackList();

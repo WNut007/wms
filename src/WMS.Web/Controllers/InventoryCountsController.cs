@@ -78,6 +78,22 @@ public sealed class InventoryCountsController : Controller
         });
     }
 
+    // Count sheet on the shared print template. Round 2+: ?only=recount prints just the lines sent back.
+    [HttpGet("Print/{id:guid}"), RequirePermission(P, PermissionAction.View)]
+    public async Task<IActionResult> Print(Guid id, string? paper, string? density, string? only, bool? auto,
+        [FromServices] WMS.Web.Services.Printing.PrintDocService print, CancellationToken ct)
+    {
+        var r = Repo;
+        var h = await r.GetHeadAsync(Wh, id, ct);
+        if (h is null) return NotFound();
+        var lines = await r.GetLinesAsync(id, ct);
+        var onlyRecount = only == "recount" && h.Round >= 2;
+        if (onlyRecount) lines = lines.Where(l => l.NeedsRecount).ToList();
+        var form = await print.FormAsync(WMS.Web.Services.Printing.PrintForms.Count, null, WMS.Web.Services.Printing.PrintDocService.FromQuery(paper, density), ct);
+        var head = await print.HeaderAsync(Wh, $"{Request.Scheme}://{Request.Host}/Inventory/Counts?id={id}", null, false, auto == true, ct);
+        return View("~/Views/Print/Count.cshtml", new WMS.Web.Services.Printing.CountPrintModel(form, head, h, lines, onlyRecount));
+    }
+
     public sealed record SaveBody(Guid? Id, CountHead Head);
 
     [HttpPost("Save"), RequirePermission(P, PermissionAction.Edit)]
