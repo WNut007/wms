@@ -139,7 +139,11 @@ textarea.f{height:auto;padding:8px 12px;resize:vertical}
 .over-head{flex:none;display:flex;align-items:center;gap:8px;height:48px;padding:0 10px 0 16px;background:var(--surface);border-bottom:1px solid var(--border)}
 .over-body{flex:1 1 auto;min-height:0;overflow:auto}
 .toast .toast-lnk{color:#fff;font-weight:600;text-decoration:none;border-bottom:1px solid rgba(255,255,255,.5)}
-.toast{position:fixed;right:24px;bottom:24px;z-index:60;max-width:420px;padding:12px 16px;border-radius:2px;background:var(--hero);color:#fff;box-shadow:0 12px 32px rgba(0,0,0,.25);font-size:13px}
+/* Toast floats top-centre under the top bar: never over pager / sticky Save bars at the bottom; one control height (36px). */
+.toast{position:fixed;left:50%;top:72px;transform:translateX(-50%);z-index:1100;max-width:min(560px,calc(100vw - 48px));min-height:36px;display:flex;align-items:center;gap:4px;padding:7px 14px;border-radius:2px;background:var(--hero);color:#fff;box-shadow:0 8px 24px rgba(0,0,0,.22);font-size:13px;line-height:1.4}
+.toast[hidden]{display:none}
+/* Side pane open (720px, not full): centre the toast over the list part so it never covers the pane head/tabs. */
+body:has(aside.dr:not(.full):not([style*="display: none"])) .toast{left:calc((100vw - 720px) / 2)}
 @media(prefers-reduced-motion:reduce){.flt.loading .flt-head::after,.flt.loading .flt-body::after,.slide,.sk,.pbar::after,.spn{animation:none}}
 
 /* Order form */
