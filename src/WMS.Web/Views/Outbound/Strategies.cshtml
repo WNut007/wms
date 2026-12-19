@@ -2,9 +2,10 @@
     Layout = "_WmsShellLayout";
     var kind = (string)ViewBag.Kind;
     var isAlloc = kind == "alloc";
-    var noun = isAlloc ? "กลยุทธ์จัดสรร" : "กลยุทธ์การหยิบ";
+    var isPut = kind == "put";
+    var noun = isAlloc ? "กลยุทธ์จัดสรร" : isPut ? "กลยุทธ์จัดเก็บ" : "กลยุทธ์การหยิบ";
     ViewData["Title"] = noun;
-    ViewData["WmsNav"] = isAlloc ? "st-alloc" : "st-pick";
+    ViewData["WmsNav"] = isAlloc ? "st-alloc" : isPut ? "st-put" : "st-pick";
     var lk = (WMS.DAL.Repositories.Outbound.Docs.StrategyLookups)ViewBag.Lookups;
     var cfg = System.Text.Json.JsonSerializer.Serialize(new
     {
@@ -14,7 +15,7 @@
     });
     var cards = new[]
     {
-        (Key: "all", Label: "ทั้งหมด", Pill: "รวม", Tone: "acc", Caption: isAlloc ? "วิธีเลือกสต็อก + ลำดับออเดอร์" : "วิธีรวมงาน + เส้นทาง + หยิบไม่ครบ", Art: "all"),
+        (Key: "all", Label: "ทั้งหมด", Pill: "รวม", Tone: "acc", Caption: isAlloc ? "วิธีเลือกสต็อก + ลำดับออเดอร์" : isPut ? "วิธีเลือกช่องเก็บของที่รับเข้า" : "วิธีรวมงาน + เส้นทาง + หยิบไม่ครบ", Art: "all"),
         (Key: "on", Label: "ใช้งานอยู่", Pill: "เปิด", Tone: "ok", Caption: "เลือกได้ตอนสร้างงาน", Art: "ship"),
         (Key: "def", Label: "ค่าเริ่มต้นคลัง", Pill: "หลัก", Tone: "info", Caption: "ใช้เมื่อไม่มีกลยุทธ์เฉพาะ", Art: "run"),
         (Key: "free", Label: "ยังไม่ผูก", Pill: "ตรวจ", Tone: "warn", Caption: "ใช้ได้เมื่อเลือกเองตอนสร้างงาน", Art: "chk"),
@@ -46,7 +47,14 @@
             <button type="button" class="bt" @@click="search()"><i class="ti ti-search"></i>ค้นหา</button>
             <span class="sp"></span>
             <span class="hint" x-text="total + ' กลยุทธ์'"></span>
-            <a class="bt" href="@(isAlloc ? "/Outbound/Strategies/Picking" : "/Outbound/Strategies/Allocation")"><i class="ti ti-arrows-exchange"></i>@(isAlloc ? "กลยุทธ์การหยิบ" : "กลยุทธ์จัดสรร")</a>
+            @if (isPut)
+            {
+                <a class="bt" href="/Inventory/Putaway"><i class="ti ti-arrow-bar-to-down"></i>หน้าจัดเก็บ</a>
+            }
+            else
+            {
+                <a class="bt" href="@(isAlloc ? "/Outbound/Strategies/Picking" : "/Outbound/Strategies/Allocation")"><i class="ti ti-arrows-exchange"></i>@(isAlloc ? "กลยุทธ์การหยิบ" : "กลยุทธ์จัดสรร")</a>
+            }
             <button type="button" class="bt pri" @@click="add()"><i class="ti ti-plus"></i>สร้างกลยุทธ์<kbd>N</kbd></button>
         </div>
         <div class="gw gfix gfull">
@@ -55,6 +63,11 @@
                 {
                     <colgroup><col style="width:230px"><col style="width:150px"><col style="width:170px"><col style="width:190px"><col style="width:170px"><col><col style="width:90px"></colgroup>
                     <thead><tr><th>กลยุทธ์</th><th>ลำดับสต็อก</th><th>เลือกตำแหน่ง</th><th>ใครได้ก่อนเมื่อของไม่พอ</th><th>ถ้าสต็อกไม่พอ</th><th>ผูกกับ</th><th>สถานะ</th></tr></thead>
+                }
+                else if (isPut)
+                {
+                    <colgroup><col style="width:230px"><col style="width:260px"><col style="width:150px"><col style="width:150px"><col style="width:150px"><col><col style="width:90px"></colgroup>
+                    <thead><tr><th>กลยุทธ์</th><th>ลำดับเลือกช่อง</th><th>ช่องหยิบ</th><th>ลำดับรอง</th><th>ค้างนานเมื่อเกิน</th><th>ผูกกับ</th><th>สถานะ</th></tr></thead>
                 }
                 else
                 {
@@ -72,6 +85,13 @@
                                 <td x-text="opt('loc', r.v.loc)"></td>
                                 <td x-text="opt('order', r.v.order)"></td>
                                 <td x-text="opt('short', r.v.short)"></td>
+                            }
+                            else if (isPut)
+                            {
+                                <td style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap" x-text="stepsText(r.v)"></td>
+                                <td x-text="opt('pickface', r.v.pickface)"></td>
+                                <td x-text="opt('tie', r.v.tie)"></td>
+                                <td class="mono" x-text="r.v.lateHours + ' ชม.'"></td>
                             }
                             else
                             {
@@ -151,6 +171,39 @@
                                     </div></div>
                                 </section>
                             }
+                            else if (isPut)
+                            {
+                                <section class="of-sec" data-sec="st.bins" :class="{ on: tab === 1 }">
+                                    <h2><span class="n">2</span>เลือกช่องเก็บ<small class="sec-sum" x-text="stepsText(rec.head.v)"></small></h2>
+                                    <div class="sec-b">
+                                        <div class="fgh"><i class="ti ti-list-numbers"></i>ลองช่องแบบไหนก่อน (บนสุดก่อน · ปิด = ไม่แนะนำช่องแบบนั้นเลย)</div>
+                                        <div class="dg" style="margin-top:8px"><div class="gs dg-s" style="height:auto"><table class="g tl-g">
+                                            <colgroup><col style="width:44px"><col style="width:64px"><col style="width:200px"><col><col style="width:84px"></colgroup>
+                                            <thead><tr><th>#</th><th style="text-align:center">ใช้</th><th>แบบช่อง</th><th>ความหมาย</th><th></th></tr></thead>
+                                            <tbody><template x-for="(x, i) in stepRows()" :key="x.k">
+                                                <tr :class="{ dim: !x.on }"><td class="mono" x-text="x.on ? x.n : '—'"></td>
+                                                    <td style="text-align:center"><input type="checkbox" :checked="x.on" @@change="stepToggle(x.k)" :aria-label="'ใช้ ' + opt('putStep', x.k)"></td>
+                                                    <td x-text="opt('putStep', x.k)"></td><td class="dim" x-text="opt('putStepHint', x.k)"></td>
+                                                    <td class="act"><span style="display:flex;gap:2px"><button type="button" class="ib" title="เลื่อนขึ้น" :disabled="!x.on || x.n === 1" @@click="stepMove(x.k, -1)"><i class="ti ti-arrow-up"></i></button><button type="button" class="ib" title="เลื่อนลง" :disabled="!x.on || x.n === rec.head.v.steps.length" @@click="stepMove(x.k, 1)"><i class="ti ti-arrow-down"></i></button></span></td></tr>
+                                            </template></tbody>
+                                        </table></div></div>
+                                        <div class="fg" style="margin-top:14px">
+                                            <label class="fld"><span>ช่องหยิบ (Pick face)</span><select class="f" x-model="rec.head.v.pickface"><template x-for="o in opts('pickface')" :key="o[0]"><option :value="o[0]" :selected="o[0] === rec.head.v.pickface" x-text="o[1]"></option></template></select></label>
+                                            <label class="fld"><span>ถ้าเท่ากัน เรียงตาม</span><select class="f" x-model="rec.head.v.tie"><template x-for="o in opts('tie')" :key="o[0]"><option :value="o[0]" :selected="o[0] === rec.head.v.tie" x-text="o[1]"></option></template></select></label>
+                                            <label class="fld ck w2"><span>&nbsp;</span><span class="cbx"><input type="checkbox" x-model="rec.head.v.pickZone">แนะนำช่องในโซนหยิบ (Picking) ได้ด้วย · ปกติแนะนำเฉพาะโซนจัดเก็บ (Storage)</span></label>
+                                        </div>
+                                        <p class="dim" style="margin:10px 0 0">ทุกแบบเคารพข้อจำกัดของช่อง: ห้ามปน SKU (ช่องที่ไม่อนุญาตหลายสินค้า) และจำนวน LPN สูงสุดต่อช่อง</p>
+                                    </div>
+                                </section>
+                                <section class="of-sec" data-sec="st.work" :class="{ on: tab === 2 }">
+                                    <h2><span class="n">3</span>งานจัดเก็บ<small class="sec-sum" x-text="'ค้างนานเกิน ' + rec.head.v.lateHours + ' ชม. · ทางเลือก ' + rec.head.v.alts + ' ช่อง'"></small></h2>
+                                    <div class="sec-b"><div class="fg">
+                                        <label class="fld"><span>ถือว่าค้างนานเมื่อรอเกิน (ชม.)</span><input class="f mono" type="number" min="1" max="168" x-model.number="rec.head.v.lateHours"></label>
+                                        <label class="fld"><span>ช่องทางเลือกนอกจากช่องแนะนำ</span><input class="f mono" type="number" min="0" max="5" x-model.number="rec.head.v.alts"></label>
+                                        <label class="fld ck w2"><span>&nbsp;</span><span class="cbx"><input type="checkbox" x-model="rec.head.v.reason">เก็บเข้าช่องอื่นที่ไม่ใช่ช่องแนะนำ ต้องระบุเหตุผล (หน้าจัดเก็บ)</span></label>
+                                    </div></div>
+                                </section>
+                            }
                             else
                             {
                                 <section class="of-sec" data-sec="st.group" :class="{ on: tab === 1 }">
@@ -197,9 +250,9 @@
                                             <template x-for="(u, i) in rec.use" :key="i">
                                                 <tr><td class="mono" x-text="cfg.wh"></td>
                                                     <td><select class="f" style="width:100%" x-model="u.ownerId"><option value="">ทุก Storer</option><template x-for="o in cfg.owners" :key="o.id"><option :value="o.id" :selected="o.id === u.ownerId" x-text="o.code + (o.name ? ' · ' + o.name : '')"></option></template></select></td>
-                                                    <td><select class="f" style="width:100%" x-model="u.channelId"><option value="">ทุกช่องทาง</option><template x-for="o in cfg.channels" :key="o.id"><option :value="o.id" :selected="o.id === u.channelId" x-text="o.name || o.code"></option></template></select></td>
-                                                    <td x-show="cfg.kind === 'alloc'"><span style="display:flex;gap:4px"><select class="f" style="flex:0 0 96px" x-model="u.pkind"><option value="">ทุกสินค้า</option><option value="product" :selected="u.pkind === 'product'">สินค้า</option><option value="category" :selected="u.pkind === 'category'">หมวด</option></select><input class="f mono" style="flex:1;min-width:0" x-show="u.pkind" x-model="u.code" :placeholder="u.pkind === 'category' ? 'รหัสหมวด' : 'รหัสสินค้า (SKU)'"></span></td>
-                                                    <td x-show="cfg.kind !== 'alloc'" class="dim">ทั้งออเดอร์</td>
+                                                    <td x-show="cfg.kind === 'put'" class="dim">ไม่ใช้</td><td x-show="cfg.kind !== 'put'"><select class="f" style="width:100%" x-model="u.channelId"><option value="">ทุกช่องทาง</option><template x-for="o in cfg.channels" :key="o.id"><option :value="o.id" :selected="o.id === u.channelId" x-text="o.name || o.code"></option></template></select></td>
+                                                    <td x-show="cfg.kind !== 'pick'"><span style="display:flex;gap:4px"><select class="f" style="flex:0 0 96px" x-model="u.pkind"><option value="">ทุกสินค้า</option><option value="product" :selected="u.pkind === 'product'">สินค้า</option><option value="category" :selected="u.pkind === 'category'">หมวด</option></select><input class="f mono" style="flex:1;min-width:0" x-show="u.pkind" x-model="u.code" :placeholder="u.pkind === 'category' ? 'รหัสหมวด' : 'รหัสสินค้า (SKU)'"></span></td>
+                                                    <td x-show="cfg.kind === 'pick'" class="dim">ทั้งออเดอร์</td>
                                                     <td><span class="chip" :class="['', 'mute', 'info', 'info', 'ok', 'ok'][level(u)]" x-text="['', 'ทั้งคลัง', 'ระดับ Storer / ช่องทาง', 'Storer + ช่องทาง', 'ระดับหมวด', 'ระดับสินค้า'][level(u)]"></span></td>
                                                     <td class="act"><button type="button" class="ib del" title="ลบ" @@click="rec.use.splice(i, 1)"><i class="ti ti-trash"></i></button></td></tr>
                                             </template>
@@ -208,19 +261,19 @@
                                     </table></div></div>
                                     <div class="st-res">
                                         <i class="ti ti-route"></i><b>งานจะใช้กลยุทธ์ไหน:</b>
-                                        <span x-text="'คนที่สร้างงานเลือกเอง → เงื่อนไขที่ตรงที่สุด (สินค้า > หมวด > Storer + ช่องทาง > Storer หรือ ช่องทาง > ทั้งคลัง) → ค่าเริ่มต้นคลัง' + (cfg.kind === 'alloc' ? ' · FIFO/FEFO ของ Storer เดิมย้ายมาอยู่ที่นี่' : '')"></span>
+                                        <span x-text="'คนที่สร้างงานเลือกเอง → เงื่อนไขที่ตรงที่สุด (สินค้า > หมวด > Storer + ช่องทาง > Storer หรือ ช่องทาง > ทั้งคลัง) → ค่าเริ่มต้นคลัง' + (cfg.kind === 'alloc' ? ' · FIFO/FEFO ของ Storer เดิมย้ายมาอยู่ที่นี่' : cfg.kind === 'put' ? ' · ไม่มีกลยุทธ์เลย = กติกาตั้งต้นของระบบ (เหมือน PUT-STD)' : '')"></span>
                                     </div>
                                 </div>
                             </section>
                             <section class="of-sec" data-sec="st.jobs" :class="{ on: tab === tabs().length - 1 }">
-                                <h2><span class="n" x-text="tabs().length"></span><span x-text="cfg.kind === 'alloc' ? 'รอบที่ใช้กลยุทธ์นี้' : 'งานหยิบที่ใช้กลยุทธ์นี้'"></span><small class="sec-sum">แต่ละงานบันทึกกลยุทธ์ที่ใช้ตอนรัน</small></h2>
+                                <h2><span class="n" x-text="tabs().length"></span><span x-text="cfg.kind === 'alloc' ? 'รอบที่ใช้กลยุทธ์นี้' : cfg.kind === 'put' ? 'การจัดเก็บที่ใช้กลยุทธ์นี้ (30 วัน)' : 'งานหยิบที่ใช้กลยุทธ์นี้'"></span><small class="sec-sum">แต่ละงานบันทึกกลยุทธ์ที่ใช้ตอนรัน</small></h2>
                                 <div class="sec-b flush">
                                     <div class="dg"><div class="gs dg-s dgx" style="height:auto;max-height:420px"><table class="g tl-g" :style="'min-width:' + (full ? 900 : 620) + 'px'">
                                         <colgroup><col style="width:150px"><col style="width:200px"><col style="width:120px"><col></colgroup>
                                         <thead><tr><th>เลขที่</th><th>ที่มา</th><th>เมื่อ</th><th>ผล</th></tr></thead>
                                         <tbody>
                                             <template x-for="(j, i) in rec.jobs" :key="i">
-                                                <tr><td class="mono"><a :href="j.kind === 'pick' ? '/Outbound/Picks' : j.kind === 'rule' ? '/Outbound/Orders/Rules' : '/Outbound/Orders/Rounds'" @@click.stop><b x-text="j.no"></b></a></td>
+                                                <tr><td class="mono"><a :href="j.kind === 'pick' ? '/Outbound/Picks' : j.kind === 'put' ? '/Inventory/History' : j.kind === 'rule' ? '/Outbound/Orders/Rules' : '/Outbound/Orders/Rounds'" @@click.stop><b x-text="j.no"></b></a></td>
                                                     <td x-text="j.name"></td><td class="mono dim" x-text="j.at ? ago(j.at) : '—'"></td><td x-text="j.result"></td></tr>
                                             </template>
                                             <tr class="emp" x-show="!rec.jobs.length"><td colspan="4"><div class="empty">@EmptyTray.Icon<h3>ยังไม่มีงานที่ใช้</h3><p>งานที่สร้างด้วยกลยุทธ์นี้จะแสดงที่นี่</p></div></td></tr>

@@ -225,6 +225,19 @@ VALUES (@id, @Kind, @warehouseId, @OwnerId, @ChannelId, @ProductId, @CategoryId,
     public async Task<IReadOnlyList<StrategyJobRow>> GetJobsAsync(Guid strategyId, string kind, int top, CancellationToken ct = default)
     {
         // Seeks: IX_AllocationRounds_Strategy / IX_PickWaves_Strategy (filtered on StrategyId).
+        // Putaway: the movement note ends with "กลยุทธ์ {Code}" (InventoryPutawayController / MobileController); last 30 days,
+        // IX_StockMovements_PerformedAt range then Stock / Locations / Products PK seeks.
+        if (kind == "put")
+            return (await _db.QueryAsync<StrategyJobRow>(new CommandDefinition(@"
+DECLARE @pat NVARCHAR(60) = N'%กลยุทธ์ ' + (SELECT Code FROM outbound.Strategies WHERE Id = @strategyId);
+SELECT TOP (@top) 'put' AS Kind, m.Id, ISNULL(pl.PalletNumber, p.Code) AS No, N'เข้า ' + l.Code AS Name, m.PerformedAt AS At,
+       CASE WHEN m.Notes LIKE N'ไม่ตรงช่องแนะนำ%' THEN 'over' ELSE 'ok' END AS Status, CAST(m.QuantityDelta AS INT) AS A, 0 AS B, 0 AS C
+FROM inventory.StockMovements m
+JOIN inventory.Stock s ON s.Id = m.StockId JOIN master.Locations l ON l.Id = s.LocationId JOIN master.Products p ON p.Id = s.ProductId
+LEFT JOIN inventory.Pallets pl ON pl.Id = s.PalletId
+WHERE m.PerformedAt >= DATEADD(DAY, -30, SYSUTCDATETIME()) AND m.QuantityDelta > 0
+  AND (m.ReferenceType = 'Putaway' OR m.MovementType = 'Putaway') AND m.Notes LIKE @pat
+ORDER BY m.PerformedAt DESC;", new { strategyId, top }, cancellationToken: ct))).AsList();
         var sql = kind == "alloc" ? @"
 SELECT 'rule' AS Kind, r.Id, r.Name AS No, CASE r.Mode WHEN 'instant' THEN N'ทันทีที่ออเดอร์เข้า' WHEN 'manual' THEN N'สั่งเอง' ELSE N'รอบอัตโนมัติ' END AS Name,
        r.LastRunAt AS At, CASE WHEN r.IsEnabled = 1 THEN 'on' ELSE 'off' END AS Status, 0 AS A, 0 AS B, 0 AS C

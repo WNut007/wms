@@ -1,6 +1,8 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using WMS.BLL.Services.Inventory;
+using WMS.BLL.Strategies.Inbound;
+using WMS.DAL.Repositories.Outbound.Docs;
 using WMS.Common.Auth;
 using WMS.Common.Multitenancy;
 using WMS.DAL.Repositories.Inventory;
@@ -13,24 +15,29 @@ namespace WMS.Web.Controllers;
 // /Inventory/Putaway (real, replaces the stock-group mockup): received stock still in a Receiving / Staging zone, one row per
 // LPN (or per loose stock row), the best storage bin + 2 alternatives, put away from the desk. Same queue + bin rule as the scan
 // app /M/Put (MobileScanRepository), same writes (IStockMoveService, ReferenceType 'Putaway'). A bin other than the suggestion
-// needs a reason; it goes into the movement note ("ไม่ตรงช่องแนะนำ (แนะนำ X): ...") so the ledger and the KPI card show it.
+// needs a reason (when the Putaway Strategy says so); it goes into the movement note ("ไม่ตรงช่องแนะนำ (แนะนำ X): ...") so the ledger and the KPI card show it.
 //   GET  /Inventory/Putaway  /Data?tab=wait|late|done|over&q=  /Get/{p:lpnId|s:stockId|d:key}  /Export
 //   POST /Do { id, to, qty, reason }   /Bulk { ids }  (each to its current best bin)
+// Bin rule, late threshold, reason rule and alternatives come from the Putaway Strategy of each row (PutawayStrategyResolver:
+// product > category > Storer > warehouse default); the strategy code is appended to the movement note.
 [Authorize]
 [Route("Inventory/Putaway")]
 public sealed class InventoryPutawayController : Controller
 {
     private const string P = "INBOUND.PUTAWAY";
-    private const int LateMins = 240;
     private const string Over = "ไม่ตรงช่องแนะนำ";
     private readonly IMobileScanRepositoryFactory _scan;
     private readonly IPutawayDeskRepositoryFactory _desk;
     private readonly IStockMoveService _moves;
+    private readonly IStrategyRepositoryFactory _strat;
     private readonly ITenantContext _tenant;
     private readonly ICurrentUser _user;
 
-    public InventoryPutawayController(IMobileScanRepositoryFactory scan, IPutawayDeskRepositoryFactory desk, IStockMoveService moves, ITenantContext tenant, ICurrentUser user)
-    { _scan = scan; _desk = desk; _moves = moves; _tenant = tenant; _user = user; }
+    public InventoryPutawayController(IMobileScanRepositoryFactory scan, IPutawayDeskRepositoryFactory desk, IStockMoveService moves, IStrategyRepositoryFactory strat, ITenantContext tenant, ICurrentUser user)
+    { _scan = scan; _desk = desk; _moves = moves; _strat = strat; _tenant = tenant; _user = user; }
+
+    private Task<PutawayStrategyResolver> StratAsync(Guid wh, IEnumerable<PutGroup> groups, CancellationToken ct) =>
+        PutawayStrategyResolver.LoadAsync(_strat.For(TenantId), wh, groups.Select(g => g.F.ProductId).Distinct().ToList(), ct);
 
     private Guid TenantId => _tenant.CurrentTenantId ?? throw new InvalidOperationException("No tenant");
     private Guid Wh => _user.WarehouseId ?? throw new ArgumentException("ยังไม่ได้เลือกคลัง");
@@ -77,11 +84,14 @@ public sealed class InventoryPutawayController : Controller
         size = Math.Clamp(size, 10, WMS.DAL.Common.ExportLimit.Max); page = Math.Max(1, page);
         var wh = Wh;
         var queue = await QueueAsync(wh, ct);
+        var res = await StratAsync(wh, queue, ct);
+        PutStrategySettings St(PutGroup g) => res.For(g.F.OwnerId, g.F.ProductId).Settings;
+        bool Late(PutGroup g) => g.Mins > St(g).LateMins;
         var desk = _desk.For(TenantId);
         var done = GroupDone(await desk.DoneAsync(wh, TodayUtc, ct));
         var counts = new object[]
         {
-            new { status = "wait", count = queue.Count }, new { status = "late", count = queue.Count(g => g.Mins > LateMins) },
+            new { status = "wait", count = queue.Count }, new { status = "late", count = queue.Count(Late) },
             new { status = "done", count = done.Count }, new { status = "over", count = done.Count(g => g[0].Notes?.StartsWith(Over) == true) },
         };
         if (tab is "done" or "over")
@@ -99,17 +109,20 @@ public sealed class InventoryPutawayController : Controller
             }).ToList();
             return (dp, d.Count, counts);
         }
-        var rows = queue.Where(g => tab != "late" || g.Mins > LateMins).ToList();
+        var rows = queue.Where(g => tab != "late" || Late(g)).ToList();
         var page0 = rows.Where(g => Hit(q, g.Lpn, g.F.LocationCode, g.KitCode, g.KitName, g.Receipt) || g.Lines.Any(l => Hit(q, l.Row.ProductCode, l.Row.ProductName))).ToList();
         var pg = page0.Skip((page - 1) * size).Take(size).ToList();
         // receipt no. + best bin for this page only (2 + 1 round trips, whatever the page size)
         var grs = await desk.ReceiptsAsync(pg.Where(g => g.Receipt is null).SelectMany(g => g.Lines).Select(l => l.Row.StockId).ToList(), ct);
-        var top = (await desk.TopSuggestAsync(wh, pg.Where(g => g.LpnId is null).Select(g => g.F.ProductId).Distinct().ToList(), false, ct)).ToDictionary(t => t.ProductId);
-        var topL = (await desk.TopSuggestAsync(wh, pg.Where(g => g.LpnId is not null).Select(g => g.F.ProductId).Distinct().ToList(), true, ct)).ToDictionary(t => t.ProductId);
+        // one TopSuggest call per (strategy rule, LPN or loose) on this page - usually 1-2
+        var top = new Dictionary<(string, bool, Guid), PaTop>();
+        foreach (var k in pg.GroupBy(g => (St(g).Rule.Key, g.LpnId is not null)))
+            foreach (var t in await desk.TopSuggestAsync(wh, k.Select(g => g.F.ProductId).Distinct().ToList(), k.Key.Item2, ct, St(k.First()).Rule))
+                top[(k.Key.Key, k.Key.Item2, t.ProductId)] = t;
         var items = pg.Select(g =>
         {
-            var f = g.F; var one = g.Skus == 1;
-            (g.LpnId is null ? top : topL).TryGetValue(f.ProductId, out var t);
+            var f = g.F; var one = g.Skus == 1; var st = res.For(f.OwnerId, f.ProductId);
+            top.TryGetValue((st.Settings.Rule.Key, g.LpnId is not null, f.ProductId), out var t);
             if (!one && !g.IsKit) t = null; // a mixed LPN gets its bin in the pane (rule per first SKU would mislead); a kit goes where its first part goes
             return (object)new
             {
@@ -118,6 +131,7 @@ public sealed class InventoryPutawayController : Controller
                 uom = g.IsKit ? "ชุด" : f.UomCode, owner = f.OwnerCode, lot = one && g.Lines.Count == 1 ? f.LotNumber : null,
                 exp = g.Lines.Min(l => l.Row.ExpiryDate), qty = g.IsKit ? g.Kits : g.Qty, from = f.LocationCode, age = g.Mins, status = "Waiting",
                 to = t?.Code, rule = t is null ? (one ? "none" : "mix") : Rule(t.SameSku, t.Empty), by = (string?)null, at = (DateTime?)null,
+                late = st.Settings.LateMins, strat = st.Code,
             };
         }).ToList();
         return (items, page0.Count, counts);
@@ -143,7 +157,8 @@ public sealed class InventoryPutawayController : Controller
         var grp = (await QueueAsync(wh, ct)).FirstOrDefault(x => x.Id == id) ?? throw new ArgumentException("รายการนี้ไม่ได้รอจัดเก็บแล้ว (อาจเก็บจากแอปสแกนไปแล้ว)");
         var fr = grp.F;
         var grs = await desk.ReceiptsAsync(grp.Lines.Select(l => l.Row.StockId).ToList(), ct);
-        var sug = await scan.SuggestAsync(wh, fr.ProductId, fr.LocationId, grp.LpnId is not null, 3, ct);
+        var st = (await StratAsync(wh, new[] { grp }, ct)).For(fr.OwnerId, fr.ProductId);
+        var sug = await scan.SuggestAsync(wh, fr.ProductId, fr.LocationId, grp.LpnId is not null, st.Settings.Take, ct, st.Settings.Rule);
         return new
         {
             id,
@@ -153,7 +168,8 @@ public sealed class InventoryPutawayController : Controller
                 kits = grp.IsKit ? grp.Kits : (int?)null, uom = grp.IsKit ? "ชุด" : fr.UomCode, owner = fr.OwnerCode, qty = grp.IsKit ? grp.Kits : grp.Qty,
                 from = fr.LocationCode, to = sug.FirstOrDefault()?.Code, by = (string?)null, at = (DateTime?)null, notes = (string?)null, loose = grp.Kind == "stock",
                 gr = grp.Receipt ?? grp.Lines.Select(l => grs.GetValueOrDefault(l.Row.StockId)).FirstOrDefault(x => x is not null), age = grp.Mins, max = grp.Kind == "stock" ? grp.Qty : 0m,
-                received = grp.Lines.Min(l => l.Row.Since),
+                received = grp.Lines.Min(l => l.Row.Since), late = st.Settings.LateMins, reason = st.Settings.Reason,
+                strat = st.Id is null ? null : new { id = st.Id, code = st.Code, name = st.Name },
             },
             rows = grp.Lines.Select(l => new { sku = l.Row.ProductCode, name = l.Row.ProductName, uom = l.Row.UomCode, owner = l.Row.OwnerCode, lot = l.Row.LotNumber, exp = l.Row.ExpiryDate, qty = l.Qty,
                 hold = l.Row.LotStatus is not null and not "Active" || l.Row.PalletStatus is not null and not "Active" }),
@@ -173,16 +189,17 @@ public sealed class InventoryPutawayController : Controller
         var to = (await scan.ResolveAsync(wh, code, ct)).FirstOrDefault(h => h.Kind == "loc") ?? throw new ArgumentException($"ไม่พบตำแหน่ง {code} ในคลังนี้");
         var grp = (await QueueAsync(wh, ct)).FirstOrDefault(x => x.Id == b.Id) ?? throw new ArgumentException("รายการนี้ไม่ได้รอจัดเก็บแล้ว (อาจเก็บจากแอปสแกนไปแล้ว)");
         if (to.Id == grp.F.LocationId) throw new ArgumentException("ช่องปลายทางต้องไม่ใช่ช่องเดิม");
-        var best = (await scan.SuggestAsync(wh, grp.F.ProductId, grp.F.LocationId, grp.LpnId is not null, 1, ct)).FirstOrDefault();
+        var st = (await StratAsync(wh, new[] { grp }, ct)).For(grp.F.OwnerId, grp.F.ProductId);
+        var best = (await scan.SuggestAsync(wh, grp.F.ProductId, grp.F.LocationId, grp.LpnId is not null, 1, ct, st.Settings.Rule)).FirstOrDefault();
         string note;
         if (best is null || best.Code == to.Code) note = best is null ? "จัดเก็บ (ไม่มีช่องแนะนำ)" : "จัดเก็บตามช่องแนะนำ";
         else
         {
             var why = (b.Reason ?? "").Trim();
-            if (why.Length < 3) throw new ArgumentException($"{to.Code} ไม่ตรงช่องแนะนำ ({best.Code}) · ระบุเหตุผลอย่างน้อย 3 ตัวอักษร");
-            note = $"{Over} (แนะนำ {best.Code}): {why}";
+            if (st.Settings.Reason && why.Length < 3) throw new ArgumentException($"{to.Code} ไม่ตรงช่องแนะนำ ({best.Code}) · ระบุเหตุผลอย่างน้อย 3 ตัวอักษร");
+            note = $"{Over} (แนะนำ {best.Code})" + (why.Length > 0 ? ": " + why : "");
         }
-        return await MoveAsync(grp, to.Id, to.Code, b.Qty, note, ct);
+        return await MoveAsync(grp, to.Id, to.Code, b.Qty, note + PutawayStrategyResolver.Tag(st), ct);
     });
 
     private async Task<object> MoveAsync(PutGroup grp, Guid toId, string toCode, decimal? qty, string note, CancellationToken ct)
@@ -221,15 +238,18 @@ public sealed class InventoryPutawayController : Controller
         var ids = (b.Ids ?? new()).Distinct().Take(200).ToList();
         if (ids.Count == 0) throw new ArgumentException("ยังไม่ได้เลือกรายการ");
         var wh = Wh; var scan = _scan.For(TenantId);
-        var queue = (await QueueAsync(wh, ct)).ToDictionary(g => g.Id);
+        var all = await QueueAsync(wh, ct);
+        var res = await StratAsync(wh, all, ct);
+        var queue = all.ToDictionary(g => g.Id);
         int ok = 0; var skipped = new List<string>();
         foreach (var id in ids)
         {
             if (!queue.TryGetValue(id, out var g)) { skipped.Add(id + " (ไม่ได้รอเก็บแล้ว)"); continue; }
             var name = g.Lpn ?? (g.IsKit ? $"{g.KitCode} x {g.Kits}" : g.F.ProductCode);
-            var best = (await scan.SuggestAsync(wh, g.F.ProductId, g.F.LocationId, g.LpnId is not null, 1, ct)).FirstOrDefault();
+            var st = res.For(g.F.OwnerId, g.F.ProductId);
+            var best = (await scan.SuggestAsync(wh, g.F.ProductId, g.F.LocationId, g.LpnId is not null, 1, ct, st.Settings.Rule)).FirstOrDefault();
             if (best is null) { skipped.Add(name + " (ไม่มีช่องแนะนำ)"); continue; }
-            try { await MoveAsync(g, best.LocationId, best.Code, null, "จัดเก็บตามช่องแนะนำ (ทีละหลายรายการ)", ct); ok++; }
+            try { await MoveAsync(g, best.LocationId, best.Code, null, "จัดเก็บตามช่องแนะนำ (ทีละหลายรายการ)" + PutawayStrategyResolver.Tag(st), ct); ok++; }
             catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or Microsoft.Data.SqlClient.SqlException) { skipped.Add($"{name} ({Th(ex.Message)})"); }
         }
         return new { done = ok, skipped };
