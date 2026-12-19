@@ -136,6 +136,23 @@ INSERT inventory.KitWorkOrderOutputs (Id, WorkOrderId, BatchNo, Qty, LotId, Loca
 VALUES (@id, @woId, @b, @qty, @lotId, @locationId, @stockId, @note, @userId);
 SELECT @b;", new { id, woId, qty, lotId, locationId, stockId, note = Blank(note), userId }, cancellationToken: ct));
 
+    // Billing fact (priced later by the Storer's rate card): Quantity = kits, Unit 'Kit', PieceCount = parts per batch
+    // (packaging excluded; de-kit counts the parts given back, not the kit line 0). UQ_BillableActivities_IdempotencyKey keeps it once.
+    public Task InsertBillingAsync(Guid outputId, string activityType, Guid? userId, CancellationToken ct = default) =>
+        _db.ExecuteAsync(new CommandDefinition(@"
+INSERT billing.BillableActivities (OwnerId, WarehouseId, ActivityType, ActivityDate, OccurredAt, Quantity, Unit, PieceCount,
+       SourceType, SourceId, SourceNumber, IdempotencyKey, Note, CreatedBy)
+SELECT w.OwnerId, w.WarehouseId, @type, CAST(DATEADD(HOUR, 7, SYSUTCDATETIME()) AS DATE), SYSUTCDATETIME(), o.Qty, 'Kit',
+       o.Qty * ISNULL((SELECT SUM(l.QtyPerKit) FROM inventory.KitWorkOrderLines l
+                       WHERE l.WorkOrderId = w.Id AND l.IsPackaging = 0 AND (w.WoType <> 'Disassemble' OR l.[LineNo] > 0)), 0),
+       'KitWorkOrderOutput', o.Id, w.WoNumber, CONCAT('KitWorkOrderOutput:', o.Id, ':', @type), p.Code + N' · รอบ ' + CAST(o.BatchNo AS NVARCHAR(10)), @userId
+FROM inventory.KitWorkOrderOutputs o
+JOIN inventory.KitWorkOrders w ON w.Id = o.WorkOrderId
+JOIN master.Products p ON p.Id = w.KitProductId
+WHERE o.Id = @outputId
+  AND NOT EXISTS (SELECT 1 FROM billing.BillableActivities a WHERE a.IdempotencyKey = CONCAT('KitWorkOrderOutput:', o.Id, ':', @type));",
+            new { outputId, type = activityType, userId }, cancellationToken: ct));
+
     public async Task InsertGenealogyAsync(Guid woId, Guid outputId, Guid? outputLotId, IReadOnlyList<KitGenealogyRow> rows, CancellationToken ct = default)
     {
         foreach (var g in rows.GroupBy(r => (r.ComponentProductId, r.ComponentLotId)))

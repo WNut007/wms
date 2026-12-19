@@ -211,6 +211,7 @@ public sealed partial class KitWorkOrderService : IKitWorkOrderService
             new StockMovementContext(StockMovementType.KitProduce, userId, "KitWorkOrderOutput", outputId, wo.WoNumber), ct);
         var batch = await repo.InsertOutputAsync(outputId, id, req.Qty, lotId, outLoc, made.Id, req.Note, userId, ct);
         await repo.InsertGenealogyAsync(id, outputId, lotId, trace, ct);
+        await repo.InsertBillingAsync(outputId, "KitAssemble", userId, ct);
         await ApplySerialsAsync(tenantId, wo, outputId, outLoc, lotId, new Dictionary<Guid, Guid?>(), userId, ct);
         if (!await repo.AddProducedAsync(id, req.Qty, userId, ct)) throw new InvalidOperationException("สถานะใบงานเปลี่ยนไปแล้ว ลองเปิดใหม่");
         if (last) await FinishAsync(repo, stock, wo, null, userId, ct);

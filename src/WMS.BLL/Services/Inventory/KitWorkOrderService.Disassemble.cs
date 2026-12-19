@@ -89,6 +89,7 @@ public sealed partial class KitWorkOrderService
         // output row = the kits taken apart (lot = kit lot), genealogy = parts returned per lot
         var batch = await repo.InsertOutputAsync(outputId, wo.Id, req.Qty, firstKitLot, outLoc, anyStock.Value, req.Note, userId, ct);
         await repo.InsertGenealogyAsync(wo.Id, outputId, firstKitLot, trace, ct);
+        await repo.InsertBillingAsync(outputId, "KitDisassemble", userId, ct);
         await ApplySerialsAsync(tenantId, wo, outputId, outLoc, null, backLots, userId, ct);
         if (!await repo.AddProducedAsync(wo.Id, req.Qty, userId, ct)) throw new InvalidOperationException("สถานะใบงานเปลี่ยนไปแล้ว ลองเปิดใหม่");
         if (last) await FinishAsync(repo, stock, wo, null, userId, ct);

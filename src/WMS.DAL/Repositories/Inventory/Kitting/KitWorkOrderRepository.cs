@@ -26,6 +26,8 @@ public interface IKitWorkOrderRepository
     Task AddLineQtyAsync(Guid lineId, decimal allocated, decimal consumed, decimal scrap, Guid? userId, CancellationToken ct = default);
     Task<int> InsertOutputAsync(Guid id, Guid woId, decimal qty, Guid? lotId, Guid locationId, Guid stockId, string? note, Guid? userId, CancellationToken ct = default);
     Task InsertGenealogyAsync(Guid woId, Guid outputId, Guid? outputLotId, IReadOnlyList<KitGenealogyRow> rows, CancellationToken ct = default);
+    /// <summary>Kitting v2: one billing fact per batch output (KitAssemble / KitDisassemble), idempotent on the output id.</summary>
+    Task InsertBillingAsync(Guid outputId, string activityType, Guid? userId, CancellationToken ct = default);
     Task<bool> AddProducedAsync(Guid id, decimal qty, Guid? userId, CancellationToken ct = default);
     Task<bool> SetReleasedAsync(Guid id, Guid? userId, CancellationToken ct = default);
     Task<bool> SetCompletedAsync(Guid id, string? note, Guid? userId, CancellationToken ct = default);

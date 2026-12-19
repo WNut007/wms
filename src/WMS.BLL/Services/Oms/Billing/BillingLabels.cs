@@ -8,7 +8,7 @@ public static class BillingLabels
 {
     // Activity types the collector produces, plus Flat-only fees.
     public static readonly string[] ActivityTypes =
-        { "Receiving", "Storage", "PickOrder", "PickPiece", "Pack", "Shipping", "ReturnHandling", "MonthlyFee" };
+        { "Receiving", "Storage", "PickOrder", "PickPiece", "Pack", "Shipping", "ReturnHandling", "KitAssemble", "KitDisassemble", "MonthlyFee" };
 
     public static readonly string[] Bases = { "PerEach", "PerOrder", "PerOrderTiered", "PerParcel", "PerDay", "Flat", "PassThrough" };
     public static readonly string[] TierMeasures = { "PiecesPerOrder", "LinesPerOrder" };
@@ -25,6 +25,8 @@ public static class BillingLabels
         "Pack" => "ค่าแพ็กสินค้า",
         "Shipping" => "ค่าขนส่ง",
         "ReturnHandling" => "ค่ารับคืนสินค้า",
+        "KitAssemble" => "ค่าประกอบชุดสินค้า",
+        "KitDisassemble" => "ค่าแยกชุดสินค้า",
         "MonthlyFee" => "ค่าบริการรายเดือน",
         "Manual" => "ค่าบริการอื่น",
         "MinimumTopUp" => "ส่วนเพิ่มให้ครบขั้นต่ำ",
@@ -51,6 +53,7 @@ public static class BillingLabels
         "Piece" => "ชิ้น",
         "Order" => "ออเดอร์",
         "Parcel" => "กล่อง",
+        "Kit" => "ชุด",
         _ => unit ?? "",
     };
 
