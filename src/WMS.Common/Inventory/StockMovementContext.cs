@@ -17,6 +17,8 @@ public enum StockMovementType
     Cycle,
     LotSplit,   // Phase 1b: part of a stock row moved to a split child lot (pair -qty / +qty)
     Move,       // Phase 1b: internal move of a balance row or a whole LPN to another bin / LPN
+    KitConsume, // kitting work order: component used to build a kit (negative)
+    KitProduce, // kitting work order: kit stock made from components (positive)
 }
 
 // Carries the movement-only fields that flow into IStockRepository

@@ -31,7 +31,7 @@
     };
 
     // ---------------- Balance (real: InventoryBalanceController) ----------------
-    var MVT = { Receive: 'รับเข้า', Putaway: 'จัดเก็บ', Pick: 'หยิบ', Adjust: 'ปรับยอด', Transfer: 'ย้าย', Return: 'รับคืน', Cycle: 'ตรวจนับ' };
+    var MVT = { Receive: 'รับเข้า', Putaway: 'จัดเก็บ', Pick: 'หยิบ', Adjust: 'ปรับยอด', Transfer: 'ย้าย', Return: 'รับคืน', Cycle: 'ตรวจนับ', KitConsume: 'ใช้ประกอบ', KitProduce: 'ได้ชุด' };
     var SOST = { Allocating: ['จัดสรรบางส่วน', 'warn'], Allocated: ['จัดสรรแล้ว', 'mute'], Picking: ['กำลังหยิบ', 'info'], PartiallyPicked: ['หยิบบางส่วน', 'info'] };
     window.balancePage = function (cfg) {
         return P.realPage({ fullKey: 'wms.bal.full', base: '/Inventory/Balance', getUrl: '/Inventory/Balance/Get?id=', histUrl: '', histTab: -1 }, Object.assign({}, common, {

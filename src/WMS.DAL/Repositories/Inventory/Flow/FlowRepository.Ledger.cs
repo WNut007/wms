@@ -12,7 +12,7 @@ internal sealed partial class InventoryFlowRepository
 SELECT m.Id, m.PerformedAt At,
        CASE m.MovementType WHEN 'Cycle' THEN 'Count' WHEN 'LotSplit' THEN 'Split'
             WHEN 'Move' THEN CASE WHEN md.MoveType = 'replen' THEN 'Replen' ELSE 'Move' END ELSE m.MovementType END Type,
-       CASE WHEN m.MovementType IN ('Receive', 'Return') THEN 'in' WHEN m.MovementType = 'Pick' THEN 'out'
+       CASE WHEN m.MovementType IN ('Receive', 'Return', 'KitProduce') THEN 'in' WHEN m.MovementType IN ('Pick', 'KitConsume') THEN 'out'
             WHEN m.MovementType = 'Transfer' THEN CASE WHEN m.QuantityDelta > 0 THEN 'in' ELSE 'out' END
             WHEN m.MovementType IN ('Adjust', 'Cycle') THEN 'adj' ELSE 'int' END Grp,
        m.ReferenceType DocType, m.ReferenceId DocId,
@@ -24,6 +24,8 @@ SELECT m.Id, m.PerformedAt At,
             WHEN 'PickTaskLine' THEN (SELECT t.PickNumber FROM outbound.PickTaskLines tl JOIN outbound.PickTasks t ON t.Id = tl.PickTaskId WHERE tl.Id = m.ReferenceId)
             WHEN 'MoveDocLine' THEN md.MoveNumber
             WHEN 'SalesOrderCancel' THEN (SELECT so.SoNumber FROM outbound.SalesOrders so WHERE so.Id = m.ReferenceId)
+            WHEN 'KitWorkOrderLine' THEN (SELECT w.WoNumber FROM inventory.KitWorkOrderLines kl JOIN inventory.KitWorkOrders w ON w.Id = kl.WorkOrderId WHERE kl.Id = m.ReferenceId)
+            WHEN 'KitWorkOrderOutput' THEN (SELECT w.WoNumber FROM inventory.KitWorkOrderOutputs ko JOIN inventory.KitWorkOrders w ON w.Id = ko.WorkOrderId WHERE ko.Id = m.ReferenceId)
             WHEN 'ReturnReceiptLine' THEN (SELECT rc.ReceiptNumber FROM returns.ReturnReceiptLines rl JOIN returns.ReturnReceipts rc ON rc.Id = rl.ReturnReceiptId WHERE rl.Id = m.ReferenceId)
             ELSE COALESCE((SELECT t.TransferNumber FROM inventory.TransferOrderLines tl JOIN inventory.TransferOrders t ON t.Id = tl.TransferId WHERE tl.Id = m.ReferenceId),
                           (SELECT t.TransferNumber FROM inventory.TransferOrders t WHERE t.Id = m.ReferenceId))
