@@ -244,7 +244,8 @@
             type: '', range: '7', owner: '', FILTERS: ['q', 'type', 'owner'],
             T: { Receive: ['รับเข้า', 'ok', 'ti-package-import'], Putaway: ['จัดเก็บ', 'info', 'ti-arrow-bar-to-down'], Pick: ['หยิบ', 'acc', 'ti-hand-grab'],
                 Move: ['ย้ายในคลัง', 'info', 'ti-arrows-move'], Replen: ['เติมหน้าหยิบ', 'info', 'ti-arrow-big-up-lines'], Adjust: ['ปรับสต็อก', 'warn', 'ti-adjustments'], Count: ['ผลนับ', 'warn', 'ti-checklist'],
-                Return: ['รับคืน', 'ok', 'ti-arrow-back-up'], Transfer: ['โอน', 'acc', 'ti-transfer'], Split: ['แยกล็อต', 'info', 'ti-arrows-split-2'] },
+                Return: ['รับคืน', 'ok', 'ti-arrow-back-up'], Transfer: ['โอน', 'acc', 'ti-transfer'], Split: ['แยกล็อต', 'info', 'ti-arrows-split-2'],
+                KitConsume: ['ใช้ประกอบ', 'acc', 'ti-puzzle'], KitProduce: ['ได้ชุด', 'ok', 'ti-puzzle'] },
             init: function () { var self = this, q = new URLSearchParams(location.search).get('q'); if (q) { self.q = q; self.range = '90'; } P.realKeys(); P.ctx = function () { return self.open && self.rec ? { rec: self.rec.head.doc || '' } : null; }; self.load(); },
             params: function () { var p = { tab: this.stage, range: this.range, page: this.page, size: this.size }; if (this.q) p.q = this.q; if (this.type) p.type = this.type; if (this.owner) p.owner = this.owner; return p; },
             tText: function (t) { return (this.T[t] || [t])[0]; }, tChip: function (t) { return (this.T[t] || ['', 'mute'])[1]; }, tIcon: function (t) { return (this.T[t] || ['', '', 'ti-point'])[2]; },
@@ -258,7 +259,7 @@
             docHref: function (h) {
                 var t = h && h.docType;
                 return { ReceivingLine: '/Inbound/Receive', ReceivingLineCancellation: '/Inbound/Receive', Adjustment: '/Inventory/Adjust', CycleCountLine: '/Inventory/Counts',
-                    MoveDocLine: '/Inventory/Moves', PickTaskLine: '/Outbound/Picks', SalesOrderCancel: '/Outbound/Orders', TransferOrderLine: '/Inventory/Transfers' }[t] || null;
+                    MoveDocLine: '/Inventory/Moves', PickTaskLine: '/Outbound/Picks', SalesOrderCancel: '/Outbound/Orders', TransferOrderLine: '/Inventory/Transfers', KitWorkOrderLine: '/Inventory/Kitting', KitWorkOrderOutput: '/Inventory/Kitting' }[t] || null;
             },
         }));
     };
