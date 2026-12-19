@@ -36,7 +36,7 @@
                 <template x-for="l in lines" :key="l.purchaseOrderLineId">
                     <a class="it" href="#" :class="{ done: left(l) <= 0 }" @@click.prevent="openLine(l)">
                         <span class="chk" :class="{ on: left(l) <= 0 }"><i class="ti ti-check" x-show="left(l) <= 0"></i></span>
-                        <div class="tx"><b class="mono" x-text="l.productCode"></b><small x-text="l.productName + (ruleOf(l.productId).lot ? ' · ล็อต' : '') + (ruleOf(l.productId).serial ? ' · Serial' : '')"></small></div>
+                        <div class="tx"><b class="mono" x-text="l.productCode"></b><small x-text="(l.kitCode ? 'ชุด ' + l.kitCode + ' · ' : '') + l.productName + (ruleOf(l.productId).lot ? ' · ล็อต' : '') + (ruleOf(l.productId).serial ? ' · Serial' : '')"></small></div>
                         <span class="n" style="display:flex;flex-direction:column;align-items:flex-end;gap:2px"><span x-text="M.n(l.received + inDraft(l)) + ' / ' + M.n(l.ordered)"></span><span class="pill info" x-show="inDraft(l) > 0" x-text="'ร่าง +' + M.n(inDraft(l))"></span></span>
                     </a>
                 </template>

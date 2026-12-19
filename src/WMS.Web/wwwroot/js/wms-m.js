@@ -362,6 +362,8 @@
                     purchaseOrderLineId: l.purchaseOrderLineId, productId: l.productId, productCode: l.productCode, entryUomId: self.uom, entryQuantity: +self.qty,
                     locationId: self.loc, lotNumber: v.LotNumber || null, expiryDate: v.ExpiryDate || null, manufactureDate: v.ManufactureDate || null,
                     palletNumber: (self.lpn || '').trim().toUpperCase() || null, attrs: attrs,
+                    // part of a virtual kit on the PO: keep the kit columns so the receipt band + group putaway see it
+                    kitProductId: l.kitProductId || null, kitGroupNo: l.kitGroupNo || null, qtyPerKit: l.qtyPerKit || null,
                 };
                 localStorage.setItem('wms.m.rcvloc', self.loc);
                 self.busy = true; self.err = '';
