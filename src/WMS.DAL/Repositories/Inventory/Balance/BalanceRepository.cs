@@ -75,9 +75,12 @@ WITH r AS (
     WHERE l.WarehouseId = @wh AND s.QuantityOnHand > 0 AND (@owner IS NULL OR o.Code = @owner)),
 f AS (SELECT r.*, CASE WHEN Status = 'Available' AND OnHand > Alloc THEN OnHand - Alloc ELSE 0 END Avail FROM r)";
 
-    private const string Match = "(@q IS NULL OR Sku LIKE @like OR Name LIKE @like OR Loc LIKE @like OR Lot LIKE @like OR Lpn LIKE @like)";
-    private const string RowTab = @"(@tab = 'all' OR (@tab = 'avail' AND Avail > 0) OR (@tab = 'alloc' AND Alloc > 0)
-        OR (@tab = 'exp' AND Days IS NOT NULL AND Days <= 30) OR (@tab = 'hold' AND Status <> 'Available'))";
+
+    // List: lean stock rows (ids, qty, status) into #f once; counts / grouping / paging on Guids; codes and names only
+    // for sorting keys and the page rows. Search marks rows in #f (Hit) with one pass over the joined codes.
+    private const string LeanStatus = @"CASE WHEN pl.Status = 'Damaged' THEN 'Damaged'
+                WHEN lt.Status IN ('Hold', 'Quarantine') OR pl.Status = 'Hold' OR l.Status <> 'Active' OR z.Type = 'Quarantine' THEN 'Hold'
+                WHEN lt.Status = 'Expired' OR lt.ExpiryDate < CAST(SYSUTCDATETIME() AS DATE) THEN 'Expired' ELSE 'Available' END";
 
     public async Task<FlowPage<BalRow>> ListAsync(Guid warehouseId, string view, string tab, string? q, string? owner, int page, int size, CancellationToken ct = default)
     {
@@ -85,33 +88,69 @@ f AS (SELECT r.*, CASE WHEN Status = 'Available' AND OnHand > Alloc THEN OnHand 
         q = string.IsNullOrWhiteSpace(q) ? null : q.Trim();
         owner = string.IsNullOrWhiteSpace(owner) ? null : owner.Trim();
         tab = tab is "avail" or "alloc" or "exp" or "hold" ? tab : "all";
-        var p = new { wh = warehouseId, q, like = $"%{q}%", owner, tab, skip = (page - 1) * size, size };
-        const string counts = @"
-SELECT 'all' Status, COUNT(DISTINCT CONCAT(ProductId, OwnerId)) Count FROM f UNION ALL
-SELECT 'avail', COUNT(DISTINCT CASE WHEN Avail > 0 THEN CONCAT(ProductId, OwnerId) END) FROM f UNION ALL
-SELECT 'alloc', COUNT(DISTINCT CASE WHEN Alloc > 0 THEN CONCAT(ProductId, OwnerId) END) FROM f UNION ALL
-SELECT 'exp', SUM(CASE WHEN Days IS NOT NULL AND Days <= 30 THEN 1 ELSE 0 END) FROM f UNION ALL
-SELECT 'hold', SUM(CASE WHEN Status <> 'Available' THEN 1 ELSE 0 END) FROM f;";
-        string list = view switch
+        var p = new
         {
-            "loc" or "lot" => $@"
-SELECT CONCAT(ProductId, '|', OwnerId) Id, Id RowId, Loc, Zone, Sku, Name, Uom, Owner, Lot, Exp, Lpn, OnHand, Alloc, Avail,
-       CASE WHEN Status <> 'Available' THEN OnHand ELSE 0 END Hold, Status, 1 Locs, CASE WHEN Lot IS NULL THEN 0 ELSE 1 END Lots, Days, COUNT(*) OVER () TotalRows
-FROM f WHERE {Match} AND {RowTab}
-ORDER BY {(view == "lot" ? "CASE WHEN Exp IS NULL THEN 1 ELSE 0 END, Exp, Sku, Loc" : "Loc, Sku, Lot")}
-OFFSET @skip ROWS FETCH NEXT @size ROWS ONLY;",
-            _ => $@"
-, g AS (
-    SELECT ProductId, OwnerId, MIN(Sku) Sku, MIN(Name) Name, MIN(Uom) Uom, MIN(Owner) Owner, SUM(OnHand) OnHand, SUM(Alloc) Alloc, SUM(Avail) Avail,
-           SUM(CASE WHEN Status <> 'Available' THEN OnHand ELSE 0 END) Hold, COUNT(DISTINCT Loc) Locs, COUNT(DISTINCT Lot) Lots, MIN(Exp) Exp, MIN(Days) Days,
-           MAX(CASE WHEN {Match} THEN 1 ELSE 0 END) Hit, MAX(CASE WHEN {RowTab} THEN 1 ELSE 0 END) TabHit
-    FROM f GROUP BY ProductId, OwnerId)
-SELECT CONCAT(ProductId, '|', OwnerId) Id, Sku, Name, Uom, Owner, OnHand, Alloc, Avail, Hold, Locs, Lots, Exp, Days, COUNT(*) OVER () TotalRows
-FROM g WHERE Hit = 1 AND TabHit = 1
-ORDER BY Sku, Owner
-OFFSET @skip ROWS FETCH NEXT @size ROWS ONLY;",
+            wh = warehouseId, like = $"%{q}%", likeA = WMS.DAL.Common.SqlParam.AnsiLike(q ?? ""), owner = WMS.DAL.Common.SqlParam.Ansi(owner, 20),
+            skip = (page - 1) * size, size,
         };
-        using var m = await _db.QueryMultipleAsync(Cmd(Rows + counts + "\n" + Rows + list, p, ct));
+        var hit = q is null ? "1" : "CASE WHEN p.Code LIKE @likeA OR p.Name LIKE @like OR l.Code LIKE @likeA OR lt.LotNumber LIKE @likeA OR pl.PalletNumber LIKE @likeA THEN 1 ELSE 0 END";
+        var rowTab = tab switch
+        {
+            "avail" => "f.Avail > 0", "alloc" => "f.Alloc > 0", "exp" => "f.Days IS NOT NULL AND f.Days <= 30", "hold" => "f.Status <> 'Available'", _ => "1 = 1",
+        };
+        var sql = $@"
+SELECT s.Id, s.StockNo, s.LocationId, s.ProductId, s.OwnerId, s.LotId, s.PalletId, s.UomId, s.QuantityOnHand OnHand, s.QuantityAllocated Alloc,
+       st.Status, CASE WHEN st.Status = 'Available' AND s.QuantityOnHand > s.QuantityAllocated THEN s.QuantityOnHand - s.QuantityAllocated ELSE 0 END Avail,
+       lt.ExpiryDate Exp, DATEDIFF(DAY, CAST(SYSUTCDATETIME() AS DATE), lt.ExpiryDate) Days, {hit} Hit
+INTO #f
+FROM inventory.Stock s
+JOIN master.Locations l ON l.Id = s.LocationId
+LEFT JOIN master.Zones z ON z.Id = l.ZoneId
+LEFT JOIN inventory.Lots lt ON lt.Id = s.LotId
+LEFT JOIN inventory.Pallets pl ON pl.Id = s.PalletId
+{(q is null ? "" : "JOIN master.Products p ON p.Id = s.ProductId")}
+CROSS APPLY (SELECT {LeanStatus} Status) st
+WHERE l.WarehouseId = @wh AND s.QuantityOnHand > 0{(owner is null ? "" : " AND s.OwnerId IN (SELECT Id FROM master.Owners WHERE Code = @owner)")};
+SELECT 'all' Status, COUNT(*) Count FROM (SELECT DISTINCT ProductId, OwnerId FROM #f) x UNION ALL
+SELECT 'avail', COUNT(*) FROM (SELECT DISTINCT ProductId, OwnerId FROM #f WHERE Avail > 0) x UNION ALL
+SELECT 'alloc', COUNT(*) FROM (SELECT DISTINCT ProductId, OwnerId FROM #f WHERE Alloc > 0) x UNION ALL
+SELECT 'exp', SUM(CASE WHEN Days IS NOT NULL AND Days <= 30 THEN 1 ELSE 0 END) FROM #f UNION ALL
+SELECT 'hold', SUM(CASE WHEN Status <> 'Available' THEN 1 ELSE 0 END) FROM #f;
+" + (view is "loc" or "lot" ? $@"
+DECLARE @n INT = (SELECT COUNT(*) FROM #f f WHERE f.Hit = 1 AND {rowTab});
+WITH k AS (
+    SELECT f.Id, l.Code Loc, p.Code Sku, lt.LotNumber Lot, f.Exp, @n TotalRows
+    FROM #f f JOIN master.Locations l ON l.Id = f.LocationId JOIN master.Products p ON p.Id = f.ProductId LEFT JOIN inventory.Lots lt ON lt.Id = f.LotId
+    WHERE f.Hit = 1 AND {rowTab}
+    ORDER BY {(view == "lot" ? "CASE WHEN f.Exp IS NULL THEN 1 ELSE 0 END, f.Exp, p.Code, l.Code" : "l.Code, p.Code, lt.LotNumber")}
+    OFFSET @skip ROWS FETCH NEXT @size ROWS ONLY)
+SELECT CONCAT(f.ProductId, '|', f.OwnerId) Id, f.Id RowId, k.Loc, z.Code Zone, k.Sku, p.Name, u.Code Uom, o.Code Owner, k.Lot, CAST(f.Exp AS DATETIME2) Exp,
+       pl.PalletNumber Lpn, f.OnHand, f.Alloc, f.Avail, CASE WHEN f.Status <> 'Available' THEN f.OnHand ELSE 0 END Hold, f.Status, 1 Locs,
+       CASE WHEN f.LotId IS NULL THEN 0 ELSE 1 END Lots, f.Days, k.TotalRows
+FROM k JOIN #f f ON f.Id = k.Id
+JOIN master.Locations l ON l.Id = f.LocationId LEFT JOIN master.Zones z ON z.Id = l.ZoneId
+JOIN master.Products p ON p.Id = f.ProductId JOIN master.UnitsOfMeasure u ON u.Id = f.UomId JOIN master.Owners o ON o.Id = f.OwnerId
+LEFT JOIN inventory.Pallets pl ON pl.Id = f.PalletId
+ORDER BY {(view == "lot" ? "CASE WHEN f.Exp IS NULL THEN 1 ELSE 0 END, f.Exp, k.Sku, k.Loc" : "k.Loc, k.Sku, k.Lot")};" : $@"
+SELECT f.ProductId, f.OwnerId INTO #g FROM #f f GROUP BY f.ProductId, f.OwnerId
+HAVING MAX(f.Hit) = 1 AND MAX(CASE WHEN {rowTab} THEN 1 ELSE 0 END) = 1;
+DECLARE @n INT = @@ROWCOUNT;
+WITH k AS (
+    SELECT g.ProductId, g.OwnerId, p.Code Sku, o.Code Owner, @n TotalRows
+    FROM #g g JOIN master.Products p ON p.Id = g.ProductId JOIN master.Owners o ON o.Id = g.OwnerId
+    ORDER BY p.Code, o.Code
+    OFFSET @skip ROWS FETCH NEXT @size ROWS ONLY),
+a AS (
+    SELECT f.ProductId, f.OwnerId, SUM(f.OnHand) OnHand, SUM(f.Alloc) Alloc, SUM(f.Avail) Avail,
+           SUM(CASE WHEN f.Status <> 'Available' THEN f.OnHand ELSE 0 END) Hold, COUNT(DISTINCT f.LocationId) Locs, COUNT(DISTINCT f.LotId) Lots,
+           MIN(f.Exp) Exp, MIN(f.Days) Days, MIN(u.Code) Uom
+    FROM #f f JOIN k ON k.ProductId = f.ProductId AND k.OwnerId = f.OwnerId JOIN master.UnitsOfMeasure u ON u.Id = f.UomId
+    GROUP BY f.ProductId, f.OwnerId)
+SELECT CONCAT(k.ProductId, '|', k.OwnerId) Id, k.Sku, p.Name, a.Uom, k.Owner, a.OnHand, a.Alloc, a.Avail, a.Hold, a.Locs, a.Lots,
+       CAST(a.Exp AS DATETIME2) Exp, a.Days, k.TotalRows
+FROM k JOIN a ON a.ProductId = k.ProductId AND a.OwnerId = k.OwnerId JOIN master.Products p ON p.Id = k.ProductId
+ORDER BY k.Sku, k.Owner;");
+        using var m = await _db.QueryMultipleAsync(Cmd(sql, p, ct));
         var cs = (await m.ReadAsync<(string Status, int? Count)>()).Select(c => new FlowCount(c.Status, c.Count ?? 0)).ToList();
         var rows = (await m.ReadAsync<RowT>()).ToList();
         var total = rows.FirstOrDefault()?.TotalRows ?? 0;

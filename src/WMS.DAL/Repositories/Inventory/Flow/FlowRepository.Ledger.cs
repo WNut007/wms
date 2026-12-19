@@ -1,4 +1,5 @@
 using Dapper;
+using WMS.DAL.Common;
 
 namespace WMS.DAL.Repositories.Inventory.Flow;
 
@@ -59,29 +60,71 @@ OUTER APPLY (SELECT (SELECT ISNULL(SUM(st.QuantityOnHand), 0) FROM inventory.Sto
                      JOIN master.Locations l3 ON l3.Id = COALESCE(m2.ToLocationId, m2.FromLocationId)
                      WHERE s2.ProductId = r.ProductId AND l3.WarehouseId = @wh) Bal) b";
 
+    // lean Grp / Type of a movement (no joins except the move doc for Replen)
+    private const string LeanGrp = @"CASE WHEN m.MovementType IN ('Receive', 'Return', 'KitProduce') THEN 'in' WHEN m.MovementType IN ('Pick', 'KitConsume') THEN 'out'
+            WHEN m.MovementType = 'Transfer' THEN CASE WHEN m.QuantityDelta > 0 THEN 'in' ELSE 'out' END
+            WHEN m.MovementType IN ('Adjust', 'Cycle') THEN 'adj' ELSE 'int' END";
+    private const string LeanType = @"CASE m.MovementType WHEN 'Cycle' THEN 'Count' WHEN 'LotSplit' THEN 'Split'
+            WHEN 'Move' THEN CASE WHEN md.MoveType = 'replen' THEN 'Replen' ELSE 'Move' END ELSE m.MovementType END";
+
+    // movements whose document number matches the search (ReferenceId of each reference type)
+    private const string DocHitSql = @"
+SELECT x.Id INTO #hd FROM (
+  SELECT rl.Id FROM inbound.ReceivingLines rl JOIN inbound.ReceivingHeaders h ON h.Id = rl.ReceivingHeaderId WHERE h.ReceivingNumber LIKE @likeA
+  UNION ALL SELECT a.Id FROM inventory.Adjustments a WHERE a.AdjustmentNumber LIKE @likeA
+  UNION ALL SELECT cl.Id FROM counts.CycleCountLines cl JOIN counts.CycleCounts c ON c.Id = cl.CycleCountId WHERE c.CountNumber LIKE @likeA
+  UNION ALL SELECT tl.Id FROM outbound.PickTaskLines tl JOIN outbound.PickTasks t ON t.Id = tl.PickTaskId WHERE t.PickNumber LIKE @likeA
+  UNION ALL SELECT mdl.Id FROM inventory.MoveDocLines mdl JOIN inventory.MoveDocs md ON md.Id = mdl.MoveDocId WHERE md.MoveNumber LIKE @likeA
+  UNION ALL SELECT so.Id FROM outbound.SalesOrders so WHERE so.SoNumber LIKE @likeA
+  UNION ALL SELECT kl.Id FROM inventory.KitWorkOrderLines kl JOIN inventory.KitWorkOrders w ON w.Id = kl.WorkOrderId WHERE w.WoNumber LIKE @likeA
+  UNION ALL SELECT ko.Id FROM inventory.KitWorkOrderOutputs ko JOIN inventory.KitWorkOrders w ON w.Id = ko.WorkOrderId WHERE w.WoNumber LIKE @likeA
+  UNION ALL SELECT rl.Id FROM returns.ReturnReceiptLines rl JOIN returns.ReturnReceipts rc ON rc.Id = rl.ReturnReceiptId WHERE rc.ReceiptNumber LIKE @likeA
+  UNION ALL SELECT tl.Id FROM inventory.TransferOrderLines tl JOIN inventory.TransferOrders t ON t.Id = tl.TransferId WHERE t.TransferNumber LIKE @likeA
+  UNION ALL SELECT t.Id FROM inventory.TransferOrders t WHERE t.TransferNumber LIKE @likeA) x;
+SELECT s.Id INTO #hs FROM inventory.Stock s JOIN master.Products p ON p.Id = s.ProductId
+LEFT JOIN inventory.Lots lt ON lt.Id = s.LotId LEFT JOIN inventory.Pallets pl ON pl.Id = s.PalletId
+WHERE p.Code LIKE @likeA OR p.Name LIKE @like OR lt.LotNumber LIKE @likeA OR pl.PalletNumber = @qa;
+SELECT l.Id INTO #hl FROM master.Locations l WHERE l.Code = @qa AND l.WarehouseId = @wh;";
+
+    // Filter, count and page on a lean movement query; documents, names and balances only for the page rows.
     public async Task<FlowPage<LedgerRow>> GetLedgerAsync(Guid warehouseId, FlowFilter f, CancellationToken ct = default)
     {
         var (page, size) = Paging(f);
         var q = Blank(f.Search);
+        var owner = Blank(f.Owner);
+        var type = Blank(f.Type);
+        var tab = f.Tab ?? "all";
         var from = f.RangeDays <= 0 ? Today.AddHours(-7) : Today.AddHours(-7).AddDays(-f.RangeDays);
-        var p = new { wh = warehouseId, from, owner = Blank(f.Owner), q, like = $"%{q}%", type = Blank(f.Type), tab = f.Tab ?? "all", skip = (page - 1) * size, size };
-        var where = @"
-  AND m.PerformedAt >= @from AND (@owner IS NULL OR o.Code = @owner)";
-        const string match = @"(@type IS NULL OR Type = @type)
-  AND (@q IS NULL OR Sku LIKE @like OR Name LIKE @like OR Lot LIKE @like OR Lpn = @q OR [From] = @q OR [To] = @q OR Doc LIKE @like)";
-        var sql = $@"
-WITH r AS ({LedgerSelect} {LedgerFrom} {where})
-SELECT Grp Status, COUNT(*) Count FROM r WHERE {match} GROUP BY Grp;
-WITH r AS ({LedgerSelect} {LedgerFrom} {where}),
-pg AS (SELECT *, COUNT(*) OVER () Total FROM r WHERE {match} AND (@tab = 'all' OR Grp = @tab)
-       ORDER BY At DESC, Id OFFSET @skip ROWS FETCH NEXT @size ROWS ONLY)
-SELECT r.*, b.Bal FROM pg r {BalanceApply} ORDER BY r.At DESC, r.Id;";
+        var p = new
+        {
+            wh = warehouseId, from, ownerA = SqlParam.Ansi(owner, 20), q, qa = SqlParam.Ansi(q), like = $"%{q}%", likeA = SqlParam.AnsiLike(q ?? ""),
+            type = SqlParam.Ansi(type, 20), tab = SqlParam.Ansi(tab, 10), skip = (page - 1) * size, size,
+        };
+        var needMd = type is "Move" or "Replen";
+        var lean = $@"
+FROM inventory.StockMovements m
+JOIN master.Locations wl ON wl.Id = COALESCE(m.ToLocationId, m.FromLocationId)
+{(owner is null ? "" : "JOIN inventory.Stock s ON s.Id = m.StockId")}
+{(needMd ? "LEFT JOIN inventory.MoveDocLines mdl ON m.ReferenceType = 'MoveDocLine' AND mdl.Id = m.ReferenceId LEFT JOIN inventory.MoveDocs md ON md.Id = mdl.MoveDocId" : "")}
+WHERE wl.WarehouseId = @wh AND m.PerformedAt >= @from
+  AND NOT (m.MovementType IN ('Putaway', 'Move') AND m.QuantityDelta < 0 AND m.FromLocationId IS NOT NULL AND m.ToLocationId IS NOT NULL)
+{(owner is null ? "" : "  AND s.OwnerId IN (SELECT Id FROM master.Owners WHERE Code = @ownerA)")}
+{(type is null ? "" : needMd ? $"  AND {LeanType} = @type" : $"  AND {LeanType.Replace("CASE WHEN md.MoveType = 'replen' THEN 'Replen' ELSE 'Move' END", "'Move'")} = @type")}
+{(q is null ? "" : "  AND (m.StockId IN (SELECT Id FROM #hs) OR m.FromLocationId IN (SELECT Id FROM #hl) OR m.ToLocationId IN (SELECT Id FROM #hl) OR m.ReferenceId IN (SELECT Id FROM #hd))")}";
+        var sql = $@"{(q is null ? "" : DocHitSql)}
+SELECT g.Grp Status, COUNT(*) Count FROM (SELECT {LeanGrp} Grp {lean}) g GROUP BY g.Grp;
+SELECT m.Id, ROW_NUMBER() OVER (ORDER BY m.PerformedAt DESC, m.Id) rn INTO #pg {lean}
+  {(tab == "all" ? "" : $"AND {LeanGrp} = @tab")}
+ORDER BY m.PerformedAt DESC, m.Id OFFSET @skip ROWS FETCH NEXT @size ROWS ONLY;
+WITH r AS ({LedgerSelect}, pg.rn {LedgerFrom.Replace("FROM inventory.StockMovements m", "FROM #pg pg JOIN inventory.StockMovements m ON m.Id = pg.Id")})
+SELECT r.*, b.Bal FROM r {BalanceApply} ORDER BY r.rn;";
         using var m = await _db.QueryMultipleAsync(new CommandDefinition(sql, p, cancellationToken: ct, commandTimeout: 60));
         var grp = (await m.ReadAsync<(string Status, int Count)>()).ToList();
         var counts = new List<FlowCount> { new("all", grp.Sum(g => g.Count)) };
         counts.AddRange(new[] { "in", "out", "int", "adj" }.Select(k => new FlowCount(k, grp.FirstOrDefault(g => g.Status == k).Count)));
         var rows = (await m.ReadAsync<LedgerRowT>()).ToList();
-        return Page(rows.Select(r => r.Row()).ToList(), rows.FirstOrDefault()?.Total ?? 0, page, size, counts);
+        var total = counts.FirstOrDefault(c => c.Status == tab)?.Count ?? 0;
+        return Page(rows.Select(r => r.Row()).ToList(), total, page, size, counts);
     }
 
     private sealed class LedgerRowT
@@ -90,7 +133,7 @@ SELECT r.*, b.Bal FROM pg r {BalanceApply} ORDER BY r.At DESC, r.Id;";
         public string? DocType { get; set; } public Guid? DocId { get; set; } public string? Doc { get; set; } public Guid ProductId { get; set; }
         public string Sku { get; set; } = ""; public string Name { get; set; } = ""; public string Uom { get; set; } = ""; public string? Owner { get; set; }
         public string? Lot { get; set; } public string? Lpn { get; set; } public string? From { get; set; } public string? To { get; set; }
-        public decimal Qty { get; set; } public string? By { get; set; } public string? Note { get; set; } public decimal? Bal { get; set; } public int Total { get; set; }
+        public decimal Qty { get; set; } public string? By { get; set; } public string? Note { get; set; } public decimal? Bal { get; set; } public int Total { get; set; } public long Rn { get; set; }
         public LedgerRow Row() => new()
         {
             Id = Id, At = DateTime.SpecifyKind(At, DateTimeKind.Utc), Type = Type, Grp = Grp, DocType = DocType, DocId = DocId, Doc = Doc ?? DocLabel(DocType),

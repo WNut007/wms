@@ -90,10 +90,16 @@ GROUP BY z.Id, z.Code, z.Name, z.Type, z.Temperature, z.StorerCodes, z.PickSeque
         return Page(f.Page, f.PageSize, all, searched.Where(tab), counts);
     }
 
+    // #b (temp table, parallel-capable) of the warehouse bins; stock aggregated once per location with a hash join
+    // instead of a per-bin APPLY; the catch-all filters are pruned per call (CatchAll.Prune).
     private const string LocBaseSql = @"
-DECLARE @b TABLE (Id UNIQUEIDENTIFIER PRIMARY KEY, Code VARCHAR(20), Zone VARCHAR(20), ZoneType VARCHAR(30), Kind VARCHAR(10), Status VARCHAR(20),
+CREATE TABLE #b (Id UNIQUEIDENTIFIER PRIMARY KEY, Code VARCHAR(20), Zone VARCHAR(20), ZoneType VARCHAR(30), Kind VARCHAR(10), Status VARCHAR(20),
     MaxQty DECIMAL(18,4), MaxLpn INT, MaxKg DECIMAL(18,4), [Rank] INT, [Level] INT, Qty DECIMAL(18,4), Lpn INT, Skus INT, LastMove DATETIME2, Fill INT);
-INSERT @b
+WITH a AS (
+    SELECT s.LocationId, SUM(s.QuantityOnHand) Qty, COUNT(DISTINCT s.PalletId) Lpn, COUNT(DISTINCT s.ProductId) Skus, MAX(s.LastMovementAt) LastMove
+    FROM inventory.Stock s JOIN master.Locations sl ON sl.Id = s.LocationId
+    WHERE sl.WarehouseId = @w AND s.QuantityOnHand > 0 GROUP BY s.LocationId)
+INSERT #b
 SELECT l.Id, l.Code, z.Code, z.Type, l.LocKind, l.Status, l.MaxQuantity, l.MaxLpnCount, l.CapacityWeightKg, l.BinRank, l.Level,
        ISNULL(a.Qty, 0), ISNULL(a.Lpn, 0), ISNULL(a.Skus, 0), a.LastMove,
        CASE WHEN ISNULL(a.Qty, 0) = 0 THEN 0
@@ -101,19 +107,18 @@ SELECT l.Id, l.Code, z.Code, z.Type, l.LocKind, l.Status, l.MaxQuantity, l.MaxLp
             WHEN l.MaxLpnCount > 0 THEN a.Lpn * 100 / l.MaxLpnCount ELSE 100 END
 FROM master.Locations l
 JOIN master.Zones z ON z.Id = l.ZoneId
-OUTER APPLY (SELECT SUM(s.QuantityOnHand) Qty, COUNT(DISTINCT s.PalletId) Lpn, COUNT(DISTINCT s.ProductId) Skus, MAX(s.LastMovementAt) LastMove
-             FROM inventory.Stock s WHERE s.LocationId = l.Id AND s.QuantityOnHand > 0) a
+LEFT JOIN a ON a.LocationId = l.Id
 WHERE l.WarehouseId = @w AND l.IsActive = 1 AND z.Type <> 'Transit'
   AND (@zone IS NULL OR z.Code = @zone) AND (@kind IS NULL OR l.LocKind = @kind)
-  AND (@q IS NULL OR l.Code LIKE @q OR EXISTS (
+  AND (@q IS NULL OR l.Code LIKE @qa OR EXISTS (
         SELECT 1 FROM inventory.Stock s JOIN master.Products p ON p.Id = s.ProductId LEFT JOIN inventory.Lots lt ON lt.Id = s.LotId
-        WHERE s.LocationId = l.Id AND s.QuantityOnHand > 0 AND (p.Code LIKE @q OR p.Name LIKE @q OR lt.LotNumber LIKE @q)));
+        WHERE s.LocationId = l.Id AND s.QuantityOnHand > 0 AND (p.Code LIKE @qa OR p.Name LIKE @q OR lt.LotNumber LIKE @qa)));
 SELECT COUNT(*) [all], ISNULL(SUM(CASE WHEN Qty = 0 AND Status = 'Active' THEN 1 ELSE 0 END), 0) [empty], ISNULL(SUM(CASE WHEN Qty > 0 THEN 1 ELSE 0 END), 0) [used],
-       ISNULL(SUM(CASE WHEN Fill >= 90 THEN 1 ELSE 0 END), 0) [full], ISNULL(SUM(CASE WHEN Status <> 'Active' THEN 1 ELSE 0 END), 0) [blocked] FROM @b;
-SELECT COUNT(*) FROM @b WHERE {0};
+       ISNULL(SUM(CASE WHEN Fill >= 90 THEN 1 ELSE 0 END), 0) [full], ISNULL(SUM(CASE WHEN Status <> 'Active' THEN 1 ELSE 0 END), 0) [blocked] FROM #b;
+SELECT COUNT(*) FROM #b WHERE {0};
 SELECT 'L:' + CONVERT(VARCHAR(36), b.Id) Id, b.Code, b.Zone, b.ZoneType, b.Kind, b.Status, t.Sku, t.Name, t.Owner, b.Qty, b.MaxQty, b.Lpn, b.MaxLpn,
        b.MaxKg, b.Fill, t.Lot, b.LastMove, b.[Rank], b.[Level], b.Skus
-FROM @b b
+FROM #b b
 OUTER APPLY (SELECT TOP 1 p.Code Sku, p.Name, o.Code Owner, lt.LotNumber Lot
              FROM inventory.Stock s JOIN master.Products p ON p.Id = s.ProductId JOIN master.Owners o ON o.Id = s.OwnerId
              LEFT JOIN inventory.Lots lt ON lt.Id = s.LotId
@@ -130,11 +135,13 @@ ORDER BY b.Code OFFSET @skip ROWS FETCH NEXT @size ROWS ONLY;";
         var size = Math.Clamp(f.PageSize, 1, WMS.DAL.Common.ExportLimit.Max);
         var page = Math.Max(1, f.Page);
         var q = Blank(f.Search);
-        var sql = string.Format(LocBaseSql, where).Replace("FROM @b WHERE b.", "FROM @b b WHERE b.");
-        using var m = await _db.QueryMultipleAsync(new CommandDefinition(sql, new
+        var args = new
         {
-            w = warehouseId, zone = Blank(f.Zone), kind = Blank(f.Kind), q = q is null ? null : "%" + q + "%", skip = (page - 1) * size, size,
-        }, cancellationToken: ct));
+            w = warehouseId, zone = WMS.DAL.Common.SqlParam.Ansi(Blank(f.Zone), 20), kind = WMS.DAL.Common.SqlParam.Ansi(Blank(f.Kind), 10),
+            q = q is null ? null : "%" + q + "%", qa = WMS.DAL.Common.SqlParam.Ansi(q is null ? null : "%" + q + "%", 200), skip = (page - 1) * size, size,
+        };
+        var sql = WMS.DAL.Common.CatchAll.Prune(string.Format(LocBaseSql, where).Replace("FROM #b WHERE b.", "FROM #b b WHERE b."), args);
+        using var m = await _db.QueryMultipleAsync(new CommandDefinition(sql, args, cancellationToken: ct));
         var counts = PartyCountsOf((IDictionary<string, object>)await m.ReadSingleAsync());
         var total = await m.ReadSingleAsync<int>();
         var items = (await m.ReadAsync<LocListRow>()).ToList();

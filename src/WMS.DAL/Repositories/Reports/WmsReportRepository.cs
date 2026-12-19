@@ -93,17 +93,27 @@ SELECT (SELECT COUNT(*) FROM master.Locations WHERE WarehouseId = @wh AND IsActi
         const string own = "(@own IS NULL OR EXISTS (SELECT 1 FROM outbound.SalesOrderLines x WHERE x.SalesOrderId = so.Id AND x.OwnerId = @own))";
         const string dl = "COALESCE(so.ShipByDeadline, DATEADD(HOUR, 17, CAST(DATEADD(DAY, 1, so.RequestedShipDate) AS datetime2)))";
         var sql = $@"
-SELECT so.Id, so.Status, so.CreatedAt, {dl} Deadline, sh.ShippedAt, pk.PackedAt, ln.Lines, ln.Qty, ow.Code Owner,
-       om.ShopName Shop, om.Channel, c.Name Customer
-FROM outbound.SalesOrders so JOIN master.Customers c ON c.Id = so.CustomerId
-OUTER APPLY (SELECT COUNT(*) Lines, SUM(x.OrderedQuantity) Qty FROM outbound.SalesOrderLines x WHERE x.SalesOrderId = so.Id) ln
-OUTER APPLY (SELECT TOP 1 x.OwnerId FROM outbound.SalesOrderLines x WHERE x.SalesOrderId = so.Id ORDER BY x.LineNumber) fo
-LEFT JOIN master.Owners ow ON ow.Id = fo.OwnerId
-OUTER APPLY (SELECT TOP 1 x.ShippedAt FROM outbound.Shipments x WHERE x.SalesOrderId = so.Id AND x.ShippedAt IS NOT NULL ORDER BY x.ShippedAt) sh
-OUTER APPLY (SELECT TOP 1 x.PackedAt FROM outbound.PackTasks x WHERE x.SalesOrderId = so.Id AND x.PackedAt IS NOT NULL ORDER BY x.PackedAt) pk
-OUTER APPLY (SELECT TOP 1 sp.ShopName, ch.Name Channel FROM oms.FulfillmentOrders f JOIN oms.ChannelOrders co ON co.Id = f.ChannelOrderId
-             LEFT JOIN oms.Shops sp ON sp.Id = co.ShopId LEFT JOIN master.Channels ch ON ch.Id = co.ChannelId WHERE f.SalesOrderId = so.Id) om
+SELECT so.Id, so.Status, so.CreatedAt, {dl} Deadline, so.CustomerId
+INTO #so FROM outbound.SalesOrders so
 WHERE so.WarehouseId = @wh AND so.CreatedAt >= @from AND so.CreatedAt < @to AND {own};
+WITH ln AS (SELECT x.SalesOrderId, COUNT(*) Lines, SUM(x.OrderedQuantity) Qty, MIN(x.LineNumber) L1
+            FROM outbound.SalesOrderLines x JOIN #so s ON s.Id = x.SalesOrderId GROUP BY x.SalesOrderId),
+sh AS (SELECT x.SalesOrderId, MIN(x.ShippedAt) ShippedAt FROM outbound.Shipments x JOIN #so s ON s.Id = x.SalesOrderId
+       WHERE x.ShippedAt IS NOT NULL GROUP BY x.SalesOrderId),
+pk AS (SELECT x.SalesOrderId, MIN(x.PackedAt) PackedAt FROM outbound.PackTasks x JOIN #so s ON s.Id = x.SalesOrderId
+       WHERE x.PackedAt IS NOT NULL GROUP BY x.SalesOrderId)
+SELECT s.Id, s.Status, s.CreatedAt, s.Deadline, sh.ShippedAt, pk.PackedAt, ISNULL(ln.Lines, 0) Lines, ISNULL(ln.Qty, 0) Qty, ow.Code Owner,
+       sp.ShopName Shop, ch.Name Channel, c.Name Customer
+FROM #so s JOIN master.Customers c ON c.Id = s.CustomerId
+LEFT JOIN ln ON ln.SalesOrderId = s.Id
+LEFT JOIN outbound.SalesOrderLines fl ON fl.SalesOrderId = s.Id AND fl.LineNumber = ln.L1
+LEFT JOIN master.Owners ow ON ow.Id = fl.OwnerId
+LEFT JOIN sh ON sh.SalesOrderId = s.Id
+LEFT JOIN pk ON pk.SalesOrderId = s.Id
+LEFT JOIN oms.FulfillmentOrders f ON f.SalesOrderId = s.Id
+LEFT JOIN oms.ChannelOrders co ON co.Id = f.ChannelOrderId
+LEFT JOIN oms.Shops sp ON sp.Id = co.ShopId
+LEFT JOIN master.Channels ch ON ch.Id = co.ChannelId;
 SELECT CAST(DATEADD(HOUR, 7, x.ShippedAt) AS date) Day, COUNT(DISTINCT x.SalesOrderId) N
 FROM outbound.Shipments x JOIN outbound.SalesOrders so ON so.Id = x.SalesOrderId
 WHERE x.WarehouseId = @wh AND x.ShippedAt >= @from AND x.ShippedAt < @to AND {own}
