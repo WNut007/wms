@@ -127,7 +127,7 @@ ORDER BY b.Code OFFSET @skip ROWS FETCH NEXT @size ROWS ONLY;";
         {
             "empty" => "b.Qty = 0 AND b.Status = 'Active'", "used" => "b.Qty > 0", "full" => "b.Fill >= 90", "blocked" => "b.Status <> 'Active'", _ => "1 = 1",
         };
-        var size = Math.Clamp(f.PageSize, 1, 500);
+        var size = Math.Clamp(f.PageSize, 1, WMS.DAL.Common.ExportLimit.Max);
         var page = Math.Max(1, f.Page);
         var q = Blank(f.Search);
         var sql = string.Format(LocBaseSql, where).Replace("FROM @b WHERE b.", "FROM @b b WHERE b.");

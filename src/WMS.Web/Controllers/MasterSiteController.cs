@@ -78,7 +78,7 @@ public sealed class MasterSiteController : Controller
     [HttpGet("Warehouses/Export"), RequirePermission(Perm, PermissionAction.Export)]
     public async Task<IActionResult> WarehousesExport(string? tab, string? q, CancellationToken ct) =>
         Xlsx("Warehouses", new[] { "รหัส", "ชื่อ", "ประเภท", "สถานะ", "จังหวัด", "ชั้น", "พื้นที่ ตร.ม.", "โซน", "ตำแหน่ง", "ใช้ %", "ประตู", "Storer", "เวลาทำการ", "ตัดรอบ" },
-            (await Repo.GetWarehousesAsync(new SiteFilter(tab, q, 1, 500), ct)).Items,
+            (await Repo.GetWarehousesAsync(new SiteFilter(tab, q, 1, WMS.DAL.Common.ExportLimit.Max), ct)),
             x => new object?[] { x.Code, x.Name, x.Type, x.Status, x.Province, x.Floors, x.Area, x.Zones, x.Locs, x.Used, x.Docks, x.Storers, x.Hours, x.Cutoff });
 
     // ---------------- Zones + locations ----------------
@@ -136,25 +136,10 @@ public sealed class MasterSiteController : Controller
     [HttpGet("Locations/Export"), RequirePermission(Perm, PermissionAction.Export)]
     public async Task<IActionResult> LocationsExport(string? tab, string? q, string? zone, string? kind, CancellationToken ct) =>
         Xlsx("Locations", new[] { "ตำแหน่ง", "โซน", "ชนิด", "สถานะ", "SKU", "ชื่อสินค้า", "Storer", "จำนวน", "จุได้", "LPN", "เต็ม %", "Lot", "เคลื่อนไหวล่าสุด" },
-            (await Repo.GetLocationsAsync(Wh, new SiteFilter(tab, q, 1, 500, zone, kind), ct)).Items,
+            (await Repo.GetLocationsAsync(Wh, new SiteFilter(tab, q, 1, WMS.DAL.Common.ExportLimit.Max, zone, kind), ct)),
             x => new object?[] { x.Code, x.Zone, x.Kind, x.Status, x.Sku, x.Name, x.Owner, x.Qty, x.MaxQty, x.Lpn, x.Fill, x.Lot, x.LastMove });
 
-    private FileContentResult Xlsx<T>(string sheet, string[] head, IEnumerable<T> rows, Func<T, object?[]> cells)
-    {
-        using var wb = new ClosedXML.Excel.XLWorkbook();
-        var ws = wb.Worksheets.Add(sheet);
-        for (var i = 0; i < head.Length; i++) ws.Cell(1, i + 1).Value = head[i];
-        ws.Row(1).Style.Font.Bold = true;
-        var r = 2;
-        foreach (var x in rows)
-        {
-            var c = cells(x);
-            for (var i = 0; i < c.Length; i++) ws.Cell(r, i + 1).Value = ClosedXML.Excel.XLCellValue.FromObject(c[i]);
-            r++;
-        }
-        ws.Columns().AdjustToContents();
-        using var ms = new MemoryStream();
-        wb.SaveAs(ms);
-        return File(ms.ToArray(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"{sheet.ToLowerInvariant()}-{DateTime.UtcNow:yyyyMMdd-HHmm}.xlsx");
-    }
+    private FileContentResult Xlsx<T>(string sheet, string[] head, WMS.DAL.Repositories.Master.Parties.PartyPage<T> page, Func<T, object?[]> cells) =>
+        File(WMS.Web.Services.Wms.WmsXlsx.Build(sheet, head, page.Items, cells, page.Total), WMS.Web.Services.Wms.WmsXlsx.Mime,
+            $"{sheet.ToLowerInvariant()}-{DateTime.UtcNow.AddHours(7):yyyyMMdd-HHmm}.xlsx");
 }

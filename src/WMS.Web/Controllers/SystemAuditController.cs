@@ -83,7 +83,10 @@ public sealed class SystemAuditController : Controller
     [RequirePermission(Perm, PermissionAction.Export)]
     public async Task<IActionResult> Export(string? tab, string? q, Guid? user, string? range, CancellationToken ct)
     {
-        var rows = await Repo.SearchAsync(Filter(tab, q, user, range, 1, 200) with { Size = 5000 }, ct);
+        // one extra row tells whether the filter matched more than the file holds
+        var all = await Repo.SearchAsync(Filter(tab, q, user, range, 1, 200) with { Size = WMS.DAL.Common.ExportLimit.Max + 1 }, ct);
+        var more = all.Count > WMS.DAL.Common.ExportLimit.Max;
+        var rows = more ? all.Take(WMS.DAL.Common.ExportLimit.Max).ToList() : all;
         using var wb = new ClosedXML.Excel.XLWorkbook();
         var ws = wb.Worksheets.Add("Audit");
         string[] head = { "เวลา", "ผู้ใช้", "การกระทำ", "ตาราง", "รายการ", "ฟิลด์ที่เปลี่ยน", "IP", "อุปกรณ์" };
@@ -98,6 +101,12 @@ public sealed class SystemAuditController : Controller
         }
         ws.Column(1).Style.DateFormat.Format = "dd/MM/yy HH:mm";
         ws.Columns().AdjustToContents();
+        if (more)
+        {
+            var c = ws.Cell(n + 1, 1);
+            c.Value = $"ส่งออก {WMS.DAL.Common.ExportLimit.Max:#,0} รายการล่าสุด ยังมีอีก · กรองช่วงเวลา / ผู้ใช้ให้แคบลงแล้วส่งออกอีกครั้ง";
+            c.Style.Font.Bold = true; c.Style.Font.FontColor = ClosedXML.Excel.XLColor.Red;
+        }
         using var ms = new MemoryStream();
         wb.SaveAs(ms);
         return File(ms.ToArray(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"audit-{DateTime.UtcNow.AddHours(7):yyMMdd-HHmm}.xlsx");

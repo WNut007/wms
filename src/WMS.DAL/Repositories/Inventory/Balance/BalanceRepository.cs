@@ -81,7 +81,7 @@ f AS (SELECT r.*, CASE WHEN Status = 'Available' AND OnHand > Alloc THEN OnHand 
 
     public async Task<FlowPage<BalRow>> ListAsync(Guid warehouseId, string view, string tab, string? q, string? owner, int page, int size, CancellationToken ct = default)
     {
-        page = Math.Max(1, page); size = Math.Clamp(size, 1, 500);
+        page = Math.Max(1, page); size = Math.Clamp(size, 1, WMS.DAL.Common.ExportLimit.Max);
         q = string.IsNullOrWhiteSpace(q) ? null : q.Trim();
         owner = string.IsNullOrWhiteSpace(owner) ? null : owner.Trim();
         tab = tab is "avail" or "alloc" or "exp" or "hold" ? tab : "all";

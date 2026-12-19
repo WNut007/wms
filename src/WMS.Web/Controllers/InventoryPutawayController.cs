@@ -87,7 +87,7 @@ public sealed class InventoryPutawayController : Controller
 
     private async Task<(List<object> Items, int Total, object[] Counts)> ListAsync(string tab, string? q, int page, int size, CancellationToken ct)
     {
-        size = Math.Clamp(size, 10, 500); page = Math.Max(1, page);
+        size = Math.Clamp(size, 10, WMS.DAL.Common.ExportLimit.Max); page = Math.Max(1, page);
         var wh = Wh;
         var queue = Group(await _scan.For(TenantId).PutQueueAsync(wh, ct));
         var desk = _desk.For(TenantId);
@@ -234,7 +234,7 @@ public sealed class InventoryPutawayController : Controller
     public async Task<IActionResult> Export(string tab = "wait", string? q = null, CancellationToken ct = default)
     {
         if (_user.WarehouseId is null) return BadRequest();
-        var (items, _, _) = await ListAsync(tab, q, 1, 500, ct);
+        var (items, total, _) = await ListAsync(tab, q, 1, WMS.DAL.Common.ExportLimit.Max, ct);
         using var wb = new ClosedXML.Excel.XLWorkbook();
         var ws = wb.Worksheets.Add("จัดเก็บ");
         var head = new[] { "LPN", "ใบรับ", "SKU", "ชื่อสินค้า", "Storer", "จำนวน", "หน่วย", "ล็อต", "หมดอายุ", "จาก", "รอมา (นาที)", "ช่อง", "สถานะ", "ผู้เก็บ", "เวลาเก็บ" };
@@ -248,6 +248,7 @@ public sealed class InventoryPutawayController : Controller
             r++;
         }
         ws.Columns().AdjustToContents();
+        WMS.Web.Services.Wms.WmsXlsx.Note(ws, r, items.Count, total);
         using var ms = new MemoryStream();
         wb.SaveAs(ms);
         return File(ms.ToArray(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"putaway-{DateTime.UtcNow.AddHours(7):yyyyMMdd-HHmm}.xlsx");

@@ -66,7 +66,7 @@ internal sealed partial class InventoryFlowRepository : IInventoryFlowRepository
         return new FlowPage<T> { Items = items, Total = total, Page = page, PageSize = size, TotalPages = pages, Counts = counts.ToList() };
     }
 
-    private static (int Page, int Size) Paging(FlowFilter f) => (Math.Max(1, f.Page), Math.Clamp(f.PageSize, 1, 500));
+    private static (int Page, int Size) Paging(FlowFilter f) => (Math.Max(1, f.Page), Math.Clamp(f.PageSize, 1, WMS.DAL.Common.ExportLimit.Max));
 
     // ---------------- lots ----------------
     // lot UI status: Active -> Available (or Expired once past the date), Hold / Quarantine / Expired as stored

@@ -85,8 +85,8 @@ public sealed partial class InventoryFlowController
     [HttpGet("Moves/Export"), RequirePermission(PStock, PermissionAction.Export)]
     public async Task<IActionResult> MovesExport(string tab = "all", string? q = null, string? type = null, CancellationToken ct = default)
     {
-        var p = await Repo.GetMovesAsync(Wh, new FlowFilter(tab, q, 1, 500, null, type), ct);
-        return Xlsx("Moves", new[] { "เลขที่", "ชนิด", "สถานะ", "รายการ", "จำนวน", "จาก", "ไป", "ผู้ย้าย", "สร้างเมื่อ", "เสร็จเมื่อ", "เหตุผล" }, p.Items,
+        var p = await Repo.GetMovesAsync(Wh, new FlowFilter(tab, q, 1, WMS.DAL.Common.ExportLimit.Max, null, type), ct);
+        return Xlsx("Moves", new[] { "เลขที่", "ชนิด", "สถานะ", "รายการ", "จำนวน", "จาก", "ไป", "ผู้ย้าย", "สร้างเมื่อ", "เสร็จเมื่อ", "เหตุผล" }, p,
             x => new object?[] { x.No, x.Type, x.Status, x.Lines, x.Qty, x.From, x.To, x.Who, Bkk(x.Created), Bkk(x.Done), x.Reason });
     }
 
@@ -111,8 +111,8 @@ public sealed partial class InventoryFlowController
     [HttpGet("History/Export"), RequirePermission(PStock, PermissionAction.Export)]
     public async Task<IActionResult> LedgerExport(string tab = "all", string? q = null, string? type = null, string? range = "7", string? owner = null, CancellationToken ct = default)
     {
-        var p = await Repo.GetLedgerAsync(Wh, new FlowFilter(tab, q, 1, 500, owner, type, Days(range)), ct);
-        return Xlsx("Movements", new[] { "เวลา", "งาน", "เอกสาร", "SKU", "สินค้า", "หน่วย", "Storer", "ล็อต", "LPN", "จาก", "ไป", "จำนวน", "คงเหลือหลังทำ", "โดย", "หมายเหตุ" }, p.Items,
+        var p = await Repo.GetLedgerAsync(Wh, new FlowFilter(tab, q, 1, WMS.DAL.Common.ExportLimit.Max, owner, type, Days(range)), ct);
+        return Xlsx("Movements", new[] { "เวลา", "งาน", "เอกสาร", "SKU", "สินค้า", "หน่วย", "Storer", "ล็อต", "LPN", "จาก", "ไป", "จำนวน", "คงเหลือหลังทำ", "โดย", "หมายเหตุ" }, p,
             x => new object?[] { Bkk(x.At), x.Type, x.Doc, x.Sku, x.Name, x.Uom, x.Owner, x.Lot, x.Lpn, x.From, x.To, x.Qty, x.Bal, x.By, x.Note });
     }
 }

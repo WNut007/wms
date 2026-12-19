@@ -49,7 +49,7 @@ internal sealed partial class PartyRepository : IPartyRepository
     // ======================= Storers =======================
     public async Task<PartyPage<StorerListRow>> GetStorersAsync(PartyFilter f, CancellationToken ct = default)
     {
-        var size = Math.Clamp(f.PageSize, 1, 500);
+        var size = Math.Clamp(f.PageSize, 1, WMS.DAL.Common.ExportLimit.Max);
         var args = new
         {
             search = Blank(f.Search), like = $"%{f.Search?.Trim()}%", soon = Today.AddDays(60), today = Today,

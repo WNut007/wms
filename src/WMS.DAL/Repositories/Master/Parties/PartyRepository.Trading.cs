@@ -8,7 +8,7 @@ internal sealed partial class PartyRepository
     // ======================= Consignees =======================
     public async Task<PartyPage<ConsigneeListRow>> GetConsigneesAsync(PartyFilter f, CancellationToken ct = default)
     {
-        var size = Math.Clamp(f.PageSize, 1, 500);
+        var size = Math.Clamp(f.PageSize, 1, WMS.DAL.Common.ExportLimit.Max);
         var args = new
         {
             search = Blank(f.Search), like = $"%{f.Search?.Trim()}%", owner = f.OwnerId, d30 = Today.AddDays(-30), d90 = Today.AddDays(-90),
@@ -148,7 +148,7 @@ internal sealed partial class PartyRepository
 
     public async Task<PartyPage<SupplierListRow>> GetSuppliersAsync(PartyFilter f, CancellationToken ct = default)
     {
-        var size = Math.Clamp(f.PageSize, 1, 500);
+        var size = Math.Clamp(f.PageSize, 1, WMS.DAL.Common.ExportLimit.Max);
         var args = new
         {
             search = Blank(f.Search), like = $"%{f.Search?.Trim()}%", owner = f.OwnerId, d180 = Today.AddDays(-180),

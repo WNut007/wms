@@ -65,7 +65,7 @@ public sealed class InventoryBalanceController : Controller
     public async Task<IActionResult> Export(string view = "sku", string tab = "all", string? q = null, string? owner = null, CancellationToken ct = default)
     {
         if (_user.WarehouseId is not { } w) return BadRequest();
-        var rows = (await Repo.ListAsync(w, view, tab, q, owner, 1, 500, ct)).Items;
+        var pg = await Repo.ListAsync(w, view, tab, q, owner, 1, WMS.DAL.Common.ExportLimit.Max, ct); var rows = pg.Items;
         using var wb = new ClosedXML.Excel.XLWorkbook();
         var ws = wb.Worksheets.Add("ยอดคงเหลือ");
         var head = view == "sku"
@@ -83,6 +83,7 @@ public sealed class InventoryBalanceController : Controller
             r++;
         }
         ws.Columns().AdjustToContents();
+        WMS.Web.Services.Wms.WmsXlsx.Note(ws, r, rows.Count, pg.Total);
         using var ms = new MemoryStream();
         wb.SaveAs(ms);
         return File(ms.ToArray(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"balance-{DateTime.UtcNow.AddHours(7):yyyyMMdd-HHmm}.xlsx");
