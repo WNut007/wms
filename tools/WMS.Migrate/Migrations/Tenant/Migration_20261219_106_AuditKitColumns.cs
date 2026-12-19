@@ -5,9 +5,9 @@ namespace WMS.Migrate.Migrations.Tenant;
 // Migration 103 added virtual-kit columns to oms.ChannelOrderLines and outbound.SalesOrderLines.
 // Both tables are audited in 'Fields' mode, which only logs listed columns: add the kit columns
 // to audit.AuditConfig.Fields and rebuild the two triggers so the history records them.
-[Migration(20261219104L)]
+[Migration(20261219106L)]
 [Tags("Tenant")]
-public class Migration_20261219_104_AuditKitColumns : MigrationBase
+public class Migration_20261219_106_AuditKitColumns : MigrationBase
 {
     private const string AddField = @"
 UPDATE audit.AuditConfig SET Fields = Fields + ',{1}'
