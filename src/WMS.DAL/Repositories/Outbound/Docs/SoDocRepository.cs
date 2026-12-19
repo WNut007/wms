@@ -14,7 +14,7 @@ namespace WMS.DAL.Repositories.Outbound.Docs;
 //
 // Index use: warehouse + status (+ default sort) -> IX_SalesOrders_Wh_Status_ShipBy / IX_SalesOrders_Status;
 // ship-by window -> IX_SalesOrders_ShipByDeadline; SO no search -> IX_SalesOrders_SoNumber;
-// OMS link -> IX_FulfillmentOrders_SalesOrder; lines per SO -> UQ (SalesOrderId, LineNumber).
+// OMS link -> UX_FulfillmentOrders_SalesOrder (INCLUDE ChannelOrderId); lines per SO -> UQ (SalesOrderId, LineNumber).
 public interface ISoDocRepository
 {
     Task<PagedResult<SoListRow>> GetPagedAsync(SoFilter filter, CancellationToken ct = default);
