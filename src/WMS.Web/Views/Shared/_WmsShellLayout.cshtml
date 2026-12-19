@@ -118,9 +118,9 @@
             @Nav.GroupClose()
             <div class="sx-cap">รายงาน</div>
             @Nav.GroupOpen(active, "reports", "ti-chart-bar", "รายงาน", new[] { "rep-stock", "rep-orders", "rep-kpi" })
-                @Nav.ItemTag(active, "rep-stock", "/Report/Stock", "ti-stack-2", "สต็อก", null, 0, "", "ตัวอย่าง", "old")
-                @Nav.ItemTag(active, "rep-orders", "/Report/Orders", "ti-file-text", "ออเดอร์", null, 0, "", "ตัวอย่าง", "old")
-                @Nav.ItemTag(active, "rep-kpi", "/Report/Kpi", "ti-gauge", "KPI งานคลัง", null, 0, "", "ตัวอย่าง", "old")
+                @Nav.Item(active, "rep-stock", "/Report/Stock", "ti-stack-2", "สต็อก", null, 0, "")
+                @Nav.Item(active, "rep-orders", "/Report/Orders", "ti-file-text", "ออเดอร์", null, 0, "")
+                @Nav.Item(active, "rep-kpi", "/Report/Kpi", "ti-gauge", "KPI งานคลัง", null, 0, "")
             @Nav.GroupClose()
             <div class="sx-cap">ตั้งค่า</div>
             @Nav.GroupOpen(active, "setup", "ti-settings", "ตั้งค่าคลัง", new[] { "policy", "lottpl", "alrule", "st-alloc", "st-pick", "st-put", "pack-settings", "stations", "boxes" })
@@ -146,12 +146,12 @@
             @Nav.GroupClose()
             <div class="sx-cap">มือถือ</div>
             @Nav.GroupOpen(active, "mobile", "ti-device-mobile", "แอปสแกน (มือถือ)", new[] { "m-recv", "m-put", "m-pick", "m-pack", "m-count", "m-locate" })
-                @Nav.ItemTag(active, "m-recv", "/M/Recv", "ti-package-import", "รับสินค้า", null, 0, "", "ตัวอย่าง", "old")
-                @Nav.ItemTag(active, "m-put", "/M/Put", "ti-arrow-bar-to-down", "จัดเก็บ", null, 0, "", "ตัวอย่าง", "old")
-                @Nav.ItemTag(active, "m-pick", "/M/Pick", "ti-hand-grab", "หยิบ", null, 0, "", "ตัวอย่าง", "old")
-                @Nav.ItemTag(active, "m-pack", "/M/Pack", "ti-package", "แพ็ก", null, 0, "", "ตัวอย่าง", "old")
-                @Nav.ItemTag(active, "m-count", "/M/Count", "ti-checklist", "นับ", null, 0, "", "ตัวอย่าง", "old")
-                @Nav.ItemTag(active, "m-locate", "/M/Locate", "ti-map-search", "ค้นหา", null, 0, "", "ตัวอย่าง", "old")
+                @Nav.Item(active, "m-recv", "/M/Recv", "ti-package-import", "รับสินค้า", null, 0, "")
+                @Nav.Item(active, "m-put", "/M/Put", "ti-arrow-bar-to-down", "จัดเก็บ", null, 0, "")
+                @Nav.Item(active, "m-pick", "/M/Pick", "ti-hand-grab", "หยิบ", null, 0, "")
+                @Nav.Item(active, "m-pack", "/M/Pack", "ti-package", "แพ็ก", null, 0, "")
+                @Nav.Item(active, "m-count", "/M/Count", "ti-checklist", "นับ", null, 0, "")
+                @Nav.Item(active, "m-locate", "/M/Locate", "ti-map-search", "ค้นหา", null, 0, "")
             @Nav.GroupClose()
         </nav>
     </aside>

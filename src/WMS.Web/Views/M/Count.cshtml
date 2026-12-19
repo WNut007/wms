@@ -1,28 +1,107 @@
 @{
+    // Scan app: cycle count (real, blind). See MobileController.Count.cs.
     Layout = "~/Views/M/_MLayout.cshtml";
-    ViewData["Title"] = "นับ CYC-0021";
-    ViewData["Sub"] = "นับแบบไม่เห็นยอด · โซน A ทางเดิน 03";
+    ViewData["Title"] = "นับสต็อก";
+    ViewData["Sub"] = "นับแบบไม่เห็นยอด · ทีละตำแหน่ง";
     ViewData["Back"] = "/M";
 }
-<div class="step"><span>ตำแหน่ง 7 / 24</span><span class="bar"><i style="width:29%"></i></span></div>
-<div class="mc" style="border-color:var(--accent)">
-    <div class="eb">ตำแหน่ง</div>
-    <div class="big acc">03-11-02-02</div>
-    <div class="dim" style="font-size:13px">สแกนป้ายตำแหน่งแล้ว · ระบบล็อกตำแหน่งนี้ระหว่างนับ</div>
+<div x-data="mCount()" style="display:contents">
+    <template x-if="view === 'list'">
+        <div style="display:contents">
+            <label class="scan"><i class="ti ti-scan"></i><input placeholder="สแกนเลขรอบนับ" x-model="code" @@keydown.enter.prevent="scan()" autocomplete="off" autocapitalize="characters"><span class="hint" x-text="loading ? 'กำลังโหลด…' : rows.length + ' รอบ'"></span></label>
+            <div class="warnbox" x-show="err" x-cloak style="color:var(--error);background:var(--error-bg);border-color:var(--error)"><i class="ti ti-alert-triangle"></i><span x-text="err"></span></div>
+            <div class="ml">
+                <div class="hd">รอบนับที่กำลังนับในคลังนี้</div>
+                <template x-for="r in rows" :key="r.id">
+                    <a class="it" href="#" @@click.prevent="open(r.id)">
+                        <span class="ico"><i class="ti ti-checklist"></i></span>
+                        <div class="tx"><b class="mono" x-text="r.no"></b><small x-text="[r.scope ? 'ตำแหน่ง ' + r.scope : 'ทั้งคลัง', 'เริ่มโดย ' + r.by].join(' · ')"></small></div>
+                        <span class="n" style="display:flex;flex-direction:column;align-items:flex-end;gap:2px"><span x-text="r.counted + ' / ' + r.lines"></span><span class="pill" :class="r.counted ? 'warn' : 'info'" x-text="r.counted ? 'กำลังนับ' : 'รอนับ'"></span></span>
+                    </a>
+                </template>
+                <div class="it" x-show="!loading && !rows.length" x-cloak><span class="ico ok"><i class="ti ti-check"></i></span><div class="tx"><b>ไม่มีรอบนับที่เปิดอยู่</b><small>เปิดรอบนับที่หน้า Cycle Counts (/CycleCounts/Create) บนคอมพิวเตอร์</small></div></div>
+            </div>
+        </div>
+    </template>
+
+    <template x-if="view === 'count' && C">
+        <div style="display:contents">
+            <div class="step"><span x-text="C.no + ' · ตำแหน่ง ' + Math.min(locIx() + 1, C.locs.length) + ' / ' + C.locs.length"></span><span class="bar"><i :style="{ width: (allLines().length ? Math.round(doneLines() / allLines().length * 100) : 0) + '%' }"></i></span><span class="mono" x-text="doneLines() + ' / ' + allLines().length"></span></div>
+            <template x-if="L">
+                <div style="display:contents">
+                    <div class="mc" style="border-color:var(--accent)">
+                        <div class="mrow"><span class="eb">ตำแหน่ง</span><span class="sp"></span><span class="pill" :class="locOk ? 'ok' : ''" x-text="locOk ? 'ถึงตำแหน่งแล้ว' : 'สแกนป้ายตำแหน่ง'"></span></div>
+                        <div class="big acc" x-text="L.code"></div>
+                        <div class="dim" style="font-size:13px" x-text="L.lines.length + ' รายการที่ต้องนับ' + (skip.indexOf(L.id) >= 0 ? ' · ตำแหน่งที่ข้ามไว้' : '') + (nextLoc() ? ' · ถัดไป ' + nextLoc().code : ' · ตำแหน่งสุดท้าย')"></div>
+                    </div>
+                    <label class="scan" x-show="!sel"><i class="ti ti-barcode"></i><input :placeholder="locOk ? 'สแกนสินค้าที่ตำแหน่งนี้' : 'สแกนป้ายตำแหน่ง'" x-model="code" @@keydown.enter.prevent="scan()" autocomplete="off" autocapitalize="characters"></label>
+                    <div class="warnbox" x-show="err" x-cloak style="color:var(--error);background:var(--error-bg);border-color:var(--error)"><i class="ti ti-alert-triangle"></i><span x-text="err"></span></div>
+                    <template x-if="sel">
+                        <div class="mc">
+                            <div class="mrow"><b class="mono" style="font-size:18px" x-text="S.code"></b><span class="sp"></span><span class="pill info" x-show="S.lot" x-text="'ล็อต ' + S.lot"></span></div>
+                            <div x-text="S.name"></div>
+                            <div class="dim" style="font-size:13px;margin-bottom:8px" x-text="[S.owner, S.lpn ? 'LPN ' + S.lpn : ''].filter(Boolean).join(' · ')"></div>
+                            <div class="eb" style="margin-bottom:6px" x-text="'นับได้ (' + S.unit + ') · ไม่แสดงยอดในระบบ'"></div>
+                            <div class="qty"><button type="button" @@click="q = String(Math.max(0, (+q || 0) - 1))">−</button><input inputmode="decimal" x-model="q" @@keydown.enter.prevent="save()" @@keydown.escape.prevent="sel = null; M.focus()"><button type="button" @@click="q = String((+q || 0) + 1)">+</button></div>
+                            <div class="keypad" style="margin-top:8px">
+                                <template x-for="k in ['1','2','3','4','5','6','7','8','9','C','0','⌫']" :key="k"><button type="button" @@click="key2(k)" x-text="k"></button></template>
+                            </div>
+                        </div>
+                    </template>
+                    <div class="ml">
+                        <div class="hd">ที่ตำแหน่งนี้ · แตะเพื่อนับใหม่</div>
+                        <template x-for="l in L.lines" :key="l.line">
+                            <a class="it" href="#" :class="{ done: l.status !== 'Pending' && (!sel || sel !== l.line), cur: sel === l.line }" @@click.prevent="pick(l)">
+                                <span class="chk" :class="{ on: l.status !== 'Pending' }"><i class="ti" :class="l.status !== 'Pending' ? 'ti-check' : ''"></i></span>
+                                <div class="tx"><b class="mono" x-text="l.code"></b><small x-text="[l.name, l.lot ? 'ล็อต ' + l.lot : '', l.lpn ? 'LPN ' + l.lpn : ''].filter(Boolean).join(' · ')"></small></div>
+                                <span class="n" x-text="l.status === 'Pending' ? (sel === l.line ? 'กำลังนับ' : '') : M.n(l.qty) + ' ' + l.unit"></span>
+                            </a>
+                        </template>
+                    </div>
+                </div>
+            </template>
+            <template x-if="!L">
+                <div class="mc" style="text-align:center;padding:24px 14px">
+                    <i class="ti ti-circle-check" style="font-size:44px;color:var(--ok)"></i>
+                    <div style="font-size:20px;font-weight:600;margin-top:6px" x-text="sent ? 'ส่งรอบนับ ' + C.no + ' แล้ว' : 'นับครบทุกตำแหน่งแล้ว'"></div>
+                    <div class="dim" style="font-size:14px;margin-top:4px" x-text="sent ? 'หัวหน้าตรวจผลต่างและอนุมัติที่คอมพิวเตอร์' : doneLines() + ' รายการ · ส่งให้หัวหน้าตรวจ หรือแตะตำแหน่งด้านล่างเพื่อแก้'"></div>
+                    <div class="warnbox" x-show="err" x-cloak style="margin-top:12px;text-align:left;color:var(--error);background:var(--error-bg);border-color:var(--error)"><i class="ti ti-alert-triangle"></i><span x-text="err"></span></div>
+                </div>
+            </template>
+            <div class="ml" x-show="!L && !sent">
+                <div class="hd">ตำแหน่งที่นับแล้ว</div>
+                <template x-for="x in C.locs" :key="x.id"><a class="it" href="#" @@click.prevent="goLoc(x)"><span class="chk on"><i class="ti ti-check"></i></span><div class="tx"><b class="mono" x-text="x.code"></b><small x-text="x.lines.length + ' รายการ'"></small></div><i class="ti ti-chevron-right dim"></i></a></template>
+            </div>
+        </div>
+    </template>
+
+    <template x-teleport="body">
+        <div class="mb-bar" x-show="view === 'count'" x-cloak>
+            <template x-if="C && L">
+                <div style="display:contents">
+                    <button type="button" :disabled="!locOk || !pendingAt().length" @@click="ask = 'empty'"><i class="ti ti-square-off"></i><span>ว่าง <kbd>F3</kbd></span></button>
+                    <button type="button" :disabled="leftLocs().length < 2" @@click="skipIt()"><i class="ti ti-player-skip-forward"></i><span>ข้าม <kbd>F4</kbd></span></button>
+                    <button type="button" class="pri" :disabled="busy || !sel || q === ''" @@click="save()"><i class="ti ti-check"></i><span>บันทึก</span><kbd>Enter</kbd></button>
+                </div>
+            </template>
+            <template x-if="C && !L">
+                <div style="display:contents">
+                    <button type="button" @@click="back()"><i class="ti ti-list"></i><span>รอบอื่น <kbd>Esc</kbd></span></button>
+                    <button type="button" class="pri" :disabled="busy || sent" @@click="submit()"><i class="ti ti-send"></i><span x-text="sent ? 'ส่งแล้ว' : 'ส่งให้หัวหน้าตรวจ'"></span><kbd>Enter</kbd></button>
+                </div>
+            </template>
+        </div>
+    </template>
+    <template x-teleport="body">
+        <div class="msheet" x-show="ask === 'empty'" x-cloak @@click.self="ask = null">
+            <div class="box" role="dialog" aria-modal="true">
+                <b x-text="'ตำแหน่ง ' + (L ? L.code : '') + ' ว่าง?'"></b>
+                <p x-text="'บันทึกนับได้ 0 ให้ ' + pendingAt().length + ' รายการที่ยังไม่นับ · แก้ทีหลังได้โดยแตะรายการ'"></p>
+                <div class="bt2">
+                    <button type="button" @@click="ask = null">กลับ <kbd>Esc</kbd></button>
+                    <button type="button" class="dan" :disabled="busy" @@click="empty()">บันทึก 0 <kbd>Enter</kbd></button>
+                </div>
+            </div>
+        </div>
+    </template>
 </div>
-<label class="scan ok"><i class="ti ti-circle-check"></i><input value="BEA-0412" readonly><span class="hint">ล็อต L260802-1</span></label>
-<div class="mc" x-data="{ q: '86' }">
-    <div class="eb" style="margin-bottom:8px">นับได้ (ตลับ) · ไม่แสดงยอดในระบบ</div>
-    <div class="qty"><button type="button" @@click="q = String(Math.max(0, (+q || 0) - 1))">−</button><input inputmode="numeric" x-model="q"><button type="button" @@click="q = String((+q || 0) + 1)">+</button></div>
-    <div class="keypad" style="margin-top:8px">
-        <template x-for="k in ['1','2','3','4','5','6','7','8','9','C','0','⌫']" :key="k"><button type="button" @@click="k === 'C' ? q = '' : k === '⌫' ? q = q.slice(0, -1) : q += k" x-text="k"></button></template>
-    </div>
-</div>
-<div class="ml">
-    <div class="hd">ที่ตำแหน่งนี้</div>
-    <div class="it done"><span class="chk on"><i class="ti ti-check"></i></span><div class="tx"><b class="mono">BEA-0301</b><small>ลิปสติก แมท 3.5 ก. · L260705-3</small></div><span class="n">นับแล้ว</span></div>
-    <div class="it cur"><span class="chk"></span><div class="tx"><b class="mono">BEA-0412</b><small>แป้งพัฟ คุมมัน · L260802-1</small></div><span class="n">กำลังนับ</span></div>
-</div>
-@section Bar {
-    <div class="mb-bar"><button type="button" onclick="mt('พบสินค้าที่ไม่อยู่ในรายการ: สแกนเพิ่มได้')"><i class="ti ti-plus"></i><span>เจอของอื่น <kbd>F2</kbd></span></button><button type="button" onclick="mt('ตำแหน่งว่าง บันทึก 0')"><i class="ti ti-square-off"></i><span>ว่าง <kbd>F3</kbd></span></button><button type="button" class="pri" onclick="mt('บันทึก BEA-0412 = 86 ตลับ')"><i class="ti ti-check"></i><span>บันทึก <kbd>Enter</kbd></span></button></div>
-}

@@ -1,6 +1,6 @@
 @using System.Security.Claims
 @{
-    // MOCKUP layout for the scan app: phone-first, same theme tokens as the desktop (oms.css), no sidebar.
+    // Scan app layout: phone-first, same theme tokens as the desktop (oms.css), no sidebar. wms-m.js = shared helpers.
     var whCode = User.FindFirst(WMS.Common.Auth.WmsClaimTypes.WarehouseCode)?.Value ?? "WH-DM01";
     var userName = User.FindFirst(ClaimTypes.Name)?.Value ?? User.Identity?.Name ?? "";
     var back = ViewData["Back"] as string;
@@ -20,6 +20,7 @@
     <link rel="stylesheet" href="~/css/oms.css" asp-append-version="true" />
     <link rel="stylesheet" href="~/css/wms-mobile.css" asp-append-version="true" />
     @RenderSection("Head", required: false)
+    <script defer src="~/js/wms-m.js" asp-append-version="true"></script>
     <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@@3.14.1/dist/cdn.min.js"></script>
 </head>
 <body class="mb">

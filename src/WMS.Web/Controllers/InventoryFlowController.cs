@@ -63,7 +63,7 @@ public sealed partial class InventoryFlowController : Controller
         (new(@"^This stock record has no lot"), "สต็อกนี้ไม่มีล็อตให้แยก"),
         (new(@"^Location is busy"), "ช่องนี้กำลังถูกใช้งาน ลองใหม่อีกครั้ง"),
     };
-    private static string Th(string msg)
+    internal static string Th(string msg)
     {
         foreach (var (re, th) in Msgs)
         {
