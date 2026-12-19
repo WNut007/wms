@@ -13,7 +13,7 @@ public sealed record PrintDocDef(string Key, string Name, string Kind, string Pa
 {
     public PrintPart? Part(string key) => Parts.FirstOrDefault(p => p.Key == key);
     // Documents that mix Storers (load manifest, count sheet by location) only use the warehouse standard.
-    public bool PerOwner => Key is not ("manifest" or "count" or "putaway");
+    public bool PerOwner => Key is not ("manifest" or "count" or "putaway" or "invoice" or "creditnote" or "codpayout");
 }
 
 public sealed class PrintSettings
@@ -190,6 +190,110 @@ public static class PrintForms
         new("pageFoot", Foot, "ท้ายกระดาษ (พิมพ์เมื่อ)"),
     });
 
+    // ---- OMS financial documents (full style, shared view Views/Print/Money.cshtml) ----
+    // invoice / creditnote / codpayout: issued by the warehouse company to a Storer -> warehouse standard form only.
+    // taxdoc: issued by the Storer (seller) to its buyer -> form per Storer.
+    public static readonly PrintDocDef Invoice = new("invoice", "ใบแจ้งหนี้ค่าบริการ (OMS)", "external", "a4", "full", new PrintPart[]
+    {
+        new("title", Head, "ชื่อเอกสาร", Caption: "ใบแจ้งหนี้", Toggle: false),
+        new("subtitle", Head, "ชื่อรอง", Caption: "INVOICE"),
+        new("brand", Head, "โลโก้ + ชื่อบริษัท"),
+        new("copy", Head, "คำว่า ต้นฉบับ", Caption: "ต้นฉบับ"),
+        new("issuer", Ref, "ผู้ออกเอกสาร", Caption: "ผู้ออก"),
+        new("customer", Ref, "ลูกค้า", Caption: "ลูกค้า"),
+        new("contact", Ref, "ที่อยู่ / โทร / เลขภาษี"),
+        new("period", Ref, "ช่วงบริการ", Caption: "ช่วงบริการ"),
+        new("run", Ref, "รอบคิดเงิน", Caption: "รอบคิดเงิน"),
+        new("due", Ref, "วันครบกำหนด", Caption: "ครบกำหนด"),
+        new("qty", Cols, "จำนวน", Caption: "จำนวน"),
+        new("price", Cols, "ราคาต่อหน่วย", Caption: "ราคา/หน่วย"),
+        new("summary", Foot, "สรุปยอด", Caption: "สรุปยอด"),
+        new("words", Foot, "จำนวนเงินตัวอักษร", Caption: "ตัวอักษร"),
+        new("bank", Foot, "บัญชีรับโอน", Caption: "ชำระเงิน"),
+        new("notes", Foot, "หมายเหตุ", Caption: "หมายเหตุ"),
+        new("qr", Foot, "QR เปิดเอกสาร"),
+        new("sIssuer", Sign, "ผู้วางบิล", Caption: "ผู้วางบิล"),
+        new("sReceiver", Sign, "ผู้รับวางบิล", Caption: "ผู้รับวางบิล"),
+        new("sApprover", Sign, "ผู้อนุมัติ", On: false, Caption: "ผู้อนุมัติ"),
+        new("stamp", Sign, "ช่องตราประทับ"),
+        new("pageFoot", Foot, "ท้ายกระดาษ (พิมพ์โดย / หน้า)"),
+    });
+
+    public static readonly PrintDocDef CreditNote = new("creditnote", "ใบลดหนี้ค่าบริการ (OMS)", "external", "a4", "full", new PrintPart[]
+    {
+        new("title", Head, "ชื่อเอกสาร", Caption: "ใบลดหนี้", Toggle: false),
+        new("subtitle", Head, "ชื่อรอง", Caption: "CREDIT NOTE"),
+        new("brand", Head, "โลโก้ + ชื่อบริษัท"),
+        new("copy", Head, "คำว่า ต้นฉบับ", Caption: "ต้นฉบับ"),
+        new("issuer", Ref, "ผู้ออกเอกสาร", Caption: "ผู้ออก"),
+        new("customer", Ref, "ลูกค้า", Caption: "ลูกค้า"),
+        new("contact", Ref, "ที่อยู่ / โทร / เลขภาษี"),
+        new("refdoc", Ref, "อ้างอิงใบแจ้งหนี้", Caption: "อ้างอิง"),
+        new("reason", Ref, "เหตุผล", Caption: "เหตุผล"),
+        new("summary", Foot, "สรุปยอด (เดิม / ที่ถูกต้อง / ผลต่าง)", Caption: "สรุปยอด"),
+        new("words", Foot, "จำนวนเงินตัวอักษร", Caption: "ตัวอักษร"),
+        new("notes", Foot, "หมายเหตุ", Caption: "หมายเหตุ"),
+        new("qr", Foot, "QR เปิดเอกสาร"),
+        new("sIssuer", Sign, "ผู้ออกเอกสาร", Caption: "ผู้ออกเอกสาร"),
+        new("sReceiver", Sign, "ผู้รับเอกสาร", Caption: "ผู้รับเอกสาร"),
+        new("sApprover", Sign, "ผู้อนุมัติ", On: false, Caption: "ผู้อนุมัติ"),
+        new("stamp", Sign, "ช่องตราประทับ"),
+        new("pageFoot", Foot, "ท้ายกระดาษ (พิมพ์โดย / หน้า)"),
+    });
+
+    public static readonly PrintDocDef TaxDoc = new("taxdoc", "ใบกำกับภาษี / ใบเสร็จ (ร้านค้า)", "external", "a4", "full", new PrintPart[]
+    {
+        new("tReceipt", Head, "ชื่อเอกสาร: ใบเสร็จรับเงิน", Caption: "ใบเสร็จรับเงิน", Toggle: false),
+        new("tAbbr", Head, "ชื่อเอกสาร: ใบกำกับภาษีอย่างย่อ", Caption: "ใบกำกับภาษีอย่างย่อ", Toggle: false),
+        new("tFull", Head, "ชื่อเอกสาร: ใบกำกับภาษีเต็มรูป", Caption: "ใบกำกับภาษี / ใบเสร็จรับเงิน", Toggle: false),
+        new("tCn", Head, "ชื่อเอกสาร: ใบลดหนี้", Caption: "ใบลดหนี้", Toggle: false),
+        new("subtitle", Head, "ชื่อรองภาษาอังกฤษ (ตามประเภท)"),
+        new("brand", Head, "ชื่อร้าน / บริษัท"),
+        new("copy", Head, "คำว่า ต้นฉบับ", Caption: "ต้นฉบับ"),
+        new("issuer", Ref, "ผู้ขาย", Caption: "ผู้ขาย"),
+        new("customer", Ref, "ผู้ซื้อ", Caption: "ผู้ซื้อ"),
+        new("contact", Ref, "ที่อยู่ / เลขภาษี"),
+        new("order", Ref, "เลขออเดอร์", Caption: "ออเดอร์"),
+        new("refdoc", Ref, "อ้างอิงเอกสารเดิม", Caption: "อ้างอิง"),
+        new("reason", Ref, "เหตุผล (ใบลดหนี้)", Caption: "เหตุผล"),
+        new("code", Cols, "รหัสสินค้า (SKU)", Caption: "SKU"),
+        new("qty", Cols, "จำนวน", Caption: "จำนวน"),
+        new("price", Cols, "ราคาต่อหน่วย", Caption: "ราคา/หน่วย"),
+        new("discount", Cols, "ส่วนลด", Caption: "ส่วนลด"),
+        new("summary", Foot, "สรุปยอด", Caption: "สรุปยอด"),
+        new("words", Foot, "จำนวนเงินตัวอักษร", Caption: "ตัวอักษร"),
+        new("notes", Foot, "หมายเหตุ", Caption: "หมายเหตุ"),
+        new("qr", Foot, "QR ขอใบกำกับภาษีเต็มรูป (ใบเสร็จ / อย่างย่อ)", Caption: "ขอใบกำกับเต็มรูป"),
+        new("sIssuer", Sign, "ผู้รับเงิน", Caption: "ผู้รับเงิน"),
+        new("stamp", Sign, "ช่องตราประทับ", On: false),
+        new("pageFoot", Foot, "ท้ายกระดาษ (พิมพ์โดย / หน้า)"),
+    });
+
+    public static readonly PrintDocDef CodPayout = new("codpayout", "ใบแจ้งยอดโอนเงิน COD (OMS)", "external", "a4", "full", new PrintPart[]
+    {
+        new("title", Head, "ชื่อเอกสาร", Caption: "ใบแจ้งยอดโอนเงิน COD", Toggle: false),
+        new("subtitle", Head, "ชื่อรอง", Caption: "COD REMITTANCE"),
+        new("brand", Head, "โลโก้ + ชื่อบริษัท"),
+        new("copy", Head, "คำว่า ต้นฉบับ", On: false, Caption: "ต้นฉบับ"),
+        new("issuer", Ref, "ผู้จ่าย", Caption: "ผู้จ่าย"),
+        new("customer", Ref, "จ่ายให้", Caption: "จ่ายให้"),
+        new("contact", Ref, "ที่อยู่ / โทร / เลขภาษี"),
+        new("period", Ref, "ช่วงเงินเข้า", Caption: "ช่วงเงินเข้า"),
+        new("paid", Ref, "วันที่โอน", Caption: "โอนเมื่อ"),
+        new("payref", Ref, "อ้างอิงการโอน", Caption: "อ้างอิงการโอน"),
+        new("lines", Cols, "รายการพัสดุทุกชิ้น (ปิด = พิมพ์แค่ยอดรวม)", Caption: "รายการพัสดุ"),
+        new("date", Cols, "วันที่ขนส่งโอน", Caption: "ขนส่งโอน"),
+        new("summary", Foot, "สรุปยอด", Caption: "สรุปยอด"),
+        new("words", Foot, "จำนวนเงินตัวอักษร", Caption: "ตัวอักษร"),
+        new("notes", Foot, "หมายเหตุ", Caption: "หมายเหตุ"),
+        new("qr", Foot, "QR เปิดเอกสาร", On: false),
+        new("sIssuer", Sign, "ผู้จัดทำ", Caption: "ผู้จัดทำ"),
+        new("sApprover", Sign, "ผู้อนุมัติ", Caption: "ผู้อนุมัติ"),
+        new("sReceiver", Sign, "ผู้รับเงิน", Caption: "ผู้รับเงิน"),
+        new("stamp", Sign, "ช่องตราประทับ", On: false),
+        new("pageFoot", Foot, "ท้ายกระดาษ (พิมพ์โดย / หน้า)"),
+    });
+
     // Putaway list: the desk queue (wait / late tab + search) on paper, suggested bin + a box to write the bin actually used.
     public static readonly PrintDocDef Putaway = new("putaway", "ใบจัดเก็บสินค้า", "internal", "a4", "compact", new PrintPart[]
     {
@@ -238,7 +342,7 @@ public static class PrintForms
         new("pageFoot", Foot, "ท้ายกระดาษ (พิมพ์โดย)"),
     });
 
-    public static readonly IReadOnlyList<PrintDocDef> All = new[] { Grn, Manifest, Pick, PackList, Putaway, Count, Adjust };
+    public static readonly IReadOnlyList<PrintDocDef> All = new[] { Grn, Manifest, Invoice, CreditNote, TaxDoc, CodPayout, Pick, PackList, Putaway, Count, Adjust };
     public static PrintDocDef? Find(string? key) => All.FirstOrDefault(d => d.Key == key);
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);

@@ -101,7 +101,29 @@ public sealed class PrintFormsTests
         foreach (var d in PrintForms.All)
         {
             Assert.Equal(d.Parts.Count, d.Parts.Select(x => x.Key).Distinct().Count());
-            Assert.False(d.Part("title")!.Toggle);
+            Assert.False((d.Part("title") ?? d.Part("tFull"))!.Toggle);   // taxdoc: one title per doc type
         }
+    }
+
+    [Theory]
+    [InlineData(0, "ศูนย์บาทถ้วน")]
+    [InlineData(1, "หนึ่งบาทถ้วน")]
+    [InlineData(11, "สิบเอ็ดบาทถ้วน")]
+    [InlineData(21, "ยี่สิบเอ็ดบาทถ้วน")]
+    [InlineData(101, "หนึ่งร้อยเอ็ดบาทถ้วน")]
+    [InlineData(0.5, "ห้าสิบสตางค์")]
+    [InlineData(16638.50, "หนึ่งหมื่นหกพันหกร้อยสามสิบแปดบาทห้าสิบสตางค์")]
+    [InlineData(1000001, "หนึ่งล้านเอ็ดบาทถ้วน")]
+    [InlineData(21000000, "ยี่สิบเอ็ดล้านบาทถ้วน")]
+    public void BahtText_ThaiWords(decimal v, string expected) => Assert.Equal(expected, BahtText.Of(v));
+
+    [Fact]
+    public void OmsDocs_FinancialKeysOnlyTaxDocPerOwner()
+    {
+        Assert.False(PrintForms.Invoice.PerOwner);
+        Assert.False(PrintForms.CreditNote.PerOwner);
+        Assert.False(PrintForms.CodPayout.PerOwner);
+        Assert.True(PrintForms.TaxDoc.PerOwner);
+        Assert.All(new[] { "tReceipt", "tAbbr", "tFull", "tCn" }, k => Assert.NotNull(PrintForms.TaxDoc.Part(k)));
     }
 }

@@ -20,6 +20,38 @@ public sealed record AdjustPrintModel(PrintForm Form, PrintHeader H, WMS.DAL.Rep
 public sealed record PutawayPrintRow(string? Lpn, string? Gr, string? Sku, string? Name, int Skus, string? Owner, string? Lot,
     DateTime? Exp, decimal Qty, string? Uom, string? From, string? To, int? Age, bool Late);
 public sealed record PutawayPrintModel(PrintForm Form, PrintHeader H, string Tab, string? Q, IReadOnlyList<PutawayPrintRow> Rows);
+// Financial documents (invoice, credit note, tax docs, COD payout) share one full-style view: Views/Print/Money.cshtml.
+public sealed record MoneyParty(string Name, string? Code = null, string? Address = null, string? TaxId = null, string? Branch = null,
+    string? Phone = null, string? Email = null);
+public sealed record MoneyLine(int No, string Desc, string? Code = null, string? Sub = null, decimal? Qty = null, decimal? Price = null,
+    decimal? Discount = null, DateTime? Date = null, decimal Amount = 0);
+public sealed record MoneyRow(string Label, decimal Value, bool Neg = false);
+public sealed class MoneyDoc
+{
+    public string No { get; init; } = "";
+    public DateTime Date { get; init; }
+    public string TitleKey { get; init; } = "title";
+    public string? Subtitle { get; init; }                    // null = the form's subtitle caption
+    public MoneyParty? Issuer { get; init; }
+    public MoneyParty? Party { get; init; }
+    public List<(string Key, string Value)> Meta { get; init; } = new();   // key = part key (caption + show/hide)
+    public string? Status { get; init; }                      // shown in the meta box when not the normal issued state
+    public bool Void { get; init; }
+    public List<MoneyLine> Lines { get; init; } = new();
+    public string AmountCap { get; init; } = "จำนวนเงิน";
+    public bool LinesOptional { get; init; }                  // codpayout: part "lines" hides the table
+    public List<(string Label, string Value)> Facts { get; init; } = new();  // left side of the summary
+    public List<MoneyRow> Totals { get; init; } = new();
+    public string HeroLabel { get; init; } = "รวมทั้งสิ้น";
+    public decimal Hero { get; init; }
+    public List<MoneyRow> AfterHero { get; init; } = new();
+    public List<(string Label, string Text)> Notes { get; init; } = new();
+    public string? Bank { get; init; }
+    public string? QrUrl { get; init; }
+    public string? QrText { get; init; }                      // set = QR printed with this text (taxdoc request link), else sign-off QR
+    public string[] SignKeys { get; init; } = Array.Empty<string>();
+}
+public sealed record MoneyPrintModel(PrintForm Form, PrintHeader H, MoneyDoc Doc);
 public sealed record ManifestPrintModel(PrintForm Form, PrintHeader H, LoadManifest Load);
 public sealed record PackListPrintModel(PrintForm Form, PrintHeader H, CartonRow Carton, PackOrderHeader? Order,
     IReadOnlyList<CartonItemRow> Items, int CartonCount);

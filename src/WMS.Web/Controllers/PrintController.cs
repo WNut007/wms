@@ -124,6 +124,12 @@ public sealed partial class PrintController : Controller
             return View("~/Views/Print/Pick.cshtml", new PickPrintModel(form, head, PrintSamples.Pick(head.Warehouse?.Code)));
         if (def.Key == "manifest")
             return View("~/Views/Print/Manifest.cshtml", new ManifestPrintModel(form, head, PrintSamples.Manifest(head.Warehouse?.Code)));
+        if (def.Key is "invoice" or "creditnote" or "taxdoc" or "codpayout")
+            return View("~/Views/Print/Money.cshtml", new MoneyPrintModel(form, head, def.Key switch
+            {
+                "invoice" => PrintSamples.Invoice(), "creditnote" => PrintSamples.CreditNote(),
+                "taxdoc" => PrintSamples.TaxDoc(), _ => PrintSamples.CodPayout(),
+            }));
         if (def.Key == "putaway")
             return View("~/Views/Print/Putaway.cshtml", new PutawayPrintModel(form, head, "wait", null, PrintSamples.Putaway()));
         if (def.Key == "count")

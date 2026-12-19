@@ -130,4 +130,65 @@ public static class PrintSamples
         new(null, "GR-2612-0010", "SMP-008", "เส้นหมี่อบแห้ง 200 ก.", 1, "SAMPLE", "L2611C", DateTime.Today.AddDays(150), 24, "ห่อ", "RCV-03", "B-01-01-02", 410, true),
         new(null, "GR-2612-0013", "SMP-010", "น้ำมันพืช 1 ลิตร", 1, "SAMPLE", null, null, 12, "ขวด", "STG-01", "B-03-02-01", 30, false),
     };
+
+    // ---- OMS financial docs (preview on the settings page) ----
+    private static readonly WMS.DAL.Repositories.Oms.IssuerProfileRow SampleIssuer = new("บริษัท ชิปโค้ด โลจิสติกส์ จำกัด", "0105566012345", "00000",
+        "99/9 หมู่ 5 ถ.บางนา-ตราด กม.18 ต.บางโฉลง อ.บางพลี จ.สมุทรปราการ 10540", "02-123-4567", "billing@shipcode.co.th",
+        "ธนาคารกสิกรไทย สาขาบางนา\nชื่อบัญชี บริษัท ชิปโค้ด โลจิสติกส์ จำกัด\nเลขที่บัญชี xxx-x-xxxxx-x", 1);
+
+    private static WMS.DAL.Repositories.Oms.InvoiceDetail SampleInvoice()
+    {
+        var d = DateTime.Today;
+        var inv = new WMS.DAL.Repositories.Oms.InvoiceRow(Guid.NewGuid(), "INV-2612-0007", Guid.Empty, Guid.Empty, d, d.AddDays(30),
+            18450m, 7, 1291.50m, 3, 553.50m, 19741.50m, 19188m, "Issued", "BR-2611-01", new DateTime(d.Year, d.Month, 1).AddMonths(-1), new DateTime(d.Year, d.Month, 1).AddDays(-1),
+            "SAMPLE", "Sample Foods", "บริษัท ตัวอย่าง ฟู้ดส์ จำกัด", "0105560099887", "88 ถ.พระราม 9 แขวงห้วยขวาง เขตห้วยขวาง กรุงเทพฯ 10310");
+        var l = new List<WMS.DAL.Repositories.Oms.InvoiceLineRow>
+        {
+            new(1, "Storage", "ค่าเช่าพื้นที่จัดเก็บ (พาเลท-วัน)", 620, 15, 9300),
+            new(2, "Pick", "ค่าหยิบสินค้า (ชิ้น)", 3200, 1.5m, 4800),
+            new(3, "Pack", "ค่าแพ็กสินค้า (ออเดอร์)", 1150, 3, 3450),
+            new(4, "Receive", "ค่ารับสินค้าเข้า (พาเลท)", 30, 30, 900),
+        };
+        return new(inv, l);
+    }
+
+    public static MoneyDoc Invoice() => OmsPrintMap.Invoice(SampleInvoice(), SampleIssuer, "https://wms.shipcode.app/sample");
+
+    public static MoneyDoc CreditNote()
+    {
+        var inv = SampleInvoice();
+        var cn = new WMS.DAL.Repositories.Oms.BillingCreditNoteRow(Guid.NewGuid(), "CN-2612-0002", inv.Invoice.Id, inv.Invoice.InvoiceNumber, DateTime.Today, 3,
+            "คิดค่าแพ็กซ้ำ 120 ออเดอร์", 360, 25.20m, 10.80m, "Issued", null, DateTime.UtcNow);
+        return OmsPrintMap.CreditNote(cn, inv, 0, SampleIssuer, "https://wms.shipcode.app/sample");
+    }
+
+    public static MoneyDoc TaxDoc()
+    {
+        var d = new WMS.DAL.Repositories.Oms.BuyerDocumentFull(Guid.NewGuid(), Guid.Empty, Guid.Empty, "FullTaxInvoice", "TX-2612-00045", DateTime.Today,
+            1158.88m, 81.12m, 1240m, 7, 40, 0, "Issued", null, null, null,
+            "บริษัท ตัวอย่าง ฟู้ดส์ จำกัด", "0105560099887", "00000", "88 ถ.พระราม 9 แขวงห้วยขวาง เขตห้วยขวาง กรุงเทพฯ 10310",
+            "SB-2041", DateTime.Today, "สมหญิง ใจดี", "12/3 ถ.สุขุมวิท 50 กรุงเทพฯ 10260",
+            "Company", "บริษัท ร้านดีมีสุข จำกัด", "4421", null, "00001", "45 ถ.ลาดพร้าว แขวงจอมพล เขตจตุจักร กรุงเทพฯ 10900", null, null, null);
+        var l = new List<WMS.DAL.Repositories.Oms.BuyerDocumentLineRow>
+        {
+            new(1, "SMP-001", "ข้าวหอมมะลิ 5 กก.", 4, 165, 0, 660),
+            new(2, "SMP-003", "ซอสหอยนางรม 300 มล.", 6, 45, 20, 250),
+            new(3, "SMP-005", "น้ำปลาแท้ 700 มล.", 6, 50, 10, 290),
+        };
+        return OmsPrintMap.TaxDoc(d, l, "0105561234421", null, null, null);
+    }
+
+    public static MoneyDoc CodPayout()
+    {
+        var p = new WMS.DAL.Repositories.Oms.CodPayoutRow { PayoutNumber = "CODP-2612-0003", PeriodFrom = DateTime.Today.AddDays(-7), PeriodTo = DateTime.Today.AddDays(-1),
+            ItemCount = 4, GrossCod = 3870, Deductions = 77.40m, DeductionNote = "ค่าธรรมเนียม COD 2%", NetAmount = 3792.60m, Status = "Approved", CreatedAt = DateTime.UtcNow };
+        var l = new List<WMS.DAL.Repositories.Oms.CodPayoutLine>
+        {
+            new() { OrderNumber = "SB-2031", RecipientName = "สมชาย ใจดี", TrackingNumber = "TH0123456789", CarrierName = "Flash", RemittedAt = DateTime.Today.AddDays(-5), Amount = 890 },
+            new() { OrderNumber = "SB-2033", RecipientName = "วิภา สุขใจ", TrackingNumber = "TH0123456790", CarrierName = "Flash", RemittedAt = DateTime.Today.AddDays(-5), Amount = 1250 },
+            new() { OrderNumber = "SB-2036", RecipientName = "อนันต์ พรมดี", TrackingNumber = "KER88812345", CarrierName = "Kerry", RemittedAt = DateTime.Today.AddDays(-3), Amount = 540 },
+            new() { OrderNumber = "SB-2040", RecipientName = "มาลี ศรีสุข", TrackingNumber = "KER88812399", CarrierName = "Kerry", RemittedAt = DateTime.Today.AddDays(-2), Amount = 1190 },
+        };
+        return OmsPrintMap.CodPayout(p, l, null, "บริษัท ตัวอย่าง ฟู้ดส์ จำกัด", "SAMPLE", SampleIssuer, null);
+    }
 }

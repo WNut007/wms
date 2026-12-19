@@ -26,7 +26,7 @@
         <h1 class="mono">@i.InvoiceNumber <span class="chip @(i.Status switch { "Paid" => "ok", "Issued" => "info", "Draft" => "warn", _ => "" })" style="vertical-align: middle">@BillingLabels.InvoiceStatus(i.Status)</span></h1>
     </div>
     <div style="display: flex; gap: 8px; flex-wrap: wrap">
-        <button class="bt" type="button" onclick="window.print()"><i class="ti ti-printer" aria-hidden="true"></i>พิมพ์</button>
+        <a class="bt" href="@Url.Action("InvoicePrint", new { id = i.Id })" target="_blank" rel="noopener"><i class="ti ti-printer" aria-hidden="true"></i>พิมพ์</a>
         @if (canApprove && i.Status == "Draft")
         {
             <form method="post" action="@Url.Action("Issue", new { id = i.Id })" data-confirm="ออกใบแจ้งหนี้นี้? หลังออกแล้วยกเลิกไม่ได้" data-confirm-danger>@Html.AntiForgeryToken()

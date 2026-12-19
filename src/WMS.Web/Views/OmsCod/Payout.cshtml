@@ -24,14 +24,7 @@
         <h1 class="mono">@p.PayoutNumber <span class="chip @kind" style="vertical-align: middle">@label</span></h1>
     </div>
     <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center">
-        @if (Model.All)
-        {
-            <button class="bt" type="button" onclick="window.print()"><i class="ti ti-printer" aria-hidden="true"></i>พิมพ์</button>
-        }
-        else
-        {
-            <a class="bt" href="@Url.Action("Payout", new { id = p.Id, all = true })"><i class="ti ti-printer" aria-hidden="true"></i>พิมพ์ (ทุกรายการ)</a>
-        }
+        <a class="bt" href="@Url.Action("PayoutPrint", new { id = p.Id })" target="_blank" rel="noopener"><i class="ti ti-printer" aria-hidden="true"></i>พิมพ์</a>
         <a class="bt" href="@Url.Action("PayoutExcel", new { id = p.Id })"><i class="ti ti-file-spreadsheet" aria-hidden="true"></i>Excel</a>
         @if (Model.CanApprove && p.Status == "Draft")
         {
