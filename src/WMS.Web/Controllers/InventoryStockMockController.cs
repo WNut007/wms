@@ -5,7 +5,6 @@ using WMS.Common.Auth;
 namespace WMS.Web.Controllers;
 
 // MOCKUP (2026-12-16, waiting for Nut007's OK): new stock screens on the WMS shell with sample data only.
-//   /Inventory/Balance   stock on hand by SKU / location / lot + where it is reserved
 //   /Inventory/Adjust    multi-line adjustment docs with approval
 //   (/Inventory/Counts is real now: InventoryCountsController)
 //   /Inventory/Putaway   received stock waiting in the receiving zone + suggested bin
@@ -62,69 +61,6 @@ public sealed class InventoryStockMockController : Controller
     }
 
     private static bool Hit(string? q, params string?[] f) => string.IsNullOrWhiteSpace(q) || f.Any(x => x?.Contains(q.Trim(), StringComparison.OrdinalIgnoreCase) == true);
-
-    // ---------------- Balance ----------------
-    [HttpGet("Balance")]
-    public IActionResult Balance() { ViewBag.WarehouseCode = WhCode; return View("~/Views/Inventory/Balance.cshtml"); }
-
-    private static bool Near(StockRow s) => s.Exp is { } e && (e - Today).TotalDays <= 30;
-
-    [HttpGet("Balance/Data")]
-    public IActionResult BalanceData(string? tab, string? q, string? view, string? owner)
-    {
-        var st = Stock().Where(s => s.Zone[0] != 'R' || view == "loc").Where(s => string.IsNullOrEmpty(owner) || s.Owner == owner).ToList();
-        Func<StockRow, bool> f = tab switch
-        {
-            "avail" => s => s.Status == "Available" && s.OnHand - s.Alloc > 0, "alloc" => s => s.Alloc > 0, "exp" => Near,
-            "hold" => s => s.Status != "Available", _ => _ => true,
-        };
-        var counts = new[] { ("all", st.Select(s => s.Sku).Distinct().Count()), ("avail", st.Where(s => s.Status == "Available" && s.OnHand > s.Alloc).Select(s => s.Sku).Distinct().Count()),
-            ("alloc", st.Where(s => s.Alloc > 0).Select(s => s.Sku).Distinct().Count()), ("exp", st.Count(Near)), ("hold", st.Count(s => s.Status != "Available")) };
-        if (view is "loc" or "lot")
-        {
-            var rows = st.Where(f).Where(s => Hit(q, s.Loc, s.Sku, s.Name, s.Lot, s.Lpn)).OrderBy(s => view == "lot" ? (s.Exp ?? DateTime.MaxValue).ToString("yyyyMMdd") + s.Sku : s.Loc)
-                .Select(s => new { id = s.Sku + "|" + s.Owner, rowId = s.Id, loc = s.Loc, zone = s.Zone, sku = s.Sku, name = s.Name, uom = s.Uom, owner = s.Owner, lot = s.Lot, exp = s.Exp,
-                    lpn = s.Lpn, onHand = s.OnHand, alloc = s.Alloc, avail = s.Status == "Available" ? s.OnHand - s.Alloc : 0, status = s.Status, days = s.Exp is { } e ? (int)(e - Today).TotalDays : (int?)null });
-            return Json(Page(rows, counts));
-        }
-        var g = st.GroupBy(s => (s.Sku, s.Owner)).Where(x => x.Any(f)).Where(x => Hit(q, x.Key.Sku, x.First().Name) || x.Any(s => Hit(q, s.Loc, s.Lot, s.Lpn)))
-            .Select(x => new
-            {
-                id = x.Key.Sku + "|" + x.Key.Owner, sku = x.Key.Sku, name = x.First().Name, uom = x.First().Uom, owner = x.Key.Owner,
-                onHand = x.Sum(s => s.OnHand), alloc = x.Sum(s => s.Alloc), hold = x.Where(s => s.Status != "Available").Sum(s => s.OnHand),
-                avail = x.Where(s => s.Status == "Available").Sum(s => s.OnHand - s.Alloc), locs = x.Count(), lots = x.Select(s => s.Lot).Distinct().Count(l => l != null),
-                exp = x.Min(s => s.Exp), days = x.Min(s => s.Exp) is { } e ? (int)(e - Today).TotalDays : (int?)null,
-                pickFace = x.Where(s => s.Zone[0] == 'A').Sum(s => s.OnHand),
-            }).OrderBy(x => x.sku);
-        return Json(Page(g, counts));
-    }
-
-    [HttpGet("Balance/Get")]
-    public IActionResult BalanceGet(string id)
-    {
-        var p = (id ?? "").Split('|'); var rows = Stock().Where(s => s.Sku == p[0] && (p.Length < 2 || s.Owner == p[1])).ToList();
-        if (rows.Count == 0) return NotFound(new { error = "ไม่พบสินค้า" });
-        var f = rows[0]; var cost = Skus.First(s => s.Code == f.Sku).Cost; var r = new Random(f.Id);
-        var sos = rows.Where(s => s.Alloc > 0).SelectMany(s => Enumerable.Range(0, (int)(s.Alloc / 6)).Select(k => new
-        { so = $"SO-2612-{100 + r.Next(80):0000}", qty = 6m, loc = s.Loc, lot = s.Lot, status = k % 2 == 0 ? "Allocated" : "Picking", ship = Today.AddDays(r.Next(2)) })).ToList();
-        var types = new[] { ("Receive", "รับเข้า", 1), ("Putaway", "จัดเก็บ", 0), ("Pick", "หยิบ", -1), ("Adjust", "ปรับยอด", -1), ("Transfer", "ย้าย", 0) };
-        var moves = Enumerable.Range(0, 9).Select(k =>
-        {
-            var t = types[k % types.Length]; var q = t.Item3 == 0 ? 12 : t.Item3 * (k == 3 ? 2 : 6 + r.Next(30));
-            return new { at = DateTime.UtcNow.AddHours(-k * 9 - r.Next(8)), type = t.Item2, qty = q, loc = rows[k % rows.Count].Loc, @ref = t.Item1 switch { "Receive" => "GR-2612-00" + (40 + k), "Pick" => "SO-2612-0" + (120 + k), "Adjust" => "ADJ-2612-0007", _ => "—" }, by = k % 3 == 0 ? "สมศรี" : "วิชัย" };
-        });
-        return Json(new
-        {
-            id, head = new
-            {
-                sku = f.Sku, name = f.Name, uom = f.Uom, owner = f.Owner, cost, onHand = rows.Sum(s => s.OnHand), alloc = rows.Sum(s => s.Alloc),
-                avail = rows.Where(s => s.Status == "Available").Sum(s => s.OnHand - s.Alloc), hold = rows.Where(s => s.Status != "Available").Sum(s => s.OnHand),
-                locs = rows.Count, exp = rows.Min(s => s.Exp), min = 20, reorder = 40,
-            },
-            rows = rows.OrderBy(s => s.Exp ?? DateTime.MaxValue).Select(s => new { s.Id, loc = s.Loc, zone = s.Zone, lot = s.Lot, exp = s.Exp, lpn = s.Lpn, onHand = s.OnHand, alloc = s.Alloc, status = s.Status, received = s.Received, days = s.Exp is { } e ? (int)(e - Today).TotalDays : (int?)null }),
-            sos, moves,
-        });
-    }
 
     // ---------------- Adjust ----------------
     [HttpGet("Adjust")]

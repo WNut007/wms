@@ -204,6 +204,7 @@ builder.Services.AddScoped<ICycleCountRepositoryFactory, CycleCountRepositoryFac
 builder.Services.AddScoped<ICycleCountService, CycleCountService>();
 builder.Services.AddScoped<ICountPlanRepositoryFactory, CountPlanRepositoryFactory>();
 builder.Services.AddScoped<ICountPlanService, CountPlanService>();
+builder.Services.AddScoped<WMS.DAL.Repositories.Inventory.Balance.IBalanceRepositoryFactory, WMS.DAL.Repositories.Inventory.Balance.BalanceRepositoryFactory>();
 
 // Phase 13 — Inter-warehouse Transfers (ADR-012).
 builder.Services.AddScoped<ITransferOrderRepositoryFactory, TransferOrderRepositoryFactory>();

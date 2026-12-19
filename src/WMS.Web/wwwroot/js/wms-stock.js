@@ -14,7 +14,7 @@
         expText: function (exp, days) { return exp ? dt(exp) + (days != null && days <= 30 ? ' · เหลือ ' + days + ' วัน' : '') : '—'; },
         stk: function (kind, pct, tone) { return window.QmsStacks ? QmsStacks.svg(kind, Math.max(0, Math.min(100, pct)), tone, 0) : ''; },
         mock: function (msg) { oms.toast('ตัวอย่างหน้าจอ · ' + msg); },
-        STOCKST: { Available: ['พร้อมใช้', 'ok'], Hold: ['กัก (QC)', 'warn'], Damaged: ['เสียหาย', 'error'] },
+        STOCKST: { Available: ['พร้อมใช้', 'ok'], Hold: ['กัก / บล็อก', 'warn'], Damaged: ['เสียหาย', 'error'], Expired: ['หมดอายุ', 'error'] },
         stText: function (s) { return (this.STOCKST[s] || [s])[0]; }, stChip: function (s) { return (this.STOCKST[s] || ['', 'mute'])[1]; },
     };
     var keys = function (extra) { P.keys = [['รายการ', [['/', 'ไปช่องค้นหา'], ['↑ / ↓', 'เลื่อนแถว'], ['Enter', 'เปิด']].concat(extra || [])], ['แผง', [['F11', 'เต็มจอ ↔ แผงข้าง'], ['Alt+↑ / Alt+↓', 'ก่อนหน้า / ถัดไป'], ['Ctrl+1..4', 'ไปส่วนที่ 1..4'], ['Esc', 'ปิด']]]]; };
@@ -30,16 +30,32 @@
         }, ext);
     };
 
-    // ---------------- Balance ----------------
+    // ---------------- Balance (real: InventoryBalanceController) ----------------
+    var MVT = { Receive: 'รับเข้า', Putaway: 'จัดเก็บ', Pick: 'หยิบ', Adjust: 'ปรับยอด', Transfer: 'ย้าย', Return: 'รับคืน', Cycle: 'ตรวจนับ' };
+    var SOST = { Allocating: ['จัดสรรบางส่วน', 'warn'], Allocated: ['จัดสรรแล้ว', 'mute'], Picking: ['กำลังหยิบ', 'info'], PartiallyPicked: ['หยิบบางส่วน', 'info'] };
     window.balancePage = function (cfg) {
-        return page({ fullKey: 'wms.bal.full', dataUrl: '/Inventory/Balance/Data', getUrl: '/Inventory/Balance/Get?id=', stage: 'all' }, {
-            cfg: cfg, view: 'sku', owner: '',
+        return P.realPage({ fullKey: 'wms.bal.full', base: '/Inventory/Balance', getUrl: '/Inventory/Balance/Get?id=', histUrl: '', histTab: -1 }, Object.assign({}, common, {
+            cfg: cfg, view: 'sku', owner: '', FILTERS: ['q', 'owner'], busy: false,
             init: function () { var self = this; keys([['V', 'สลับมุมมอง SKU / ตำแหน่ง / ล็อต']]); P.ctx = function () { return self.open && self.rec ? { rec: self.rec.head.sku } : null; }; self.load(); },
-            params: function () { var p = { tab: this.stage, view: this.view }; if (this.q) p.q = this.q; if (this.owner) p.owner = this.owner; return p; },
-            setView: function (v) { this.rows = []; this.view = v; this.search(); },
+            params: function () { var p = { tab: this.stage, view: this.view, page: this.page, size: this.size }; if (this.q) p.q = this.q; if (this.owner) p.owner = this.owner; return p; },
+            setView: function (v) { if (this.view === v) return; this.rows = []; this.view = v; this.page = 1; this.search(); },
             tabs: function () { return ['ตำแหน่ง / ล็อต', 'จองให้ออเดอร์', 'ความเคลื่อนไหว']; },
+            fromServer: function (j) { return j; }, payload: function () { return {}; }, add: function () { },
             pct: function () { var h = this.rec.head; return h.onHand ? Math.round(h.avail / h.onHand * 100) : 0; },
-        });
+            mvText: function (t) { return MVT[t] || t; },
+            soText: function (s) { return (SOST[s] || [s])[0]; }, soChip: function (s) { return (SOST[s] || ['', 'mute'])[1]; },
+            refText: function (m) { return m.ref || m.refType || '—'; },
+            newCount: function () {
+                var self = this, h = self.rec.head;
+                oms.ask({ title: 'สร้างรอบนับ ' + h.sku + '?', message: 'วางแผนรอบนับแบบตาม SKU (นับไม่เห็นยอด) แล้วเปิดหน้าตรวจนับให้กดเริ่มนับ', ok: 'สร้างรอบนับ', cancel: 'ยกเลิก' }).then(function (y) {
+                    if (!y) return;
+                    self.busy = true;
+                    P.postJson('/Inventory/Counts/Save', { id: null, head: { type: 'sku', scope: h.sku, blind: true, recountPct: 2, recountMinQty: 1 } })
+                        .then(function () { location.href = '/Inventory/Counts'; }).catch(function (e) { oms.toast(e.message); }).finally(function () { self.busy = false; });
+                });
+            },
+            listKey2: function (e) { if (!this.open && (e.key === 'v' || e.key === 'V') && !/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) { e.preventDefault(); this.setView({ sku: 'loc', loc: 'lot', lot: 'sku' }[this.view]); return; } this.listKey(e); },
+        }));
     };
 
     // ---------------- Adjust ----------------
