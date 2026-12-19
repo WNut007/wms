@@ -60,7 +60,7 @@ public interface IMobileScanRepository
     Task<IReadOnlyList<MStockRow>> StockAsync(Guid warehouseId, Guid? productId, Guid? locationId, Guid? palletId, CancellationToken ct = default);
     Task<IReadOnlyList<MStockRow>> PutQueueAsync(Guid warehouseId, CancellationToken ct = default);
     Task<(IReadOnlyList<MKitLink> Links, IReadOnlyList<MKitPart> Parts)> PutKitsAsync(IReadOnlyCollection<Guid> stockIds, CancellationToken ct = default);
-    Task<IReadOnlyList<MSuggest>> SuggestAsync(Guid warehouseId, Guid productId, Guid? excludeLocationId, bool lpn, int take, CancellationToken ct = default);
+    Task<IReadOnlyList<MSuggest>> SuggestAsync(Guid warehouseId, Guid productId, Guid? excludeLocationId, bool lpn, int take, CancellationToken ct = default, WMS.DAL.Repositories.Inventory.Putaway.PutRule? rule = null);
     Task<MHomeCounts> HomeAsync(Guid warehouseId, CancellationToken ct = default);
     Task<MLot?> LotAsync(Guid productId, string lotNumber, CancellationToken ct = default);
     Task<IReadOnlyList<MPackRow>> PackQueueAsync(Guid warehouseId, Guid? userId, string? q, CancellationToken ct = default);
@@ -142,16 +142,20 @@ GROUP BY rl.ReceivingHeaderId, rl.KitProductId, rl.ProductId;", new { hs = links
     }
 
     // Storage bins for a SKU (an LPN only goes where MaxLpnCount still has room): bins already holding it first (keeps one SKU together), then empty bins, then low BinRank.
-    public async Task<IReadOnlyList<MSuggest>> SuggestAsync(Guid warehouseId, Guid productId, Guid? excludeLocationId, bool lpn, int take, CancellationToken ct = default) =>
-        (await _c.QueryAsync<MSuggest>(new CommandDefinition(@"
+    // Bin choice follows the Putaway Strategy rule (PutRule; null = built-in default: same SKU > empty > mixed, pick faces last, BinRank).
+    public async Task<IReadOnlyList<MSuggest>> SuggestAsync(Guid warehouseId, Guid productId, Guid? excludeLocationId, bool lpn, int take, CancellationToken ct = default, WMS.DAL.Repositories.Inventory.Putaway.PutRule? rule = null)
+    {
+        var r = rule ?? WMS.DAL.Repositories.Inventory.Putaway.PutRule.Default;
+        return (await _c.QueryAsync<MSuggest>(new CommandDefinition($@"
 SELECT TOP (@take) l.Id LocationId, l.Code, z.Name ZoneName, ISNULL(x.Same, 0) SameSku, ISNULL(x.Items, 0) Items, CAST(CASE WHEN ISNULL(x.Items, 0) = 0 THEN 1 ELSE 0 END AS bit) Empty
 FROM master.Locations l JOIN master.Zones z ON z.Id = l.ZoneId
 OUTER APPLY (SELECT SUM(CASE WHEN s.ProductId = @pid THEN 1 ELSE 0 END) Same, COUNT(*) Items, COUNT(DISTINCT s.PalletId) Lpns FROM inventory.Stock s WHERE s.LocationId = l.Id AND s.QuantityOnHand > 0) x
-WHERE l.WarehouseId = @wh AND l.IsActive = 1 AND l.Status = 'Active' AND z.Type = 'Storage' AND (@ex IS NULL OR l.Id <> @ex)
-  AND (ISNULL(x.Items, 0) = 0 OR ISNULL(x.Same, 0) > 0 OR l.AllowMultipleItems = 1)
+WHERE l.WarehouseId = @wh AND l.IsActive = 1 AND l.Status = 'Active' AND (@ex IS NULL OR l.Id <> @ex)
+  AND {r.Where}
   AND (@lpn = 0 OR l.MaxLpnCount IS NULL OR ISNULL(x.Lpns, 0) < l.MaxLpnCount)
-ORDER BY CASE WHEN ISNULL(x.Same, 0) > 0 THEN 0 WHEN ISNULL(x.Items, 0) = 0 THEN 1 ELSE 2 END, l.IsPickface, ISNULL(l.BinRank, 999), l.Code;",
+ORDER BY {r.OrderBy};",
             new { wh = warehouseId, pid = productId, ex = excludeLocationId, lpn, take }, cancellationToken: ct))).AsList();
+    }
 
     public async Task<MHomeCounts> HomeAsync(Guid warehouseId, CancellationToken ct = default) =>
         await _c.QuerySingleAsync<MHomeCounts>(new CommandDefinition(@"

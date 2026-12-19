@@ -6,7 +6,7 @@ namespace WMS.DAL.Repositories.Inventory.Putaway;
 
 // /Inventory/Putaway (desktop, real). The waiting queue itself is MobileScanRepository.PutQueueAsync (stock in Receiving /
 // Staging zones), shared with the scan app so both screens show the same work. This repository adds what the desk view needs:
-//   TopSuggestAsync  best storage bin per SKU for a whole page in one round trip (same rule as MobileScanRepository.SuggestAsync)
+//   TopSuggestAsync  best bin per SKU for a whole page in one round trip (same PutRule as MobileScanRepository.SuggestAsync; one call per strategy rule)
 //   ReceiptsAsync    which receipt (GR no.) brought each stock row in: IX_StockMovements_Stock (StockId, PerformedAt) -> ReceivingLines PK
 //   DoneAsync        putaways since a time: IX_StockMovements_PerformedAt, then Stock / Locations PK seeks
 // No schema change; no new index needed (the queue is the small set of rows in receiving zones).
@@ -25,7 +25,7 @@ public sealed class PaDone
 
 public interface IPutawayDeskRepository
 {
-    Task<IReadOnlyList<PaTop>> TopSuggestAsync(Guid warehouseId, IReadOnlyCollection<Guid> productIds, bool lpn, CancellationToken ct = default);
+    Task<IReadOnlyList<PaTop>> TopSuggestAsync(Guid warehouseId, IReadOnlyCollection<Guid> productIds, bool lpn, CancellationToken ct = default, PutRule? rule = null);
     Task<Dictionary<Guid, string>> ReceiptsAsync(IReadOnlyCollection<Guid> stockIds, CancellationToken ct = default);
     Task<IReadOnlyList<PaDone>> DoneAsync(Guid warehouseId, DateTime sinceUtc, CancellationToken ct = default);
 }
@@ -44,10 +44,11 @@ internal sealed class PutawayDeskRepository : IPutawayDeskRepository
     private readonly IDbConnection _c;
     public PutawayDeskRepository(IDbConnection c) => _c = c;
 
-    public async Task<IReadOnlyList<PaTop>> TopSuggestAsync(Guid warehouseId, IReadOnlyCollection<Guid> productIds, bool lpn, CancellationToken ct = default)
+    public async Task<IReadOnlyList<PaTop>> TopSuggestAsync(Guid warehouseId, IReadOnlyCollection<Guid> productIds, bool lpn, CancellationToken ct = default, PutRule? rule = null)
     {
         if (productIds.Count == 0) return Array.Empty<PaTop>();
-        return (await _c.QueryAsync<PaTop>(new CommandDefinition(@"
+        var r = rule ?? PutRule.Default;
+        return (await _c.QueryAsync<PaTop>(new CommandDefinition($@"
 SELECT p.Id ProductId, t.LocationId, t.Code, t.ZoneName, t.SameSku, t.Items, t.Empty
 FROM master.Products p
 CROSS APPLY (
@@ -56,10 +57,10 @@ CROSS APPLY (
   OUTER APPLY (SELECT COUNT(*) Items, COUNT(DISTINCT s.PalletId) Lpns,
                       (SELECT COUNT(*) FROM inventory.Stock s2 WHERE s2.LocationId = l.Id AND s2.ProductId = p.Id AND s2.QuantityOnHand > 0) Same
                FROM inventory.Stock s WHERE s.LocationId = l.Id AND s.QuantityOnHand > 0) x
-  WHERE l.WarehouseId = @wh AND l.IsActive = 1 AND l.Status = 'Active' AND z.Type = 'Storage'
-    AND (ISNULL(x.Items, 0) = 0 OR ISNULL(x.Same, 0) > 0 OR l.AllowMultipleItems = 1)
+  WHERE l.WarehouseId = @wh AND l.IsActive = 1 AND l.Status = 'Active'
+    AND {r.Where}
     AND (@lpn = 0 OR l.MaxLpnCount IS NULL OR ISNULL(x.Lpns, 0) < l.MaxLpnCount)
-  ORDER BY CASE WHEN ISNULL(x.Same, 0) > 0 THEN 0 WHEN ISNULL(x.Items, 0) = 0 THEN 1 ELSE 2 END, l.IsPickface, ISNULL(l.BinRank, 999), l.Code
+  ORDER BY {r.OrderBy}
 ) t
 WHERE p.Id IN @pids;", new { wh = warehouseId, pids = productIds, lpn }, cancellationToken: ct))).AsList();
     }
