@@ -672,7 +672,7 @@
     // Cycle count (blind): sessions from /M/Api/Count, each line saved at once (ICycleCountService on the server).
     window.mCount = function () {
         return {
-            view: 'list', rows: [], C: null, code: '', loading: false, busy: false, err: '', skip: [], cur: null, locOk: false, sel: null, q: '', ask: null, sent: false,
+            view: 'list', rows: [], C: null, code: '', loading: false, busy: false, err: '', info: '', skip: [], cur: null, locOk: false, sel: null, q: '', ask: null, sent: false,
             init: function () {
                 var self = this;
                 window.addEventListener('keydown', function (e) { self.key(e); });
@@ -694,7 +694,7 @@
                 return M.get('/M/Api/Count').then(function (j) { self.rows = j.rows || []; })
                     .catch(function (e) { self.err = e.message; }).finally(function () { self.loading = false; M.focus(); });
             },
-            back: function () { this.view = 'list'; this.C = null; this.sel = null; this.err = ''; history.replaceState(null, '', location.pathname); this.list(); },
+            back: function () { this.view = 'list'; this.C = null; this.sel = null; this.err = ''; this.info = ''; history.replaceState(null, '', location.pathname); this.list(); },
             open: function (id) {
                 var self = this; self.loading = true; self.err = '';
                 return M.get('/M/Api/Count/' + id).then(function (j) {
@@ -716,7 +716,7 @@
             pendingAt: function () { return this.L ? this.L.lines.filter(function (l) { return l.status === 'Pending'; }) : []; },
             goLoc: function (x) { this.cur = x.id; this.locOk = false; this.sel = null; this.err = ''; M.focus(); },
             skipIt: function () { var L = this.L; if (!L) return; this.skip = this.skip.filter(function (s) { return s !== L.id; }).concat([L.id]); this.cur = null; this.locOk = false; this.sel = null; this.err = ''; M.focus(); },
-            pick: function (l) { if (!this.locOk) { this.err = 'สแกนป้ายตำแหน่งก่อน'; M.beep(false); return; } this.err = ''; this.sel = l.line; this.q = l.status === 'Pending' ? '' : String(+l.qty); this.focusQty(); },
+            pick: function (l) { if (!this.locOk) { this.err = 'สแกนป้ายตำแหน่งก่อน'; M.beep(false); return; } if (l.mine) { this.err = 'คุณนับรายการนี้ครั้งแรกแล้ว · ให้คนอื่นนับซ้ำ'; M.beep(false); return; } this.err = ''; this.sel = l.line; this.q = l.status === 'Pending' ? '' : String(+l.qty); this.focusQty(); },
             focusQty: function () { setTimeout(function () { var i = document.querySelector('.qty input'); if (i) { i.focus(); i.select(); } }, 40); },
             key2: function (k) { this.q = k === 'C' ? '' : k === '⌫' ? this.q.slice(0, -1) : (this.q === '0' ? '' : this.q) + k; },
             scan: function () {
@@ -761,7 +761,11 @@
             },
             submit: function () {
                 var self = this; self.busy = true; self.err = '';
-                M.post('/M/Api/Count/Submit', { id: self.C.id }).then(function () { self.sent = true; M.beep(true); M.log('ti-checklist', 'ส่งรอบนับ ' + self.C.no, self.doneLines() + ' รายการ'); })
+                M.post('/M/Api/Count/Submit', { id: self.C.id }).then(function (j) {
+                    M.log('ti-checklist', 'ส่งรอบนับ ' + self.C.no, self.doneLines() + ' รายการ');
+                    if (j.recount) { var id = self.C.id; return self.open(id).then(function () { self.info = 'ต่างจากระบบเกินเกณฑ์ ' + j.recount + ' รายการ · ให้พนักงานคนอื่นนับซ้ำ'; }); }
+                    self.sent = true; M.beep(true);
+                })
                     .catch(function (e) { self.err = e.message; M.beep(false); }).finally(function () { self.busy = false; });
             },
         };

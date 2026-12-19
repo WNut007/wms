@@ -20,7 +20,7 @@ internal sealed class CycleCountRepository : ICycleCountRepository
     private const string LineColumns = @"
         Id, CycleCountId, LineNumber,
         StockId, LocationId, ProductId, LotId, PalletId, OwnerId, UomId,
-        ExpectedQuantity, CountedQuantity, LineStatus, Notes,
+        ExpectedQuantity, CountedQuantity, RecountQuantity, CountedBy, RecountBy, LineStatus, Notes,
         CreatedAt, UpdatedAt, CreatedBy, UpdatedBy
         FROM counts.CycleCountLines";
 

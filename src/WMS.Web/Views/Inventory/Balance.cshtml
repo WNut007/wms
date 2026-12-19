@@ -3,6 +3,7 @@
     ViewData["Title"] = "ยอดคงเหลือ";
     ViewData["WmsNav"] = "balance";
     var cfg = System.Text.Json.JsonSerializer.Serialize(new { wh = (string?)ViewBag.WarehouseCode });
+    var owners = (IEnumerable<WMS.DAL.Repositories.Inventory.Balance.BalOwner>?)ViewBag.Owners ?? Array.Empty<WMS.DAL.Repositories.Inventory.Balance.BalOwner>();
     var cards = new[]
     {
         (Key: "all", Label: "สินค้าในคลัง", Pill: "รวม", Tone: "acc", Caption: "SKU ที่มีของ (แยกตาม Storer)", Art: "all", Unit: "SKU"),
@@ -15,20 +16,21 @@
 @section Head {
     <script defer src="~/js/kpi-stacks.js" asp-append-version="true"></script>
     <script defer src="~/js/wms-master.js" asp-append-version="true"></script>
+    <script defer src="~/js/wms-site.js" asp-append-version="true"></script>
     <script defer src="~/js/wms-stock.js" asp-append-version="true"></script>
 }
-<div class="pg" x-data='balancePage(@Html.Raw(cfg))' @@keydown.window="listKey($event)">
+<div class="pg" x-data='balancePage(@Html.Raw(cfg))' @@keydown.window="listKey2($event)">
     <partial name="~/Views/Inventory/_StockKpis.cshtml" model="cards" />
 
     <section class="card" aria-label="ยอดคงเหลือ" style="flex: 1 1 auto">
         <div class="flts">
             <input class="f q" x-ref="q" placeholder="SKU / ชื่อ / ตำแหน่ง / ล็อต / LPN" x-model="q" @@keydown.enter.prevent="search()" aria-label="ค้นหา">
-            <select class="f" style="width:190px" x-model="owner" @@change="search()" aria-label="Storer"><option value="">Storer: ทั้งหมด</option><option value="SAMPLE">SAMPLE · ร้านตัวอย่าง</option><option value="SELF">SELF · ของคลังเอง</option></select>
+            <select class="f" style="width:190px" x-model="owner" @@change="search()" aria-label="Storer"><option value="">Storer: ทั้งหมด</option>@foreach (var o in owners) {<option value="@o.Code">@o.Code · @o.Name</option>}</select>
             <button type="button" class="bt" @@click="search()"><i class="ti ti-search"></i>ค้นหา</button>
             <span class="seg" style="margin-left:6px"><button type="button" :aria-pressed="view === 'sku'" @@click="setView('sku')"><i class="ti ti-package"></i>ตาม SKU</button><button type="button" :aria-pressed="view === 'loc'" @@click="setView('loc')"><i class="ti ti-grid-dots"></i>ตามตำแหน่ง</button><button type="button" :aria-pressed="view === 'lot'" @@click="setView('lot')"><i class="ti ti-tags"></i>ตามล็อต / วันหมดอายุ</button></span>
             <span class="sp"></span>
             <span class="hint" x-text="total + (view === 'sku' ? ' SKU' : ' แถว')"></span>
-            <button type="button" class="bt" @@click="mock('ดาวน์โหลด Excel')"><i class="ti ti-file-spreadsheet"></i>Excel</button>
+            <button type="button" class="bt" @@click="excel()"><i class="ti ti-file-spreadsheet"></i>Excel</button>
         </div>
         <div class="gw gfix gfull">
             <template x-if="view === 'sku'">
@@ -60,8 +62,9 @@
                 <colgroup><col style="width:130px"><col style="width:110px"><col style="width:280px"><col style="width:130px"><col style="width:170px"><col style="width:110px"><col style="width:90px"><col style="width:80px"><col style="width:90px"><col></colgroup>
                 <thead><tr><th>ตำแหน่ง</th><th>โซน</th><th>สินค้า</th><th>ล็อต</th><th>หมดอายุ</th><th>LPN</th><th class="num">คงเหลือ</th><th class="num">จอง</th><th class="num">พร้อมขาย</th><th>สถานะ</th></tr></thead>
                 <tbody>
+                    <template x-for="i in (slowList ? 6 : 0)" :key="'sk' + i"><tr class="skr" x-init="omsSkelRow($el)"></tr></template>
                     <template x-for="(r, i) in rows" :key="r.rowId || r.id">
-                        <tr :class="{ sel: i === selIdx }" @@click="openRow(i)">
+                        <tr :class="{ sel: i === selIdx }" x-show="!slowList" @@click="openRow(i)">
                             <td class="mono"><b x-text="r.loc"></b></td><td class="dim" x-text="r.zone"></td>
                             <td><span class="pc"><b class="mono" x-text="r.sku"></b><span class="pn" x-text="r.name"></span></span></td>
                             <td class="mono" x-text="r.lot || '—'"></td><td class="mono" :class="expCls(r.days)" x-text="expText(r.exp, r.days)"></td>
@@ -75,7 +78,15 @@
             </table>
             </template>
         </div>
-        <nav class="pager" aria-label="เปลี่ยนหน้า"><span class="info mono" x-html="rangeHtml()"></span></nav>
+        <nav class="pager" aria-label="เปลี่ยนหน้า">
+            <span class="info mono" x-html="rangeHtml()"></span>
+            <span class="pg-b">
+                <label class="mono pg-sz">แถวต่อหน้า <select class="pb" x-model.number="size" @@change="search()"><option value="25">25</option><option value="50">50</option><option value="100">100</option></select></label>
+                <button type="button" class="pb" :disabled="page <= 1" @@click="go(1)">« หน้าแรก</button>
+                <button type="button" class="pb" :disabled="page <= 1" @@click="go(page - 1)">‹ ก่อนหน้า</button>
+                <button type="button" class="pb" :disabled="page >= pages" @@click="go(page + 1)">ถัดไป ›</button>
+            </span>
+        </nav>
     </section>
 
     <template x-if="open">
@@ -90,35 +101,34 @@
                             <div class="bkpis">
                                 <div class="bkpi"><div class="eb">คงเหลือ</div><div class="val"><span x-text="n(rec.head.onHand)"></span><small x-text="rec.head.uom"></small></div><div class="sub" x-text="rec.head.locs + ' ตำแหน่ง · มูลค่า ' + n(rec.head.onHand * rec.head.cost) + ' บาท'"></div>
                                     <svg class="illus stack tone-good" viewBox="0 0 120 100" x-html="stk('doc', 100, 'good')"></svg></div>
-                                <div class="bkpi"><div class="eb">พร้อมขาย</div><div class="val"><span x-text="n(rec.head.avail)"></span><small x-text="rec.head.uom"></small></div><div class="sub" x-text="rec.head.avail < rec.head.reorder ? 'ต่ำกว่าจุดสั่ง ' + rec.head.reorder : 'สูงกว่าจุดสั่ง ' + rec.head.reorder"></div>
-                                    <svg class="illus stack" :class="rec.head.avail < rec.head.reorder ? 'tone-warn' : 'tone-good'" viewBox="0 0 120 100" x-html="stk('capa', pct(), rec.head.avail < rec.head.reorder ? 'warn' : 'good')"></svg></div>
-                                <div class="bkpi"><div class="eb">จองให้ออเดอร์</div><div class="val"><span x-text="n(rec.head.alloc)"></span><small x-text="rec.head.uom"></small></div><div class="sub" x-text="rec.sos.length + ' ออเดอร์รอหยิบ'"></div>
+                                <div class="bkpi"><div class="eb">พร้อมขาย</div><div class="val"><span x-text="n(rec.head.avail)"></span><small x-text="rec.head.uom"></small></div><div class="sub" x-text="pct() + '% ของคงเหลือ · หักจองและกักแล้ว'"></div>
+                                    <svg class="illus stack" :class="rec.head.avail <= 0 ? 'tone-warn' : 'tone-good'" viewBox="0 0 120 100" x-html="stk('capa', pct(), rec.head.avail <= 0 ? 'warn' : 'good')"></svg></div>
+                                <div class="bkpi"><div class="eb">จองให้ออเดอร์</div><div class="val"><span x-text="n(rec.head.alloc)"></span><small x-text="rec.head.uom"></small></div><div class="sub" x-text="rec.sos + ' ออเดอร์รอหยิบ'"></div>
                                     <svg class="illus stack tone-good" viewBox="0 0 120 100" x-html="stk('training', rec.head.onHand ? rec.head.alloc / rec.head.onHand * 100 : 0, 'good')"></svg></div>
                                 <div class="bkpi"><div class="eb">กัก / เสียหาย</div><div class="val"><span x-text="n(rec.head.hold)"></span><small x-text="rec.head.uom"></small></div><div class="sub" x-text="rec.head.exp ? 'หมดอายุใกล้สุด ' + dt(rec.head.exp) : 'ไม่คุมวันหมดอายุ'"></div>
                                     <svg class="illus stack" :class="rec.head.hold ? 'tone-warn' : 'tone-good'" viewBox="0 0 120 100" x-html="stk('ncr', rec.head.hold ? 60 : 10, rec.head.hold ? 'warn' : 'good')"></svg></div>
                             </div>
                             <section class="of-sec" data-sec="bal.rows" :class="{ on: tab === 0 }">
                                 <h2><span class="n">1</span>อยู่ที่ไหนบ้าง<small class="sec-sum" x-text="rec.rows.length + ' ตำแหน่ง · เรียงตามวันหมดอายุ (FEFO)'"></small></h2>
-                                <div class="sec-b flush"><div class="dg"><div class="gs dg-s dgx" style="height:auto;max-height:440px"><table class="g tl-g" :style="'min-width:' + (full ? 1000 : 760) + 'px'">
-                                    <colgroup><col style="width:120px"><col style="width:95px"><col style="width:110px"><col style="width:150px"><col style="width:110px"><col style="width:80px"><col style="width:70px"><col style="width:100px"><col style="width:40px"></colgroup>
-                                    <thead><tr><th>ตำแหน่ง</th><th>โซน</th><th>ล็อต</th><th>หมดอายุ</th><th>LPN</th><th class="num">คงเหลือ</th><th class="num">จอง</th><th>สถานะ</th><th></th></tr></thead>
+                                <div class="sec-b flush"><div class="dg"><div class="gs dg-s dgx" style="height:auto;max-height:440px"><table class="g tl-g">
+                                    <colgroup><col style="width:116px"><col class="cmp-x" style="width:80px"><col style="width:110px"><col style="width:130px"><col class="cmp-x" style="width:120px"><col style="width:76px"><col style="width:64px"><col style="width:96px"></colgroup>
+                                    <thead><tr><th>ตำแหน่ง</th><th class="cmp-x">โซน</th><th>ล็อต</th><th>หมดอายุ</th><th class="cmp-x">LPN</th><th class="num">คงเหลือ</th><th class="num">จอง</th><th>สถานะ</th></tr></thead>
                                     <tbody><template x-for="s in rec.rows" :key="s.id"><tr>
-                                        <td class="mono"><b x-text="s.loc"></b></td><td class="dim" x-text="s.zone"></td><td class="mono" x-text="s.lot || '—'"></td>
-                                        <td class="mono" :class="expCls(s.days)" x-text="expText(s.exp, s.days)"></td><td class="mono dim" x-text="s.lpn || '—'"></td>
+                                        <td class="mono"><b x-text="s.loc"></b></td><td class="dim cmp-x" x-text="s.zone || '—'"></td><td class="mono" x-text="s.lot || '—'"></td>
+                                        <td class="mono" :class="expCls(s.days)" x-text="s.exp ? dt(s.exp) : '—'"></td><td class="mono dim cmp-x" x-text="s.lpn || '—'"></td>
                                         <td class="num mono"><b x-text="n(s.onHand)"></b></td><td class="num mono" x-text="s.alloc ? n(s.alloc) : '—'"></td>
                                         <td><span class="chip" :class="stChip(s.status)" x-text="stText(s.status)"></span></td>
-                                        <td><button type="button" class="ib" title="ปรับยอด / ย้าย / นับ" @@click="mock('เมนูของแถว: ปรับยอด · ย้าย · สร้างรอบนับตำแหน่งนี้ · กัก / ปล่อย')"><i class="ti ti-dots"></i></button></td>
                                     </tr></template></tbody>
                                 </table></div></div></div>
                             </section>
                             <section class="of-sec" data-sec="bal.sos" :class="{ on: tab === 1 }">
-                                <h2><span class="n">2</span>จองให้ออเดอร์<small class="sec-sum" x-text="rec.sos.length + ' ออเดอร์ · ' + n(rec.head.alloc) + ' ' + rec.head.uom"></small></h2>
+                                <h2><span class="n">2</span>จองให้ออเดอร์<small class="sec-sum" x-text="rec.sos + ' ออเดอร์ · ' + n(rec.head.alloc) + ' ' + rec.head.uom"></small></h2>
                                 <div class="sec-b flush"><div class="dg"><div class="gs dg-s dgx" style="height:auto;max-height:300px"><table class="g tl-g">
                                     <colgroup><col style="width:140px"><col style="width:120px"><col style="width:120px"><col style="width:110px"><col style="width:90px"><col></colgroup>
                                     <thead><tr><th>ออเดอร์</th><th>สถานะ</th><th>ตำแหน่ง</th><th>ล็อต</th><th class="num">จำนวน</th><th>ส่งภายใน</th></tr></thead>
                                     <tbody>
-                                        <template x-for="(o, k) in rec.sos" :key="k"><tr><td class="mono"><a :href="'/Outbound/Orders?q=' + o.so" x-text="o.so"></a></td><td><span class="chip" :class="o.status === 'Picking' ? 'info' : 'mute'" x-text="o.status === 'Picking' ? 'กำลังหยิบ' : 'จัดสรรแล้ว'"></span></td><td class="mono" x-text="o.loc"></td><td class="mono" x-text="o.lot || '—'"></td><td class="num mono" x-text="n(o.qty)"></td><td class="mono" x-text="dt(o.ship)"></td></tr></template>
-                                        <tr class="emp" x-show="!rec.sos.length"><td colspan="6"><div class="empty">@EmptyTray.Icon<h3>ยังไม่มีการจอง</h3><p>ของทั้งหมดพร้อมขาย</p></div></td></tr>
+                                        <template x-for="(o, k) in rec.soRows" :key="k"><tr><td class="mono"><a :href="'/Outbound/Orders?q=' + o.so" x-text="o.so"></a></td><td><span class="chip" :class="soChip(o.status)" x-text="soText(o.status)"></span></td><td class="mono" x-text="o.loc"></td><td class="mono" x-text="o.lot || '—'"></td><td class="num mono" x-text="n(o.qty)"></td><td class="mono" x-text="dt(o.ship)"></td></tr></template>
+                                        <tr class="emp" x-show="!rec.soRows.length"><td colspan="6"><div class="empty">@EmptyTray.Icon<h3>ยังไม่มีการจอง</h3><p>ของทั้งหมดพร้อมขาย</p></div></td></tr>
                                     </tbody>
                                 </table></div></div></div>
                             </section>
@@ -127,17 +137,19 @@
                                 <div class="sec-b flush"><div class="dg"><div class="gs dg-s dgx" style="height:auto;max-height:340px"><table class="g tl-g">
                                     <colgroup><col style="width:120px"><col style="width:100px"><col style="width:90px"><col style="width:120px"><col style="width:140px"><col></colgroup>
                                     <thead><tr><th>เวลา</th><th>ประเภท</th><th class="num">จำนวน</th><th>ตำแหน่ง</th><th>เอกสาร</th><th>โดย</th></tr></thead>
-                                    <tbody><template x-for="(m, k) in rec.moves" :key="k"><tr><td class="mono" x-text="dtm(m.at)"></td><td x-text="m.type"></td><td class="num mono" :style="m.qty < 0 ? 'color:var(--error)' : ''" x-text="m.qty === 12 && m.type !== 'รับเข้า' ? '±12' : sg(m.qty)"></td><td class="mono" x-text="m.loc"></td><td class="mono" x-text="m.ref"></td><td x-text="m.by"></td></tr></template></tbody>
+                                    <tbody><template x-for="(m, k) in rec.moves" :key="k"><tr><td class="mono" x-text="dtm(m.at)"></td><td x-text="mvText(m.type)"></td><td class="num mono" :style="m.qty < 0 ? 'color:var(--error)' : ''" x-text="sg(m.qty)"></td><td class="mono" x-text="m.loc || '—'"></td><td class="ell" :title="refText(m)" x-text="refText(m)"></td><td class="ell" x-text="m.by || 'ระบบ'"></td></tr></template>
+                                        <tr class="emp" x-show="!rec.moves.length"><td colspan="6"><div class="empty">@EmptyTray.Icon<h3>ยังไม่มีความเคลื่อนไหว</h3><p>รับเข้า หยิบ ย้าย และปรับยอดจะแสดงที่นี่</p></div></td></tr></tbody>
                                 </table></div></div></div>
                             </section>
                         </div>
                     </template>
                 </div>
                 <div class="sbar">
-                    <template x-if="rec"><small x-text="'ขั้นต่ำ ' + rec.head.min + ' · จุดสั่ง ' + rec.head.reorder + ' ' + rec.head.uom"></small></template>
+                    <template x-if="rec"><small x-text="(rec.head.ownerName || rec.head.owner) + ' · ต้นทุน ' + n(rec.head.cost) + ' บาท/' + rec.head.uom"></small></template>
                     <span class="sp"></span>
-                    <button type="button" class="bt" @@click="mock('สร้างรอบนับ SKU นี้')"><i class="ti ti-checklist"></i>สร้างรอบนับ</button>
-                    <button type="button" class="bt" @@click="mock('ย้ายสต็อกในคลัง')"><i class="ti ti-arrows-move"></i>ย้าย</button>
+                    <button type="button" class="bt" @@click="close()">ปิด<kbd>Esc</kbd></button>
+                    <button type="button" class="bt" :disabled="busy" @@click="newCount()"><i class="ti ti-checklist"></i>สร้างรอบนับ</button>
+                    <a class="bt" :href="'/Inventory/Moves?q=' + encodeURIComponent(rec ? rec.head.sku : '')"><i class="ti ti-arrows-move"></i>ย้าย</a>
                     <a class="bt pri" href="/Inventory/Adjust"><i class="ti ti-adjustments"></i>ขอปรับยอด</a>
                 </div>
             </aside>

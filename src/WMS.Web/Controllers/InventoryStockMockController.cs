@@ -5,9 +5,8 @@ using WMS.Common.Auth;
 namespace WMS.Web.Controllers;
 
 // MOCKUP (2026-12-16, waiting for Nut007's OK): new stock screens on the WMS shell with sample data only.
-//   /Inventory/Balance   stock on hand by SKU / location / lot + where it is reserved
 //   /Inventory/Adjust    multi-line adjustment docs with approval
-//   /Inventory/Counts    cycle count plans -> count -> variance review -> approve (posts an adjustment)
+//   (/Inventory/Counts is real now: InventoryCountsController)
 //   /Inventory/Putaway   received stock waiting in the receiving zone + suggested bin
 // Nothing here writes to the database. Real build replaces this controller.
 [Authorize]
@@ -63,69 +62,6 @@ public sealed class InventoryStockMockController : Controller
 
     private static bool Hit(string? q, params string?[] f) => string.IsNullOrWhiteSpace(q) || f.Any(x => x?.Contains(q.Trim(), StringComparison.OrdinalIgnoreCase) == true);
 
-    // ---------------- Balance ----------------
-    [HttpGet("Balance")]
-    public IActionResult Balance() { ViewBag.WarehouseCode = WhCode; return View("~/Views/Inventory/Balance.cshtml"); }
-
-    private static bool Near(StockRow s) => s.Exp is { } e && (e - Today).TotalDays <= 30;
-
-    [HttpGet("Balance/Data")]
-    public IActionResult BalanceData(string? tab, string? q, string? view, string? owner)
-    {
-        var st = Stock().Where(s => s.Zone[0] != 'R' || view == "loc").Where(s => string.IsNullOrEmpty(owner) || s.Owner == owner).ToList();
-        Func<StockRow, bool> f = tab switch
-        {
-            "avail" => s => s.Status == "Available" && s.OnHand - s.Alloc > 0, "alloc" => s => s.Alloc > 0, "exp" => Near,
-            "hold" => s => s.Status != "Available", _ => _ => true,
-        };
-        var counts = new[] { ("all", st.Select(s => s.Sku).Distinct().Count()), ("avail", st.Where(s => s.Status == "Available" && s.OnHand > s.Alloc).Select(s => s.Sku).Distinct().Count()),
-            ("alloc", st.Where(s => s.Alloc > 0).Select(s => s.Sku).Distinct().Count()), ("exp", st.Count(Near)), ("hold", st.Count(s => s.Status != "Available")) };
-        if (view is "loc" or "lot")
-        {
-            var rows = st.Where(f).Where(s => Hit(q, s.Loc, s.Sku, s.Name, s.Lot, s.Lpn)).OrderBy(s => view == "lot" ? (s.Exp ?? DateTime.MaxValue).ToString("yyyyMMdd") + s.Sku : s.Loc)
-                .Select(s => new { id = s.Sku + "|" + s.Owner, rowId = s.Id, loc = s.Loc, zone = s.Zone, sku = s.Sku, name = s.Name, uom = s.Uom, owner = s.Owner, lot = s.Lot, exp = s.Exp,
-                    lpn = s.Lpn, onHand = s.OnHand, alloc = s.Alloc, avail = s.Status == "Available" ? s.OnHand - s.Alloc : 0, status = s.Status, days = s.Exp is { } e ? (int)(e - Today).TotalDays : (int?)null });
-            return Json(Page(rows, counts));
-        }
-        var g = st.GroupBy(s => (s.Sku, s.Owner)).Where(x => x.Any(f)).Where(x => Hit(q, x.Key.Sku, x.First().Name) || x.Any(s => Hit(q, s.Loc, s.Lot, s.Lpn)))
-            .Select(x => new
-            {
-                id = x.Key.Sku + "|" + x.Key.Owner, sku = x.Key.Sku, name = x.First().Name, uom = x.First().Uom, owner = x.Key.Owner,
-                onHand = x.Sum(s => s.OnHand), alloc = x.Sum(s => s.Alloc), hold = x.Where(s => s.Status != "Available").Sum(s => s.OnHand),
-                avail = x.Where(s => s.Status == "Available").Sum(s => s.OnHand - s.Alloc), locs = x.Count(), lots = x.Select(s => s.Lot).Distinct().Count(l => l != null),
-                exp = x.Min(s => s.Exp), days = x.Min(s => s.Exp) is { } e ? (int)(e - Today).TotalDays : (int?)null,
-                pickFace = x.Where(s => s.Zone[0] == 'A').Sum(s => s.OnHand),
-            }).OrderBy(x => x.sku);
-        return Json(Page(g, counts));
-    }
-
-    [HttpGet("Balance/Get")]
-    public IActionResult BalanceGet(string id)
-    {
-        var p = (id ?? "").Split('|'); var rows = Stock().Where(s => s.Sku == p[0] && (p.Length < 2 || s.Owner == p[1])).ToList();
-        if (rows.Count == 0) return NotFound(new { error = "ไม่พบสินค้า" });
-        var f = rows[0]; var cost = Skus.First(s => s.Code == f.Sku).Cost; var r = new Random(f.Id);
-        var sos = rows.Where(s => s.Alloc > 0).SelectMany(s => Enumerable.Range(0, (int)(s.Alloc / 6)).Select(k => new
-        { so = $"SO-2612-{100 + r.Next(80):0000}", qty = 6m, loc = s.Loc, lot = s.Lot, status = k % 2 == 0 ? "Allocated" : "Picking", ship = Today.AddDays(r.Next(2)) })).ToList();
-        var types = new[] { ("Receive", "รับเข้า", 1), ("Putaway", "จัดเก็บ", 0), ("Pick", "หยิบ", -1), ("Adjust", "ปรับยอด", -1), ("Transfer", "ย้าย", 0) };
-        var moves = Enumerable.Range(0, 9).Select(k =>
-        {
-            var t = types[k % types.Length]; var q = t.Item3 == 0 ? 12 : t.Item3 * (k == 3 ? 2 : 6 + r.Next(30));
-            return new { at = DateTime.UtcNow.AddHours(-k * 9 - r.Next(8)), type = t.Item2, qty = q, loc = rows[k % rows.Count].Loc, @ref = t.Item1 switch { "Receive" => "GR-2612-00" + (40 + k), "Pick" => "SO-2612-0" + (120 + k), "Adjust" => "ADJ-2612-0007", _ => "—" }, by = k % 3 == 0 ? "สมศรี" : "วิชัย" };
-        });
-        return Json(new
-        {
-            id, head = new
-            {
-                sku = f.Sku, name = f.Name, uom = f.Uom, owner = f.Owner, cost, onHand = rows.Sum(s => s.OnHand), alloc = rows.Sum(s => s.Alloc),
-                avail = rows.Where(s => s.Status == "Available").Sum(s => s.OnHand - s.Alloc), hold = rows.Where(s => s.Status != "Available").Sum(s => s.OnHand),
-                locs = rows.Count, exp = rows.Min(s => s.Exp), min = 20, reorder = 40,
-            },
-            rows = rows.OrderBy(s => s.Exp ?? DateTime.MaxValue).Select(s => new { s.Id, loc = s.Loc, zone = s.Zone, lot = s.Lot, exp = s.Exp, lpn = s.Lpn, onHand = s.OnHand, alloc = s.Alloc, status = s.Status, received = s.Received, days = s.Exp is { } e ? (int)(e - Today).TotalDays : (int?)null }),
-            sos, moves,
-        });
-    }
-
     // ---------------- Adjust ----------------
     [HttpGet("Adjust")]
     public IActionResult Adjust() { ViewBag.WarehouseCode = WhCode; return View("~/Views/Inventory/Adjust.cshtml"); }
@@ -180,61 +116,6 @@ public sealed class InventoryStockMockController : Controller
     [HttpGet("Adjust/Stock")]
     public IActionResult AdjustStock(string? q) => Json(Stock().Where(s => Hit(q, s.Loc, s.Sku, s.Name, s.Lot, s.Lpn)).Take(60)
         .Select(s => new { id = s.Id, loc = s.Loc, zone = s.Zone, sku = s.Sku, name = s.Name, uom = s.Uom, lot = s.Lot, exp = s.Exp, lpn = s.Lpn, onHand = s.OnHand, alloc = s.Alloc, owner = s.Owner }));
-
-    // ---------------- Counts ----------------
-    [HttpGet("Counts")]
-    public IActionResult Counts() { ViewBag.WarehouseCode = WhCode; return View("~/Views/Inventory/Counts.cshtml"); }
-
-    private static List<object>? _cc;
-    private static List<object> Ccs()
-    {
-        if (_cc is not null) return _cc;
-        var r = new Random(5); var st = Stock().Where(s => s.Zone[0] != 'R').ToList(); var list = new List<object>();
-        var defs = new[]
-        {
-            ("Review", "loc", "ทางเดิน 01-02 ทุกชั้น", true), ("Counting", "abc", "สินค้ากลุ่ม A (หมุนเร็ว) รอบสัปดาห์", true), ("Planned", "sku", "SMP-005, SMP-009 (ใกล้หมดอายุ)", false),
-            ("Closed", "loc", "ทางเดิน 03 ชั้น 1-2", true), ("Closed", "random", "สุ่ม 20 ตำแหน่ง", true), ("Cancelled", "loc", "ทางเดิน 05", false),
-        };
-        for (var i = 0; i < defs.Length; i++)
-        {
-            var (status, type, scope, blind) = defs[i];
-            var pick = st.Skip(i * 3 % st.Count).Take(6 + r.Next(6)).ToList();
-            var lines = pick.Select((s, k) =>
-            {
-                var counted = status is "Planned" or "Cancelled" ? (decimal?)null : status == "Counting" && k > pick.Count / 2 ? null : s.OnHand + (k % 4 == 1 ? -(1 + r.Next(3)) : k % 5 == 3 ? 2 : 0);
-                var re = counted is { } c && Math.Abs(c - s.OnHand) > 1 && status != "Counting" ? s.OnHand + (k % 4 == 1 ? -1 : 0) : (decimal?)null;
-                var fin = re ?? counted;
-                return new { id = $"{i}-{k}", loc = s.Loc, sku = s.Sku, name = s.Name, uom = s.Uom, lot = s.Lot, sys = s.OnHand, c1 = counted, c2 = re, diff = fin is { } v ? v - s.OnHand : (decimal?)null,
-                    by = counted is null ? null : k % 2 == 0 ? "สมศรี" : "อรุณ", cost = Skus.First(x => x.Code == s.Sku).Cost };
-            }).ToList();
-            var cnt = lines.Count(l => l.c1 != null); var vr = lines.Count(l => l.diff is { } d && d != 0);
-            list.Add(new
-            {
-                id = $"CC-2612-{7 - i:0000}", no = $"CC-2612-{7 - i:0000}", status, type, scope, blind, freeze = type == "loc", recountPct = 2, counters = i % 2 == 0 ? "สมศรี, อรุณ" : "วิชัย",
-                due = Today.AddDays(i < 3 ? i : -i), lines, total = lines.Count, counted = cnt, variance = vr,
-                net = lines.Sum(l => l.diff ?? 0), value = lines.Sum(l => (l.diff ?? 0) * l.cost), adj = status == "Closed" && vr > 0 ? $"ADJ-2612-{8 - i:0000}" : null,
-                by = "มานพ (หัวหน้าคลัง)", at = DateTime.UtcNow.AddDays(-i - 1),
-            });
-        }
-        return _cc = list;
-    }
-
-    [HttpGet("Counts/Data")]
-    public IActionResult CountsData(string? tab, string? q)
-    {
-        var all = Ccs().Select(x => (dynamic)x).ToList();
-        string? want = tab switch { "plan" => "Planned", "run" => "Counting", "review" => "Review", "done" => "Closed", _ => null };
-        var rows = all.Where(x => want is null || x.status == want).Where(x => Hit(q, (string)x.no, (string)x.scope));
-        var counts = new[] { ("all", all.Count(x => x.status != "Cancelled")), ("plan", all.Count(x => x.status == "Planned")), ("run", all.Count(x => x.status == "Counting")), ("review", all.Count(x => x.status == "Review")), ("done", all.Count(x => x.status == "Closed")) };
-        return Json(Page(rows.Select(x => (object)x), counts));
-    }
-
-    [HttpGet("Counts/Get/{id}")]
-    public IActionResult CountsGet(string id)
-    {
-        var x = Ccs().Select(a => (dynamic)a).FirstOrDefault(a => a.id == id);
-        return x is null ? NotFound(new { error = "ไม่พบรอบนับ" }) : Json(new { id, head = x, lines = x.lines });
-    }
 
     // ---------------- Putaway ----------------
     [HttpGet("Putaway")]
