@@ -174,11 +174,11 @@ public sealed partial class OutboundOrdersController : Controller
     public async Task<IActionResult> Export(string? q, string? tab, Guid? owner, string? channel, string? carrier, string? due,
         string? sort, string? ids, CancellationToken ct)
     {
-        var rows = (await _docs.For(TenantId).GetPagedAsync(Filter(q, tab, owner, channel, carrier, due, 1, 500, sort), ct)).Items;
+        var pg = await _docs.For(TenantId).GetPagedAsync(Filter(q, tab, owner, channel, carrier, due, 1, WMS.DAL.Common.ExportLimit.Max, sort), ct); var rows = pg.Items; var total = pg.Total;
         if (!string.IsNullOrWhiteSpace(ids))
         {
             var set = ids.Split(',').Select(s => Guid.TryParse(s, out var g) ? g : Guid.Empty).ToHashSet();
-            rows = rows.Where(r => set.Contains(r.Id)).ToList();
+            rows = rows.Where(r => set.Contains(r.Id)).ToList(); total = rows.Count;
         }
         using var wb = new XLWorkbook();
         var ws = wb.Worksheets.Add("Orders");
@@ -195,6 +195,7 @@ public sealed partial class OutboundOrdersController : Controller
             n++;
         }
         ws.Columns().AdjustToContents();
+        WMS.Web.Services.Wms.WmsXlsx.Note(ws, n, rows.Count, total);
         using var ms = new MemoryStream();
         wb.SaveAs(ms);
         return File(ms.ToArray(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"outbound-orders-{DateTime.UtcNow.AddHours(7):yyyyMMdd-HHmm}.xlsx");

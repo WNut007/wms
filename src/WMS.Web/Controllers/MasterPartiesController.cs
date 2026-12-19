@@ -58,24 +58,9 @@ public sealed class MasterPartiesController : Controller
         catch (Microsoft.Data.SqlClient.SqlException ex) when (ex.Number is 2627 or 2601) { return BadRequest(new { error = "รหัสนี้มีอยู่แล้ว" }); }
     }
 
-    private FileContentResult Xlsx<T>(string sheet, string[] head, IEnumerable<T> rows, Func<T, object?[]> cells)
-    {
-        using var wb = new ClosedXML.Excel.XLWorkbook();
-        var ws = wb.Worksheets.Add(sheet);
-        for (var i = 0; i < head.Length; i++) ws.Cell(1, i + 1).Value = head[i];
-        ws.Row(1).Style.Font.Bold = true;
-        var r = 2;
-        foreach (var x in rows)
-        {
-            var c = cells(x);
-            for (var i = 0; i < c.Length; i++) ws.Cell(r, i + 1).Value = ClosedXML.Excel.XLCellValue.FromObject(c[i]);
-            r++;
-        }
-        ws.Columns().AdjustToContents();
-        using var ms = new MemoryStream();
-        wb.SaveAs(ms);
-        return File(ms.ToArray(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"{sheet.ToLowerInvariant()}-{DateTime.UtcNow:yyyyMMdd-HHmm}.xlsx");
-    }
+    private FileContentResult Xlsx<T>(string sheet, string[] head, WMS.DAL.Repositories.Master.Parties.PartyPage<T> page, Func<T, object?[]> cells) =>
+        File(WMS.Web.Services.Wms.WmsXlsx.Build(sheet, head, page.Items, cells, page.Total), WMS.Web.Services.Wms.WmsXlsx.Mime,
+            $"{sheet.ToLowerInvariant()}-{DateTime.UtcNow.AddHours(7):yyyyMMdd-HHmm}.xlsx");
 
     // ---------------- Storers ----------------
     [HttpGet("Storers"), RequirePermission("MASTER.OWNERS", PermissionAction.View)]
@@ -160,7 +145,7 @@ public sealed class MasterPartiesController : Controller
     [HttpGet("Storers/Export"), RequirePermission("MASTER.OWNERS", PermissionAction.Export)]
     public async Task<IActionResult> StorersExport(string? tab, string? q, CancellationToken ct) =>
         Xlsx("Storers", new[] { "รหัส", "ชื่อ", "สถานะ", "SKU", "สต็อก (ชิ้น)", "พาเลท", "ออเดอร์ค้าง", "รับเข้าค้าง", "ร้าน OMS", "หมุนเวียน", "สัญญาถึง" },
-            (await Repo.GetStorersAsync(new PartyFilter(tab, q, null, 1, 500), ct)).Items,
+            (await Repo.GetStorersAsync(new PartyFilter(tab, q, null, 1, WMS.DAL.Common.ExportLimit.Max), ct)),
             x => new object?[] { x.Code, x.Name, x.Status, x.Skus, x.Qty, x.Pallets, x.OpenSo, x.OpenIn, x.Shops, x.Rotation, x.ContractEnd });
 
     // ---------------- Consignees ----------------
@@ -185,7 +170,7 @@ public sealed class MasterPartiesController : Controller
     [HttpGet("Consignees/Export"), RequirePermission("MASTER.CUSTOMERS", PermissionAction.Export)]
     public async Task<IActionResult> ConsigneesExport(string? tab, string? q, string? owner, CancellationToken ct) =>
         Xlsx("Consignees", new[] { "รหัส", "ชื่อ", "Storer", "ประเภท", "สาขา", "จังหวัด", "รับของ", "นัดส่ง", "ASN", "ออเดอร์ 30 วัน", "ส่งล่าสุด" },
-            (await Repo.GetConsigneesAsync(new PartyFilter(tab, q, await OwnerIdAsync(owner, ct), 1, 500), ct)).Items,
+            (await Repo.GetConsigneesAsync(new PartyFilter(tab, q, await OwnerIdAsync(owner, ct), 1, WMS.DAL.Common.ExportLimit.Max), ct)),
             x => new object?[] { x.Code, x.Name, x.Owner, x.Type, x.ShipTos, x.Province, x.Window, x.Appt ? "ใช่" : "", x.Asn ? "ใช่" : "", x.Orders30, x.Last });
 
     // ---------------- Suppliers ----------------
@@ -210,6 +195,6 @@ public sealed class MasterPartiesController : Controller
     [HttpGet("Suppliers/Export"), RequirePermission("MASTER.OWNERS", PermissionAction.Export)]
     public async Task<IActionResult> SuppliersExport(string? tab, string? q, string? owner, CancellationToken ct) =>
         Xlsx("Suppliers", new[] { "รหัส", "ชื่อ", "Storer", "ประเทศ", "สถานะ", "Lead (วัน)", "ASN", "รับเกิน %", "QC", "PO ค้าง", "ส่งตรงเวลา %", "รับล่าสุด" },
-            (await Repo.GetSuppliersAsync(new PartyFilter(tab, q, await OwnerIdAsync(owner, ct), 1, 500), ct)).Items,
+            (await Repo.GetSuppliersAsync(new PartyFilter(tab, q, await OwnerIdAsync(owner, ct), 1, WMS.DAL.Common.ExportLimit.Max), ct)),
             x => new object?[] { x.Code, x.Name, x.Owner, x.Country, x.Status, x.Lead, x.Asn ? "ใช่" : "", x.Tol, x.Qc, x.OpenPo, x.OnTime, x.Last });
 }

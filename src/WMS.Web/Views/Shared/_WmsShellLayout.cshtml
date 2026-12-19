@@ -79,7 +79,7 @@
                 @Nav.Item(active, "po", Url.Action("Index", "InboundPurchaseOrders"), "ti-file-invoice", "ใบสั่งซื้อ (PO)", "PO + ยอดค้างรับ", navK?.PoOpen ?? 0, "")
                 @Nav.ItemTag(active, "asn", null, "ti-file-import", "แจ้งส่งของ (ASN)", "ASN 1 ใบครอบหลาย PO · รับด้วยการสแกน LPN", 0, "", "รอทำ", "plan")
                 @Nav.Item(active, "gr", Url.Action("Index", "InboundReceipts"), "ti-package-import", "รับสินค้า", "ตาม PO / ไม่มี PO", 0, "")
-                @Nav.ItemTag(active, "putaway", "/Inventory/Putaway", "ti-arrow-bar-to-down", "จัดเก็บ", "ของที่พักอยู่โซนรับเข้า รอเก็บเข้าช่อง", navK?.PutawayRows ?? 0, "warn", "ตัวอย่าง", "old")
+                @Nav.Item(active, "putaway", "/Inventory/Putaway", "ti-arrow-bar-to-down", "จัดเก็บ", "ของที่พักอยู่โซนรับเข้า รอเก็บเข้าช่อง", navK?.PutawayRows ?? 0, "warn")
             @Nav.GroupClose()
             @Nav.GroupOpen(active, "outbound", "ti-package-export", "งานขาออก", new[] { "so", "alr", "pick", "pack", "load", "ship" })
                 @Nav.Item(active, "so", Url.Action("Index", "OutboundOrders"), "ti-file-text", "ออเดอร์ขาออก", "ออเดอร์ + จัดสรรสต็อก", 0, "")

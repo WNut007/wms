@@ -24,7 +24,7 @@ internal sealed class PackKeyRepository : IPackKeyRepository
     public async Task<PagedResult<PackKeyListRow>> GetPagedAsync(PackKeyFilter f, CancellationToken ct = default)
     {
         var page = Math.Max(1, f.Page);
-        var size = Math.Clamp(f.PageSize, 1, 500);
+        var size = Math.Clamp(f.PageSize, 1, WMS.DAL.Common.ExportLimit.Max);
         var where = @"
             WHERE (@search IS NULL OR k.Code LIKE @like OR k.Name LIKE @like)
               AND (@status IS NULL OR k.Status = @status)

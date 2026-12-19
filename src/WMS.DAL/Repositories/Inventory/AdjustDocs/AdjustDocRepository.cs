@@ -103,7 +103,7 @@ WITH d AS (
 
     public async Task<FlowPage<AdjListRow>> ListAsync(Guid warehouseId, string tab, string? q, int page, int size, CancellationToken ct = default)
     {
-        page = Math.Max(1, page); size = Math.Clamp(size, 1, 500);
+        page = Math.Max(1, page); size = Math.Clamp(size, 1, WMS.DAL.Common.ExportLimit.Max);
         q = string.IsNullOrWhiteSpace(q) ? null : q.Trim();
         var p = new { wh = warehouseId, q, like = $"%{q}%", tab, skip = (page - 1) * size, size };
         using var m = await _db.QueryMultipleAsync(Cmd(ListBase + @"

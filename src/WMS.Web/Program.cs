@@ -55,7 +55,7 @@ builder.Host.UseSerilog((context, services, configuration) =>
 });
 
 // Product modules per tenant (OMS only / WMS only / both): one global gate.
-builder.Services.AddControllersWithViews(o => o.Filters.Add<WMS.Web.Filters.ModuleGateFilter>());
+builder.Services.AddControllersWithViews(o => { o.Filters.Add<WMS.Web.Filters.ModuleGateFilter>(); o.Filters.Add<WMS.Web.Filters.ListSizeClampFilter>(); });
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddMemoryCache();
 
@@ -207,6 +207,7 @@ builder.Services.AddScoped<ICycleCountService, CycleCountService>();
 builder.Services.AddScoped<ICountPlanRepositoryFactory, CountPlanRepositoryFactory>();
 builder.Services.AddScoped<ICountPlanService, CountPlanService>();
 builder.Services.AddScoped<WMS.DAL.Repositories.Inventory.Balance.IBalanceRepositoryFactory, WMS.DAL.Repositories.Inventory.Balance.BalanceRepositoryFactory>();
+builder.Services.AddScoped<WMS.DAL.Repositories.Inventory.Putaway.IPutawayDeskRepositoryFactory, WMS.DAL.Repositories.Inventory.Putaway.PutawayDeskRepositoryFactory>();
 builder.Services.AddScoped<WMS.DAL.Repositories.Inventory.AdjustDocs.IAdjustDocRepositoryFactory, WMS.DAL.Repositories.Inventory.AdjustDocs.AdjustDocRepositoryFactory>();
 builder.Services.AddScoped<WMS.BLL.Services.Inventory.IAdjustDocService, WMS.BLL.Services.Inventory.AdjustDocService>();
 

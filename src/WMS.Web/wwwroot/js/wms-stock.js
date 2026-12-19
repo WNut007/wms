@@ -117,8 +117,12 @@
                 if (!this.editable()) return this.rec.sum.value;
                 return this.rec.lines.reduce(function (a, l) { return a + Math.abs(num(l.delta) || 0) * (Number(l.cost) || 0); }, 0);
             },
-            level: function () { return this.editable() ? (this.value() > cfg.limit ? 'manager' : 'lead') : this.rec.head.needLevel; },
-            levelText: function (lv) { return lv === 'manager' ? 'ผู้จัดการคลังอนุมัติ (เกิน ' + n(cfg.limit) + ' บาท)' : 'หัวหน้าคลังอนุมัติได้ (ไม่เกิน ' + n(cfg.limit) + ' บาท)'; },
+            noCost: function () { return this.rec.lines.some(function (l) { return !(Number(l.cost) > 0); }); },
+            level: function () { return this.editable() ? (this.value() > cfg.limit || this.noCost() ? 'manager' : 'lead') : this.rec.head.needLevel; },
+            levelText: function (lv) {
+                if (lv !== 'manager') return 'หัวหน้าคลังอนุมัติได้ (ไม่เกิน ' + n(cfg.limit) + ' บาท)';
+                return this.noCost() && this.value() <= cfg.limit ? 'ผู้จัดการคลังอนุมัติ (บางรายการไม่มีราคาทุน มูลค่าไม่ครบ)' : 'ผู้จัดการคลังอนุมัติ (เกิน ' + n(cfg.limit) + ' บาท)';
+            },
             validate: function () {
                 var h = this.rec.head, e = {}, self = this;
                 if (!h.ownerId) e.owner = 1;
@@ -331,18 +335,66 @@
         }));
     };
 
-    // ---------------- Putaway ----------------
+    // ---------------- Putaway (real: InventoryPutawayController) ----------------
+    var PST = { Waiting: ['รอเก็บ', 'warn'], Done: ['เก็บแล้ว', 'ok'] };
+    var RULE = { same: 'รวมกับ SKU เดิม', empty: 'ช่องว่าง', mixed: 'ช่องรวมสินค้า', none: 'ไม่มีช่องว่างที่รับได้', mix: 'LPN หลาย SKU · ดูในแผง', ok: 'ตามช่องแนะนำ', over: 'ไม่ตรงช่องแนะนำ' };
     window.putawayPage = function (cfg) {
-        return page({ fullKey: 'wms.pa.full', dataUrl: '/Inventory/Putaway/Data', getUrl: '/Inventory/Putaway/Get/', stage: 'wait' }, {
-            cfg: cfg, pick: '', scan: '',
-            init: function () { var self = this; keys([['Space', 'เลือกแถว']]); P.ctx = function () { return self.open && self.rec ? { rec: self.rec.head.lpn } : null; }; self.load(); },
-            afterOpen: function () { this.pick = this.rec ? this.rec.head.to : ''; this.scan = ''; },
-            tabs: function () { return ['ของที่ต้องเก็บ', 'ช่องที่แนะนำ']; },
-            ageCls: function (m) { return m > 240 ? 'late' : m > 120 ? 'soon' : ''; },
-            ruleText: function (r) { return { same: 'รวมกับ SKU เดิม', empty: 'ช่องว่างใกล้สุด' }[r] || r; },
-            psText: function (s) { return { Waiting: 'รอเก็บ', Assigned: 'มอบหมายแล้ว', Done: 'เก็บแล้ว' }[s] || s; },
-            psChip: function (s) { return { Waiting: 'warn', Assigned: 'info', Done: 'ok' }[s] || 'mute'; },
-            confirm: function () { var to = (this.scan || this.pick || '').toUpperCase(); this.mock('ยืนยันเก็บ ' + this.rec.head.lpn + ' เข้า ' + to + (to !== this.rec.head.to ? ' (ไม่ตรงช่องแนะนำ · บันทึกเหตุผล)' : '')); },
-        });
+        return P.realPage({ fullKey: 'wms.pa.full', base: '/Inventory/Putaway', getUrl: '/Inventory/Putaway/Get/', histUrl: '', histTab: -1 }, Object.assign({}, common, {
+            cfg: cfg, stage: 'wait', pick: '', scan: '', qty: '', busy: false,
+            init: function () {
+                var self = this; keys([['Space', 'เลือกแถว'], ['Ctrl+Enter', 'ยืนยันเก็บเข้าช่อง']]);
+                P.ctx = function () { return self.open && self.rec ? { rec: self.rec.head.lpn || self.rec.head.sku } : null; }; self.load();
+            },
+            tabs: function () { return this.done() ? ['ของที่เก็บแล้ว'] : ['ของที่ต้องเก็บ', 'ช่องที่จะเก็บ']; },
+            fromServer: function (j) { return j; }, payload: function () { return {}; }, add: function () { },
+            afterOpen: function () { this.entReset(); if (this.done()) this.tab = 0; this.pick = this.rec && this.rec.head.to || ''; this.scan = ''; this.qty = this.rec && this.rec.head.loose ? this.rec.head.qty : ''; },
+            done: function () { return this.rec && this.rec.head.status === 'Done'; },
+            psText: function (s) { return (PST[s] || [s])[0]; }, psChip: function (s) { return (PST[s] || ['', 'mute'])[1]; },
+            ruleText: function (r) { return RULE[r] || r || '—'; },
+            ago: function (m) { if (m == null) return '—'; if (m < 60) return m + ' นาที'; var h = Math.floor(m / 60); return h < 24 ? h + ' ชม. ' + (m % 60) + ' น.' : Math.floor(h / 24) + ' วัน ' + (h % 24) + ' ชม.'; },
+            ageStyle: function (m) { return m > 240 ? { color: 'var(--error)', fontWeight: 600 } : m > 120 ? { color: 'var(--warn, #b45309)' } : {}; },
+            tm: function (d) { if (!d) return '—'; var x = new Date(d); return ('0' + x.getHours()).slice(-2) + ':' + ('0' + x.getMinutes()).slice(-2); },
+            target: function () { return String(this.scan || this.pick || '').trim().toUpperCase(); },
+            off: function () { var t = this.target(), s = this.rec && this.rec.head.to; return !!(t && s && t !== s); },
+            choose: function (loc) { if (this.done()) return; this.pick = loc; this.scan = ''; },
+            confirm: function () {
+                var self = this, h = self.rec && self.rec.head, to = self.target();
+                if (!h || self.done() || self.busy) return;
+                if (!to) { oms.toast('เลือกหรือสแกนช่องที่จะเก็บ'); if (self.$refs.scan) self.$refs.scan.focus(); return; }
+                var q = h.loose ? Number(String(self.qty).replace(/,/g, '')) : null;
+                if (h.loose && (!(q > 0) || q > h.max)) { oms.toast('จำนวนต้องมากกว่า 0 และไม่เกิน ' + n(h.max) + ' ' + h.uom); if (self.$refs.qty) { self.$refs.qty.focus(); self.$refs.qty.select(); } return; }
+                var send = function (reason) {
+                    self.busy = true;
+                    P.postJson('/Inventory/Putaway/Do', { id: self.rec.id, to: to, qty: q, reason: reason || null })
+                        .then(function (j) { oms.toast('เก็บ ' + (h.lpn || h.sku) + ' เข้า ' + j.to + ' แล้ว'); self.afterDone(); })
+                        .catch(function (e) { oms.toast(e.message); }).finally(function () { self.busy = false; });
+                };
+                if (!self.off()) { send(); return; }
+                oms.ask({ title: 'เก็บเข้า ' + to + ' ไม่ตรงช่องแนะนำ?', message: 'ระบบแนะนำ ' + h.to + ' · เหตุผลจะบันทึกไว้ในความเคลื่อนไหว', ok: 'ยืนยันเก็บ', cancel: 'กลับไปเลือก', input: { label: 'เหตุผล', min: 3, placeholder: 'เช่น ช่องแนะนำมีของขวาง / ของไม่พอดีช่อง' } })
+                    .then(function (y) { if (y) send(y); });
+            },
+            // after a putaway: the row leaves the queue -> open the next waiting row if any, else close
+            afterDone: function () {
+                var self = this, i = self.selIdx;
+                self.load().then(function () {
+                    if (self.rows.length && self.stage !== 'done' && self.stage !== 'over') self.openRow(Math.min(i, self.rows.length - 1)); else self.close();
+                });
+            },
+            bulk: function () {
+                var self = this, ids = self.sel.slice();
+                oms.ask({ title: 'เก็บ ' + ids.length + ' รายการตามช่องแนะนำ?', message: 'แต่ละรายการไปช่องที่ดีที่สุด ณ ตอนนั้น (รายการที่ไม่มีช่องว่างจะข้ามไว้)', ok: 'ยืนยันเก็บ', cancel: 'ยกเลิก' }).then(function (y) {
+                    if (!y) return;
+                    self.busy = true;
+                    P.postJson('/Inventory/Putaway/Bulk', { ids: ids }).then(function (j) {
+                        oms.toast('เก็บแล้ว ' + j.done + ' รายการ' + (j.skipped.length ? ' · ข้าม ' + j.skipped.length + ': ' + j.skipped.slice(0, 3).join(', ') : ''));
+                        self.clearSel(); self.load();
+                    }).catch(function (e) { oms.toast(e.message); }).finally(function () { self.busy = false; });
+                });
+            },
+            paKey: function (e) {
+                if (this.open && e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); this.confirm(); return; }
+                this.listKey(e);
+            },
+        }));
     };
 })();

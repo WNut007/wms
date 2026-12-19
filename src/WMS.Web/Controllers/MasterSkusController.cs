@@ -145,7 +145,7 @@ public sealed class MasterSkusController : Controller
     [HttpGet("Export")]
     public async Task<IActionResult> Export(string? q, Guid? owner, Guid? packKey, string? status, CancellationToken ct)
     {
-        var rows = (await _skus.For(TenantId).GetPagedAsync(new SkuFilter(q, owner, packKey, status, 1, 500), ct)).Items;
+        var pg = await _skus.For(TenantId).GetPagedAsync(new SkuFilter(q, owner, packKey, status, 1, WMS.DAL.Common.ExportLimit.Max), ct); var rows = pg.Items; var total = pg.Total;
         using var wb = new XLWorkbook();
         var ws = wb.Worksheets.Add("SKU");
         string[] head = { "SKU", "ชื่อสินค้า (ไทย)", "ชื่อสินค้า (อังกฤษ)", "Storer", "Pack Key", "หน่วยฐาน", "ติดตาม", "บาร์โค้ด", "สถานะ" };
@@ -160,6 +160,7 @@ public sealed class MasterSkusController : Controller
             r++;
         }
         ws.Columns().AdjustToContents();
+        WMS.Web.Services.Wms.WmsXlsx.Note(ws, r, rows.Count, total);
         using var ms = new MemoryStream();
         wb.SaveAs(ms);
         return File(ms.ToArray(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",

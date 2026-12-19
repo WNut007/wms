@@ -50,7 +50,7 @@ internal sealed class SkuRepository : ISkuRepository
     public async Task<PagedResult<SkuListRow>> GetPagedAsync(SkuFilter f, CancellationToken ct = default)
     {
         var page = Math.Max(1, f.Page);
-        var size = Math.Clamp(f.PageSize, 1, 500);
+        var size = Math.Clamp(f.PageSize, 1, WMS.DAL.Common.ExportLimit.Max);
         var search = string.IsNullOrWhiteSpace(f.Search) ? null : f.Search.Trim();
         // Only the active filters go into the WHERE (a catch-all "(@x IS NULL OR ...)" kept one generic plan), and
         // codes/barcodes are sent as ANSI so the varchar indexes can seek (speed review 2026-12-17).

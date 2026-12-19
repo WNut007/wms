@@ -88,24 +88,9 @@ public sealed partial class InventoryFlowController : Controller
         return reason.Trim();
     }
 
-    private FileContentResult Xlsx<T>(string sheet, string[] head, IEnumerable<T> rows, Func<T, object?[]> cells)
-    {
-        using var wb = new ClosedXML.Excel.XLWorkbook();
-        var ws = wb.Worksheets.Add(sheet);
-        for (var i = 0; i < head.Length; i++) ws.Cell(1, i + 1).Value = head[i];
-        ws.Row(1).Style.Font.Bold = true;
-        var r = 2;
-        foreach (var x in rows)
-        {
-            var c = cells(x);
-            for (var i = 0; i < c.Length; i++) ws.Cell(r, i + 1).Value = ClosedXML.Excel.XLCellValue.FromObject(c[i]);
-            r++;
-        }
-        ws.Columns().AdjustToContents();
-        using var ms = new MemoryStream();
-        wb.SaveAs(ms);
-        return File(ms.ToArray(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"{sheet}-{DateTime.UtcNow.AddHours(7):yyyyMMdd-HHmm}.xlsx");
-    }
+    private FileContentResult Xlsx<T>(string sheet, string[] head, WMS.DAL.Repositories.Inventory.Flow.FlowPage<T> page, Func<T, object?[]> cells) =>
+        File(WMS.Web.Services.Wms.WmsXlsx.Build(sheet, head, page.Items, cells, page.Total), WMS.Web.Services.Wms.WmsXlsx.Mime,
+            $"{sheet}-{DateTime.UtcNow.AddHours(7):yyyyMMdd-HHmm}.xlsx");
 
     private static DateTime? Bkk(DateTime? d) => d?.AddHours(7);
 
@@ -245,12 +230,12 @@ public sealed partial class InventoryFlowController : Controller
     {
         if (view == "lpn")
         {
-            var p = await Repo.GetLpnsAsync(Wh, new FlowFilter(tab, q, 1, 500, owner), ct);
-            return Xlsx("LPN", new[] { "LPN", "ชนิด", "ตำแหน่ง", "โซน", "สถานะ", "ล็อต", "Storer", "SKU", "จำนวน", "น้ำหนัก กก.", "สร้างเมื่อ" }, p.Items,
+            var p = await Repo.GetLpnsAsync(Wh, new FlowFilter(tab, q, 1, WMS.DAL.Common.ExportLimit.Max, owner), ct);
+            return Xlsx("LPN", new[] { "LPN", "ชนิด", "ตำแหน่ง", "โซน", "สถานะ", "ล็อต", "Storer", "SKU", "จำนวน", "น้ำหนัก กก.", "สร้างเมื่อ" }, p,
                 x => new object?[] { x.No, x.Type, x.Loc, x.Zone, x.Status, x.Lot, x.Owner, x.Skus, x.Qty, x.Kg, Bkk(x.Created) });
         }
-        var l = await Repo.GetLotsAsync(Wh, new FlowFilter(tab, q, 1, 500, owner), ct);
-        return Xlsx("Lots", new[] { "ล็อต", "SKU", "สินค้า", "หน่วย", "Storer", "ผลิต", "หมดอายุ", "เหลือ (วัน)", "สถานะ", "คงเหลือ", "จองแล้ว", "ว่างจ่าย", "ช่อง", "LPN" }, l.Items,
+        var l = await Repo.GetLotsAsync(Wh, new FlowFilter(tab, q, 1, WMS.DAL.Common.ExportLimit.Max, owner), ct);
+        return Xlsx("Lots", new[] { "ล็อต", "SKU", "สินค้า", "หน่วย", "Storer", "ผลิต", "หมดอายุ", "เหลือ (วัน)", "สถานะ", "คงเหลือ", "จองแล้ว", "ว่างจ่าย", "ช่อง", "LPN" }, l,
             x => new object?[] { x.No, x.Sku, x.Name, x.Uom, x.Owner, x.Mfg, x.Exp, x.Left, x.Status, x.Qty, x.Alloc, x.Free, x.Locs, x.Lpns });
     }
 }

@@ -153,7 +153,7 @@ public sealed class InventoryTransfersController : Controller
     [HttpGet("Export")]
     public async Task<IActionResult> Export(string? q, string? status, Guid? owner, Guid? from, Guid? to, CancellationToken ct)
     {
-        var rows = (await _docs.For(TenantId).GetPagedAsync(new TransferDocFilter(q, status, owner, from, to, 1, 500), ct)).Items;
+        var pg = await _docs.For(TenantId).GetPagedAsync(new TransferDocFilter(q, status, owner, from, to, 1, WMS.DAL.Common.ExportLimit.Max), ct); var rows = pg.Items; var total = pg.Total;
         using var wb = new XLWorkbook();
         var ws = wb.Worksheets.Add("Transfers");
         string[] head = { "เลขที่", "สถานะ", "จากคลัง", "ไปคลัง", "Storer", "เหตุผล", "วันส่ง", "คาดว่าถึง", "รายการ", "จำนวน (หน่วยฐาน)", "สร้างโดย", "สร้างเมื่อ" };
@@ -169,6 +169,7 @@ public sealed class InventoryTransfersController : Controller
             r++;
         }
         ws.Columns().AdjustToContents();
+        WMS.Web.Services.Wms.WmsXlsx.Note(ws, r, rows.Count, total);
         using var ms = new MemoryStream();
         wb.SaveAs(ms);
         return File(ms.ToArray(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",

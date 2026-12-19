@@ -23,7 +23,7 @@ internal sealed partial class SiteRepository : ISiteRepository
     private static PartyPage<T> Page<T>(int page, int size, IReadOnlyCollection<T> all, IEnumerable<T> filtered, IEnumerable<PartyCount> counts)
     {
         var l = filtered.ToList();
-        size = Math.Clamp(size, 1, 500);
+        size = Math.Clamp(size, 1, WMS.DAL.Common.ExportLimit.Max);
         var pages = Math.Max(1, (int)Math.Ceiling(l.Count / (double)size));
         page = Math.Clamp(page, 1, pages);
         return new PartyPage<T> { Items = l.Skip((page - 1) * size).Take(size).ToList(), Total = l.Count, Page = page, PageSize = size, TotalPages = pages, Counts = counts.ToList() };

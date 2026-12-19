@@ -106,7 +106,7 @@ FROM security.AuditLog s LEFT JOIN security.Users su ON su.Id = s.UserId";
     public async Task<IReadOnlyList<AuditViewRow>> SearchAsync(AuditViewFilter f, CancellationToken ct = default)
     {
         var (u, p) = Union(f, true);
-        var size = Math.Clamp(f.Size, 1, 5000);
+        var size = Math.Clamp(f.Size, 1, WMS.DAL.Common.ExportLimit.Max + 1);
         p.Add("skip", (Math.Max(1, f.Page) - 1) * size);
         p.Add("size", size);
         var sql = $"WITH a AS ({u})\nSELECT a.*, COUNT(*) OVER () Total FROM a ORDER BY a.At DESC, a.[Key] DESC OFFSET @skip ROWS FETCH NEXT @size ROWS ONLY OPTION (RECOMPILE);";

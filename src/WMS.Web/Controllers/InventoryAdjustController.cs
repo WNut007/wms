@@ -103,7 +103,7 @@ public sealed class InventoryAdjustController : Controller
     public async Task<IActionResult> Export(string tab = "all", string? q = null, CancellationToken ct = default)
     {
         if (_user.WarehouseId is not { } w) return BadRequest();
-        var rows = (await Repo.ListAsync(w, tab, q, 1, 500, ct)).Items;
+        var pg = await Repo.ListAsync(w, tab, q, 1, WMS.DAL.Common.ExportLimit.Max, ct); var rows = pg.Items;
         using var wb = new ClosedXML.Excel.XLWorkbook();
         var ws = wb.Worksheets.Add("ใบปรับยอด");
         var head = new[] { "เลขที่", "สถานะ", "เหตุผล", "Storer", "อ้างอิง", "รายการ", "เพิ่ม", "ลด", "มูลค่า (บาท)", "ผู้ขอ", "ขอเมื่อ", "ผู้อนุมัติ", "ตัดสินเมื่อ" };
@@ -117,6 +117,7 @@ public sealed class InventoryAdjustController : Controller
             r++;
         }
         ws.Columns().AdjustToContents();
+        WMS.Web.Services.Wms.WmsXlsx.Note(ws, r, rows.Count, pg.Total);
         using var ms = new MemoryStream();
         wb.SaveAs(ms);
         return File(ms.ToArray(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"adjust-{DateTime.UtcNow.AddHours(7):yyyyMMdd-HHmm}.xlsx");

@@ -74,7 +74,8 @@ public sealed class AdjustDocService : IAdjustDocService
         var bad = lines.FirstOrDefault(l => l.OnHand + l.Delta < 0);
         if (bad is not null) throw new ArgumentException($"{bad.Loc} {bad.Sku}: ลด {-bad.Delta:0.##} แต่คงเหลือ {bad.OnHand:0.##}");
         var value = Math.Round(lines.Sum(l => Math.Abs(l.Delta) * l.Cost), 2);
-        var level = value > LeadLimit ? "manager" : "lead";
+        // A line without a cost price (Products.CostPrice NULL/0) has no known value -> the manager decides, never the lead.
+        var level = value > LeadLimit || lines.Any(l => l.Cost <= 0) ? "manager" : "lead";
         if (!await repo.SubmitAsync(id, value, level, userId, ct)) throw new InvalidOperationException("ใบนี้ถูกแก้โดยคนอื่น · โหลดใหม่");
         return level;
     }
@@ -86,9 +87,12 @@ public sealed class AdjustDocService : IAdjustDocService
         if (h.Status != "Pending") throw new InvalidOperationException("ใบนี้ไม่ได้รออนุมัติ");
         if (h.CreatedBy == userId || h.SubmittedBy == userId) throw new InvalidOperationException("ผู้ขอปรับอนุมัติใบของตัวเองไม่ได้");
         if (h.NeedLevel == "manager" && !roles.Any(r => r is "MANAGER" or "ADMIN"))
-            throw new InvalidOperationException($"มูลค่าเกิน {LeadLimit:#,0} บาท ต้องให้ผู้จัดการคลังอนุมัติ");
+            throw new InvalidOperationException($"มูลค่าเกิน {LeadLimit:#,0} บาท หรือบางรายการไม่มีราคาทุน ต้องให้ผู้จัดการคลังอนุมัติ");
         var lines = await repo.GetLinesAsync(id, ct);
 
+        // No MSDTC: the stock repo and this repo each run Dapper commands that open + close their connection one at a time with the
+        // same connection string, so SqlClient reuses the one pooled connection already enlisted (lightweight transaction, never
+        // promoted). Checked on Linux, where a promotion would throw PlatformNotSupportedException: multi-line approve passes.
         using var scope = new TransactionScope(TransactionScopeOption.Required,
             new TransactionOptions { IsolationLevel = IsolationLevel.ReadCommitted }, TransactionScopeAsyncFlowOption.Enabled);
         var stock = _stock.For(tenantId);
