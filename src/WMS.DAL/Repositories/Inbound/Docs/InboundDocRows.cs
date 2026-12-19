@@ -68,6 +68,13 @@ public sealed class PoDocLine
     public string? ExpectedLot { get; set; }
     public DateTime? ExpectedExpiry { get; set; }
     public string TrackingMethod { get; set; } = "None";
+    // virtual kit component (BOM explode): the master group this line belongs to
+    public Guid? KitProductId { get; set; }
+    public string? KitCode { get; set; }
+    public string? KitName { get; set; }
+    public int? KitGroupNo { get; set; }
+    public decimal? KitQuantity { get; set; }
+    public decimal? QtyPerKit { get; set; }
 }
 
 public sealed class PoReceiptRow
@@ -93,6 +100,20 @@ public sealed class ProductHit
     public string? MatchedBarcode { get; set; }
     public string? Barcode { get; set; }
     public string TrackingMethod { get; set; } = "None";
+    public string KitType { get; set; } = "None";
+}
+
+// One BOM component of a virtual kit, as an inbound line would need it (explode on PO / ASN / receipt).
+public sealed class KitPartHit
+{
+    public Guid ProductId { get; set; }
+    public string Code { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string? PackKeyCode { get; set; }
+    public Guid BaseUomId { get; set; }
+    public string BaseUomCode { get; set; } = "";
+    public string TrackingMethod { get; set; } = "None";
+    public decimal QtyPerKit { get; set; }
 }
 
 public sealed record InboundLookupItem(Guid Id, string Code, string Name);
@@ -195,6 +216,13 @@ public sealed class ReceiptLine
     // ASN context (receive by ASN), base units
     public Guid? AsnLineId { get; set; }
     public decimal? AsnQuantity { get; set; }
+    // virtual kit component (BOM explode): the master group this line belongs to
+    public Guid? KitProductId { get; set; }
+    public string? KitCode { get; set; }
+    public string? KitName { get; set; }
+    public int? KitGroupNo { get; set; }
+    public decimal? KitQuantity { get; set; }
+    public decimal? QtyPerKit { get; set; }
 }
 
 public sealed class OpenPoRow
@@ -232,6 +260,13 @@ public sealed class PoReceiveLine
     public string? ExpectedLot { get; set; }
     public DateTime? ExpectedExpiry { get; set; }
     public string TrackingMethod { get; set; } = "None";
+    // virtual kit component (BOM explode): the master group this line belongs to
+    public Guid? KitProductId { get; set; }
+    public string? KitCode { get; set; }
+    public string? KitName { get; set; }
+    public int? KitGroupNo { get; set; }
+    public decimal? KitQuantity { get; set; }
+    public decimal? QtyPerKit { get; set; }
 }
 
 public sealed record InboundLocationItem(Guid Id, string Code, string? ZoneType);
@@ -339,6 +374,13 @@ public sealed class AsnLine
     public decimal PoReceived { get; set; }
     public decimal OnOtherAsns { get; set; }
     public decimal OverReceivePct { get; set; }
+    // virtual kit component (BOM explode): the master group this line belongs to
+    public Guid? KitProductId { get; set; }
+    public string? KitCode { get; set; }
+    public string? KitName { get; set; }
+    public int? KitGroupNo { get; set; }
+    public decimal? KitQuantity { get; set; }
+    public decimal? QtyPerKit { get; set; }
 }
 
 // F2 on the ASN page: open PO lines of the Storer + warehouse (+ supplier), any PO.
@@ -364,6 +406,14 @@ public sealed class AsnPoLineHit
     public DateTime? ExpectedExpiry { get; set; }
     public string TrackingMethod { get; set; } = "None";
     public string? SupplierCode { get; set; }
+    // PO line is a virtual kit component: kit + the PO's group number, kits ordered, parts per kit, lines in the group
+    public Guid? KitProductId { get; set; }
+    public string? KitCode { get; set; }
+    public string? KitName { get; set; }
+    public int? KitGroupNo { get; set; }
+    public decimal? KitQuantity { get; set; }
+    public decimal? QtyPerKit { get; set; }
+    public int KitLineCount { get; set; }
 }
 
 // Receive page: ASNs waiting to be received.

@@ -21,6 +21,8 @@ public interface IPoDocRepository
     Task<IReadOnlyList<PoReceiptRow>> GetReceiptsAsync(Guid poId, CancellationToken ct = default);
     Task<IReadOnlyList<ProductUnit>> GetUnitsAsync(IEnumerable<Guid> productIds, CancellationToken ct = default);
     Task<IReadOnlyList<ProductHit>> FindProductsAsync(Guid ownerId, string? search, int take, CancellationToken ct = default);
+    // Active BOM of a virtual kit of this Storer: the components to explode into (empty = not a virtual kit).
+    Task<IReadOnlyList<KitPartHit>> GetKitPartsAsync(Guid ownerId, Guid kitProductId, CancellationToken ct = default);
     Task<(IReadOnlyList<InboundLookupItem> Owners, IReadOnlyList<InboundLookupItem> Suppliers, IReadOnlyList<InboundLookupItem> Warehouses)> GetLookupsAsync(CancellationToken ct = default);
     // Insert / update. InvalidOperationException carries a Thai message.
     Task<Guid> SaveAsync(PoDocEdit doc, Guid userId, CancellationToken ct = default);
@@ -140,9 +142,11 @@ INSERT #hit SELECT DISTINCT l.PurchaseOrderId FROM master.Products p JOIN inboun
             WHERE po.Id = @id;
             SELECT l.Id, l.LineNumber, l.ProductId, p.Code AS ProductCode, p.Name AS ProductName, k.Code AS PackKeyCode,
                    l.UomId, bu.Code AS BaseUomCode, l.OrderUomId, ou.Code AS OrderUomCode, ISNULL(f.Factor, 1) AS OrderFactor,
-                   l.OrderQuantity, l.ExpectedQuantity, l.ReceivedQuantity, l.Status, l.ExpectedLot, l.ExpectedExpiry
+                   l.OrderQuantity, l.ExpectedQuantity, l.ReceivedQuantity, l.Status, l.ExpectedLot, l.ExpectedExpiry,
+                   l.KitProductId, kp.Code AS KitCode, kp.Name AS KitName, l.KitGroupNo, l.KitQuantity, l.QtyPerKit
             FROM inbound.PurchaseOrderLines l
             JOIN master.Products p ON p.Id = l.ProductId
+            LEFT JOIN master.Products kp ON kp.Id = l.KitProductId
             JOIN master.UnitsOfMeasure bu ON bu.Id = l.UomId
             LEFT JOIN master.PackKeys k ON k.Id = p.PackKeyId
             LEFT JOIN master.UnitsOfMeasure ou ON ou.Id = l.OrderUomId
@@ -176,11 +180,24 @@ INSERT #hit SELECT DISTINCT l.PurchaseOrderId FROM master.Products p JOIN inboun
         return rows.AsList();
     }
 
+    public async Task<IReadOnlyList<KitPartHit>> GetKitPartsAsync(Guid ownerId, Guid kitProductId, CancellationToken ct = default) =>
+        (await _db.QueryAsync<KitPartHit>(new CommandDefinition(@"
+            SELECT c.Id AS ProductId, c.Code, c.Name, k.Code AS PackKeyCode, c.BaseUomId, u.Code AS BaseUomCode, c.TrackingMethod,
+                   bl.QtyBase AS QtyPerKit
+            FROM master.Products kp
+            JOIN master.ProductBoms b ON b.KitProductId = kp.Id AND b.Status = 'Active'
+            JOIN master.ProductBomLines bl ON bl.BomId = b.Id
+            JOIN master.Products c ON c.Id = bl.ComponentProductId
+            JOIN master.UnitsOfMeasure u ON u.Id = c.BaseUomId
+            LEFT JOIN master.PackKeys k ON k.Id = c.PackKeyId
+            WHERE kp.Id = @kitProductId AND kp.OwnerId = @ownerId AND kp.KitType = 'Virtual'
+            ORDER BY bl.LineNumber", new { ownerId, kitProductId }, cancellationToken: ct))).AsList();
+
     public async Task<IReadOnlyList<ProductHit>> FindProductsAsync(Guid ownerId, string? search, int take, CancellationToken ct = default)
     {
         var s = string.IsNullOrWhiteSpace(search) ? null : search.Trim();
         var rows = await _db.QueryAsync<ProductHit>(new CommandDefinition(@"
-            SELECT TOP (@take) p.Id AS ProductId, p.Code, p.Name, k.Code AS PackKeyCode, p.BaseUomId, u.Code AS BaseUomCode, p.TrackingMethod,
+            SELECT TOP (@take) p.Id AS ProductId, p.Code, p.Name, k.Code AS PackKeyCode, p.BaseUomId, u.Code AS BaseUomCode, p.TrackingMethod, p.KitType,
                    (SELECT TOP 1 b.Barcode FROM master.ProductBarcodes b WHERE b.ProductId = p.Id AND b.Barcode = @s) AS MatchedBarcode,
                    (SELECT TOP 1 b.Barcode FROM master.ProductBarcodes b WHERE b.ProductId = p.Id AND b.IsActive = 1 ORDER BY b.IsPrimary DESC, b.Barcode) AS Barcode
             FROM master.Products p
@@ -248,8 +265,8 @@ INSERT #hit SELECT DISTINCT l.PurchaseOrderId FROM master.Products p JOIN inboun
                 throw new InvalidOperationException("PO มีการรับสินค้าแล้ว เปลี่ยนเจ้าของสินค้าไม่ได้");
         }
 
-        var products = (await _db.QueryAsync<(Guid Id, Guid? OwnerId, Guid BaseUomId)>(new CommandDefinition(
-            "SELECT Id, OwnerId, BaseUomId FROM master.Products WHERE Id IN @ids",
+        var products = (await _db.QueryAsync<(Guid Id, Guid? OwnerId, Guid BaseUomId, string KitType)>(new CommandDefinition(
+            "SELECT Id, OwnerId, BaseUomId, KitType FROM master.Products WHERE Id IN @ids",
             new { ids = d.Lines.Select(l => l.ProductId).Distinct().ToArray() }, cancellationToken: ct))).ToDictionary(x => x.Id);
         var units = (await GetUnitsAsync(d.Lines.Select(l => l.ProductId), ct)).ToLookup(u => u.ProductId);
         var n = 0;
@@ -258,6 +275,7 @@ INSERT #hit SELECT DISTINCT l.PurchaseOrderId FROM master.Products p JOIN inboun
             n++;
             if (!products.TryGetValue(l.ProductId, out var p)) throw new InvalidOperationException($"รายการ {n}: ไม่พบสินค้า");
             if (p.OwnerId != d.OwnerId) throw new InvalidOperationException($"รายการ {n}: สินค้าเป็นของเจ้าของอื่น");
+            if (p.KitType == "Virtual") throw new InvalidOperationException($"รายการ {n}: ชุดเสมือนไม่มีสต็อกของตัวเอง ต้องแตกเป็นชิ้นส่วน (เพิ่มรหัสชุดใหม่จากช่องเพิ่มสินค้า)");
             var q = l.OrderQuantity ?? 0m;
             if (q <= 0) throw new InvalidOperationException($"รายการ {n}: ใส่จำนวนมากกว่า 0");
             var unit = units[l.ProductId].FirstOrDefault(u => u.UomId == (l.OrderUomId ?? p.BaseUomId));
@@ -276,6 +294,7 @@ INSERT #hit SELECT DISTINCT l.PurchaseOrderId FROM master.Products p JOIN inboun
                 l.ReceivedQuantity = ex.Received;
             }
         }
+        await KitLines.CheckAsync(_db, d.OwnerId!.Value, d.Lines.Select(l => (l.KitProductId, l.KitGroupNo, l.KitQuantity, l.QtyPerKit, l.ProductId, l.ExpectedQuantity)).ToList(), ct);
         var keep = d.Lines.Where(l => l.Id.HasValue).Select(l => l.Id!.Value).ToHashSet();
         foreach (var (lid, ex) in existing)
             if (!keep.Contains(lid) && ex.Received > 0)
@@ -329,20 +348,23 @@ INSERT #hit SELECT DISTINCT l.PurchaseOrderId FROM master.Products p JOIN inboun
             {
                 id, lid = l.Id, l.LineNumber, l.ProductId, l.UomId, l.ExpectedQuantity, status, l.OrderUomId, l.OrderQuantity,
                 ExpectedLot = Trim(l.ExpectedLot, 50), ExpectedExpiry = l.ExpectedExpiry?.Date, userId,
+                l.KitProductId, l.KitGroupNo, l.KitQuantity, l.QtyPerKit,
             };
             if (l.Id is not null)
                 await _db.ExecuteAsync(new CommandDefinition(@"
                     UPDATE inbound.PurchaseOrderLines SET LineNumber = @LineNumber, ProductId = @ProductId, UomId = @UomId,
                         ExpectedQuantity = @ExpectedQuantity, Status = @status, OrderUomId = @OrderUomId, OrderQuantity = @OrderQuantity,
                         ExpectedLot = @ExpectedLot, ExpectedExpiry = @ExpectedExpiry,
+                        KitProductId = @KitProductId, KitGroupNo = @KitGroupNo, KitQuantity = @KitQuantity, QtyPerKit = @QtyPerKit,
                         UpdatedAt = SYSUTCDATETIME(), UpdatedBy = @userId, Version = Version + 1
                     WHERE Id = @lid AND PurchaseOrderId = @id", args, cancellationToken: ct));
             else
                 await _db.ExecuteAsync(new CommandDefinition(@"
                     INSERT INTO inbound.PurchaseOrderLines (Id, PurchaseOrderId, LineNumber, ProductId, UomId, ExpectedQuantity,
-                        ReceivedQuantity, Status, OrderUomId, OrderQuantity, ExpectedLot, ExpectedExpiry, CreatedAt, CreatedBy)
+                        ReceivedQuantity, Status, OrderUomId, OrderQuantity, ExpectedLot, ExpectedExpiry, CreatedAt, CreatedBy,
+                        KitProductId, KitGroupNo, KitQuantity, QtyPerKit)
                     VALUES (NEWID(), @id, @LineNumber, @ProductId, @UomId, @ExpectedQuantity, 0, 'Open', @OrderUomId, @OrderQuantity,
-                        @ExpectedLot, @ExpectedExpiry, SYSUTCDATETIME(), @userId)", args, cancellationToken: ct));
+                        @ExpectedLot, @ExpectedExpiry, SYSUTCDATETIME(), @userId, @KitProductId, @KitGroupNo, @KitQuantity, @QtyPerKit)", args, cancellationToken: ct));
         }
         // a quantity edit can complete / reopen a PO that already has receipts
         await _db.ExecuteAsync(new CommandDefinition(@"

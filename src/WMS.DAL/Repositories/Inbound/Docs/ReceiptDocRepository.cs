@@ -155,8 +155,10 @@ UNION SELECT h.Id FROM inbound.Asns a JOIN inbound.ReceivingHeaders h ON h.AsnId
                    rl.EntryQuantity, rl.ReceivedQuantity, rl.LocationId, l.Code AS LocationCode, rl.LotNumber, rl.ManufactureDate,
                    COALESCE(rl.ExpiryDate, lot.ExpiryDate) AS ExpiryDate, rl.PalletNumber, rl.LotAttrs,
                    pl.ExpectedQuantity AS Ordered, pl.ReceivedQuantity AS ReceivedBefore, lpo.PoNumber, lpo.Id AS PurchaseOrderId, rl.LinkedAt,
-                   rl.AsnLineId, al.Quantity AS AsnQuantity
+                   rl.AsnLineId, al.Quantity AS AsnQuantity,
+                   rl.KitProductId, kp.Code AS KitCode, kp.Name AS KitName, rl.KitGroupNo, rl.KitQuantity, rl.QtyPerKit
             FROM inbound.ReceivingLines rl
+            LEFT JOIN master.Products kp ON kp.Id = rl.KitProductId
             JOIN master.Products p ON p.Id = rl.ProductId
             JOIN master.UnitsOfMeasure bu ON bu.Id = rl.UomId
             JOIN master.Locations l ON l.Id = rl.LocationId
@@ -209,9 +211,11 @@ UNION SELECT h.Id FROM inbound.Asns a JOIN inbound.ReceivingHeaders h ON h.AsnId
         var rows = await _db.QueryAsync<PoReceiveLine>(new CommandDefinition(@"
             SELECT l.Id AS PurchaseOrderLineId, l.LineNumber, l.ProductId, p.Code AS ProductCode, p.Name AS ProductName, p.TrackingMethod,
                    l.UomId, bu.Code AS BaseUomCode, l.OrderUomId, l.ExpectedQuantity AS Ordered, l.ReceivedQuantity AS Received,
-                   l.Status, l.ExpectedLot, l.ExpectedExpiry
+                   l.Status, l.ExpectedLot, l.ExpectedExpiry,
+                   l.KitProductId, kp.Code AS KitCode, kp.Name AS KitName, l.KitGroupNo, l.KitQuantity, l.QtyPerKit
             FROM inbound.PurchaseOrderLines l
             JOIN master.Products p ON p.Id = l.ProductId
+            LEFT JOIN master.Products kp ON kp.Id = l.KitProductId
             JOIN master.UnitsOfMeasure bu ON bu.Id = l.UomId
             WHERE l.PurchaseOrderId = @poId AND l.Status <> 'Cancelled'
             ORDER BY l.LineNumber", new { poId }, cancellationToken: ct));
@@ -284,7 +288,7 @@ UNION SELECT h.Id FROM inbound.Asns a JOIN inbound.ReceivingHeaders h ON h.AsnId
             d.OwnerId = asn.OwnerId;
             d.WarehouseId = asn.WarehouseId;
             asnLines = (await _db.QueryAsync<AsnLineInfo>(new CommandDefinition(
-                "SELECT Id, PurchaseOrderLineId, ProductId, LpnNumber FROM inbound.AsnLines WHERE AsnId = @asnId", new { asnId }, cancellationToken: ct)))
+                "SELECT Id, PurchaseOrderLineId, ProductId, LpnNumber, KitGroupNo FROM inbound.AsnLines WHERE AsnId = @asnId", new { asnId }, cancellationToken: ct)))
                 .ToDictionary(x => x.Id);
             foreach (var l in d.Lines)
             {
@@ -342,6 +346,15 @@ UNION SELECT h.Id FROM inbound.Asns a JOIN inbound.ReceivingHeaders h ON h.AsnId
                 if (d.Mode == "ASN" && asnLines[l.AsnLineId!.Value].ProductId != l.ProductId) throw new InvalidOperationException($"รายการ {n}: สินค้าไม่ตรงกับ ASN");
             }
             else { l.PurchaseOrderLineId = null; l.AsnLineId = null; }
+            // kit component: PO / ASN lines take the kit from the PO line (group = PO group, or the ASN's group);
+            // blind lines keep what the screen exploded (checked below)
+            if (d.Mode != "Blind")
+            {
+                var pol = poLines[l.PurchaseOrderLineId!.Value];
+                l.KitProductId = pol.KitProductId; l.QtyPerKit = pol.QtyPerKit;
+                l.KitGroupNo = pol.KitProductId is null ? null : d.Mode == "ASN" ? asnLines[l.AsnLineId!.Value].KitGroupNo ?? pol.KitGroupNo : pol.KitGroupNo;
+            }
+            else if (l.KitProductId is null || l.KitGroupNo is not (> 0) || l.QtyPerKit is not (> 0)) { l.KitProductId = null; l.KitGroupNo = null; l.QtyPerKit = null; }
             l.LotNumber = Trim(l.LotNumber, 50);
             l.PalletNumber = Trim(l.PalletNumber, 50);
         }
@@ -359,6 +372,22 @@ UNION SELECT h.Id FROM inbound.Asns a JOIN inbound.ReceivingHeaders h ON h.AsnId
                         $"{pol.ProductCode}: รับเกิน {pol.PoNumber} · ค้างรับ {Math.Max(0, pol.Ordered - pol.Received):0.####} {pol.BaseUomCode}" +
                         (pol.OverReceivePct > 0 ? $" · ยอมรับเกินได้ {pol.OverReceivePct:0.##}%" : " · PO นี้ไม่อนุญาตให้รับเกิน"));
             }
+        }
+        // kit groups: one kit per group; kits received in this receipt = whole kits over the parts (parts are counted
+        // as they arrive, so a short part just lowers the kit count)
+        foreach (var g in d.Lines.Where(l => l.KitGroupNo is not null).GroupBy(l => l.KitGroupNo))
+        {
+            if (g.Select(l => l.KitProductId).Distinct().Count() != 1) throw new InvalidOperationException($"ชุดที่ {g.Key}: ชิ้นส่วนต้องเป็นชุดเดียวกัน");
+            var kits = Math.Floor(g.Min(l => l.ReceivedQuantity / l.QtyPerKit!.Value) + 0.000001m);
+            foreach (var l in g) l.KitQuantity = kits;
+        }
+        if (d.Mode == "Blind")
+        {
+            var kitIds = d.Lines.Where(l => l.KitProductId is not null).Select(l => l.KitProductId!.Value).Distinct().ToArray();
+            if (kitIds.Length > 0 && await _db.ExecuteScalarAsync<int>(new CommandDefinition(
+                    "SELECT COUNT(*) FROM master.Products WHERE Id IN @kitIds AND OwnerId = @o AND KitType = 'Virtual'",
+                    new { kitIds, o = d.OwnerId }, cancellationToken: ct)) != kitIds.Length)
+                throw new InvalidOperationException("ชุดสินค้าในรายการไม่ใช่ชุดเสมือนของเจ้าของสินค้านี้");
         }
         d.AsnCloseReason = Trim(d.AsnCloseReason, 500);
         d.BlindReason = Trim(d.BlindReason, 200);
@@ -407,14 +436,17 @@ UNION SELECT h.Id FROM inbound.Asns a JOIN inbound.ReceivingHeaders h ON h.AsnId
         foreach (var l in d.Lines)
             await _db.ExecuteAsync(new CommandDefinition(@"
                 INSERT INTO inbound.ReceivingLines (Id, ReceivingHeaderId, LineNumber, PurchaseOrderLineId, ProductId, UomId, OwnerId, LocationId,
-                    ReceivedQuantity, LotNumber, PalletNumber, EntryUomId, EntryQuantity, ManufactureDate, ExpiryDate, AsnLineId, LotAttrs, LineKey, CreatedAt, CreatedBy)
+                    ReceivedQuantity, LotNumber, PalletNumber, EntryUomId, EntryQuantity, ManufactureDate, ExpiryDate, AsnLineId, LotAttrs, LineKey,
+                    KitProductId, KitGroupNo, KitQuantity, QtyPerKit, CreatedAt, CreatedBy)
                 VALUES (NEWID(), @id, @LineNumber, @PurchaseOrderLineId, @ProductId, @UomId, @OwnerId, @LocationId,
-                    @ReceivedQuantity, @LotNumber, @PalletNumber, @EntryUomId, @EntryQuantity, @ManufactureDate, @ExpiryDate, @AsnLineId, @LotAttrs, @LineKey, SYSUTCDATETIME(), @userId)",
+                    @ReceivedQuantity, @LotNumber, @PalletNumber, @EntryUomId, @EntryQuantity, @ManufactureDate, @ExpiryDate, @AsnLineId, @LotAttrs, @LineKey,
+                    @KitProductId, @KitGroupNo, @KitQuantity, @QtyPerKit, SYSUTCDATETIME(), @userId)",
                 new
                 {
                     id, l.LineNumber, l.PurchaseOrderLineId, l.ProductId, l.UomId, OwnerId = d.OwnerId!.Value, l.LocationId, l.ReceivedQuantity,
                     l.LotNumber, l.PalletNumber, l.EntryUomId, l.EntryQuantity, ManufactureDate = l.ManufactureDate?.Date,
-                    ExpiryDate = l.ExpiryDate?.Date, l.AsnLineId, l.LotAttrs, LineKey = l.LineKey ?? Guid.NewGuid(), userId,
+                    ExpiryDate = l.ExpiryDate?.Date, l.AsnLineId, l.LotAttrs, LineKey = l.LineKey ?? Guid.NewGuid(),
+                    l.KitProductId, l.KitGroupNo, KitQuantity = l.KitGroupNo is null ? null : l.KitQuantity, l.QtyPerKit, userId,
                 }, cancellationToken: ct));
         if (d.AsnId is { } draftAsn)
             await _db.ExecuteAsync(new CommandDefinition(
@@ -447,9 +479,11 @@ UNION SELECT h.Id FROM inbound.Asns a JOIN inbound.ReceivingHeaders h ON h.AsnId
         foreach (var l in d.Lines)
             await _db.ExecuteAsync(new CommandDefinition(@"
                 UPDATE inbound.ReceivingLines SET EntryUomId = @EntryUomId, EntryQuantity = @EntryQuantity,
-                    ManufactureDate = @ManufactureDate, ExpiryDate = @ExpiryDate, AsnLineId = @AsnLineId, LotAttrs = @LotAttrs
+                    ManufactureDate = @ManufactureDate, ExpiryDate = @ExpiryDate, AsnLineId = @AsnLineId, LotAttrs = @LotAttrs,
+                    KitProductId = @KitProductId, KitGroupNo = @KitGroupNo, KitQuantity = @KitQuantity, QtyPerKit = @QtyPerKit
                 WHERE ReceivingHeaderId = @headerId AND LineNumber = @LineNumber",
-                new { headerId, l.EntryUomId, l.EntryQuantity, ManufactureDate = l.ManufactureDate?.Date, ExpiryDate = l.ExpiryDate?.Date, l.AsnLineId, l.LotAttrs, l.LineNumber },
+                new { headerId, l.EntryUomId, l.EntryQuantity, ManufactureDate = l.ManufactureDate?.Date, ExpiryDate = l.ExpiryDate?.Date, l.AsnLineId, l.LotAttrs, l.LineNumber,
+                      l.KitProductId, l.KitGroupNo, KitQuantity = l.KitGroupNo is null ? null : l.KitQuantity, l.QtyPerKit },
                 cancellationToken: ct));
         if (d.AsnId is { } asnId)
         {
@@ -557,9 +591,11 @@ UNION SELECT h.Id FROM inbound.Asns a JOIN inbound.ReceivingHeaders h ON h.AsnId
                 nextNo++;
                 await _db.ExecuteAsync(new CommandDefinition(@"
                     INSERT INTO inbound.ReceivingLines (Id, ReceivingHeaderId, LineNumber, PurchaseOrderLineId, ProductId, UomId, OwnerId, LocationId,
-                        ReceivedQuantity, LotNumber, PalletNumber, LotId, PalletId, EntryUomId, EntryQuantity, ManufactureDate, ExpiryDate, LotAttrs, CreatedAt, CreatedBy)
+                        ReceivedQuantity, LotNumber, PalletNumber, LotId, PalletId, EntryUomId, EntryQuantity, ManufactureDate, ExpiryDate, LotAttrs,
+                        KitProductId, KitGroupNo, KitQuantity, QtyPerKit, CreatedAt, CreatedBy)
                     SELECT NEWID(), ReceivingHeaderId, @nextNo, NULL, ProductId, UomId, OwnerId, LocationId,
-                        @rest, LotNumber, PalletNumber, LotId, PalletId, UomId, @rest, ManufactureDate, ExpiryDate, LotAttrs, SYSUTCDATETIME(), @userId
+                        @rest, LotNumber, PalletNumber, LotId, PalletId, UomId, @rest, ManufactureDate, ExpiryDate, LotAttrs,
+                        KitProductId, KitGroupNo, KitQuantity, QtyPerKit, SYSUTCDATETIME(), @userId
                     FROM inbound.ReceivingLines WHERE Id = @id",
                     new { nextNo, rest, userId, id = rl.Id }, cancellationToken: ct));
             }
@@ -652,7 +688,7 @@ UNION SELECT h.Id FROM inbound.Asns a JOIN inbound.ReceivingHeaders h ON h.AsnId
         if (arr.Length == 0) return Array.Empty<PoLineInfo>();
         var rows = await _db.QueryAsync<PoLineInfo>(new CommandDefinition(@"
             SELECT pl.Id, pl.PurchaseOrderId, po.PoNumber, po.Status AS PoStatus, pl.ProductId, p.Code AS ProductCode, bu.Code AS BaseUomCode,
-                   pl.ExpectedQuantity AS Ordered, pl.ReceivedQuantity AS Received, po.OverReceivePct
+                   pl.ExpectedQuantity AS Ordered, pl.ReceivedQuantity AS Received, po.OverReceivePct, pl.KitProductId, pl.KitGroupNo, pl.QtyPerKit
             FROM inbound.PurchaseOrderLines pl
             JOIN inbound.PurchaseOrders po ON po.Id = pl.PurchaseOrderId
             JOIN master.Products p ON p.Id = pl.ProductId
@@ -673,6 +709,9 @@ UNION SELECT h.Id FROM inbound.Asns a JOIN inbound.ReceivingHeaders h ON h.AsnId
         public decimal Ordered { get; set; }
         public decimal Received { get; set; }
         public decimal OverReceivePct { get; set; }
+        public Guid? KitProductId { get; set; }
+        public int? KitGroupNo { get; set; }
+        public decimal? QtyPerKit { get; set; }
     }
 
     private sealed class AsnLineInfo
@@ -681,6 +720,7 @@ UNION SELECT h.Id FROM inbound.Asns a JOIN inbound.ReceivingHeaders h ON h.AsnId
         public Guid PurchaseOrderLineId { get; set; }
         public Guid ProductId { get; set; }
         public string? LpnNumber { get; set; }
+        public int? KitGroupNo { get; set; }
     }
 
     private static string? Trim(string? s, int max)

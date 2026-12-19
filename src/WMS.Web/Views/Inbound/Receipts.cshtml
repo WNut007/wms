@@ -226,18 +226,34 @@
                                             </template>
                                         </tbody>
                                         <template x-for="g in viewGroups()" :key="'g' + g.key">
-                                        <tbody>
+                                        <tbody :class="{ kitc: g.kit }">
                                             <template x-if="g.lpn !== null">
                                                 <tr class="lpn-h"><td class="fz" style="left:0"><span class="tk" :class="{ on: grpDone(g) }" x-text="grpDone(g) ? '✓' : ''"></span></td>
                                                     <td :colspan="lotCols().length + 9"><span class="lpn-b" x-text="g.type || 'LPN'"></span><span class="mono" x-text="g.lpn || 'ไม่มีเลข LPN'"></span>
                                                         <small class="dim" style="margin-left:8px" x-text="grpText(g)"></small>
                                                         <template x-if="editable() && g.lpn && !grpDone(g)"><button type="button" class="bt sm" style="height:26px;margin-left:10px" @@click="confirmLpn(g.lpn)"><i class="ti ti-check"></i>ยืนยันพาเลทนี้ตาม ASN</button></template></td></tr>
                                             </template>
+                                            <template x-if="g.kit">
+                                                <tr class="kit-h">
+                                                    <td class="fz" style="left:0;text-align:center"><i class="ti ti-packages" aria-hidden="true"></i></td>
+                                                    <td class="fz fzl" colspan="4" style="left:40px"><div class="kh">
+                                                        <span class="kit-chip">ชุดเสมือน</span><b class="mono" x-text="g.kit.kitCode"></b><span class="kn" x-text="g.kit.kitName" :title="g.kit.kitName"></span>
+                                                        <template x-if="editable()"><span class="kq">ใส่ <input class="in mono num" inputmode="numeric" placeholder="—" @@change="kitFill(g.kit.kitGroupNo, $event.target.value, $event)" @@keydown.enter.prevent="$event.target.blur()" aria-label="ใส่จำนวนชุดให้ชิ้นส่วนทุกตัว"> ชุด</span></template>
+                                                        <template x-if="editable() && rec.mode === 'Blind'"><button type="button" class="ib del" title="ลบทั้งชุด" @@click.stop="delKit(g.kit.kitGroupNo)"><i class="ti ti-trash"></i></button></template>
+                                                    </div></td>
+                                                    <td :colspan="lotCols().length + 6"><span class="kh" style="display:inline-flex">
+                                                        <span>ครั้งนี้ครบ <b class="mono" x-text="fmt(kitGot(g.kit.kitGroupNo))"></b> ชุด</span>
+                                                        <template x-if="g.kit.kitOrdered"><span class="dim" x-text="'· ' + (rec.mode === 'ASN' ? 'ตาม ASN ' : 'สั่ง ') + fmt(g.kit.kitOrdered) + ' ชุด'"></span></template>
+                                                        <template x-if="editable() && kitShort(g.kit.kitGroupNo)"><span class="warn-s" style="display:inline" x-text="'· ชิ้นส่วนขาด ' + kitShort(g.kit.kitGroupNo) + ' ตัว (รับเข้าสต็อกตามจริงทีละชิ้นส่วน)'"></span></template>
+                                                        <span class="dim" x-text="'· สแกนบาร์โค้ดชุด = +1 ชุดทุกชิ้นส่วน'" x-show="editable()"></span>
+                                                    </span></td>
+                                                </tr>
+                                            </template>
                                             <template x-for="x in g.rows" :key="x.l.key">
                                                 <tr :data-id="x.l.key" :class="lineCls(x)" @@click="lineIdx = x.i" :data-line="x.i" :data-errrow="'รายการ ' + (x.l.poLineNumber || (x.i + 1)) + ' · ' + x.l.productCode">
                                                     <td class="mono dim fz" style="left:0" x-text="x.l.poLineNumber || (x.i + 1)"></td>
                                                     <td class="fz" style="left:40px">
-                                                        <span class="pc"><b class="mono" x-text="x.l.productCode"></b></span><span class="pn" x-text="x.l.productName" :title="x.l.productName"></span>
+                                                        <span class="pc"><i class="ti ti-corner-down-right kit-arr" x-show="x.l.kitGroupNo" aria-hidden="true"></i><b class="mono" x-text="x.l.productCode"></b><span class="kit-per mono" x-show="x.l.kitGroupNo" x-text="'×' + fmt(x.l.qtyPerKit) + ' / ชุด'"></span></span><span class="pn" x-text="x.l.productName" :title="x.l.productName"></span>
                                                         <div class="p2" x-html="lineSub(x.l)"></div>
                                                     </td>
                                                     <td class="num fz" style="left:300px">
@@ -295,7 +311,7 @@
                                                         <template x-if="!editable()"><span class="mono" x-text="x.l.palletNumber || '—'"></span></template>
                                                     </td>
                                                     <td class="act" :style="editable() ? '' : 'padding:0'">
-                                                        <template x-if="editable() && rec.mode === 'Blind'"><button type="button" class="ib del" title="ลบรายการ (Delete)" @@click.stop="delLine(x.i)"><i class="ti ti-trash"></i></button></template>
+                                                        <template x-if="editable() && rec.mode === 'Blind'"><button type="button" class="ib del" :title="x.l.kitGroupNo ? 'ลบทั้งชุด' : 'ลบรายการ (Delete)'" @@click.stop="delLine(x.i)"><i class="ti ti-trash"></i></button></template>
                                                         <template x-if="editable() && rec.mode === 'PO'"><button type="button" class="ib del" title="เติมจำนวนค้างรับของบรรทัดนี้" @@click.stop="fillOne(x.l)"><i class="ti ti-arrow-bar-to-down"></i></button></template>
                                                     </td>
                                                 </tr>

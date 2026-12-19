@@ -198,31 +198,44 @@
                                                     <td class="go"><button type="button" class="bt pri sm" title="เพิ่ม (Enter)" @@click="addEnt()"><i class="ti ti-plus"></i>เพิ่ม</button></td>
                                                 </tr>
                                             </template>
-                                            <template x-for="x in viewLines()" :key="x.l.key">
+                                        </tbody>
+                                        <template x-for="(x, vi) in viewLines()" :key="x.l.key">
+                                            <tbody :class="{ kitc: x.l.kitGroupNo }">
+                                                <tr class="kit-h" x-show="kitHead(vi)">
+                                                    <td colspan="9"><span class="kh">
+                                                        <i class="ti ti-packages" aria-hidden="true"></i><span class="kit-chip">ชุดเสมือน</span><b class="mono" x-text="x.l.kitCode"></b><span class="kn" x-text="x.l.kitName"></span>
+                                                        <span class="kq"><template x-if="editable() && !kitReceived(x.l.kitGroupNo)"><input class="in mono num" inputmode="decimal" :value="fmt(x.l.kitQuantity)" @@change="kitSetQty(x.l.kitGroupNo, $event.target.value, $event)" @@keydown.enter.prevent="$event.target.blur()" aria-label="จำนวนชุด"></template><template x-if="!(editable() && !kitReceived(x.l.kitGroupNo))"><b class="mono" x-text="fmt(x.l.kitQuantity)"></b></template> ชุด</span>
+                                                        <span class="dim" x-show="!isNew" x-text="'· รับครบแล้ว ' + fmt(kitDone(x.l.kitGroupNo)) + ' ชุด'"></span>
+                                                        <span class="dim">· แตกเป็นชิ้นส่วนด้านล่าง</span>
+                                                        <template x-if="editable() && !kitReceived(x.l.kitGroupNo)"><button type="button" class="ib del" title="ลบทั้งชุด" @@click.stop="delKit(x.l.kitGroupNo)"><i class="ti ti-trash"></i></button></template>
+                                                    </span></td>
+                                                </tr>
                                                 <tr :data-id="x.l.key" :class="{ lsel: lineIdx === x.i, full: !isNew && remaining(x.l) <= 0 }" @@click="lineIdx = x.i">
                                                     <td class="mono dim" x-text="x.i + 1"></td>
                                                     <td>
-                                                        <span class="pc"><b class="mono" x-text="x.l.productCode"></b></span><span class="pn" x-text="x.l.productName" :title="x.l.productName"></span>
+                                                        <span class="pc"><i class="ti ti-corner-down-right kit-arr" x-show="x.l.kitGroupNo" aria-hidden="true"></i><b class="mono" x-text="x.l.productCode"></b><span class="kit-per mono" x-show="x.l.kitGroupNo" x-text="'×' + fmt(x.l.qtyPerKit) + ' / ชุด'"></span></span><span class="pn" x-text="x.l.productName" :title="x.l.productName"></span>
                                                         <div class="p2" x-text="lineSub(x.l)"></div>
                                                     </td>
                                                     <td class="num">
-                                                        <template x-if="editable()"><input class="in mono num" inputmode="decimal" x-model="x.l.orderQuantity" :class="{ bad: bad('q' + x.i) }"></template>
-                                                        <template x-if="!editable()"><span class="mono" x-text="fmt(x.l.orderQuantity)"></span></template>
+                                                        <template x-if="editable() && !x.l.kitGroupNo"><input class="in mono num" inputmode="decimal" x-model="x.l.orderQuantity" :class="{ bad: bad('q' + x.i) }"></template>
+                                                        <template x-if="!editable() || x.l.kitGroupNo"><span class="mono" x-text="fmt(x.l.orderQuantity)" :title="x.l.kitGroupNo ? 'ชิ้นส่วนของชุด แก้จำนวนชุดที่แถวชุดด้านบน' : ''"></span></template>
                                                     </td>
                                                     <td>
-                                                        <template x-if="editable()"><select class="in" x-model="x.l.orderUomId">
+                                                        <template x-if="editable() && !x.l.kitGroupNo"><select class="in" x-model="x.l.orderUomId">
                                                             <template x-for="u in unitsOf(x.l.productId)" :key="u.uomId"><option :value="u.uomId" x-text="u.code + (u.qtyPerBase !== 1 ? ' ×' + fmt(u.qtyPerBase) : '')" :selected="u.uomId === x.l.orderUomId"></option></template>
                                                         </select></template>
-                                                        <template x-if="!editable()"><span class="mono" x-text="unitCode(x.l.productId, x.l.orderUomId) || x.l.baseUomCode"></span></template>
+                                                        <template x-if="!editable() || x.l.kitGroupNo"><span class="mono" x-text="unitCode(x.l.productId, x.l.orderUomId) || x.l.baseUomCode"></span></template>
                                                     </td>
                                                     <td class="num"><b class="mono" x-text="fmt(baseOf(x.l))"></b> <small class="dim" x-text="x.l.baseUomCode"></small>
                                                         <template x-if="editable() && x.l.receivedQuantity > 0 && baseOf(x.l) < x.l.receivedQuantity"><span class="ovr" x-text="'น้อยกว่าที่รับแล้ว ' + fmt(x.l.receivedQuantity)"></span></template></td>
                                                     <td class="num done" :style="isNew ? 'padding:0' : ''"><template x-if="!isNew"><span><b class="mono" x-text="fmt(x.l.receivedQuantity)"></b><span class="u" x-text="x.l.receivedQuantity ? inUnits(x.l.productId, x.l.receivedQuantity) : '—'"></span></span></template></td>
                                                     <td class="num rem" :style="isNew ? 'padding:0' : ''"><template x-if="!isNew"><span><b class="mono" x-text="fmt(remaining(x.l))"></b><span class="u" x-text="remaining(x.l) > 0 ? inUnits(x.l.productId, remaining(x.l)) : '—'"></span></span></template></td>
                                                     <td :style="isNew ? 'padding:0' : ''"><template x-if="!isNew"><span class="chip" :class="lineChip(x.l)" x-text="lineLabel(x.l)"></span></template></td>
-                                                    <td class="act" :style="editable() ? '' : 'padding:0'"><template x-if="editable() && !(x.l.receivedQuantity > 0)"><button type="button" class="ib del" title="ลบรายการ (Delete)" @@click.stop="delLine(x.i)"><i class="ti ti-trash"></i></button></template></td>
+                                                    <td class="act" :style="editable() ? '' : 'padding:0'"><template x-if="editable() && !(x.l.receivedQuantity > 0)"><button type="button" class="ib del" :title="x.l.kitGroupNo ? 'ลบทั้งชุด' : 'ลบรายการ (Delete)'" @@click.stop="delLine(x.i)"><i class="ti ti-trash"></i></button></template></td>
                                                 </tr>
-                                            </template>
+                                            </tbody>
+                                        </template>
+                                        <tbody>
                                             <tr class="emp" x-show="rec.lines.length === 0"><td colspan="9"><div class="empty">@EmptyTray.Icon<h3>ยังไม่มีรายการสินค้า</h3><p>พิมพ์รหัส ชื่อ หรือบาร์โค้ดที่แถวบนสุด ใส่จำนวน แล้วกด Enter · F2 ค้นหาแบบเต็ม</p></div></td></tr>
                                         <tr class="gfill" aria-hidden="true"><td colspan="9"></td></tr></tbody>
                                         <tfoot x-show="rec.lines.length > 0"><tr><td></td><td><b>รวม</b></td><td></td><td></td><td class="num"><b class="mono" x-text="fmt(kpi().ordered)"></b></td>

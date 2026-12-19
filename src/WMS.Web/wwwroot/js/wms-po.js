@@ -122,7 +122,8 @@
                         return {
                             id: l.id, key: l.id, productId: l.productId, productCode: l.productCode, productName: l.productName, packKeyCode: l.packKeyCode,
                             baseUomCode: l.baseUomCode, orderUomId: str(l.orderUomId || l.uomId), orderQuantity: String(l.orderQuantity != null ? l.orderQuantity : l.expectedQuantity),
-                            expectedQuantity: l.expectedQuantity, receivedQuantity: l.receivedQuantity, status: l.status, expectedLot: l.expectedLot, expectedExpiry: l.expectedExpiry
+                            expectedQuantity: l.expectedQuantity, receivedQuantity: l.receivedQuantity, status: l.status, expectedLot: l.expectedLot, expectedExpiry: l.expectedExpiry,
+                            kitProductId: l.kitProductId || null, kitCode: l.kitCode, kitName: l.kitName, kitGroupNo: l.kitGroupNo || null, kitQuantity: l.kitQuantity, qtyPerKit: l.qtyPerKit
                         };
                     })
                 };
@@ -206,7 +207,11 @@
                     id: r.id, ownerId: nul(r.ownerId), supplierId: nul(r.supplierId), warehouseId: r.warehouseId || EMPTY, orderDate: nul(r.orderDate),
                     expectedDate: nul(r.expectedDate), externalRef: nul(r.externalRef), source: r.source || 'Manual', overReceivePct: num(r.overReceivePct) || 0,
                     notes: nul(r.notes),
-                    lines: r.lines.map(function (l) { return { id: l.id, productId: l.productId, orderUomId: nul(l.orderUomId), orderQuantity: num(l.orderQuantity) }; })
+                    lines: r.lines.map(function (l) {
+                        var o = { id: l.id, productId: l.productId, orderUomId: nul(l.orderUomId), orderQuantity: num(l.orderQuantity) };
+                        if (l.kitGroupNo) { o.kitProductId = l.kitProductId; o.kitGroupNo = l.kitGroupNo; o.kitQuantity = num(l.kitQuantity); o.qtyPerKit = num(l.qtyPerKit); }
+                        return o;
+                    })
                 };
             },
             ownerChanged: function () {
@@ -343,8 +348,40 @@
                 if (self.onlyOpen) ls = ls.filter(function (x) { return self.remaining(x.l) > 0; });
                 return ls;
             },
+            // ---------- virtual kit (BOM explode): component lines grouped by kitGroupNo ----------
+            kitHead: function (vi) { var v = this.viewLines(), l = v[vi] && v[vi].l; return !!(l && l.kitGroupNo) && (vi === 0 || v[vi - 1].l.kitGroupNo !== l.kitGroupNo); },
+            kitLines: function (g) { return this.rec.lines.filter(function (l) { return l.kitGroupNo === g; }); },
+            kitReceived: function (g) { return this.kitLines(g).some(function (l) { return l.receivedQuantity > 0; }); },
+            kitDone: function (g) { var ls = this.kitLines(g); return ls.length ? Math.floor(Math.min.apply(null, ls.map(function (l) { return (l.receivedQuantity || 0) / (l.qtyPerKit || 1); })) + 1e-9) : 0; },
+            kitSetQty: function (g, v, ev) {
+                var q = num(v);
+                if (!(q > 0)) { oms.toast('จำนวนชุดต้องมากกว่า 0'); if (ev) ev.target.value = fmt(this.kitLines(g)[0].kitQuantity); return; }
+                this.kitLines(g).forEach(function (l) { l.kitQuantity = q; l.orderUomId = l.baseUomId || l.orderUomId; l.orderQuantity = String(r4(q * l.qtyPerKit)); });
+            },
+            delKit: function (g) {
+                var self = this, ls = self.kitLines(g);
+                if (self.kitReceived(g)) { oms.toast('ชุดนี้รับสินค้าแล้วบางส่วน ลบไม่ได้'); return; }
+                oms.ask({ title: 'ลบทั้งชุด?', message: 'ลบ ' + ls[0].kitCode + ' และชิ้นส่วน ' + ls.length + ' รายการออกจาก PO', ok: 'ลบทั้งชุด', danger: true })
+                    .then(function (y) { if (y) { self.rec.lines = self.rec.lines.filter(function (l) { return l.kitGroupNo !== g; }); self.lineIdx = -1; } });
+            },
+            addKit: function (p, kits) {
+                var self = this;
+                return P.getJson('/Inbound/PurchaseOrders/KitParts?' + new URLSearchParams({ owner: self.rec.ownerId, kit: p.productId }).toString()).then(function (j) {
+                    self.mergeUnits(j.units);
+                    var g = self.rec.lines.reduce(function (m, l) { return Math.max(m, l.kitGroupNo || 0); }, 0) + 1;
+                    j.parts.forEach(function (c) {
+                        self.rec.lines.push({
+                            id: null, key: 'n' + Date.now() + Math.random(), productId: c.productId, productCode: c.code, productName: c.name, packKeyCode: c.packKeyCode,
+                            baseUomCode: c.baseUomCode, baseUomId: c.baseUomId, orderUomId: c.baseUomId, orderQuantity: String(r4(kits * c.qtyPerKit)), expectedQuantity: 0,
+                            receivedQuantity: 0, status: 'Open', kitProductId: p.productId, kitCode: p.code, kitName: p.name, kitGroupNo: g, kitQuantity: kits, qtyPerKit: c.qtyPerKit
+                        });
+                    });
+                    oms.toast('แตก ' + p.code + ' เป็น ' + j.parts.length + ' ชิ้นส่วน');
+                });
+            },
             delLine: function (i) {
                 var self = this, l = self.rec.lines[i];
+                if (l.kitGroupNo) { self.delKit(l.kitGroupNo); return; }
                 if (l.receivedQuantity > 0) { oms.toast('ลบบรรทัดที่รับสินค้าแล้วไม่ได้'); return; }
                 oms.ask({ title: 'ลบรายการ?', message: 'ลบ ' + l.productCode + ' ออกจาก PO', ok: 'ลบ', danger: true })
                     .then(function (y) { if (y) { self.rec.lines.splice(i, 1); self.lineIdx = -1; } });
@@ -385,7 +422,15 @@
                 var self = this, p = self.ent.pick;
                 if (!p) { self.scan(); return; }
                 if (!(self.entBase() > 0)) { oms.toast('ใส่จำนวน'); self.$refs.entQty && self.$refs.entQty.focus(); return; }
-                var same = self.rec.lines.find(function (l) { return l.productId === p.productId && l.orderUomId === self.ent.uomId && !l.receivedQuantity; });
+                if (p.kitType === 'Virtual') {
+                    // a virtual kit has no stock of its own: explode into its BOM components (kits in the kit's base unit)
+                    self.addKit(p, self.entBase()).then(function () {
+                        if (self.errs.lines) { var e = Object.assign({}, self.errs); delete e.lines; self.errs = e; }
+                        self.resetEnt(); self.$nextTick(function () { self.$refs.entScan && self.$refs.entScan.focus(); });
+                    }).catch(function (e) { oms.toast(e.message); });
+                    return;
+                }
+                var same = self.rec.lines.find(function (l) { return l.productId === p.productId && l.orderUomId === self.ent.uomId && !l.receivedQuantity && !l.kitGroupNo; });
                 if (same) { same.orderQuantity = String(r4(num(same.orderQuantity) + num(self.ent.qty))); oms.toast('รวมกับรายการเดิม ' + p.code); }
                 else self.rec.lines.push({
                     id: null, key: 'n' + Date.now() + Math.random(), productId: p.productId, productCode: p.code, productName: p.name, packKeyCode: p.packKeyCode,
