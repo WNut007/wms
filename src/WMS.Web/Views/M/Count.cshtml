@@ -15,8 +15,8 @@
                 <template x-for="r in rows" :key="r.id">
                     <a class="it" href="#" @@click.prevent="open(r.id)">
                         <span class="ico"><i class="ti ti-checklist"></i></span>
-                        <div class="tx"><b class="mono" x-text="r.no"></b><small x-text="[r.scope ? 'ตำแหน่ง ' + r.scope : 'ทั้งคลัง', 'เริ่มโดย ' + r.by].join(' · ')"></small></div>
-                        <span class="n" style="display:flex;flex-direction:column;align-items:flex-end;gap:2px"><span x-text="r.counted + ' / ' + r.lines"></span><span class="pill" :class="r.counted ? 'warn' : 'info'" x-text="r.counted ? 'กำลังนับ' : 'รอนับ'"></span></span>
+                        <div class="tx"><b class="mono" x-text="r.no"></b><small x-text="[r.scope, 'เริ่มโดย ' + r.by].join(' · ')"></small></div>
+                        <span class="n" style="display:flex;flex-direction:column;align-items:flex-end;gap:2px"><span x-text="r.round > 1 ? r.lines + ' รายการ' : r.counted + ' / ' + r.lines"></span><span class="pill" :class="r.round > 1 || r.counted ? 'warn' : 'info'" x-text="r.round > 1 ? 'นับซ้ำ' : r.counted ? 'กำลังนับ' : 'รอนับ'"></span></span>
                     </a>
                 </template>
                 <div class="it" x-show="!loading && !rows.length" x-cloak><span class="ico ok"><i class="ti ti-check"></i></span><div class="tx"><b>ไม่มีรอบนับที่เปิดอยู่</b><small>เปิดรอบนับที่หน้า Cycle Counts (/CycleCounts/Create) บนคอมพิวเตอร์</small></div></div>
@@ -26,7 +26,8 @@
 
     <template x-if="view === 'count' && C">
         <div style="display:contents">
-            <div class="step"><span x-text="C.no + ' · ตำแหน่ง ' + Math.min(locIx() + 1, C.locs.length) + ' / ' + C.locs.length"></span><span class="bar"><i :style="{ width: (allLines().length ? Math.round(doneLines() / allLines().length * 100) : 0) + '%' }"></i></span><span class="mono" x-text="doneLines() + ' / ' + allLines().length"></span></div>
+            <div class="warnbox" x-show="info" x-cloak><i class="ti ti-repeat"></i><span x-text="info"></span></div>
+            <div class="step"><span x-text="(C.round > 1 ? 'นับซ้ำ · ' : '') + C.no + ' · ตำแหน่ง ' + Math.min(locIx() + 1, C.locs.length) + ' / ' + C.locs.length"></span><span class="bar"><i :style="{ width: (allLines().length ? Math.round(doneLines() / allLines().length * 100) : 0) + '%' }"></i></span><span class="mono" x-text="doneLines() + ' / ' + allLines().length"></span></div>
             <template x-if="L">
                 <div style="display:contents">
                     <div class="mc" style="border-color:var(--accent)">
@@ -41,7 +42,7 @@
                             <div class="mrow"><b class="mono" style="font-size:18px" x-text="S.code"></b><span class="sp"></span><span class="pill info" x-show="S.lot" x-text="'ล็อต ' + S.lot"></span></div>
                             <div x-text="S.name"></div>
                             <div class="dim" style="font-size:13px;margin-bottom:8px" x-text="[S.owner, S.lpn ? 'LPN ' + S.lpn : ''].filter(Boolean).join(' · ')"></div>
-                            <div class="eb" style="margin-bottom:6px" x-text="'นับได้ (' + S.unit + ') · ไม่แสดงยอดในระบบ'"></div>
+                            <div class="eb" style="margin-bottom:6px" x-text="'นับได้ (' + S.unit + ')' + (S.sys == null ? ' · ไม่แสดงยอดในระบบ' : ' · ในระบบ ' + M.n(S.sys))"></div>
                             <div class="qty"><button type="button" @@click="q = String(Math.max(0, (+q || 0) - 1))">−</button><input inputmode="decimal" x-model="q" @@keydown.enter.prevent="save()" @@keydown.escape.prevent="sel = null; M.focus()"><button type="button" @@click="q = String((+q || 0) + 1)">+</button></div>
                             <div class="keypad" style="margin-top:8px">
                                 <template x-for="k in ['1','2','3','4','5','6','7','8','9','C','0','⌫']" :key="k"><button type="button" @@click="key2(k)" x-text="k"></button></template>

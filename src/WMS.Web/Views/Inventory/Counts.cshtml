@@ -3,18 +3,20 @@
     ViewData["Title"] = "ตรวจนับสต็อก";
     ViewData["WmsNav"] = "count";
     var cfg = System.Text.Json.JsonSerializer.Serialize(new { wh = (string?)ViewBag.WarehouseCode });
+    var zones = (IEnumerable<string>?)ViewBag.Zones ?? Array.Empty<string>();
     var cards = new[]
     {
         (Key: "all", Label: "รอบนับ", Pill: "รวม", Tone: "acc", Caption: "ไม่รวมที่ยกเลิก", Art: "all", Unit: "รอบ"),
         (Key: "plan", Label: "วางแผน", Pill: "ยังไม่เริ่ม", Tone: "mute", Caption: "กำหนดขอบเขต + คนนับ", Art: "new", Unit: "รอบ"),
-        (Key: "run", Label: "กำลังนับ", Pill: "หน้างาน", Tone: "info", Caption: "ตำแหน่งถูกล็อกระหว่างนับ", Art: "run", Unit: "รอบ"),
+        (Key: "run", Label: "กำลังนับ", Pill: "หน้างาน", Tone: "info", Caption: "นับบนเว็บ หรือแอปสแกน /M", Art: "run", Unit: "รอบ"),
         (Key: "review", Label: "รอตรวจผลต่าง", Pill: "ต้องทำ", Tone: "warn", Caption: "นับซ้ำ หรือ อนุมัติปรับยอด", Art: "chk", Unit: "รอบ"),
-        (Key: "done", Label: "ปิดแล้ว", Pill: "ผ่าน", Tone: "ok", Caption: "ผลต่างกลายเป็นใบปรับยอด", Art: "ship", Unit: "รอบ"),
+        (Key: "done", Label: "ปรับยอดแล้ว", Pill: "ผ่าน", Tone: "ok", Caption: "ผลต่างปรับเข้าสต็อกแล้ว", Art: "ship", Unit: "รอบ"),
     };
 }
 @section Head {
     <script defer src="~/js/kpi-stacks.js" asp-append-version="true"></script>
     <script defer src="~/js/wms-master.js" asp-append-version="true"></script>
+    <script defer src="~/js/wms-site.js" asp-append-version="true"></script>
     <script defer src="~/js/wms-stock.js" asp-append-version="true"></script>
 }
 <div class="pg" x-data='countPage(@Html.Raw(cfg))' @@keydown.window="listKey($event)">
@@ -26,7 +28,6 @@
             <button type="button" class="bt" @@click="search()"><i class="ti ti-search"></i>ค้นหา</button>
             <span class="sp"></span>
             <span class="hint" x-text="total + ' รอบ'"></span>
-            <button type="button" class="bt" @@click="mock('ตั้งรอบนับอัตโนมัติ (ABC: A ทุกสัปดาห์ · B ทุกเดือน · C ทุกไตรมาส)')"><i class="ti ti-calendar-repeat"></i>รอบอัตโนมัติ</button>
             <button type="button" class="bt pri" @@click="add()"><i class="ti ti-plus"></i>รอบนับใหม่<kbd>N</kbd></button>
         </div>
         <div class="gw gfix gfull">
@@ -40,12 +41,12 @@
                             <td class="mono"><b x-text="r.no"></b></td>
                             <td><span class="chip" :class="cChip(r.status)" x-text="cText(r.status)"></span></td>
                             <td x-text="tText(r.type)"></td>
-                            <td><span x-text="r.scope"></span><span class="chip mute" style="margin-left:6px" x-show="r.blind">นับไม่เห็นยอด</span></td>
+                            <td class="ell"><span x-text="scopeText(r)"></span><span class="chip warn" style="margin-left:6px" x-show="r.recount" x-text="'นับซ้ำ ' + r.recount"></span><span class="chip mute" style="margin-left:6px" x-show="r.blind && !r.recount">นับไม่เห็นยอด</span></td>
                             <td><span style="display:flex;align-items:center;gap:8px"><span style="flex:1;height:6px;border-radius:3px;background:var(--line,#e5e7eb);overflow:hidden"><span style="display:block;height:100%;background:var(--acc,#534AB7)" :style="'width:' + pct(r) + '%'"></span></span><span class="mono" style="font-size:12px" x-text="r.counted + '/' + r.total"></span></span></td>
-                            <td class="num mono" :style="r.variance ? 'color:var(--warn,#b45309)' : ''" x-text="r.status === 'Planned' ? '—' : r.variance + ' รายการ'"></td>
+                            <td class="num mono" :style="r.variance ? 'color:var(--warn,#b45309)' : ''" x-text="r.status === 'Planned' ? '—' : r.variance ? r.variance + ' รายการ' : 'ตรง'"></td>
                             <td class="num mono" :style="r.net < 0 ? 'color:var(--error)' : ''" x-text="r.status === 'Planned' ? '—' : sg(r.net)"></td>
                             <td class="num mono" x-text="r.status === 'Planned' ? '—' : sg(r.value)"></td>
-                            <td x-text="r.counters"></td><td class="mono" x-text="dt(r.due)"></td>
+                            <td class="ell" x-text="r.counters || '—'"></td><td class="mono" x-text="dt(r.due)"></td>
                         </tr>
                     </template>
                     <tr class="emp" x-show="!loading && rows.length === 0" x-cloak><td colspan="10"><div class="empty">@EmptyTray.Icon<h3 x-text="emptyTitle('รอบนับ')"></h3><p>ลองเปลี่ยนการ์ดหรือคำค้นหา</p><button type="button" class="bt" x-show="filtered()" @@click="clearFilters()">ล้างตัวกรอง</button></div></td></tr>
@@ -58,69 +59,74 @@
     <template x-if="open">
         <div>
             <aside class="dr" :class="{ full, loading: recLoading && slowRec && !stale }" role="complementary" aria-labelledby="drT" :aria-busy="recLoading">
-                @{ ViewData["Chip"] = "isNew ? 'ใหม่ · ยังไม่บันทึก' : cText(rec.head.status)"; ViewData["ChipCls"] = "isNew ? 'info' : cChip(rec.head.status)"; ViewData["Sub"] = "tText(rec.head.type) + ' · ' + (rec.head.scope || 'ยังไม่กำหนดขอบเขต') + ' · คลัง ' + (cfg.wh || '')"; }
+                @{ ViewData["Chip"] = "isNew ? 'ใหม่ · ยังไม่บันทึก' : cText(rec.head.status) + (rec.head.round > 1 && rec.head.status === 'Counting' ? ' · นับซ้ำ' : '')"; ViewData["ChipCls"] = "isNew ? 'info' : cChip(rec.head.status)"; ViewData["Sub"] = "tText(rec.head.type) + ' · ' + (scopeText(rec.head) || 'ยังไม่กำหนดขอบเขต') + ' · คลัง ' + (cfg.wh || '')"; }
                 <partial name="~/Views/Inventory/_StockPaneHead.cshtml" model="@("rec.head.no || 'รอบนับใหม่'")" view-data="ViewData" />
                 <div class="dr-body" x-ref="body">
                     <template x-if="stale && slowRec"><div class="dr-sk" aria-busy="true"><span class="skel" style="width:45%"></span><span class="skel" style="width:90%"></span></div></template>
                     <template x-if="rec && !stale">
                         <div style="display:contents">
-                            <template x-if="!isNew"><div class="bkpis">
-                                <div class="bkpi"><div class="eb">นับแล้ว</div><div class="val"><span x-text="rec.head.counted + ' / ' + rec.head.total"></span><small>ตำแหน่ง</small></div><div class="sub" x-text="pct(rec.head) + '% ของรอบนี้'"></div>
-                                    <svg class="illus stack tone-good" viewBox="0 0 120 100" x-html="stk('doc', pct(rec.head), 'good')"></svg></div>
-                                <div class="bkpi"><div class="eb">มีผลต่าง</div><div class="val"><span x-text="rec.head.variance"></span><small>รายการ</small></div><div class="sub">นับไม่ตรงกับระบบ</div>
-                                    <svg class="illus stack" :class="rec.head.variance ? 'tone-warn' : 'tone-good'" viewBox="0 0 120 100" x-html="stk('ncr', rec.head.total ? rec.head.variance / rec.head.total * 100 : 0, rec.head.variance ? 'warn' : 'good')"></svg></div>
-                                <div class="bkpi"><div class="eb">สุทธิ</div><div class="val"><span x-text="sg(rec.head.net)"></span><small>ชิ้น</small></div><div class="sub">เกิน − ขาด</div>
-                                    <svg class="illus stack" :class="rec.head.net < 0 ? 'tone-warn' : 'tone-good'" viewBox="0 0 120 100" x-html="stk('capa', 50, rec.head.net < 0 ? 'warn' : 'good')"></svg></div>
-                                <div class="bkpi"><div class="eb">มูลค่าผลต่าง</div><div class="val"><span x-text="sg(rec.head.value)"></span><small>บาท</small></div><div class="sub">ตามต้นทุนสินค้า</div>
+                            <template x-if="!isNew && rec.head.status !== 'Planned'"><div class="bkpis">
+                                <div class="bkpi"><div class="eb">นับแล้ว</div><div class="val"><span x-text="rec.sum.counted + ' / ' + rec.sum.total"></span><small>รายการ</small></div><div class="sub" x-text="rec.sum.recount ? 'รอนับซ้ำ ' + rec.sum.recount + ' รายการ' : pct(rec.sum) + '% ของรอบนี้'"></div>
+                                    <svg class="illus stack tone-good" viewBox="0 0 120 100" x-html="stk('doc', pct(rec.sum), 'good')"></svg></div>
+                                <div class="bkpi"><div class="eb">มีผลต่าง</div><div class="val"><span x-text="hideSys() ? '•••' : rec.sum.variance"></span><small>รายการ</small></div><div class="sub">นับไม่ตรงกับระบบ</div>
+                                    <svg class="illus stack" :class="rec.sum.variance ? 'tone-warn' : 'tone-good'" viewBox="0 0 120 100" x-html="stk('ncr', rec.sum.total ? rec.sum.variance / rec.sum.total * 100 : 0, rec.sum.variance ? 'warn' : 'good')"></svg></div>
+                                <div class="bkpi"><div class="eb">สุทธิ</div><div class="val"><span x-text="hideSys() ? '•••' : sg(rec.sum.net)"></span><small>ชิ้น</small></div><div class="sub">เกิน − ขาด</div>
+                                    <svg class="illus stack" :class="rec.sum.net < 0 ? 'tone-warn' : 'tone-good'" viewBox="0 0 120 100" x-html="stk('capa', 50, rec.sum.net < 0 ? 'warn' : 'good')"></svg></div>
+                                <div class="bkpi"><div class="eb">มูลค่าผลต่าง</div><div class="val"><span x-text="hideSys() ? '•••' : sg(rec.sum.value)"></span><small>บาท</small></div><div class="sub">ตามต้นทุนสินค้า</div>
                                     <svg class="illus stack tone-good" viewBox="0 0 120 100" x-html="stk('training', 40, 'good')"></svg></div>
                             </div></template>
                             <section class="of-sec" data-sec="cc.plan" :class="{ on: tab === 0 }">
                                 <h2><span class="n">1</span>แผนการนับ<small class="sec-sum" x-text="tText(rec.head.type) + (rec.head.blind ? ' · นับไม่เห็นยอด' : '')"></small></h2>
                                 <div class="sec-b"><div class="fg">
                                     <label class="fld"><span>แบบการนับ</span><select class="f" x-model="rec.head.type" :disabled="rec.head.status !== 'Planned'"><template x-for="o in CCTYPE" :key="o[0]"><option :value="o[0]" :selected="o[0] === rec.head.type" x-text="o[1]"></option></template></select></label>
-                                    <label class="fld"><span>ขอบเขต</span><input class="f" x-model="rec.head.scope" :disabled="rec.head.status !== 'Planned'" placeholder="เช่น โซน A ทางเดิน 01-02"></label>
-                                    <label class="fld"><span>คนนับ</span><input class="f" x-model="rec.head.counters" :disabled="rec.head.status === 'Closed'" placeholder="เลือกพนักงาน"></label>
-                                    <label class="fld"><span>วันที่ต้องนับ</span><input class="f mono" :value="dt(rec.head.due)" disabled></label>
+                                    <label class="fld"><span x-text="rec.head.type === 'random' ? 'จำนวนตำแหน่ง' : 'ขอบเขต'"></span><input class="f" :class="{ bad: errs.scope, mono: rec.head.type !== 'loc' }" data-lbl="ขอบเขต" x-model="rec.head.scope" list="ccZones" :disabled="rec.head.status !== 'Planned'" :placeholder="SCOPEHINT[rec.head.type]"></label>
+                                    <label class="fld"><span>วันที่ต้องนับ</span><input class="f mono" type="date" x-model="rec.head.due" :disabled="/^(Applied|Cancelled)$/.test(rec.head.status)"></label>
                                     <label class="fld"><span>นับไม่เห็นยอดในระบบ</span><span class="seg"><button type="button" :aria-pressed="rec.head.blind" :disabled="rec.head.status !== 'Planned'" @@click="rec.head.blind = true">ใช่</button><button type="button" :aria-pressed="!rec.head.blind" :disabled="rec.head.status !== 'Planned'" @@click="rec.head.blind = false">ไม่</button></span></label>
-                                    <label class="fld"><span>ล็อกตำแหน่งระหว่างนับ</span><span class="seg"><button type="button" :aria-pressed="rec.head.freeze" :disabled="rec.head.status !== 'Planned'" @@click="rec.head.freeze = true">ล็อก</button><button type="button" :aria-pressed="!rec.head.freeze" :disabled="rec.head.status !== 'Planned'" @@click="rec.head.freeze = false">ไม่ล็อก</button></span></label>
-                                    <label class="fld"><span>นับซ้ำเมื่อต่างเกิน</span><span style="display:flex;gap:6px;align-items:center"><input class="f mono num" type="number" style="width:80px" x-model.number="rec.head.recountPct" :disabled="rec.head.status === 'Closed'"><span class="dim">% หรือ 1 ชิ้น (ให้คนอื่นนับ)</span></span></label>
+                                    <label class="fld"><span>นับซ้ำเมื่อต่างเกิน</span><span style="display:flex;gap:6px;align-items:center"><input class="f mono num" :class="{ bad: errs.pct }" data-lbl="เกณฑ์ %" type="number" min="0" max="50" step="0.5" style="width:80px" x-model="rec.head.recountPct" :disabled="/^(Applied|Cancelled)$/.test(rec.head.status)"><span class="dim">% หรือ</span><input class="f mono num" :class="{ bad: errs.minq }" data-lbl="เกณฑ์ชิ้น" type="number" min="0" step="1" style="width:70px" x-model="rec.head.recountMinQty" :disabled="/^(Applied|Cancelled)$/.test(rec.head.status)"><span class="dim">ชิ้น (ค่าที่มากกว่า)</span></span></label>
+                                    <label class="fld"><span>หมายเหตุ</span><input class="f" x-model="rec.head.notes" :disabled="/^(Applied|Cancelled)$/.test(rec.head.status)" placeholder="เช่น นับก่อนปิดเดือน"></label>
                                     <label class="fld"><span>ผู้สร้าง</span><input class="f" :value="rec.head.by || 'คุณ'" disabled></label>
-                                </div></div>
+                                    <label class="fld"><span>คนนับ</span><input class="f" :value="rec.lines.length ? ([...new Set(rec.lines.flatMap(function (l) { return [l.by1, l.by2]; }).filter(Boolean))].join(', ') || 'ยังไม่มี') : '—'" disabled></label>
+                                </div>
+                                <p class="dim" style="margin:8px 0 0;font-size:12.5px">นับซ้ำต้องเป็นพนักงานคนละคนกับคนนับครั้งแรก · ผู้อนุมัติต้องไม่ใช่คนนับหรือคนส่งตรวจ<template x-if="rec.head.cancelReason"><span x-text="' · ยกเลิก: ' + rec.head.cancelReason"></span></template></p>
+                                <datalist id="ccZones">@foreach (var z in zones) {<option value="@z"></option>}</datalist></div>
                             </section>
                             <section class="of-sec" data-sec="cc.lines" :class="{ on: tab === 1 }">
-                                <h2><span class="n">2</span>รายการนับ<small class="sec-sum" x-text="rec.lines.length + ' ตำแหน่ง/ล็อต · นับแล้ว ' + rec.head.counted"></small>
+                                <h2><span class="n">2</span>รายการนับ<small class="sec-sum" x-text="rec.lines.length + ' รายการ · นับแล้ว ' + rec.sum.counted + (rec.sum.recount ? ' · รอนับซ้ำ ' + rec.sum.recount : '')"></small>
                                     <template x-if="rec.head.blind && rec.head.status === 'Counting'"><button type="button" class="bt" style="margin-left:auto" @@click="showSys = !showSys"><i class="ti" :class="showSys ? 'ti-eye-off' : 'ti-eye'"></i><span x-text="showSys ? 'ซ่อนยอดระบบ' : 'ดูยอดระบบ (หัวหน้า)'"></span></button></template></h2>
-                                <div class="sec-b flush"><div class="dg"><div class="gs dg-s dgx" style="height:auto;max-height:420px"><table class="g tl-g" :style="'min-width:' + (full ? 1080 : 860) + 'px'">
-                                    <colgroup><col style="width:110px"><col style="width:220px"><col style="width:110px"><col style="width:90px"><col style="width:90px"><col style="width:90px"><col style="width:90px"><col></colgroup>
-                                    <thead><tr><th>ตำแหน่ง</th><th>สินค้า</th><th>ล็อต</th><th class="num">ในระบบ</th><th class="num">นับครั้ง 1</th><th class="num">นับซ้ำ</th><th class="num">ผลต่าง</th><th>คนนับ</th></tr></thead>
+                                <div class="sec-b flush"><div class="dg"><div class="gs dg-s dgx" style="height:auto;max-height:460px"><table class="g tl-g">
+                                    <colgroup><col style="width:112px"><col><col class="cmp-x" style="width:120px"><col style="width:76px"><col style="width:88px"><col style="width:88px"><col style="width:66px"><col class="cmp-x" style="width:170px"></colgroup>
+                                    <thead><tr><th>ตำแหน่ง</th><th>สินค้า</th><th class="cmp-x">ล็อต</th><th class="num">ในระบบ</th><th class="num">นับครั้ง 1</th><th class="num">นับซ้ำ</th><th class="num">ผลต่าง</th><th class="cmp-x">คนนับ</th></tr></thead>
                                     <tbody>
-                                        <template x-for="l in rec.lines" :key="l.id"><tr>
+                                        <template x-for="l in rec.lines" :key="l.id"><tr :class="{ dim: rec.head.round > 1 && rec.head.status === 'Counting' && !l.needsRecount }">
                                             <td class="mono"><b x-text="l.loc"></b></td>
-                                            <td><span class="pc"><b class="mono" x-text="l.sku"></b><span class="pn" x-text="l.name"></span></span></td>
-                                            <td class="mono" x-text="l.lot || '—'"></td>
+                                            <td><span class="pc"><b class="mono" x-text="l.sku"></b><span class="pn" x-text="(full || !l.lot ? '' : 'ล็อต ' + l.lot + ' · ') + l.name"></span></span></td>
+                                            <td class="mono cmp-x" x-text="l.lot || '—'"></td>
                                             <td class="num mono" x-text="hideSys() ? '•••' : n(l.sys)"></td>
-                                            <td class="num mono" x-text="l.c1 == null ? 'ยังไม่นับ' : n(l.c1)" :class="{ dim: l.c1 == null }"></td>
-                                            <td class="num mono" x-text="l.c2 == null ? '—' : n(l.c2)"></td>
+                                            <template x-if="canKey(l) && rec.head.round < 2"><td class="e"><input class="in mono" data-cnt style="text-align:right" inputmode="decimal" :class="{ bad: bad(l) }" data-lbl="นับครั้ง 1" :value="keyVal(l)" @@input="setVal(l, $event.target.value)" @@keydown="cellKey($event, l)" placeholder="ยังไม่นับ" :aria-label="'นับได้ ' + l.loc + ' ' + l.sku"></td></template>
+                                            <template x-if="!(canKey(l) && rec.head.round < 2)"><td class="num mono" x-text="l.c1 == null ? 'ยังไม่นับ' : n(l.c1)" :class="{ dim: l.c1 == null }"></td></template>
+                                            <template x-if="canKey(l) && rec.head.round >= 2"><td class="e" :title="mine(l) ? 'คุณนับครั้งแรกแล้ว ให้คนอื่นนับซ้ำ' : ''"><input class="in mono" data-cnt style="text-align:right" inputmode="decimal" :disabled="mine(l)" :class="{ bad: bad(l) }" data-lbl="นับซ้ำ" :value="keyVal(l)" @@input="setVal(l, $event.target.value)" @@keydown="cellKey($event, l)" :placeholder="mine(l) ? 'คนอื่นนับ' : 'นับซ้ำ'" :aria-label="'นับซ้ำ ' + l.loc + ' ' + l.sku"></td></template>
+                                            <template x-if="!(canKey(l) && rec.head.round >= 2)"><td class="num mono" x-text="l.c2 == null ? (l.needsRecount ? 'รอนับซ้ำ' : '—') : n(l.c2)" :class="{ dim: l.c2 == null }"></td></template>
                                             <td class="num mono"><b x-show="l.diff != null && !hideSys()" :style="l.diff < 0 ? 'color:var(--error)' : l.diff > 0 ? 'color:var(--ok,#1f7a4d)' : 'color:var(--mute,#6b7280)'" x-text="l.diff === 0 ? 'ตรง' : sg(l.diff)"></b></td>
-                                            <td class="dim" x-text="l.by || '—'"></td>
+                                            <td class="dim ell cmp-x" x-text="[l.by1, l.by2].filter(Boolean).join(' → ') || '—'"></td>
                                         </tr></template>
-                                        <tr class="emp" x-show="!rec.lines.length"><td colspan="8"><div class="empty">@EmptyTray.Icon<h3>ยังไม่มีรายการนับ</h3><p>บันทึกแผนแล้วระบบดึงตำแหน่ง + ล็อตตามขอบเขตให้</p></div></td></tr>
+                                        <tr class="emp" x-show="!rec.lines.length"><td colspan="8"><div class="empty">@EmptyTray.Icon<h3>ยังไม่มีรายการนับ</h3><p>กด "เริ่มนับ" ระบบดึงตำแหน่ง + ล็อตตามขอบเขต และส่งงานไปแอปสแกน</p></div></td></tr>
                                     </tbody>
                                 </table></div></div></div>
                             </section>
                             <section class="of-sec" data-sec="cc.var" :class="{ on: tab === 2 }">
-                                <h2><span class="n">3</span>ผลต่าง + อนุมัติ<small class="sec-sum" x-text="vlines().length + ' รายการต่าง · มูลค่า ' + sg(rec.head.value) + ' บาท'"></small></h2>
+                                <h2><span class="n">3</span>ผลต่าง + อนุมัติ<small class="sec-sum" x-text="hideSys() ? 'แสดงเมื่อส่งตรวจ' : vlines().length + ' รายการต่าง · มูลค่า ' + sg(rec.sum.value) + ' บาท'"></small></h2>
                                 <div class="sec-b">
-                                    <template x-if="rec.head.status === 'Planned' || rec.head.status === 'Counting'"><p class="dim" style="margin:0">ผลต่างจะแสดงเมื่อนับครบแล้ว</p></template>
-                                    <template x-if="rec.head.status === 'Review' || rec.head.status === 'Closed'"><div>
-                                        <table class="g tl-g" style="margin-bottom:10px">
-                                            <thead><tr><th>ตำแหน่ง</th><th>สินค้า</th><th class="num">ระบบ</th><th class="num">นับได้</th><th class="num">ผลต่าง</th><th class="num">มูลค่า</th></tr></thead>
+                                    <template x-if="rec.head.status === 'Planned' || rec.head.status === 'Counting' || rec.head.status === 'Cancelled'"><p class="dim" style="margin:0" x-text="rec.head.status === 'Cancelled' ? 'รอบนี้ถูกยกเลิก ไม่มีการปรับสต็อก' : 'ผลต่างจะแสดงเมื่อนับครบและส่งตรวจแล้ว'"></p></template>
+                                    <template x-if="rec.head.status === 'Review' || rec.head.status === 'Applied'"><div>
+                                        <template x-if="vlines().length"><table class="g tl-g" style="margin-bottom:10px">
+                                            <thead><tr><th>ตำแหน่ง</th><th>สินค้า</th><th class="cmp-x">ล็อต</th><th class="num">ระบบ</th><th class="num">นับได้</th><th class="num">ผลต่าง</th><th class="num">มูลค่า (บาท)</th></tr></thead>
                                             <tbody><template x-for="l in vlines()" :key="'v' + l.id"><tr>
-                                                <td class="mono" x-text="l.loc"></td><td class="mono" x-text="l.sku"></td><td class="num mono" x-text="n(l.sys)"></td><td class="num mono" x-text="n(l.c2 ?? l.c1)"></td>
+                                                <td class="mono" x-text="l.loc"></td><td class="mono" x-text="l.sku"></td><td class="mono cmp-x" x-text="l.lot || '—'"></td><td class="num mono" x-text="n(l.sys)"></td><td class="num mono" x-text="n(l.final)"></td>
                                                 <td class="num mono" :style="l.diff < 0 ? 'color:var(--error)' : 'color:var(--ok,#1f7a4d)'" x-text="sg(l.diff)"></td><td class="num mono" x-text="sg(l.diff * l.cost)"></td></tr></template></tbody>
-                                        </table>
-                                        <p class="dim" style="margin:0" x-show="rec.head.adj">ปิดแล้ว · สร้างใบปรับยอด <a class="mono" href="/Inventory/Adjust" x-text="rec.head.adj"></a></p>
-                                        <p class="dim" style="margin:0" x-show="rec.head.status === 'Review'">อนุมัติแล้วระบบสร้างใบปรับยอด (เหตุผล: ผลตรวจนับ) และปรับสต็อกทันที · ผู้อนุมัติต้องไม่ใช่คนนับ</p>
+                                        </table></template>
+                                        <p class="dim" style="margin:0" x-show="!vlines().length">นับตรงกับระบบทุกรายการ · อนุมัติเพื่อปิดรอบ (ไม่มีการปรับสต็อก)</p>
+                                        <p class="dim" style="margin:6px 0 0" x-show="rec.head.status === 'Applied'" x-text="'ปรับยอดแล้ว' + (rec.head.approvedBy ? ' โดย ' + rec.head.approvedBy : '') + ' · ' + dtm(rec.head.appliedAt) + ' · ดูความเคลื่อนไหวที่ เมนูสต็อก > ความเคลื่อนไหว'"></p>
+                                        <p class="dim" style="margin:6px 0 0" x-show="rec.head.status === 'Review'" x-text="(rec.head.submittedBy ? 'ส่งตรวจโดย ' + rec.head.submittedBy + ' · ' : '') + 'อนุมัติแล้วปรับสต็อกทันที · ผู้อนุมัติต้องไม่ใช่คนนับหรือคนส่งตรวจ'"></p>
                                     </div></template>
                                 </div>
                             </section>
@@ -128,14 +134,18 @@
                     </template>
                 </div>
                 <div class="sbar">
-                    <template x-if="rec"><small x-text="rec.head.freeze && rec.head.status === 'Counting' ? 'ตำแหน่งในรอบนี้ถูกล็อก ห้ามหยิบ/เก็บ' : ''"></small></template>
+                    <template x-if="err"><span class="err"><i class="ti ti-alert-circle"></i> <span x-text="err"></span></span></template>
+                    <template x-if="!err && dirty()"><span style="display:contents"><i class="ti ti-pencil" style="color:var(--warn)"></i><small>มีการแก้ไข · ยังไม่บันทึก</small></span></template>
+                    <template x-if="!err && !dirty() && rec"><small x-text="{ Planned: 'เริ่มนับแล้วงานขึ้นในแอปสแกน /M ทันที', Counting: 'พิมพ์ยอดนับในตาราง หรือให้พนักงานนับด้วยแอปสแกน', Review: rec.sum.iCounted ? 'คุณนับในรอบนี้ ให้หัวหน้าคนอื่นอนุมัติ' : 'ตรวจผลต่างแล้วอนุมัติ หรือสั่งนับซ้ำ', Applied: 'ปิดรอบแล้ว', Cancelled: 'ยกเลิกแล้ว' }[rec.head.status] || ''"></small></template>
                     <span class="sp"></span>
-                    <template x-if="rec && rec.head.status === 'Planned'"><span style="display:contents"><button type="button" class="bt" @@click="mock('บันทึกแผนแล้ว')"><i class="ti ti-device-floppy"></i>บันทึก<kbd>Ctrl+S</kbd></button>
-                        <button type="button" class="bt pri" @@click="act('start')"><i class="ti ti-player-play"></i>เริ่มนับ</button></span></template>
-                    <template x-if="rec && (rec.head.status === 'Planned' || rec.head.status === 'Counting')"><button type="button" class="bt" @@click="act('print')"><i class="ti ti-printer"></i>พิมพ์ใบนับ</button></template>
-                    <template x-if="rec && rec.head.status === 'Counting'"><button type="button" class="bt pri" @@click="mock('ปิดการนับ · ไปตรวจผลต่าง')"><i class="ti ti-check"></i>นับครบ ส่งตรวจ</button></template>
-                    <template x-if="rec && rec.head.status === 'Review'"><span style="display:contents"><button type="button" class="bt" :disabled="!vlines().length" @@click="act('recount')"><i class="ti ti-repeat"></i>นับซ้ำรายการที่ต่าง</button>
-                        <button type="button" class="bt pri" @@click="act('approve')"><i class="ti ti-check"></i>อนุมัติ + ปรับยอด</button></span></template>
+                    <template x-if="rec && !isNew && /^(Planned|Counting|Review)$/.test(rec.head.status)"><button type="button" class="bt dan" :disabled="busy" @@click="cancelRound()"><i class="ti ti-x"></i>ยกเลิกรอบ</button></template>
+                    <button type="button" class="bt" @@click="close()">ปิด<kbd>Esc</kbd></button>
+                    <template x-if="rec && rec.head.status === 'Planned'"><span style="display:contents"><button type="button" class="bt" :disabled="saving" @@click="save().catch(function () {})"><i class="ti" :class="saving ? 'ti-loader-2' : 'ti-device-floppy'"></i>บันทึก<kbd>Ctrl+S</kbd></button>
+                        <button type="button" class="bt pri" :disabled="busy || saving" @@click="start()"><i class="ti ti-player-play"></i>เริ่มนับ</button></span></template>
+                    <template x-if="rec && rec.head.status === 'Counting'"><span style="display:contents"><button type="button" class="bt" :disabled="saving || !dirty()" @@click="save().catch(function () {})"><i class="ti" :class="saving ? 'ti-loader-2' : 'ti-device-floppy'"></i>บันทึกยอดนับ<kbd>Ctrl+S</kbd></button>
+                        <button type="button" class="bt pri" :disabled="busy || saving" @@click="submit()"><i class="ti ti-send"></i>นับครบ ส่งตรวจ</button></span></template>
+                    <template x-if="rec && rec.head.status === 'Review'"><span style="display:contents"><button type="button" class="bt" :disabled="busy || !vlines().length" @@click="recount()"><i class="ti ti-repeat"></i>นับซ้ำรายการที่ต่าง</button>
+                        <button type="button" class="bt pri" :disabled="busy || rec.sum.iCounted" @@click="approve()"><i class="ti ti-check"></i>อนุมัติ + ปรับยอด</button></span></template>
                 </div>
             </aside>
         </div>

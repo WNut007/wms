@@ -7,7 +7,7 @@ namespace WMS.Web.Controllers;
 // MOCKUP (2026-12-16, waiting for Nut007's OK): new stock screens on the WMS shell with sample data only.
 //   /Inventory/Balance   stock on hand by SKU / location / lot + where it is reserved
 //   /Inventory/Adjust    multi-line adjustment docs with approval
-//   /Inventory/Counts    cycle count plans -> count -> variance review -> approve (posts an adjustment)
+//   (/Inventory/Counts is real now: InventoryCountsController)
 //   /Inventory/Putaway   received stock waiting in the receiving zone + suggested bin
 // Nothing here writes to the database. Real build replaces this controller.
 [Authorize]
@@ -180,61 +180,6 @@ public sealed class InventoryStockMockController : Controller
     [HttpGet("Adjust/Stock")]
     public IActionResult AdjustStock(string? q) => Json(Stock().Where(s => Hit(q, s.Loc, s.Sku, s.Name, s.Lot, s.Lpn)).Take(60)
         .Select(s => new { id = s.Id, loc = s.Loc, zone = s.Zone, sku = s.Sku, name = s.Name, uom = s.Uom, lot = s.Lot, exp = s.Exp, lpn = s.Lpn, onHand = s.OnHand, alloc = s.Alloc, owner = s.Owner }));
-
-    // ---------------- Counts ----------------
-    [HttpGet("Counts")]
-    public IActionResult Counts() { ViewBag.WarehouseCode = WhCode; return View("~/Views/Inventory/Counts.cshtml"); }
-
-    private static List<object>? _cc;
-    private static List<object> Ccs()
-    {
-        if (_cc is not null) return _cc;
-        var r = new Random(5); var st = Stock().Where(s => s.Zone[0] != 'R').ToList(); var list = new List<object>();
-        var defs = new[]
-        {
-            ("Review", "loc", "ทางเดิน 01-02 ทุกชั้น", true), ("Counting", "abc", "สินค้ากลุ่ม A (หมุนเร็ว) รอบสัปดาห์", true), ("Planned", "sku", "SMP-005, SMP-009 (ใกล้หมดอายุ)", false),
-            ("Closed", "loc", "ทางเดิน 03 ชั้น 1-2", true), ("Closed", "random", "สุ่ม 20 ตำแหน่ง", true), ("Cancelled", "loc", "ทางเดิน 05", false),
-        };
-        for (var i = 0; i < defs.Length; i++)
-        {
-            var (status, type, scope, blind) = defs[i];
-            var pick = st.Skip(i * 3 % st.Count).Take(6 + r.Next(6)).ToList();
-            var lines = pick.Select((s, k) =>
-            {
-                var counted = status is "Planned" or "Cancelled" ? (decimal?)null : status == "Counting" && k > pick.Count / 2 ? null : s.OnHand + (k % 4 == 1 ? -(1 + r.Next(3)) : k % 5 == 3 ? 2 : 0);
-                var re = counted is { } c && Math.Abs(c - s.OnHand) > 1 && status != "Counting" ? s.OnHand + (k % 4 == 1 ? -1 : 0) : (decimal?)null;
-                var fin = re ?? counted;
-                return new { id = $"{i}-{k}", loc = s.Loc, sku = s.Sku, name = s.Name, uom = s.Uom, lot = s.Lot, sys = s.OnHand, c1 = counted, c2 = re, diff = fin is { } v ? v - s.OnHand : (decimal?)null,
-                    by = counted is null ? null : k % 2 == 0 ? "สมศรี" : "อรุณ", cost = Skus.First(x => x.Code == s.Sku).Cost };
-            }).ToList();
-            var cnt = lines.Count(l => l.c1 != null); var vr = lines.Count(l => l.diff is { } d && d != 0);
-            list.Add(new
-            {
-                id = $"CC-2612-{7 - i:0000}", no = $"CC-2612-{7 - i:0000}", status, type, scope, blind, freeze = type == "loc", recountPct = 2, counters = i % 2 == 0 ? "สมศรี, อรุณ" : "วิชัย",
-                due = Today.AddDays(i < 3 ? i : -i), lines, total = lines.Count, counted = cnt, variance = vr,
-                net = lines.Sum(l => l.diff ?? 0), value = lines.Sum(l => (l.diff ?? 0) * l.cost), adj = status == "Closed" && vr > 0 ? $"ADJ-2612-{8 - i:0000}" : null,
-                by = "มานพ (หัวหน้าคลัง)", at = DateTime.UtcNow.AddDays(-i - 1),
-            });
-        }
-        return _cc = list;
-    }
-
-    [HttpGet("Counts/Data")]
-    public IActionResult CountsData(string? tab, string? q)
-    {
-        var all = Ccs().Select(x => (dynamic)x).ToList();
-        string? want = tab switch { "plan" => "Planned", "run" => "Counting", "review" => "Review", "done" => "Closed", _ => null };
-        var rows = all.Where(x => want is null || x.status == want).Where(x => Hit(q, (string)x.no, (string)x.scope));
-        var counts = new[] { ("all", all.Count(x => x.status != "Cancelled")), ("plan", all.Count(x => x.status == "Planned")), ("run", all.Count(x => x.status == "Counting")), ("review", all.Count(x => x.status == "Review")), ("done", all.Count(x => x.status == "Closed")) };
-        return Json(Page(rows.Select(x => (object)x), counts));
-    }
-
-    [HttpGet("Counts/Get/{id}")]
-    public IActionResult CountsGet(string id)
-    {
-        var x = Ccs().Select(a => (dynamic)a).FirstOrDefault(a => a.id == id);
-        return x is null ? NotFound(new { error = "ไม่พบรอบนับ" }) : Json(new { id, head = x, lines = x.lines });
-    }
 
     // ---------------- Putaway ----------------
     [HttpGet("Putaway")]
