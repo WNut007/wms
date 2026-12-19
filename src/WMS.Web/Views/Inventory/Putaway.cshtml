@@ -47,8 +47,8 @@
                     <template x-for="(r, i) in rows" :key="r.id">
                         <tr :class="{ sel: i === selIdx, chk: isSel(r.id) }" x-show="!slowList" @@click="openRow(i)">
                             <td class="ck" @@click.stop><input type="checkbox" :aria-label="'เลือก ' + (r.lpn || r.sku)" :disabled="r.status === 'Done'" :checked="isSel(r.id)" @@change="toggleSel(r.id, $event.target.checked)"></td>
-                            <td><b class="mono" x-show="r.lpn" x-text="r.lpn"></b><span class="dim" x-show="!r.lpn">ของหลวม</span><div class="p2 dim" style="font-size:11px" x-show="r.gr || r.by" :class="{ mono: !!r.gr }" x-text="r.gr || r.by"></div></td>
-                            <td><span class="pc"><b class="mono" x-text="r.sku + (r.skus > 1 ? ' +' + (r.skus - 1) : '')"></b><span class="pn" x-text="r.skus > 1 ? r.skus + ' SKU ใน LPN นี้' : r.name"></span></span></td>
+                            <td><b class="mono" x-show="r.lpn" x-text="r.lpn"></b><span class="chip info" x-show="!r.lpn && r.kits" style="gap:4px"><i class="ti ti-puzzle"></i>ชุด</span><span class="dim" x-show="!r.lpn && !r.kits">ของหลวม</span><div class="p2 dim" style="font-size:11px" x-show="r.gr || r.by" :class="{ mono: !!r.gr }" x-text="r.gr || r.by"></div></td>
+                            <td><span class="pc"><b class="mono" x-text="r.sku + (r.skus > 1 && !r.kits ? ' +' + (r.skus - 1) : '')"></b><span class="pn" x-text="r.kits ? r.name + ' · ' + r.skus + ' ชิ้นส่วนไปช่องเดียวกัน' : r.skus > 1 ? r.skus + ' SKU ใน LPN นี้' : r.name"></span></span></td>
                             <td class="num mono" x-text="n(r.qty) + ' ' + r.uom"></td>
                             <td class="mono" x-text="r.from || '—'"></td>
                             <td><span :class="{ mono: r.status === 'Done' }" :style="r.status === 'Done' ? {} : ageStyle(r.age)" x-text="r.status === 'Done' ? tm(r.at) : ago(r.age)"></span></td>
@@ -75,7 +75,7 @@
     <template x-if="open">
         <div>
             <aside class="dr" :class="{ full, loading: recLoading && slowRec && !stale }" role="complementary" aria-labelledby="drT" :aria-busy="recLoading">
-                @{ ViewData["Chip"] = "psText(rec.head.status)"; ViewData["ChipCls"] = "psChip(rec.head.status)"; ViewData["Sub"] = "rec.head.sku + (rec.head.skus > 1 ? ' +' + (rec.head.skus - 1) + ' SKU' : '') + ' · ' + n(rec.head.qty) + ' ' + rec.head.uom + ' · จาก ' + (rec.head.from || '—') + ' · คลัง ' + (cfg.wh || '')"; }
+                @{ ViewData["Chip"] = "psText(rec.head.status)"; ViewData["ChipCls"] = "psChip(rec.head.status)"; ViewData["Sub"] = "(rec.head.kits ? 'ชุด ' : '') + rec.head.sku + (rec.head.skus > 1 && !rec.head.kits ? ' +' + (rec.head.skus - 1) + ' SKU' : '') + ' · ' + n(rec.head.qty) + ' ' + rec.head.uom + ' · จาก ' + (rec.head.from || '—') + ' · คลัง ' + (cfg.wh || '')"; }
                 <partial name="~/Views/Inventory/_StockPaneHead.cshtml" model="@("(rec.head.lpn || rec.head.sku)")" view-data="ViewData" />
                 <div class="dr-body" x-ref="body">
                     <template x-if="stale && slowRec"><div class="dr-sk" aria-busy="true"><span class="skel" style="width:45%"></span><span class="skel" style="width:90%"></span></div></template>
@@ -85,7 +85,7 @@
                                 <h2><span class="n">1</span>ของที่ต้องเก็บ<small class="sec-sum" x-text="(rec.head.gr ? rec.head.gr + ' · ' : '') + (done() ? 'เก็บแล้ว ' + tm(rec.head.at) + (rec.head.by ? ' โดย ' + rec.head.by : '') : 'รอมา ' + ago(rec.head.age))"></small></h2>
                                 <div class="sec-b">
                                     <div class="fg">
-                                        <label class="fld"><span>LPN</span><span class="f lnkf" :class="{ mono: !!rec.head.lpn }" x-text="rec.head.lpn || 'ไม่มี LPN (ของหลวม)'"></span></label>
+                                        <label class="fld"><span x-text="rec.head.kits ? 'ชุดสินค้า' : 'LPN'"></span><span class="f lnkf" :class="{ mono: !!rec.head.lpn }" x-text="rec.head.kits ? rec.head.sku + ' x ' + n(rec.head.kits) + ' ชุด · ชิ้นส่วนทั้งหมดไปช่องเดียวกัน' : (rec.head.lpn || 'ไม่มี LPN (ของหลวม)')"></span></label>
                                         <label class="fld"><span>Storer</span><span class="f lnkf mono" x-text="rec.head.owner"></span></label>
                                         <label class="fld"><span x-text="done() ? 'มาจาก' : 'อยู่ที่'"></span><span class="f lnkf mono" x-text="rec.head.from || '—'"></span></label>
                                         <label class="fld"><span x-text="done() ? 'เก็บที่' : 'รอมาแล้ว'"></span><span class="f lnkf" :class="{ mono: done() }" :style="done() ? {} : ageStyle(rec.head.age)" x-text="done() ? rec.head.to : ago(rec.head.age)"></span></label>

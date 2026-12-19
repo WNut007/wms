@@ -11,11 +11,11 @@
             <div class="warnbox" x-show="err" x-cloak><i class="ti ti-alert-triangle"></i><span x-text="err"></span></div>
             <div class="ml">
                 <div class="hd">รอจัดเก็บ (เก่าสุดก่อน)</div>
-                <template x-for="x in items" :key="x.lpnId || x.stock">
+                <template x-for="x in items" :key="x.id">
                     <a class="it" href="#" @@click.prevent="open(x)">
-                        <span class="ico"><i class="ti" :class="x.lpn ? (x.skus > 1 ? 'ti-box-multiple' : 'ti-box') : 'ti-package'"></i></span>
-                        <div class="tx"><b class="mono" x-text="x.lpn || x.sku"></b><small x-text="(x.skus > 1 ? 'หลาย SKU · ' + x.skus + ' รายการ' : (x.lpn ? x.sku + ' · ' : '') + x.name) + ' · ' + x.loc"></small></div>
-                        <span class="n" style="display:flex;flex-direction:column;align-items:flex-end;gap:2px"><span x-text="M.n(x.qty) + ' ' + (x.skus > 1 ? 'ชิ้น' : x.uom)"></span><span class="pill" :class="{ warn: x.mins > 120 }" x-text="M.ago(x.mins)"></span></span>
+                        <span class="ico"><i class="ti" :class="x.kit ? 'ti-puzzle' : x.lpn ? (x.skus > 1 ? 'ti-box-multiple' : 'ti-box') : 'ti-package'"></i></span>
+                        <div class="tx"><b class="mono" x-text="x.lpn || x.sku"></b><small x-text="(x.kit ? 'ชุด · ' + x.skus + ' ชิ้นส่วน · ' + x.name : x.skus > 1 ? 'หลาย SKU · ' + x.skus + ' รายการ' : (x.lpn ? x.sku + ' · ' : '') + x.name) + ' · ' + x.loc"></small></div>
+                        <span class="n" style="display:flex;flex-direction:column;align-items:flex-end;gap:2px"><span x-text="M.n(x.qty) + ' ' + (x.kit ? 'ชุด' : x.skus > 1 ? 'ชิ้น' : x.uom)"></span><span class="pill" :class="{ warn: x.mins > 120 }" x-text="M.ago(x.mins)"></span></span>
                     </a>
                 </template>
                 <div class="it" x-show="!loading && !items.length" x-cloak><span class="ico ok"><i class="ti ti-check"></i></span><div class="tx"><b>ไม่มีของรอเก็บ</b><small>ทุกอย่างในโซนรับเข้าถูกเก็บแล้ว</small></div></div>
@@ -24,7 +24,7 @@
     </template>
     <template x-if="view === 'task' && it">
         <div style="display:contents">
-            <div class="step"><span x-text="(it.lpn ? 'LPN ' + it.lpn : it.rows[0].sku) + ' · จาก ' + it.from"></span><span class="sp" style="flex:1"></span><span>Esc = กลับ</span></div>
+            <div class="step"><span x-text="(it.lpn ? 'LPN ' + it.lpn : it.kit ? 'ชุด ' + it.kit + ' x ' + it.kits : it.rows[0].sku) + ' · จาก ' + it.from"></span><span class="sp" style="flex:1"></span><span>Esc = กลับ</span></div>
             <div class="mc" style="border-color:var(--accent)" x-show="to && !other">
                 <div class="eb">ไปที่ตำแหน่ง</div>
                 <div class="big acc" x-text="to && to.code"></div>
@@ -34,7 +34,7 @@
             <label class="scan"><i class="ti ti-map-pin"></i><input placeholder="สแกนป้ายตำแหน่งเพื่อยืนยัน" x-model="code" @@keydown.enter.prevent="scan()" autocomplete="off" autocapitalize="characters"><span class="hint" x-text="busy ? 'กำลังบันทึก…' : 'F2 = ที่อื่น'"></span></label>
             <div class="warnbox" x-show="err" x-cloak style="color:var(--error);background:var(--error-bg);border-color:var(--error)"><i class="ti ti-alert-triangle"></i><span x-text="err"></span></div>
             <div class="mc">
-                <div class="eb" x-text="it.lpn ? 'ของบน LPN' : 'สินค้า'"></div>
+                <div class="eb" x-text="it.lpn ? 'ของบน LPN' : it.kit ? 'ชิ้นส่วนในชุด (' + it.kits + ' ชุด ไปช่องเดียวกัน)' : 'สินค้า'"></div>
                 <template x-for="r in it.rows" :key="r.stock">
                     <div style="padding:6px 0;border-bottom:1px solid var(--border)">
                         <div class="mrow"><b class="mono" style="font-size:18px" x-text="r.sku"></b><span class="sp"></span><b class="mono" style="font-size:18px" x-text="M.n(r.qty) + ' ' + r.uom"></b></div>

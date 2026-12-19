@@ -366,7 +366,7 @@
                 var send = function (reason) {
                     self.busy = true;
                     P.postJson('/Inventory/Putaway/Do', { id: self.rec.id, to: to, qty: q, reason: reason || null })
-                        .then(function (j) { oms.toast('เก็บ ' + (h.lpn || h.sku) + ' เข้า ' + j.to + ' แล้ว'); self.afterDone(); })
+                        .then(function (j) { oms.toast('เก็บ ' + (h.lpn || (h.kits ? 'ชุด ' + h.sku + ' x ' + n(h.kits) : h.sku)) + ' เข้า ' + j.to + ' แล้ว'); self.afterDone(); })
                         .catch(function (e) { oms.toast(e.message); }).finally(function () { self.busy = false; });
                 };
                 if (!self.off()) { send(); return; }
